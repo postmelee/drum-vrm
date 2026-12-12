@@ -10,9 +10,11 @@ export function diagnosticTitle(code: string): string {
     HAND_OVERRIDE_INFEASIBLE: ['Hand assignment unavailable', '지정한 손으로 연주 불가'],
     BODY_PATH_CLEARANCE: ['Body path overlap', '신체 경로 겹침'],
     UPPER_BODY_PATH_CLEARANCE: ['Arm–torso overlap', '팔·몸통 겹침'],
+    POSTURE_LIMIT: ['Arm or palm limit', '팔 자세·손바닥 방향 제한'],
     EQUIPMENT_PATH_CLEARANCE: ['Equipment path overlap', '악기 경로 겹침'],
     TOOL_EQUIPMENT_PATH_CLEARANCE: ['Stick–equipment overlap', '스틱·악기 겹침'],
     TOOL_PAIR_PATH_CLEARANCE: ['Stick–stick overlap', '스틱 간 겹침'],
+    CONTACT_PITCH_LIMIT: ['Unresolved strike angle', '타격 각도 미해결'],
     EQUIPMENT_LAYOUT_CLEARANCE: ['Equipment layout overlap', '악기 배치 겹침'],
     COUNT_IN_GESTURE_UNAVAILABLE: ['Count-in motion unavailable', '카운트인 동작 불가'],
     HIHAT_INTENT_CONFLICT: ['Hi-hat interpretation conflict', '하이햇 해석 충돌'],
@@ -28,6 +30,14 @@ export function diagnosticTitle(code: string): string {
  * Keep exact templates covered by the Rust-message coverage test until the
  * engine exposes structured diagnostic arguments at this boundary. */
 export const ENGINE_MESSAGE_TEMPLATES: readonly (readonly [string, string])[] = [
+  [
+    'The conservative path cannot be restored from the requested grip.',
+    '요청한 그립으로부터 보수적인 경로를 복원할 수 없습니다.'
+  ],
+  [
+    'Of {0} affected time samples, {1} exceed arm limits and {2} violate the selected palm orientation. A sample can fail both checks.',
+    '문제가 있는 시각 표본 {0}개 중 {1}개는 팔 자세 한계를, {2}개는 선택한 손바닥 방향 범위를 벗어납니다. 같은 표본이 두 항목에 포함될 수 있습니다.'
+  ],
   [
     '{0} sampled arm/tool paths intersect the ordinary torso core (minimum signed clearance {1} mm). Clothing is advisory; inspect the marked interval.',
     '팔·도구 경로 표본 {0}개가 일반적인 몸통 두께와 겹칩니다(최소 간격 {1} mm). 옷 겹침은 참고 정보입니다. 표시된 구간을 확인하세요.'
@@ -71,6 +81,10 @@ export const ENGINE_MESSAGE_TEMPLATES: readonly (readonly [string, string])[] = 
   [
     '{0} sampled whole-stick paths intersect the other stick (minimum signed proxy clearance {1} mm). Original contact times are preserved; inspect the marked interval.',
     '스틱 전체 경로 표본 {0}개가 반대쪽 스틱과 겹칩니다(대리 형상 최소 간격 {1} mm). 원래 타격 시각은 유지합니다. 표시된 구간을 확인하세요.'
+  ],
+  [
+    '{0} provisional impact pitches remain unresolved in the final source poses. Original contact times are preserved; inspect the marked interval.',
+    '최종 타격 자세에서 임시로 정한 각도 {0}개가 해결되지 않았습니다. 원래 타격 시각은 유지합니다. 표시된 구간을 확인하세요.'
   ],
   [
     "{0} impact pitches have no safe posture/equipment witness within the bounded pitch-rate schedule. Original contact times are preserved; inspect the marked interval.",

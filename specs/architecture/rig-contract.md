@@ -302,7 +302,13 @@ Choosing the conservative contact route preserves the requested natural grip for
 
 For repeated cross-body strokes on a conservative contact route, preparation also rotates the distal chain around the elbow-to-tip line. This preserves wrist flexion and the routed tip. During an inward surface change it can interpolate both arm segments between the actual contact poses at their calibrated lengths. A time-linked search chooses compatible poses against both hands, equipment and body proxies at inspection times and 120 Hz. The unmodified route is available at each sample.
 
-Planner v28 / internal prepared format 10 stores one unit quaternion per selected
+After these passes, either arm can make a short rigid turn to avoid a stick
+intersection. The shoulder or elbow acts as the pivot. The tip can move between
+strikes while segment lengths, wrist flexion, grip and source contacts stay
+fixed. [The engine contract](engine-contract.md) defines the inspection grid,
+correction limits and residual diagnostics.
+
+Planner v29 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

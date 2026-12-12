@@ -6,7 +6,7 @@ use crate::rig::{HandSolution, Quat, RigProfile};
 pub(super) struct Knot {
     time: f64,
     hand: HandSolution,
-    active: bool,
+    pub(super) choice: u16,
     tip_offset: [f64; 3],
 }
 fn difference(a: Quat, b: Quat) -> f64 {
@@ -24,12 +24,12 @@ pub(super) fn at(track: &[Knot], t: f64, p: &RigProfile, base: HandSolution) -> 
         return base;
     };
     if b.time == t {
-        return if b.active { b.hand } else { base };
+        return if b.choice != 0 { b.hand } else { base };
     }
     let Some(a) = i.checked_sub(1).and_then(|i| track.get(i)) else {
         return base;
     };
-    if !a.active && !b.active || b.time - a.time > 0.012 {
+    if a.choice == 0 && b.choice == 0 || b.time - a.time > 0.012 {
         return base;
     }
     let f = (t - a.time) / (b.time - a.time);
@@ -56,6 +56,7 @@ pub(super) fn at(track: &[Knot], t: f64, p: &RigProfile, base: HandSolution) -> 
 
 #[derive(Clone, Copy)]
 struct Choice {
+    id: u16,
     hand: HandSolution,
     cost: f64,
     parent: usize,
@@ -67,9 +68,9 @@ struct Step {
     choices: Vec<Choice>,
 }
 
-fn finish(steps: &mut Vec<Step>, track: &mut Vec<Knot>) {
-    if steps.is_empty() {
-        return;
+fn finish(steps: &mut Vec<Step>, track: &mut Vec<Knot>) -> Result<(), String> {
+    if steps.last().is_some_and(|s| s.choices[0].id != 0) {
+        return Err("준비된 연주의 물리 팔 경로가 유효하지 않습니다.".into());
     }
     // The baseline is always candidate zero and connects the two boundaries.
     let mut index = 0;
@@ -79,12 +80,13 @@ fn finish(steps: &mut Vec<Step>, track: &mut Vec<Knot>) {
         track.push(Knot {
             time: step.time,
             hand: c.hand,
-            active: index != 0,
+            choice: c.id,
             tip_offset: sub(c.hand.tip, step.original.tip),
         });
         index = c.parent;
     }
     track[start..].reverse();
+    Ok(())
 }
 /// Connect candidate poses across time. The original motion is always present,
 /// so an isolated inward hand or low elbow cannot force a discontinuity.
@@ -92,12 +94,12 @@ fn connect(
     prev: Option<&Step>,
     time: f64,
     right: HandSolution,
-    candidates: Vec<(HandSolution, f64)>,
+    candidates: Vec<(u16, HandSolution, f64)>,
     transfer: bool,
 ) -> Vec<Choice> {
     let mut choices = Vec::new();
-    for (index, (hand, gain)) in candidates.into_iter().enumerate() {
-        if prev.is_none() && index != 0 {
+    for (id, hand, gain) in candidates {
+        if prev.is_none() && id != 0 {
             continue;
         }
         let mut best = if prev.is_none() { 0. } else { f64::INFINITY };
@@ -124,6 +126,7 @@ fn connect(
         }
         if best.is_finite() {
             choices.push(Choice {
+                id,
                 hand,
                 cost: best,
                 parent,
@@ -138,12 +141,20 @@ fn connect(
 }
 
 impl Motion {
-    pub(super) fn prepare_rebound_path(&mut self) {
+    // Zero retains the routed pose. The remaining ordinals refer to the
+    // bounded pivot and joint-space families below, never to arbitrary poses.
+    pub(super) fn prepare_rebound_path(&mut self, saved: Option<&[u16]>) -> Result<(), String> {
+        let invalid = || "준비된 연주의 물리 팔 경로가 유효하지 않습니다.".to_owned();
+        if saved.is_some_and(|ids| !ids.is_empty())
+            && (self.requested_grip_profile.is_none() || self.profile.is_none())
+        {
+            return Err(invalid());
+        }
         let Some(requested) = &self.requested_grip_profile else {
-            return;
+            return Ok(());
         };
         let Some(base) = &self.profile else {
-            return;
+            return Ok(());
         };
         let hits: Vec<_> = self.limbs[1].iter().map(|&i| &self.plan.hits[i]).collect();
         let mut times = self.inspection_times();
@@ -177,7 +188,7 @@ impl Motion {
                 && hits[j - 2].piece_id == a.piece_id
                 && t - a.time < 0.15;
             if !repeated && !crossed && !entering && !leaving {
-                finish(&mut steps, &mut track);
+                finish(&mut steps, &mut track)?;
                 continue;
             }
             let yaw = crate::body_motion::at(&self.body_turns, t);
@@ -195,6 +206,25 @@ impl Motion {
             let [Some(left), Some(right)] = hands else {
                 continue;
             };
+            let wanted = saved
+                .map(|ids| {
+                    ids.get(track.len() + steps.len())
+                        .copied()
+                        .ok_or_else(invalid)
+                })
+                .transpose()?;
+            if wanted == Some(0) {
+                let choices = connect(steps.last(), t, right, vec![(0, right, 0.)], crossed);
+                if choices.is_empty() {
+                    return Err(invalid());
+                }
+                steps.push(Step {
+                    time: t,
+                    original: right,
+                    choices,
+                });
+                continue;
+            }
             let limits = |h: &HandSolution| {
                 super::forearm_roll::hand_limits(
                     &p,
@@ -216,7 +246,7 @@ impl Motion {
                     ..*h
                 };
                 self.equipment.as_deref().map_or(f64::INFINITY, |kit| {
-                    crate::equipment_motion::assess_hand(
+                    crate::equipment_motion::query_tool(
                         &routed,
                         1,
                         &rendered,
@@ -241,16 +271,24 @@ impl Motion {
                         .all(|(x, y)| *x >= y.min(0.) - 1e-8)
             };
             let flex = p.wrist_deviation(1, &right);
-            let mut candidates = vec![(right, 0.)];
-            let mut add_candidate = |h: HandSolution, benefit: f64| {
+            let mut candidates = Vec::new();
+            if wanted.is_none() {
+                candidates.push((0, right, 0.));
+            }
+            let mut ordinal = 0_u16;
+            let mut add_candidate = |id, h: HandSolution, benefit: f64| {
                 if benefit <= -0.08 || !ok(&h) {
                     return;
                 }
-                candidates.push((h, benefit));
+                candidates.push((id, h, benefit));
             };
             let anchor = if crossed { p.roots[1] } else { right.middle };
             for i in -38..=38 {
                 if i == 0 {
+                    continue;
+                }
+                ordinal += 1;
+                if wanted.is_some_and(|id| id != ordinal) {
                     continue;
                 }
                 let h = right.pivot_at_tip(anchor, i as f64 * 0.045);
@@ -261,9 +299,9 @@ impl Motion {
                         - p.hand_grip_preference_cost(1, h.rotation)
                         + p.inward_palm_gain(1, right.rotation, h.rotation)
                 };
-                add_candidate(h, gain);
+                add_candidate(ordinal, h, gain);
             }
-            if crossed {
+            if crossed && wanted.is_none_or(|id| id > ordinal) {
                 let envelope = (std::f64::consts::PI * (t - a.time) / gap).sin().powi(2);
                 if endpoints.as_ref().is_none_or(|(id, _, _)| *id != j) {
                     let pose = |time| {
@@ -294,6 +332,10 @@ impl Motion {
                             let dir = super::add(upper, [side * envelope, 0., 0.]);
                             let forearm = super::add(lower, [0., lift * envelope, 0.04 * envelope]);
                             for step in 1..=10 {
+                                if wanted.is_some_and(|id| id > ordinal + 3 || id <= ordinal) {
+                                    ordinal += 3;
+                                    continue;
+                                }
                                 let w = step as f64 / 10.;
                                 let middle = extend(
                                     root,
@@ -306,6 +348,10 @@ impl Motion {
                                     p.lengths[1][1],
                                 );
                                 for orient in [0., 0.5, 1.] {
+                                    ordinal += 1;
+                                    if wanted.is_some_and(|id| id != ordinal) {
+                                        continue;
+                                    }
                                     let rotation = super::grip_transfer::mix(
                                         right.rotation,
                                         straight,
@@ -320,6 +366,7 @@ impl Motion {
                                         ..right
                                     };
                                     add_candidate(
+                                        ordinal,
                                         h,
                                         (right.middle[1] - middle[1]) * 20.
                                             - 0.25 * (p.wrist_deviation(1, &h) - flex).abs(),
@@ -331,13 +378,20 @@ impl Motion {
                 }
             }
             let choices = connect(steps.last(), t, right, candidates, crossed);
+            if choices.is_empty() {
+                return Err(invalid());
+            }
             steps.push(Step {
                 time: t,
                 original: right,
                 choices,
             });
         }
-        finish(&mut steps, &mut track);
+        finish(&mut steps, &mut track)?;
+        if saved.is_some_and(|s| s.len() != track.len()) {
+            return Err(invalid());
+        }
         self.rebound_path = track;
+        Ok(())
     }
 }

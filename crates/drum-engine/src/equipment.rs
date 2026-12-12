@@ -361,7 +361,7 @@ fn box_axes(box_: &EquipmentBox) -> [Vec3; 3] {
     [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
         .map(|axis| box_.rotation.map_or(axis, |q| crate::rig::rotate(q, axis)))
 }
-fn box_local_vector(box_: &EquipmentBox, vector: Vec3) -> Vec3 {
+pub(super) fn box_local_vector(box_: &EquipmentBox, vector: Vec3) -> Vec3 {
     box_.rotation.map_or(vector, |[x, y, z, w]| {
         crate::rig::rotate([-x, -y, -z, w], vector)
     })

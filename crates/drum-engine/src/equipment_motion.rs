@@ -396,20 +396,20 @@ fn support_minimum<const N: usize>(
 ) -> f64 {
     let bounds = segments.map(|(start, end, _)| segment_bounds(start, end));
     for rod in supports {
-        let obstacle = segment_bounds(rod.start, rod.end);
         for (index, &(start, end, radius)) in segments.iter().enumerate() {
             // Keep a conservative 1 nm band for floating-point boundary cases.
             // This only requests more exact queries; it never changes clearance.
             let threshold = minimum + radius + rod.radius + 1e-9;
-            let lower_squared: f64 = (0..3)
-                .map(|axis| {
-                    (bounds[index][0][axis] - obstacle[1][axis])
-                        .max(obstacle[0][axis] - bounds[index][1][axis])
-                        .max(0.0)
-                        .powi(2)
+            // Most stand parts are entirely below the stroke. Stop on the
+            // first separating axis before doing any more distance work.
+            if threshold <= 0.0
+                || [1, 0, 2].into_iter().any(|axis| {
+                    let low = bounds[index][0][axis] - threshold;
+                    let high = bounds[index][1][axis] + threshold;
+                    (rod.start[axis] < low && rod.end[axis] < low)
+                        || (rod.start[axis] > high && rod.end[axis] > high)
                 })
-                .sum();
-            if threshold <= 0.0 || lower_squared >= threshold * threshold {
+            {
                 continue;
             }
             minimum = minimum.min(
@@ -468,6 +468,21 @@ pub fn tool_clearance(
 ) -> f64 {
     query_tool(profile, limb, hand, ctx, intended_piece).tool
 }
+
+/// Each box face supplies a lower bound on the *entire* segment, including
+/// the radial bow and tapered head queries, which max their own bounds with
+/// these same local planes. Use the largest shaft radius, not the tip radius.
+/// A box can be skipped only when it cannot lower the current signed minimum.
+fn separated(a: Vec3, b: Vec3, radius: f64, body: &equipment::EquipmentBox, best: f64) -> bool {
+    let local = |v| equipment::box_local_vector(body, sub(v, body.center));
+    let (a, b) = (local(a), local(b));
+    let padding = best + radius + 1e-9;
+    (0..3).any(|axis| {
+        let limit = body.half_extents[axis] + padding;
+        (a[axis] > limit && b[axis] > limit) || (a[axis] < -limit && b[axis] < -limit)
+    })
+}
+
 fn body_clearance(
     profile: &RigProfile,
     limb: usize,
@@ -484,12 +499,24 @@ fn body_clearance(
     let mut minimum = f64::INFINITY;
     for body in ctx.geometry.bodies.iter().chain(&ctx.geometry.pedals) {
         for &(a, b, r) in &arm {
-            minimum = minimum.min(equipment::segment_box_clearance(a, b, r, body));
+            if !separated(a, b, r, body, minimum) {
+                minimum = minimum.min(equipment::segment_box_clearance(a, b, r, body));
+            }
         }
     }
     support_minimum(arm, &ctx.geometry.supports, minimum)
 }
-fn query_tool(
+pub(crate) fn query_tool(
+    profile: &RigProfile,
+    limb: usize,
+    hand: &HandSolution,
+    ctx: &EquipmentContext,
+    intended_piece: Option<&str>,
+) -> HandClearance {
+    query_tool_inner::<true>(profile, limb, hand, ctx, intended_piece)
+}
+
+fn query_tool_inner<const PRUNE: bool>(
     profile: &RigProfile,
     limb: usize,
     hand: &HandSolution,
@@ -505,6 +532,11 @@ fn query_tool(
     let mut minimum = f64::INFINITY;
     let mut physical_minimum = f64::INFINITY;
     for body in &ctx.geometry.bodies {
+        // The planner score includes a nonnegative intended-contact bonus.
+        // Its minimum upper-bounds the physical minimum even on approach.
+        if PRUNE && separated(butt, tip, shaft_radius, body, minimum) {
+            continue;
+        }
         // An intended striking surface permits physical tangent contact, while
         // every unrelated body retains the free-obstacle margin. Test the
         // authored tapered tool, including its butt. Only the existing 20 mm
@@ -597,6 +629,9 @@ fn query_tool(
         );
     }
     for pedal in &ctx.geometry.pedals {
+        if PRUNE && separated(butt, tip, shaft_radius, pedal, minimum) {
+            continue;
+        }
         let physical = equipment::segment_box_clearance(butt, tip, shaft_radius, pedal);
         physical_minimum = physical_minimum.min(physical);
         minimum = minimum.min(physical);
@@ -1173,6 +1208,48 @@ mod tests {
             support_minimum(segments, &supports, f64::INFINITY),
             exhaustive_support_minimum(segments, &supports, f64::INFINITY)
         );
+    }
+
+    #[test]
+    fn face_pruning_preserves_signed_minima_on_the_reference_kit() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
+        let p: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+        let kit: Vec<KitPiece> = serde_json::from_value(fixture["kit"].clone()).unwrap();
+        let ctx = EquipmentContext::for_kit(&kit).unwrap();
+        for piece in &kit {
+            for step in -32..=32 {
+                let t = step as f64 / 100.;
+                let hand = HandSolution {
+                    middle: [-0.35, 1.1, -0.3],
+                    end: add(piece.position, [t, 0.16, -0.25]),
+                    tip: add(piece.position, [-t, t * 0.1, t]),
+                    rotation: [0., 0., 0., 1.],
+                    reachable: true,
+                };
+                for intended in [None, Some(piece.id.as_str())] {
+                    let a = query_tool(&p, 1, &hand, &ctx, intended);
+                    let b = query_tool_inner::<false>(&p, 1, &hand, &ctx, intended);
+                    assert_eq!([a.tool, a.physical_tool], [b.tool, b.physical_tool]);
+                }
+                let radii = clearance::arm_radii(&p, 1);
+                let arm = [
+                    (p.roots[1], hand.middle, radii[0]),
+                    (hand.middle, hand.end, radii[1]),
+                    clearance::hand_volume(&p, 1, &hand),
+                ];
+                let mut expected = f64::INFINITY;
+                for body in ctx.geometry.bodies.iter().chain(&ctx.geometry.pedals) {
+                    for (a, b, r) in arm {
+                        expected = expected.min(equipment::segment_box_clearance(a, b, r, body));
+                    }
+                }
+                assert_eq!(
+                    body_clearance(&p, 1, &hand, &ctx),
+                    support_minimum(arm, &ctx.geometry.supports, expected)
+                );
+            }
+        }
     }
 
     #[test]

@@ -37,12 +37,13 @@ describe('performance preparation transaction', () => {
   });
 
   it('does not replace the evaluator if preparing its audio fails', async () => {
-    const state = session();
+    const state = session(), discard = vi.fn();
     await expect(preparePerformance({
       candidate: async () => state.replacement,
       audio: async () => { throw new Error('Audio preparation failed'); },
-      commit: state.commit, current: () => true,
+      commit: state.commit, discard, current: () => true,
     })).rejects.toThrow('Audio preparation failed');
+    expect(discard).toHaveBeenCalledExactlyOnceWith(state.replacement);
     expect(state.commit).not.toHaveBeenCalled();
     expect(state.active).toEqual(state.previous);
   });
@@ -64,7 +65,7 @@ describe('performance preparation transaction', () => {
   });
 
   it('discards a completed audio buffer after its pending request is canceled', async () => {
-    const state = session();
+    const state = session(), discard = vi.fn();
     const pending = deferred<string>();
     const started = deferred<void>();
     let current = true;
@@ -75,12 +76,13 @@ describe('performance preparation transaction', () => {
         started.resolve();
         return pending.promise;
       },
-      commit: state.commit, current: () => current,
+      commit: state.commit, discard, current: () => current,
     });
     await started.promise;
     current = false;
     pending.resolve('discarded audio');
     expect(await result).toBeNull();
+    expect(discard).toHaveBeenCalledExactlyOnceWith(state.replacement);
     expect(state.commit).not.toHaveBeenCalled();
     expect(state.active).toEqual(state.previous);
   });

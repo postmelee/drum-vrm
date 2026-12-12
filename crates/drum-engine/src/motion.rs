@@ -3,6 +3,8 @@ use crate::model::*;
 use crate::rig::{pitch_rotation, RigProfile, RIG_POSE_FLOATS};
 use std::f64::consts::PI;
 
+#[path = "clearance_arc.rs"]
+mod clearance_arc;
 #[path = "forearm_roll.rs"]
 mod forearm_roll;
 #[path = "grip_transfer.rs"]
@@ -22,7 +24,7 @@ mod sticking;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v28";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v29";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -624,6 +626,7 @@ pub struct Motion {
     path_failures: std::collections::BTreeMap<&'static str, (usize, f64)>,
     /// Time, per-hand grip roll weights and independent right elbow swivel in radians.
     rebound_path: Vec<rebound_path::Knot>,
+    clearance_arcs: [Vec<clearance_arc::Arc>; 2],
     grip_transfers: Vec<grip_transfer::Transfer>,
     forearm_approach: Option<[f64; 2]>,
     forearm_roll: Vec<(f64, [f64; 2], f64)>,
@@ -904,6 +907,7 @@ impl Motion {
             forearm_roll: Vec::new(),
             grip_transfers: Vec::new(),
             rebound_path: Vec::new(),
+            clearance_arcs: Default::default(),
             forearm_approach: Some([0.; 2]),
             path_failures: Default::default(),
             body_turns: Vec::new(),
@@ -1020,8 +1024,9 @@ impl Motion {
             }
         }
         motion.prepare_forearm_roll();
-        motion.prepare_grip_transfers();
-        motion.prepare_rebound_path();
+        motion.prepare_grip_transfers(None)?;
+        motion.prepare_rebound_path(None)?;
+        motion.prepare_clearance_arcs();
         motion.reconcile_source_pitch_warnings(provisional_source_pitches);
         motion
             .plan
@@ -1131,11 +1136,12 @@ impl Motion {
         let (roll, settle) = self.forearm_controls(time, limb);
         let weight = roll * cue.map_or(1., |cue| 1. - cue.weight);
         if weight <= 0. && (limb != 1 || settle == 0.) {
-            return Some(if limb == 1 {
+            let output = if limb == 1 {
                 self.transfer_hand(time, profile, hand)
             } else {
                 hand
-            });
+            };
+            return Some(self.clear_hand(limb, time, profile, output));
         }
         let requested;
         let grip = if let Some(p) = &self.requested_grip_profile {
@@ -1155,11 +1161,12 @@ impl Motion {
                 Some([0.; 2])
             },
         );
-        Some(if limb == 1 {
+        let output = if limb == 1 {
             self.transfer_hand(time, grip, rolled.swivel_elbow(profile.roots[limb], settle))
         } else {
             rolled
-        })
+        };
+        Some(self.clear_hand(limb, time, grip, output))
     }
 
     fn pose_equipment_clearance(
@@ -1229,7 +1236,13 @@ impl Motion {
         let Some(profile) = self.profile.as_ref().filter(|p| p.hand_frames.is_some()) else {
             return;
         };
+        // The conservative profile binds the underlying contact route. Playback
+        // and prepared restoration both allow the requested palm interval.
+        // Turning the torso changes the roots but not the hand-local frames.
+        let policy = self.requested_grip_profile.as_ref().unwrap_or(profile);
         let (mut failures, mut first) = (0usize, None);
+        let mut counts = [0usize; 2];
+        let mut worst = [0_f64; 2];
         for time in self.inspection_times() {
             let turned = profile.turned(crate::body_motion::at(&self.body_turns, time));
             let controls = crate::hand_coordination::at_with_orientations(
@@ -1240,21 +1253,44 @@ impl Motion {
             // Inspect the exact same solve before the renderer's Float32 packing.
             // A strict policy boundary must not turn serialization roundoff into
             // a posture failure, nor discard the solver's actual reach result.
-            if (0..2).any(|limb| {
+            let mut failed = [false; 2];
+            for limb in 0..2 {
                 let (tip, pitch) = self.stroke_at(limb, time);
-                self.hand_solution_at(time, limb, &turned, &controls, tip, pitch)
-                    .is_none_or(|hand| {
-                        !crate::posture::anatomical(&turned, limb, hand.tip, &hand)
-                            || !turned.hand_orientation_policy_valid(limb, hand.rotation)
-                    })
-            }) {
+                let Some(hand) = self.hand_solution_at(time, limb, &turned, &controls, tip, pitch)
+                else {
+                    failed[0] = true;
+                    worst[0] = f64::INFINITY;
+                    continue;
+                };
+                let error = crate::posture::anatomical_violation(&turned, limb, hand.tip, &hand);
+                if !crate::posture::anatomical_violation_valid(error) {
+                    failed[0] = true;
+                    worst[0] = worst[0].max(error.sqrt());
+                }
+                if !policy.hand_orientation_policy_valid(limb, hand.rotation) {
+                    failed[1] = true;
+                    worst[1] =
+                        worst[1].max(policy.hand_orientation_policy_deficit(limb, hand.rotation));
+                }
+            }
+            if failed[0] || failed[1] {
                 failures += 1;
-                first.get_or_insert(time.max(0.));
+                first.get_or_insert(time);
+                counts[0] += usize::from(failed[0]);
+                counts[1] += usize::from(failed[1]);
             }
         }
         if failures > 0 {
+            // Also keep the union of failing times. Two coincident failures
+            // becoming two separate ones must not win a whole-song comparison.
             self.path_failures.insert("posture", (failures, 0.));
-            let mut diagnostic = Diagnostic::new("POSTURE_LIMIT", format!("{failures} sampled hand poses exceed the common posture limits during preparation, contact, recovery or rest. Original contact times are preserved; inspect the marked interval."));
+            for (i, kind) in ["anatomy", "palm"].into_iter().enumerate() {
+                if counts[i] > 0 {
+                    self.path_failures.insert(kind, (counts[i], worst[i]));
+                }
+            }
+            let [joints, palms] = counts;
+            let mut diagnostic = Diagnostic::new("POSTURE_LIMIT", format!("Of {failures} affected time samples, {joints} exceed arm limits and {palms} violate the selected palm orientation. A sample can fail both checks."));
             diagnostic.time = first;
             self.plan.diagnostics.push(diagnostic);
         }
@@ -1279,7 +1315,7 @@ impl Motion {
             if clearance < -1e-6 {
                 failures += 1;
                 minimum = minimum.min(clearance);
-                first.get_or_insert(time.max(0.));
+                first.get_or_insert(time);
             }
         }
         if failures > 0 {
@@ -1306,19 +1342,19 @@ impl Motion {
                 if clear.minimum() < -0.00001 {
                     failures += 1;
                     worst = worst.max(-clear.minimum());
-                    first.get_or_insert(time.max(0.));
+                    first.get_or_insert(time);
                 }
                 if clear.physical_tool < -0.00001 {
                     tool_failures += 1;
                     tool_worst = tool_worst.max(-clear.physical_tool);
-                    tool_first.get_or_insert(time.max(0.));
+                    tool_first.get_or_insert(time);
                 }
             }
             if let Some(clear) = self.pose_tool_pair_clearance(time, &pose) {
                 if clear < -0.00001 {
                     pair_failures += 1;
                     pair_worst = pair_worst.max(-clear);
-                    pair_first.get_or_insert(time.max(0.));
+                    pair_first.get_or_insert(time);
                 }
             }
         }
@@ -1477,7 +1513,9 @@ impl Motion {
         else {
             return false;
         };
-        let profile = profile.turned(crate::body_motion::at(&self.body_turns, time));
+        let yaw = crate::body_motion::at(&self.body_turns, time);
+        let profile = profile.turned(yaw);
+        let requested = self.requested_grip_profile.as_ref().map(|p| p.turned(yaw));
         let controls = crate::hand_coordination::at_with_orientations(
             &self.hand_swivels,
             &self.hand_orientations,
@@ -1500,7 +1538,12 @@ impl Motion {
         let contact_error = distance(hand.tip, hit.target);
         if !contact_error.is_finite()
             || contact_error >= 1e-8
-            || !crate::hand_coordination::source_pose_valid(&profile, limb, &hand, clearance)
+            || !crate::hand_coordination::source_pose_valid(
+                requested.as_ref().unwrap_or(&profile),
+                limb,
+                &hand,
+                clearance,
+            )
         {
             return false;
         }

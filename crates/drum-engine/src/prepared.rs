@@ -7,7 +7,7 @@ use crate::{
 };
 use hand_coordination::{OrientationSample, SwivelSample};
 use serde::{Deserialize, Serialize};
-const FORMAT_VERSION: u32 = 10;
+const FORMAT_VERSION: u32 = 11;
 const MAX_BYTES: usize = 128 * 1024 * 1024;
 pub(super) const MAX_EQUIPMENT_SAMPLES: usize = 16_000;
 
@@ -30,6 +30,10 @@ struct Prepared {
     hand_pose_segments: Vec<crate::physical_hand_path::Segment>,
     #[serde(deserialize_with = "bounded_equipment_track")]
     equipment_path: Vec<PathSample>,
+    #[serde(deserialize_with = "bounded_track")]
+    grip_choices: Vec<(f64, u16)>,
+    #[serde(deserialize_with = "bounded_rebound_track")]
+    rebound_choices: Vec<u16>,
 }
 fn bounded_track<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
 where
@@ -49,6 +53,13 @@ where
         crate::physical_hand_path::Segment,
         { crate::physical_hand_path::MAX_SEGMENTS },
     >(deserializer)
+}
+// Refined equipment times, controls, count-in transitions and 120 Hz.
+fn bounded_rebound_track<'de, D>(deserializer: D) -> Result<Vec<u16>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    bounded_values::<D, u16, { 8 * MAX_EQUIPMENT_SAMPLES }>(deserializer)
 }
 fn bounded_equipment_track<'de, D>(deserializer: D) -> Result<Vec<PathSample>, D::Error>
 where
@@ -104,6 +115,8 @@ impl Prepared {
             &self.hand_orientations,
             &self.hand_pose_segments,
             &self.equipment_path,
+            &self.grip_choices,
+            &self.rebound_choices,
         ))
     }
 }
@@ -213,6 +226,8 @@ impl Motion {
             hand_orientations: self.hand_orientations.clone(),
             hand_pose_segments: self.hand_pose_segments.clone(),
             equipment_path: self.equipment_path.clone(),
+            grip_choices: self.grip_transfers.iter().map(|t| t.selection()).collect(),
+            rebound_choices: self.rebound_path.iter().map(|k| k.choice).collect(),
         };
         prepared.checksum = prepared.checksum();
         serde_json::to_string(&prepared).expect("validated finite worker transfer")
@@ -516,8 +531,9 @@ impl Motion {
         }
         motion.hand_pose_segments = hand_pose_segments;
         motion.prepare_forearm_roll();
-        motion.prepare_grip_transfers();
-        motion.prepare_rebound_path();
+        motion.prepare_grip_transfers(Some(&p.grip_choices))?;
+        motion.prepare_rebound_path(Some(&p.rebound_choices))?;
+        motion.prepare_clearance_arcs();
         // Paired-tool cues are source contacts too, although they are not Hits.
         if let Some(profile) = &motion.profile {
             motion.check_hand_controls()?;
@@ -952,7 +968,7 @@ mod tests {
         let prepared: Prepared = serde_json::from_str(&text).unwrap();
         // Neither earlier quaternion interpretation may be restored as the
         // new independent arm/grip control, even with a recomputed checksum.
-        for version in [4, 5, 6, 7, 8] {
+        for version in 4..FORMAT_VERSION {
             let mut old_frame = prepared.clone();
             old_frame.format_version = version;
             old_frame.checksum = old_frame.checksum();
@@ -971,7 +987,7 @@ mod tests {
             &profile
         )
         .is_err());
-        for change in 0..7 {
+        for change in 0..9 {
             let mut edited = prepared.clone();
             match change {
                 0 => edited.format_version += 1,
@@ -980,6 +996,8 @@ mod tests {
                 3 => edited.hand_swivels[1].time = edited.hand_swivels[0].time,
                 4 => edited.plan.hits[0].limb = Some(3),
                 5 => edited.plan.planner_version = "different-planner".into(),
+                6 => edited.grip_choices.push((0., 1)),
+                7 => edited.rebound_choices.push(u16::MAX),
                 _ => {
                     edited.hand_swivels[0].angles[0] = -0.8;
                     edited.hand_swivels[1].angles[0] = 0.8;

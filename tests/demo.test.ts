@@ -9,6 +9,7 @@ import { DEFAULT_KIT } from '../src/kit-default';
 import { fit_kit, initSync, inspect_midi, plan_midi, Performance } from '../src/wasm/drum_engine';
 import { createRestRigPose, legacyPositionToNative, NativeHumanoidRigAdapter } from '../src/rig-humanoid';
 import { outputFrameCount, type Hit, type KitFitProposal, type MidiInfo, type PerformancePlan, type Selection } from '../src/types';
+import { WASM_FULL_SCORE_MS } from './wasm-integration';
 
 beforeAll(() => {
   initSync({ module: readFileSync(new URL('../src/wasm/drum_engine_bg.wasm', import.meta.url)) });
@@ -271,14 +272,12 @@ it('the browser reference demo keeps right-hand hats and left-hand backbeats wit
       expect(inspection.toolPairClearanceMeters).toBeGreaterThanOrEqual(-1e-5);
     }
   } finally { session.close(); }
-},60_000); // Includes actual WASM preparation and worker-to-main restoration.
+},WASM_FULL_SCORE_MS); // Fitted 193-hit plan and worker-to-main restoration.
 
 it('an explicitly out-of-reach snare preserves source events and reports unavailable contacts', () => {
   // The product default may become playable as fitting improves. Use a real
   // impossible placement instead of depending on a defect in the default kit.
-  const source = new Performance(makeDemo(), JSON.stringify({ tracks: [1], channel: 9 }));
-  const input = JSON.parse(source.plan_json()) as PerformancePlan;
-  source.free();
+  const input = JSON.parse(plan_midi(makeDemo(), JSON.stringify({ tracks: [1], channel: 9 }))) as PerformancePlan;
   const originalEvents = structuredClone(input.sourceEvents);
   const originalHits = input.hits.map(hit => [hit.id, hit.tick, hit.timeUs, hit.note, hit.velocity]);
   input.kit.find(piece => piece.id === 'snare')!.position[2] += 3;
@@ -301,35 +300,41 @@ it('an explicitly out-of-reach snare preserves source events and reports unavail
   } finally { performance.free(); rig.dispose(); }
 }, 60_000);
 
+const interpretationSelection: Selection = {
+  tracks: [1], channel: 0, mappingProfile: 'logicDkdGm', countInNote75: true,
+  hihatPolicy: 'shortOpenClose', hihatOpenness: .2,
+};
+// Both assertions compare against the same unedited performance. Share the
+// data alone, releasing the live WASM instance and scene as soon as possible.
+let unedited: PerformancePlan | undefined;
+function interpretationBaseline() {
+  if (!unedited) {
+    const session = prepareNative(makeInterpretationDemo(), interpretationSelection);
+    try { unedited = session.plan; }
+    finally { session.close(); }
+  }
+  return structuredClone(unedited);
+}
+
 it('the browser interpretation study preserves groove roles without disabling two-hand solo rolls', () => {
-  const session = prepareNative(makeInterpretationDemo(), {
-    tracks: [1], channel: 0, mappingProfile: 'logicDkdGm', countInNote75: true,
-    hihatPolicy: 'shortOpenClose', hihatOpenness: .2,
-  });
-  try {
-    const hats = session.plan.hits.filter(hit => hit.instrument === 'hihat' || hit.instrument === 'openHat');
-    expect(hats.filter(hit => hit.limb !== 1).map(hit => [hit.time, hit.limb])).toEqual([]);
-    const backbeats = session.plan.hits.filter(hit => hit.instrument === 'snare' && hit.tick < 10 * 480);
-    expect(backbeats).toHaveLength(3);
-    expect(backbeats.map(hit => hit.limb)).toEqual([0, 0, 0]);
-    const soloRoll = session.plan.hits.filter(hit => hit.instrument === 'snare' && hit.tick >= 11 * 480 && hit.tick < 17 * 480);
-    expect(soloRoll).toHaveLength(24);
-    expect(new Set(soloRoll.map(hit => hit.limb))).toEqual(new Set([0, 1]));
-  } finally { session.close(); }
+  const { hits } = interpretationBaseline();
+  const hats = hits.filter(hit => hit.instrument === 'hihat' || hit.instrument === 'openHat');
+  expect(hats.filter(hit => hit.limb !== 1).map(hit => [hit.time, hit.limb])).toEqual([]);
+  const backbeats = hits.filter(hit => hit.instrument === 'snare' && hit.tick < 10 * 480);
+  expect(backbeats).toHaveLength(3);
+  expect(backbeats.map(hit => hit.limb)).toEqual([0, 0, 0]);
+  const soloRoll = hits.filter(hit => hit.instrument === 'snare' && hit.tick >= 11 * 480 && hit.tick < 17 * 480);
+  expect(soloRoll).toHaveLength(24);
+  expect(new Set(soloRoll.map(hit => hit.limb))).toEqual(new Set([0, 1]));
 }, 60_000);
 
 it('an explicit source-event hand edit overrides an automatic solo-roll hand choice', () => {
-  const bytes = makeInterpretationDemo(), selection: Selection = {
-    tracks: [1], channel: 0, mappingProfile: 'logicDkdGm', countInNote75: true,
-    hihatPolicy: 'shortOpenClose', hihatOpenness: .2,
-  };
-  const baseline = prepareNative(bytes, selection);
+  const baseline = interpretationBaseline();
   // This unaccompanied solo roll permits either hand. The measured kit's
   // opposite-hand hi-hat is not guaranteed reachable merely because RH is.
-  const roll = baseline.plan.hits.find(hit => hit.instrument === 'snare' && hit.tick >= 11 * 480 && hit.tick < 17 * 480 && hit.limb === 1)!;
+  const roll = baseline.hits.find(hit => hit.instrument === 'snare' && hit.tick >= 11 * 480 && hit.tick < 17 * 480 && hit.limb === 1)!;
   expect(roll).toBeDefined();
-  baseline.close();
-  const session = prepareNative(bytes, { ...selection, handOverrides: { [roll.sourceEventId!]: 0 } });
+  const session = prepareNative(makeInterpretationDemo(), { ...interpretationSelection, handOverrides: { [roll.sourceEventId!]: 0 } });
   try {
     expect(session.plan.hits.find(hit => hit.sourceEventId === roll.sourceEventId)?.limb).toBe(0);
     expect(session.plan.handOverrides).toEqual({ [roll.sourceEventId!]: 0 });

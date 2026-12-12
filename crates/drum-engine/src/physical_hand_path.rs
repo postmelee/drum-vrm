@@ -477,7 +477,12 @@ fn has_held_cue(samples: &[Sample]) -> bool {
                 || s.input.cue_orientation.is_some_and(|c| c.weight >= 1.))
     })
 }
-fn optimize_segment(segment: Segment, samples: &[Sample], selected: &[Segment]) -> Option<Segment> {
+fn optimize_segment(
+    segment: Segment,
+    samples: &[Sample],
+    selected: &[Segment],
+    original_valid: Option<bool>,
+) -> Option<Segment> {
     if has_held_cue(samples) {
         return None;
     }
@@ -488,9 +493,11 @@ fn optimize_segment(segment: Segment, samples: &[Sample], selected: &[Segment]) 
     }) {
         return None;
     }
-    let already_valid = samples
-        .iter()
-        .all(|s| physical_valid(s, &evaluated(s, selected), segment.limb));
+    let already_valid = original_valid.unwrap_or_else(|| {
+        samples
+            .iter()
+            .all(|s| physical_valid(s, &evaluated(s, selected), segment.limb))
+    });
     let all: Vec<_> = (0..samples.len()).collect();
     let original_cost =
         already_valid.then(|| original_motion_cost(samples, selected, segment.limb));
@@ -672,10 +679,7 @@ fn fit_segment(
                 None => Some((i, [1.; 5])),
             })
             .collect();
-        if samples.iter().all(|s| {
-            candidate_hands(s, &segment, selected)
-                .is_some_and(|h| physical_valid(s, &h, segment.limb))
-        }) {
+        if failures.is_empty() {
             return Some(segment);
         }
         let count = active.len();
@@ -1080,7 +1084,8 @@ pub(crate) fn plan(
                 ) else {
                     continue;
                 };
-                let mut fitted = optimize_segment(base, &phase_samples, &selected);
+                let mut fitted =
+                    optimize_segment(base, &phase_samples, &selected, Some(original_valid));
                 // One adjacent ordinary-span coalescing gives a correction room
                 // before/after a too-short inherited C1 boundary. Own source
                 // contacts and held cues remain immutable; there is no recursion.
@@ -1105,7 +1110,7 @@ pub(crate) fn plan(
                             ) {
                                 let merged_samples =
                                     samples(a, b, &shared_times, swivels, orientations, &input);
-                                fitted = optimize_segment(merged, &merged_samples, &outside);
+                                fitted = optimize_segment(merged, &merged_samples, &outside, None);
                             }
                         }
                     }

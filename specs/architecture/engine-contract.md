@@ -54,7 +54,7 @@ absolute-time mechanism state across motion, feedback and separate actual-marker
 inspection. The [equipment contact contract](equipment-contact.md#shared-contact-records-and-hi-hat-state)
 owns their fields, regeneration and capability limits.
 
-Planner `phrase-beam-8-beat-horizon-24-posture-v28` uses an eight-candidate beam with lookahead
+Planner `phrase-beam-8-beat-horizon-24-posture-v29` uses an eight-candidate beam with lookahead
 up to 24 events and two local quarter notes, with the time horizon clamped to
 0.35–1.20 s. The current simultaneous
 group can extend that horizon, capped at 32 events. Future hits consume limbs in each
@@ -156,7 +156,7 @@ Browser fitting, initial planning, calibration replanning and project reconstruc
 run in cancellable Workers. The active scene and evaluator stay intact until a
 candidate is validated and committed; failed or cancelled setup/replan operations
 retain the previous setup. Loading a different MIDI intentionally clears the old
-score before preparation. Rendering, absolute-time evaluation and inexpensive runtime installation
+score before preparation. Rendering, absolute-time evaluation and runtime installation
 remain on the main thread.
 
 `plan_midi` parses and interprets the source without constructing a motion evaluator.
@@ -166,13 +166,17 @@ initialized worker for the next request; cancellation or replacement of an activ
 request terminates it. Request IDs and generations reject stale replies. An exact
 source/profile match can reuse the single validated prepared candidate. After
 MIDI planning, that candidate also owns the exact input produced by resetting its
-derived targets to the captured request layout. Audio preflight can then install
-the same candidate without repeating motion search. Each key includes the complete
-plan and numeric profile, preserving every field of its layout; changed source
-directives, geometry or body data require preparation again. Cancellation and a
-failed replacement search discard candidate reuse. Rust still validates every
-prepared installation. This is bounded
-reuse, not a cache of arbitrary uploaded files.
+derived targets to the captured request layout. Each key includes the complete
+plan, layout and numeric profile. Changes to source directives, geometry or body
+data require preparation again.
+
+Rust validates each worker transfer when constructing a WASM evaluator. During
+audio or project preflight, one inactive evaluator can remain beside the active
+one. An exact match transfers ownership at commit without a second motion search
+or a second `from_prepared_json` call. The evaluator supplies the canonical plan
+even if the caller edited its copy. Cancellation, abandoned preflight, supersession
+and failed replacement release the pending evaluator and discard its cached data.
+An obsolete audio callback can release only its own pending candidate.
 
 Static hand queries share a bounded cache owned by one immutable equipment context.
 Its key includes the complete numeric profile bit pattern, limb, target, pitch,
@@ -184,14 +188,14 @@ and prepared restoration release these transient witnesses before returning. Not
 from this cache enters the saved plan or prepared transfer.
 
 [prepared.rs](../../crates/drum-engine/src/prepared.rs) owns internal transfer format
-10, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,
+11, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,
 and an FNV-1a integrity
-checksum. The receiver deterministically rebuilds grip weights, right elbow swivel and optional free-stroke curves from the transferred contact route using the requested palm policy. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v28` identifies
+checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v29` identifies
 coupled count-in transitions, ordinary-body-aware hand assignment and selected
 fixed-bone hand curves; earlier prepared candidates must be rebuilt. If the open grip has missing contacts or sampled path failures, the planner also tries the previous grip with identical equipment and body geometry. It retains the conservative plan for the song when opening the grip loses contacts or worsens a sampled failure count or depth in any class. Prepared data binds the requested profile and the selected grip.
 For repeated contacts on the same target, phase refinement tests a wrist-flex curve measured at the rebound apex against the existing paired-path and equipment checks. Long transfers can approach the destination rim diagonally, reaching clearance height near the rim.
-Selected physical segments are independent per hand and retain the routed tip at
-all times. A virtual lever combines the measured hand-local lower arm with the
+The base physical segments are independent per hand and retain the routed tip
+before the subsequent grip and clearance adjustments. A virtual lever combines the measured hand-local lower arm with the
 complete grip and tip offset; reconstruction preserves both real bone lengths.
 This algebraic construction does not replace anatomical or collision checks.
 Phase refinement retains the selected impact poses and original hit times. Phase coefficients, canonical
@@ -216,6 +220,26 @@ when a newly accepted opposite-hand curve overlaps it. A physically valid route
 may also be simplified, but only if the existing dense actual-motion objective
 strictly decreases and every physical gate still passes. The objective is not a
 physiological speed limit or proof of aesthetic naturalness.
+
+After the grip and rebound passes, [clearance arcs](../../crates/drum-engine/src/clearance_arc.rs)
+can correct a residual whole-stick intersection on either arm. Preparation and
+restoration run the same deterministic search on calibrated hands with measured
+equipment. They check the final f32 shafts at inspection times and 120 Hz,
+opening up to 48 windows of ±100 ms when equipment clearance falls below
+−1 µm or stick separation falls below 2 mm. Each window adds a 480 Hz grid.
+Only a penetration beyond 1 µm on this combined grid triggers a correction.
+No correction crosses the moving hand's source contact or an active count-in.
+The engine tests short rotations around the shoulder or elbow, from 0.025 to
+0.42 rad in magnitude. Each smoothstep ramp lasts more than 15 ms and adds
+at most 7 rad/s of rotation. This limits only the correction.
+
+An equipment repair must clear the affected stick. A pair repair must restore
+the 2 mm separation over the changed samples. The search rejects worse sampled
+penetrations into other physical tools, equipment or the ordinary torso core,
+and worse arm or requested palm violations. It ranks feasible detours by
+additional proxy overlap, which can still increase. A failed search leaves the
+original route in place. The local 480 Hz checks do not cover the whole song.
+
 Installation checks engine/planner versions, expected source/profile
 identity, finite values, ordering, track bounds and mandatory control times. The separate
 `handOrientations` track retains every original swivel-time orientation exactly, stays within
@@ -350,10 +374,14 @@ samples still do not prove the continuous path.
 Final engine inspection evaluates the same quarter/mid/three-quarter interval
 times as tool-route repair, plus the path knots, hand controls and count-in controls.
 It checks the final pose after torso and hand coordination. `POSTURE_LIMIT`
-covers sampled preparation, contact, recovery and rest, not only impact instants;
-it retains the common anatomical bounds without treating body/clothing overlap
-as a hard failure. All these diagnostics are sampled findings, not continuous
-collision or posture certificates.
+counts affected times across preparation, contact, recovery and rest. An arm
+limit or missing solve and a violation of the requested palm range have separate
+counts. A time can appear in both counts but contributes once to the total,
+even when both hands fail. Grip selection compares both counts and the maximum
+violation in each category as well as the total count. The narrower contact
+route does not override the requested palm range during final checks.
+Path diagnostics keep signed song time, including negative pre-roll times.
+These sampled checks cannot certify continuous motion or clothing clearance.
 
 The [reference-layout review](../../scripts/reference-layout-review.mjs) separately
 gates assignment coverage, tool paths and motion validity. `POSTURE_LIMIT`,

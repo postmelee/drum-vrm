@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
-import { ENGINE_MESSAGE_TEMPLATES, engineMessage } from '../src/engine-messages';
+import { diagnosticTitle, ENGINE_MESSAGE_TEMPLATES, engineMessage } from '../src/engine-messages';
 import { setLocale, translate } from '../src/i18n';
 import { importGuidance } from '../src/import-guidance';
 import { inspectWav } from '../src/wav';
@@ -56,6 +56,11 @@ describe('engine presentation boundary', () => {
     expect(translate(posture)).toContain('손 타격 자세 3개');
     const sampledPosture = engineMessage('3 sampled hand poses exceed the common posture limits during preparation, contact, recovery or rest. Original contact times are preserved; inspect the marked interval.');
     expect(translate(sampledPosture)).toContain('준비·타격·회수·대기 중 손 자세 표본 3개');
+    const limits = engineMessage('Of 5 affected time samples, 4 exceed arm limits and 3 violate the selected palm orientation. A sample can fail both checks.');
+    expect(translate(limits)).toContain('시각 표본 5개 중 4개는 팔 자세 한계를, 3개는 선택한 손바닥 방향 범위');
+    expect(translate(diagnosticTitle('POSTURE_LIMIT'))).toBe('팔 자세·손바닥 방향 제한');
+    expect(translate(diagnosticTitle('CONTACT_PITCH_LIMIT'))).toBe('타격 각도 미해결');
+    expect(translate(engineMessage('2 provisional impact pitches remain unresolved in the final source poses. Original contact times are preserved; inspect the marked interval.'))).toContain('각도 2개');
     const tool=engineMessage('3 sampled whole-stick paths intersect drum equipment (minimum signed proxy clearance -4.2 mm). Original contact times are preserved; inspect the marked interval.');
     expect(translate(tool)).toContain('스틱 전체 경로 표본 3개');
     expect(translate(tool)).toContain('4.2 mm');

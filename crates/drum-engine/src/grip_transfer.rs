@@ -5,6 +5,7 @@ use crate::rig::{HandSolution, RigProfile};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Transfer {
+    choice: u16,
     rebound: Option<HandSolution>,
     start: f64,
     end: f64,
@@ -31,6 +32,9 @@ pub(super) fn mix(a: [f64; 4], b: [f64; 4], t: f64) -> [f64; 4] {
 }
 
 impl Transfer {
+    pub(super) fn selection(&self) -> (f64, u16) {
+        (self.start, self.choice)
+    }
     fn sample(&self, p: &RigProfile, time: f64, base: HandSolution) -> Option<HandSolution> {
         let u = (time - self.start) / (self.end - self.start);
         if u <= 0. || u >= 1. {
@@ -158,12 +162,23 @@ impl Motion {
             .unwrap_or(base);
         super::rebound_path::at(&self.rebound_path, time, p, routed)
     }
-    pub(super) fn prepare_grip_transfers(&mut self) {
+    // A worker records the winning ordinal within each canonical phrase.
+    // On installation rebuild the endpoints and assess that candidate against
+    // the same original path. Settling is a bounded refinement of the winner.
+    pub(super) fn prepare_grip_transfers(
+        &mut self,
+        saved: Option<&[(f64, u16)]>,
+    ) -> Result<(), String> {
+        let invalid = || "준비된 연주의 물리 팔 경로가 유효하지 않습니다.".to_owned();
         let Some(profile) = self.requested_grip_profile.as_ref() else {
-            return;
+            return if saved.is_none_or(<[_]>::is_empty) {
+                Ok(())
+            } else {
+                Err(invalid())
+            };
         };
         let base = self.profile.as_ref().unwrap();
-        let mut selected = Vec::new();
+        let mut selected: Vec<Transfer> = Vec::new();
         let times = self.inspection_times();
         let indices = &self.limbs[1];
         let mut i = 0;
@@ -188,6 +203,18 @@ impl Motion {
             {
                 continue;
             }
+            let mut ordinal = 0_u16;
+            let target = if let Some(choices) = saved {
+                let Some(&(time, choice)) = choices.get(selected.len()) else {
+                    break;
+                };
+                if time != start {
+                    continue;
+                }
+                Some(choice)
+            } else {
+                None
+            };
             let mut ts = vec![start, end];
             let range = times.partition_point(|t| *t <= start)..times.partition_point(|t| *t < end);
             ts.extend_from_slice(&times[range]);
@@ -278,7 +305,12 @@ impl Motion {
                 for rest in references {
                     for blend in [1., 0.75, 0.5, 0.25] {
                         for orient in [0.55, 0.85, 1.15] {
+                            ordinal += 1;
+                            if target.is_some_and(|id| id != ordinal) {
+                                continue;
+                            }
                             let route = Transfer {
+                                choice: ordinal,
                                 rebound: Some(rest),
                                 start,
                                 end,
@@ -336,7 +368,12 @@ impl Motion {
                             (1., 0., true),
                             (0.6, 0., true),
                         ] {
+                            ordinal += 1;
+                            if target.is_some_and(|id| id != ordinal) {
+                                continue;
+                            }
                             let route = Transfer {
+                                choice: ordinal,
                                 settle: 0.,
                                 rebound: None,
                                 follow_stroke,
@@ -379,7 +416,16 @@ impl Motion {
             }
             selected.extend(accepted);
         }
+        if saved.is_some_and(|s| {
+            !selected
+                .iter()
+                .map(Transfer::selection)
+                .eq(s.iter().copied())
+        }) {
+            return Err(invalid());
+        }
         self.grip_transfers = selected;
+        Ok(())
     }
 }
 
@@ -409,6 +455,7 @@ mod tests {
         let from = pose([0.38, 1.04, 0.48]);
         let to = pose([-0.1, 1.15, 0.45]);
         let route = Transfer {
+            choice: 1,
             rebound: None,
             start: 1.,
             end: 1.4,

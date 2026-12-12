@@ -1,39 +1,56 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, expect, it } from 'vitest';
 import { EngineClient } from '../src/engine';
-import { executeEngineRequest } from '../src/engine-worker-actions';
+import { LocalWorker, workerFixture, WASM_SHORT_PLAN_MS } from './wasm-integration';
 import type { EngineRequest } from '../src/engine-protocol';
 import { makeDemo } from '../src/demo';
 import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
 import { initSync, plan_midi } from '../src/wasm/drum_engine';
 import type { PerformancePlan, Selection } from '../src/types';
 
-beforeAll(()=>initSync({module:readFileSync(new URL('../src/wasm/drum_engine_bg.wasm',import.meta.url))}));
+let execute:ReturnType<typeof workerFixture>;
+beforeAll(()=>{
+  initSync({module:readFileSync(new URL('../src/wasm/drum_engine_bg.wasm',import.meta.url))});
+  const {rig,bytes,selection,profile,kit}=inputs();
+  try{execute=workerFixture({kind:'plan',bytes,selection,profile,layout:kit});}
+  finally{rig.dispose();}
+},WASM_SHORT_PLAN_MS);
 
-// Record expensive requests, not Worker construction: an idle Worker is reused.
-function fixture(){
-  const requests:EngineRequest['kind'][]=[];
-  class LocalWorker {
-    onmessage:((event:MessageEvent)=>void)|null=null;
-    terminated=false;
-    terminate(){this.terminated=true;}
-    postMessage(payload:EngineRequest & {requestId:number}){
-      const request=structuredClone(payload);requests.push(request.kind);
-      queueMicrotask(()=>{
-        if(this.terminated)return;
-        try{this.onmessage?.({data:{requestId:request.requestId,ok:true,json:executeEngineRequest(request)}} as MessageEvent);}
-        catch(error){this.onmessage?.({data:{requestId:request.requestId,ok:false,error:String(error)}} as MessageEvent);}
-      });
-    }
-  }
+function inputs(){
   const rig=new NativeHumanoidRigAdapter(),profile=rig.getProfile();
   delete profile.bodyGeometry; // Geometry serialization has its own tests.
   const bytes=makeDemo(4),selection:Selection={tracks:[1],channel:9};
   const raw=JSON.parse(plan_midi(bytes,JSON.stringify(selection))) as PerformancePlan;
   const kit=raw.kit.map(piece=>{const next=structuredClone(piece);if(next.id!=='crashRight')delete next.instrument;return next;});
-  const engine=new EngineClient(()=>new LocalWorker() as unknown as Worker);
-  return {requests,rig,profile,bytes,selection,kit,engine};
+  return {rig,profile,bytes,selection,kit};
 }
+
+// Record every request, including repeated inputs and idle worker reuse.
+function fixture(){
+  const requests:EngineRequest['kind'][]=[];
+  const engine=new EngineClient(()=>new LocalWorker(execute,requests) as unknown as Worker);
+  return {requests,engine,...inputs()};
+}
+
+it('reopens a matching project in the same tab without sharing the live evaluator',async()=>{
+  const {requests,rig,profile,bytes,selection,kit,engine}=fixture();
+  try{
+    await engine.setSetup(profile,kit);
+    const plan=await engine.plan(bytes,selection,false);
+    await engine.restorePlan(plan,profile,kit);
+    const expected=engine.evaluate(.5)!;
+    const project=engine.forkForProject();
+    try{
+      expect(project.evaluate(.5)).toBeUndefined();
+      await project.validateProjectSource(bytes,selection,plan);
+      const saved=JSON.parse(JSON.stringify(plan));
+      expect(await project.restorePlan(saved,profile,kit)).toEqual(plan);
+      expect(project.evaluate(.5)).toEqual(expected);
+      expect(requests).toEqual(['plan','source']);
+    }finally{project.dispose();}
+    expect(engine.evaluate(.5)).toEqual(expected);
+  }finally{engine.dispose();rig.dispose();}
+});
 
 it('installs the same finalized candidate without repeating planning after audio preflight',async()=>{
   const {requests,rig,profile,bytes,selection,kit,engine}=fixture();
@@ -73,7 +90,7 @@ it('requires full source, profile and requested layout identity for candidate re
     await engine.restorePlan(changedSource,changedProfile,changedKit);
     expect(requests).toEqual(['plan','prepare','prepare','prepare']);
   }finally{engine.dispose();rig.dispose();}
-},20_000);
+},3*WASM_SHORT_PLAN_MS); // Changed directive, profile and kit.
 
 it('drops candidate reuse after failed replacement or explicit cancellation',async()=>{
   const {requests,rig,profile,bytes,selection,kit,engine}=fixture();
@@ -91,7 +108,7 @@ it('drops candidate reuse after failed replacement or explicit cancellation',asy
     expect(requests).toEqual(['plan','prepare','prepare','prepare']);
     expect(Array.from(engine.evaluate(.5)!)).toEqual(pose);
   }finally{engine.dispose();rig.dispose();}
-},20_000);
+},2*WASM_SHORT_PLAN_MS); // Successful preparations after rejection and cancellation.
 
 it('captures restore source directives before async installation and later setup replanning',async()=>{
   const {rig,profile,bytes,selection,kit,engine}=fixture();

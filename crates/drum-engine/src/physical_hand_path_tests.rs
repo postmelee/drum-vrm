@@ -389,8 +389,8 @@ fn safe_but_reversing_witness_motion_prefers_lower_motion_endpoint_path() {
             .collect::<Vec<_>>()
     );
     let base = make_segment(0, 0., 1., &[0., 1.], &controls, &[], &inputs).unwrap();
-    let curve =
-        optimize_segment(base, &samples, &[]).expect("safe witness reversals should simplify");
+    let curve = optimize_segment(base, &samples, &[], None)
+        .expect("safe witness reversals should simplify");
     let before = original_motion_cost(&samples, &[], 0);
     let after = motion_cost(
         &samples,

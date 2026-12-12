@@ -36,7 +36,7 @@ fn unit(v: Vec3) -> Vec3 {
     }
 }
 impl HandSolution {
-    fn turn_chain(self, joint: Vec3, axis: Vec3, angle: f64) -> Self {
+    pub(crate) fn turn_chain(self, joint: Vec3, axis: Vec3, angle: f64) -> Self {
         let q = axis_rotation(unit(axis), angle);
         let turn = |v| add(joint, rotate(q, sub(v, joint)));
         Self {

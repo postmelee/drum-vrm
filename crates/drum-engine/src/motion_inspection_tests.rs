@@ -339,3 +339,155 @@ fn spare_settling_requires_both_hands_to_be_idle() {
     assert_eq!(motion.raw_stroke_at(0, 0.2).0, resting);
     assert_eq!(motion.raw_stroke_at(0, 2.).0, motion.plan.hits[1].target);
 }
+
+fn upward_palm_replay(time: f64) -> (Motion, RigProfile) {
+    let mut motion = two_strokes();
+    motion.plan.hits.clear();
+    motion.limbs = Default::default();
+    motion.ready_poses = Default::default();
+    motion.plan.diagnostics.clear();
+    let mut requested = RigProfile::primitive();
+    requested.hand_frames = Some([0, 1].map(|l| {
+        let side = if l == 0 { 1. } else { -1. };
+        requested.roots[l] = [-0.2 * side, 1.3, 0.1];
+        requested.lengths[l] = [0.3, 0.27];
+        requested.rest_tips[l] = [-0.2 * side, 1., 0.71];
+        requested.grip_offsets[l] = [0., 0., 0.03];
+        requested.tip_offsets[l] = [0., 0., 0.31];
+        requested.contact_rotations[l] = [0., 0., 0., 1.];
+        crate::rig::HandControlFrame {
+            forearm: [0., 0., 1.],
+            palm: [side, 0., 0.],
+            desired_palm: [side, 0., 0.],
+            palm_roll_range: Some([-PI / 2., PI / 2.]),
+            palm_reference: Some(crate::rig::PalmReference::ShaftHeading),
+        }
+    }));
+    let base = requested.conservative_grip().unwrap();
+    motion.profile = Some(base.clone());
+    let orientations = [0, 1].map(|l| {
+        let angle = if l == 0 { 0.15_f64 } else { -0.15 };
+        let rotation = [0., 0., angle.sin(), angle.cos()];
+        assert!(requested.hand_orientation_policy_valid(l, rotation));
+        assert!(!base.hand_orientation_policy_valid(l, rotation));
+        let (tip, pitch) = motion.stroke_at(l, time);
+        base.encode_hand_orientation(l, tip, -pitch, 0., rotation)
+    });
+    motion.hand_orientations =
+        vec![crate::hand_coordination::OrientationSample { time, orientations }];
+    (motion, requested)
+}
+
+#[test]
+fn final_posture_inspection_uses_requested_palm_range_and_preserves_pre_roll() {
+    let time = -0.125;
+    let (mut motion, requested) = upward_palm_replay(time);
+    motion.inspect_posture_path();
+    assert_eq!(motion.plan.diagnostics[0].time, Some(time));
+    assert_eq!(motion.path_failures["palm"].0, 1);
+    motion.plan.diagnostics.clear();
+    motion.path_failures.clear();
+    motion.requested_grip_profile = Some(requested);
+    motion.inspect_posture_path();
+    assert!(!motion.path_failures.contains_key("palm"));
+    assert!(
+        motion.plan.diagnostics.is_empty(),
+        "{:?}",
+        motion.plan.diagnostics
+    );
+}
+
+#[test]
+fn clearance_arc_repairs_an_obstructed_pre_roll_and_preserves_the_endpoint() {
+    let peak = -0.10;
+    let (mut motion, requested) = upward_palm_replay(peak);
+    motion.requested_grip_profile = Some(requested);
+    motion.equipment_path = [(-0.20, 0.), (peak, 0.04), (0., 0.)]
+        .map(|(time, height)| PathSample {
+            time,
+            lift: [height, 0.],
+            pitch: [0.; 2],
+        })
+        .to_vec();
+    let mut geometry = crate::equipment::kit_geometry(&[]);
+    geometry.bodies.push(crate::equipment::EquipmentBox {
+        piece_id: "overhead-obstacle".into(),
+        center: pose_hands(&motion.evaluate_rig(peak))[0].tip,
+        half_extents: [0.005; 3],
+        rotation: None,
+        kind: "body",
+    });
+    motion.equipment = Some(Arc::new(EquipmentContext::new(vec![], geometry)));
+    let before = motion.evaluate_rig(0.);
+    motion.inspect_equipment_path();
+    let diagnostic = motion
+        .plan
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "TOOL_EQUIPMENT_PATH_CLEARANCE")
+        .unwrap();
+    assert!(diagnostic.time.unwrap() < 0.);
+    motion.prepare_clearance_arcs();
+    let apex = motion.evaluate_rig(peak);
+    for i in (-96..=0).rev() {
+        let t = i as f64 / 480.;
+        let pose = motion.evaluate_rig(t);
+        assert!(
+            motion
+                .pose_equipment_clearance(t, &pose)
+                .unwrap()
+                .physical_tool
+                >= 0.
+        );
+        assert!(motion.pose_tool_pair_clearance(t, &pose).unwrap() >= crate::posture::MARGIN);
+    }
+    assert_eq!(motion.evaluate_rig(0.), before);
+    assert_eq!(motion.evaluate_rig(peak), apex);
+}
+
+#[test]
+fn clearance_arc_separates_crossed_shafts_during_a_free_swing() {
+    let peak = -0.125;
+    let (mut motion, mut profile) = upward_palm_replay(peak);
+    // Each tip reaches across the centre line. Only the left one rises,
+    // grazing the right shaft between otherwise well-separated poses.
+    profile.rest_tips[0] = [0.055, 0.96, 0.65];
+    profile.rest_tips[1] = [-0.055, 1.04, 0.65];
+    motion.profile = Some(profile.clone());
+    motion.equipment = Some(Arc::new(EquipmentContext::new(
+        vec![],
+        crate::equipment::kit_geometry(&[]),
+    )));
+    motion.equipment_path = [(-0.25, 0.), (peak, 0.08), (0., 0.)]
+        .map(|(time, height)| PathSample {
+            time,
+            lift: [height, 0.],
+            pitch: [0.; 2],
+        })
+        .to_vec();
+    motion.hand_orientations[0].orientations = [0, 1].map(|l| {
+        let yaw = if l == 0 { 0.22_f64 } else { -0.22 };
+        let rotation = [0., yaw.sin(), 0., yaw.cos()];
+        let (tip, pitch) = motion.stroke_at(l, peak);
+        profile.encode_hand_orientation(l, tip, -pitch, 0., rotation)
+    });
+    let gap = |m: &Motion, t| m.pose_tool_pair_clearance(t, &m.evaluate_rig(t)).unwrap();
+    assert!(gap(&motion, peak) < -0.005);
+    motion.inspect_equipment_path();
+    let diagnostic = motion
+        .plan
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "TOOL_PAIR_PATH_CLEARANCE")
+        .unwrap();
+    assert!(diagnostic.time.unwrap() < 0.);
+    motion.prepare_clearance_arcs();
+    for i in -120..=0 {
+        let t = i as f64 / 480.;
+        assert!(
+            gap(&motion, t) >= crate::posture::MARGIN,
+            "{t} {:?}",
+            motion.clearance_arcs
+        );
+    }
+}
