@@ -15,6 +15,18 @@ This contract describes the checked-out implementation. Public availability is
 tracked in the [project README](../README.md),
 which identifies the deployed release separately from development work.
 
+## Next version completion goal
+
+Complete one performance from source to the final audio fade. Use the
+[reviewed full song](../public/demos/transparent-girl-1-provenance.json)
+and a matching, privately relinked DAW mix. Preserve the 1,720 arranged hits,
+the paired count-in and the explicitly approved final chord. Require a
+repeatable project, complete playback and seek checks, and review of the
+rendered performance through the ending. The native skeleton and three public
+profiles must also retain the three shorter regression scores. Assignment,
+marker accuracy, interval clearance and the owner's visual review are separate
+acceptance checks. The [work entrypoint](../docs/handoff.md) links the evidence.
+
 ## Invariants
 
 | ID | Required behavior |

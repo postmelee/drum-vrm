@@ -162,6 +162,26 @@ images, scores, recordings or motion data are bundled. The
 [engine contract](../../specs/architecture/engine-contract.md) owns implemented ranking;
 issues #14/#20/#23 retain remaining style and path-review acceptance.
 
+## Crossed groove recovery, 2026-12-13
+
+The [Yamaha DTX lesson](https://data.yamaha.com/files/download/other_assets/5/1540895/DTX_DrumScore_Instruction_EN_2021_B.pdf#page=8)
+shows the right-hand hi-hat over the left-hand snare in the crossed setup.
+[DRUM! Magazine's setup lesson](https://drummagazine.com/back-to-basics-how-to-set-up-your-drums/)
+checks clearance by alternating hi-hat strokes over a snare backbeat. The
+amount of room depends on technique. Neither lesson specifies a universal
+distance or a joint-angle threshold.
+
+The [full-song review](../verification/full-song-performance.md#repair-order)
+finds a reversal of shaft height after a simultaneous backbeat on all four
+rigs. An overhead view of two crossed sticks can be correct. A change of
+vertical order while their interiors intersect in projection requires
+checking the intervening 3D sweep. In the next experiment, compare a paired
+recovery that keeps the hi-hat shaft above the snare shaft with a route
+that separates their projections before the hands exchange height. Measure
+distance along the whole tools and retain natural wrist rebound. Keep the
+reference kit fixed and allow open-handed phrases. This is a proposed
+comparison. The current planner still needs the interval checks.
+
 ## Grip and rack-tom review, 2026-10-29
 
 The owner observed outward, palms-up wrists on high toms and crashes after the
