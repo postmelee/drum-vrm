@@ -3,6 +3,10 @@ use crate::model::*;
 use crate::rig::{pitch_rotation, RigProfile, RIG_POSE_FLOATS};
 use std::f64::consts::PI;
 
+#[path = "forearm_roll.rs"]
+mod forearm_roll;
+#[path = "grip_transfer.rs"]
+mod grip_transfer;
 #[cfg(test)]
 #[path = "motion_inspection_tests.rs"]
 mod inspection_tests;
@@ -10,13 +14,15 @@ mod inspection_tests;
 mod prepared;
 #[path = "ready_pose.rs"]
 mod ready_pose;
+#[path = "rebound_path.rs"]
+mod rebound_path;
 #[path = "sticking.rs"]
 mod sticking;
 #[path = "tool_pair_path.rs"]
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v22";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v28";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -614,6 +620,13 @@ pub struct Motion {
     pub plan: PerformancePlan,
     limbs: [Vec<usize>; 4],
     profile: Option<RigProfile>,
+    requested_grip_profile: Option<RigProfile>,
+    path_failures: std::collections::BTreeMap<&'static str, (usize, f64)>,
+    /// Time, per-hand grip roll weights and independent right elbow swivel in radians.
+    rebound_path: Vec<rebound_path::Knot>,
+    grip_transfers: Vec<grip_transfer::Transfer>,
+    forearm_approach: Option<[f64; 2]>,
+    forearm_roll: Vec<(f64, [f64; 2], f64)>,
     body_turns: Vec<f64>,
     hand_swivels: Vec<crate::hand_coordination::SwivelSample>,
     hand_orientations: Vec<crate::hand_coordination::OrientationSample>,
@@ -646,6 +659,92 @@ impl Motion {
         normalize_legacy(&mut plan);
         profile.validate()?;
         validate_plan(&plan)?;
+        let Some(conservative) = profile.conservative_grip() else {
+            return Self::plan_for_grip(plan, profile, None);
+        };
+        let open = Self::plan_for_grip(plan.clone(), profile.clone(), None);
+        if let Ok(candidate) = &open {
+            if candidate.path_failures.is_empty()
+                && candidate.has_all_grip_contacts()
+                && candidate.check_hand_controls().is_ok()
+            {
+                return open;
+            }
+        }
+        let fallback = match Self::plan_for_grip(plan, conservative, Some(profile)) {
+            Ok(motion) => motion,
+            Err(_) => {
+                let candidate = open?;
+                candidate.check_hand_controls()?;
+                return Ok(candidate);
+            }
+        };
+        if let Ok(candidate) = open {
+            // A previously difficult song may still benefit. Compare both the
+            // number and depth of each sampled failure, without parsing messages.
+            let safe = candidate
+                .path_failures
+                .iter()
+                .all(|(kind, &(count, depth))| {
+                    let (n, d) = fallback
+                        .path_failures
+                        .get(kind)
+                        .copied()
+                        .unwrap_or_default();
+                    count <= n && depth <= d + 1e-6
+                });
+            if safe
+                && candidate.keeps_grip_contacts(&fallback)
+                && candidate.check_hand_controls().is_ok()
+            {
+                return Ok(candidate);
+            }
+        }
+        Ok(fallback)
+    }
+
+    fn has_all_grip_contacts(&self) -> bool {
+        self.plan.hits.iter().all(|h| h.limb.is_some())
+            && !self.plan.diagnostics.iter().any(|d| {
+                matches!(
+                    d.code.as_str(),
+                    "COUNT_IN_GESTURE_UNAVAILABLE"
+                        | "CONTACT_PITCH_LIMIT"
+                        | "HAND_OVERRIDE_INFEASIBLE"
+                )
+            })
+    }
+
+    fn keeps_grip_contacts(&self, other: &Self) -> bool {
+        self.plan
+            .hits
+            .iter()
+            .zip(&other.plan.hits)
+            .all(|(a, b)| b.limb.is_none() || a.limb.is_some())
+            && self
+                .plan
+                .diagnostics
+                .iter()
+                .filter(|d| {
+                    matches!(
+                        d.code.as_str(),
+                        "COUNT_IN_GESTURE_UNAVAILABLE"
+                            | "CONTACT_PITCH_LIMIT"
+                            | "HAND_OVERRIDE_INFEASIBLE"
+                    )
+                })
+                .all(|d| {
+                    other.plan.diagnostics.iter().any(|old| {
+                        old.code == d.code && old.hit_id == d.hit_id && old.time == d.time
+                    })
+                })
+    }
+
+    fn plan_for_grip(
+        mut plan: PerformancePlan,
+        profile: RigProfile,
+        requested: Option<RigProfile>,
+    ) -> Result<Self, String> {
         // Replace only planner-owned diagnostics. Parsing/mapping evidence survives
         // repeated calibration, while stale reach failures cannot accumulate.
         plan.diagnostics.retain(|d| {
@@ -703,16 +802,17 @@ impl Motion {
         crate::contact::apply(&mut plan, &profile);
         assign_for_profile(&mut plan, Some(&profile));
         plan.calibration_id.clone_from(&profile.id);
-        Self::assemble(plan, Some(profile))
+        Self::assemble_with_tracks(plan, Some(profile), None, requested)
     }
 
     fn assemble(plan: PerformancePlan, profile: Option<RigProfile>) -> Result<Self, String> {
-        Self::assemble_with_tracks(plan, profile, None)
+        Self::assemble_with_tracks(plan, profile, None, None)
     }
     fn assemble_with_tracks(
         mut plan: PerformancePlan,
         profile: Option<RigProfile>,
         tracks: Option<PreparedTracks>,
+        requested_grip_profile: Option<RigProfile>,
     ) -> Result<Self, String> {
         validate_plan(&plan)?;
         crate::contact::refresh_events(&mut plan);
@@ -800,6 +900,12 @@ impl Motion {
             plan,
             limbs,
             profile,
+            requested_grip_profile,
+            forearm_roll: Vec::new(),
+            grip_transfers: Vec::new(),
+            rebound_path: Vec::new(),
+            forearm_approach: Some([0.; 2]),
+            path_failures: Default::default(),
             body_turns: Vec::new(),
             hand_swivels: Vec::new(),
             hand_orientations: Vec::new(),
@@ -913,6 +1019,9 @@ impl Motion {
                 motion.hand_pose_segments = segments;
             }
         }
+        motion.prepare_forearm_roll();
+        motion.prepare_grip_transfers();
+        motion.prepare_rebound_path();
         motion.reconcile_source_pitch_warnings(provisional_source_pitches);
         motion
             .plan
@@ -950,6 +1059,7 @@ impl Motion {
                     }
                 }
                 if failures > 0 {
+                    motion.path_failures.insert("impact", (failures, worst));
                     motion.plan.diagnostics.push(Diagnostic::new("BODY_PATH_CLEARANCE",format!("타격 시각 {failures}곳에서 신체·스틱 대리 형상 겹침이 남았습니다(최대 {:.1} mm). 배치 완료와 별도로 연주 경로를 확인하세요.",worst*1000.0)));
                 }
             }
@@ -1018,7 +1128,38 @@ impl Motion {
             target,
         )
         .unwrap_or(original);
-        Some(hand)
+        let (roll, settle) = self.forearm_controls(time, limb);
+        let weight = roll * cue.map_or(1., |cue| 1. - cue.weight);
+        if weight <= 0. && (limb != 1 || settle == 0.) {
+            return Some(if limb == 1 {
+                self.transfer_hand(time, profile, hand)
+            } else {
+                hand
+            });
+        }
+        let requested;
+        let grip = if let Some(p) = &self.requested_grip_profile {
+            requested = p.turned(crate::body_motion::at(&self.body_turns, time));
+            &requested
+        } else {
+            profile
+        };
+        let rolled = grip.approached_grip(
+            limb,
+            hand,
+            weight,
+            self.forearm_normal(time, limb, hand.tip),
+            if limb == 1 {
+                self.forearm_approach
+            } else {
+                Some([0.; 2])
+            },
+        );
+        Some(if limb == 1 {
+            self.transfer_hand(time, grip, rolled.swivel_elbow(profile.roots[limb], settle))
+        } else {
+            rolled
+        })
     }
 
     fn pose_equipment_clearance(
@@ -1112,6 +1253,7 @@ impl Motion {
             }
         }
         if failures > 0 {
+            self.path_failures.insert("posture", (failures, 0.));
             let mut diagnostic = Diagnostic::new("POSTURE_LIMIT", format!("{failures} sampled hand poses exceed the common posture limits during preparation, contact, recovery or rest. Original contact times are preserved; inspect the marked interval."));
             diagnostic.time = first;
             self.plan.diagnostics.push(diagnostic);
@@ -1141,6 +1283,7 @@ impl Motion {
             }
         }
         if failures > 0 {
+            self.path_failures.insert("torso", (failures, -minimum));
             let mut diagnostic = Diagnostic::new("UPPER_BODY_PATH_CLEARANCE", format!("{failures} sampled arm/tool paths intersect the ordinary torso core (minimum signed clearance {:.1} mm). Clothing is advisory; inspect the marked interval.", minimum * 1000.));
             diagnostic.time = first;
             self.plan.diagnostics.push(diagnostic);
@@ -1196,12 +1339,14 @@ impl Motion {
             ),
         ] {
             if count > 0 {
+                self.path_failures.insert(code, (count, worst));
                 let mut d = Diagnostic::new(code, format!("{count} sampled whole-stick paths intersect {obstacle} (minimum signed proxy clearance {:.1} mm). Original contact times are preserved; inspect the marked interval.", -worst * 1000.));
                 d.time = first;
                 self.plan.diagnostics.push(d);
             }
         }
         if failures > 0 {
+            self.path_failures.insert("equipment", (failures, worst));
             let mut d=Diagnostic::new("EQUIPMENT_PATH_CLEARANCE",format!("준비·타격·회수·종료 경로 표본 {failures}곳에서 팔·스틱과 악기/받침대의 대리 형상 겹침이 남았습니다(최대 {:.1} mm). 원본 시각과 타점은 유지합니다.",worst*1000.));
             d.time = first;
             self.plan.diagnostics.push(d);

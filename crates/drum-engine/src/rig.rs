@@ -148,6 +148,43 @@ pub fn pitch_rotation(base: Quat, pitch: f64) -> Quat {
 }
 
 impl RigProfile {
+    pub(crate) fn inward_palm_gain(&self, limb: usize, from: Quat, to: Quat) -> f64 {
+        let Some(frames) = &self.hand_frames else {
+            return 0.;
+        };
+        let q = self.contact_rotations[limb];
+        let local = rotate([-q[0], -q[1], -q[2], q[3]], frames[limb].palm);
+        rotate(from, local)[1].abs() - rotate(to, local)[1].abs()
+    }
+    pub(crate) fn approached_grip(
+        &self,
+        limb: usize,
+        hand: HandSolution,
+        weight: f64,
+        normal: Vec3,
+        approach: Option<[f64; 2]>,
+    ) -> HandSolution {
+        hand_solver::approached_grip(self, limb, hand, weight, normal, approach)
+    }
+    /// A supported subset of the open natural grip with an identical physical mount.
+    pub(crate) fn conservative_grip(&self) -> Option<Self> {
+        let frames = self.hand_frames.as_ref()?;
+        if !frames.iter().any(hand_solver::open_palm_interval) {
+            return None;
+        }
+        let mut result = self.clone();
+        for frame in result
+            .hand_frames
+            .as_mut()?
+            .iter_mut()
+            .filter(|f| hand_solver::open_palm_interval(f))
+        {
+            let range = frame.palm_roll_range.as_mut()?;
+            range[usize::from(frame.desired_palm[0] > 0.)] = 0.;
+        }
+        Some(result)
+    }
+
     /// Numeric reference for tests/adapters; legacy constructors do not opt into
     /// its rotating-tool motion, preserving the original v1 position contract.
     pub fn primitive() -> Self {

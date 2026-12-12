@@ -54,7 +54,7 @@ absolute-time mechanism state across motion, feedback and separate actual-marker
 inspection. The [equipment contact contract](equipment-contact.md#shared-contact-records-and-hi-hat-state)
 owns their fields, regeneration and capability limits.
 
-Planner `phrase-beam-8-beat-horizon-24-posture-v22` uses an eight-candidate beam with lookahead
+Planner `phrase-beam-8-beat-horizon-24-posture-v28` uses an eight-candidate beam with lookahead
 up to 24 events and two local quarter notes, with the time horizon clamped to
 0.35–1.20 s. The current simultaneous
 group can extend that horizon, capped at 32 events. Future hits consume limbs in each
@@ -184,11 +184,12 @@ and prepared restoration release these transient witnesses before returning. Not
 from this cache enters the saved plan or prepared transfer.
 
 [prepared.rs](../../crates/drum-engine/src/prepared.rs) owns internal transfer format
-9, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,
+10, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,
 and an FNV-1a integrity
-checksum. Planner version `phrase-beam-8-beat-horizon-24-posture-v22` identifies
+checksum. The receiver deterministically rebuilds grip weights, right elbow swivel and optional free-stroke curves from the transferred contact route using the requested palm policy. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v28` identifies
 coupled count-in transitions, ordinary-body-aware hand assignment and selected
-fixed-bone hand curves; earlier prepared candidates must be rebuilt.
+fixed-bone hand curves; earlier prepared candidates must be rebuilt. If the open grip has missing contacts or sampled path failures, the planner also tries the previous grip with identical equipment and body geometry. It retains the conservative plan for the song when opening the grip loses contacts or worsens a sampled failure count or depth in any class. Prepared data binds the requested profile and the selected grip.
+For repeated contacts on the same target, phase refinement tests a wrist-flex curve measured at the rebound apex against the existing paired-path and equipment checks. Long transfers can approach the destination rim diagonally, reaching clearance height near the rim.
 Selected physical segments are independent per hand and retain the routed tip at
 all times. A virtual lever combines the measured hand-local lower arm with the
 complete grip and tip offset; reconstruction preserves both real bone lengths.

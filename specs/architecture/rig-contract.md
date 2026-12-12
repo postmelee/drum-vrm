@@ -277,13 +277,9 @@ failures rather than altering limb lengths or source times.
 
 The shared matched-grip shaft is 30° from the measured hand-local forward direction toward the orthogonal across-palm direction: `shaft = cos(30°) × forward + sin(30°) × across`.
 Finger curl, thumb opposition, the mount and physical grip/tool offsets are all measured against that same shaft. This is one authored grip rather than a universal anatomical angle.
-The default `natural` palm preference starts inward/thumb-up relative to the
-shaft heading and permits pronation toward palm-down. Up/inward/down remain explicit alternatives. This is
+The default `natural` palm preference uses the inward shaft-relative frame as its roll origin and allows the palm to open upward. Up/inward/down remain explicit alternatives. This is
 an engineering starting pose, not a claim that one grip suits every drummer.
-Symmetric palms-up is not a complete traditional grip. The thumb solver jointly
-minimizes pad-to-shaft distance and distal-axis misalignment with bounded rotations
-about the model's rest joints; it never extends finger bones. Missing optional
-fingers retain reduced grip detail. Optional measured `handFrames` let the common solver
+Each finger bends along tangents to the shaft inflated by its estimated pad radius (0.24 × proximal segment length). This keeps the segment between joints clear as well. The shaft sits beyond the knuckle plane by at least the combined barrel and finger radii. The thumb pad rests along the thumb side of the barrel, with its centre offset by the barrel radius plus 0.34 × proximal thumb length. The thumb solver can slide the pad along that line and aligns the distal segment within its existing joint limits. These proportions approximate soft tissue. Missing optional fingers retain reduced detail. Optional measured `handFrames` let the common solver
 orient the shaft toward each target, recover the wrist from the rotated grip/tool
 offset, and solve the real two-bone arm. All hand modes use the established
 body-relative anatomical elbow pole; changing the palm does not rotate that pole.
@@ -297,10 +293,16 @@ bound; a remaining overextension after yaw refinement receives the same check.
 This changes the initial pitch prior only through a real orientation witness,
 accepted only with exact contact, the full anatomical limits and palm policy.
 Reach and shared anatomical constraints outrank comfort preferences. Within feasible
-static candidates, natural grip softly prefers inward/thumb-up and uses only the
-pronation justified by wrist comfort and the preserved arm path; this is not a
+static candidates, natural grip softly prefers 30° roll toward palm-up and limits the upward palm elevation to 60°; this is not a
 global-optimum guarantee. The independent actual wrist-swing limit stays 0.60 rad. Shared anatomical acceptance uses a numeric norm tolerance of `1e−10`, above optimizer roundoff but far below a visible angle; the squared violation remains measurable and no joint bound changes. The shared grip does not guarantee thumb-up at every hit or a clear whole performance; high contacts can still require pronation.
-Planner v22 / internal prepared format 9 stores one unit quaternion per selected
+During playback the natural grip rolls toward an inward palm, with slight pronation proportional to cross-body reach. The forearm rotation preserves the routed tip and the authored finger grip. The fixed-length arm seeks the original stroke’s wrist flexion around the new neutral bend, with bounded elbow swivel. Equipment, torso, paired limbs and anatomical checks limit the roll along the sampled path. Paired count-in contacts retain their authored grip.
+After fixing both grips, a right-hand crossover can shed extra elbow lift introduced by grip roll. The soft ceiling uses the higher of the routed elbow and the elevation of the upper arm at 42° from vertically down. Swivel around the shoulder–wrist axis preserves the hand and stick trajectories. The existing joint and clearance checks bound the correction.
+
+Choosing the conservative contact route preserves the requested natural grip for subsequent motion. Preparation compares crossing-hand approach angles on representative strikes and rebounds. Between different surfaces a right-hand return can also use a forward arc joining the two contact poses. Candidate arcs retain source times, the rigid tool socket and segment lengths; they must pass sampled comparisons for joint limits, body, equipment and the other hand. Clearance can still limit inward roll.
+
+For repeated cross-body strokes on a conservative contact route, preparation also rotates the distal chain around the elbow-to-tip line. This preserves wrist flexion and the routed tip. During an inward surface change it can interpolate both arm segments between the actual contact poses at their calibrated lengths. A time-linked search chooses compatible poses against both hands, equipment and body proxies at inspection times and 120 Hz. The unmodified route is available at each sample.
+
+Planner v28 / internal prepared format 10 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is
@@ -308,10 +310,10 @@ the geometric target/pitch approach frame, and encoding is
 The ordinary path uses one sign-invariant shortest-arc slerp with smoothstep
 weights and the existing elbow controls. Replay reconstructs
 `Qactual = QcurrentApproach × residual`, without an intermediate legacy hand solve.
-Selected endpoint orientations, wrist, elbow and contact remain exact. Static
+The base curves reproduce their selected endpoint poses before the natural forearm adjustment; the hit keeps its contact point. Static
 arm-preserving witnesses retain the old arm at those controls; interpolation does
 not guarantee preservation of the legacy arm or a pure wrist-only twist between them.
-Runtime applies no pointwise palm projection or another yaw search. The planner
+Playback evaluates the natural roll from its prepared weight at the requested time. No yaw search runs during playback. The planner
 retains the original orientation controls rather than inserting isolated interior
 repair anchors. Palm, wrist, reach and complete-tool checks still assess the actual
 pose. Selected per-hand physical phase curves can replace a failing interval while retaining its routed tip and selected impact poses; they couple fixed-length elbow/wrist/tool reconstruction and undergo separate dense validation. The [engine contract](engine-contract.md) owns storage and restoration. Unresolved interiors remain visible in diagnostics.

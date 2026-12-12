@@ -1,5 +1,5 @@
 import { msg } from './i18n';
-import { fitThumbToShaft } from './shaft-grip';
+import { fitThumbToShaft, wrapFinger } from './shaft-grip';
 import { createStickGeometry, STICK_PROFILE } from './stick-geometry';
 import { DEFAULT_KIT, DEFAULT_PEDALS, NATIVE_REFERENCE_SEAT } from './kit-default';
 import { pedalForwardDirection, pedalToolRotation } from './pedal-frame';
@@ -443,11 +443,10 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     const controlFrame: HandControlFrame = {
       forearm: legacyPositionToNative(forward.toArray()),
       palm: legacyPositionToNative(frame.palm.clone().applyQuaternion(hand).toArray()),
-      // Natural matched grip starts thumb-up/inward. Pronation toward palm-down
-      // is available to the common arm solve; target names/heights do not select
-      // another grip. Explicit preferences retain a small symmetric allowance.
+      // The measured inward frame is the roll origin. Natural grip can open
+      // the palm upward or roll downward as the common path solver requires.
       desiredPalm: legacyPositionToNative(mode === 'natural' ? [limb === 0 ? -1 : 1, 0, 0] : palm.toArray()),
-      palmRollRange: mode === 'natural' ? (limb === 0 ? [-Math.PI / 2, 0] : [0, Math.PI / 2]) : [-.15, .15],
+      palmRollRange: mode === 'natural' ? [-Math.PI / 2, Math.PI / 2] : [-.15, .15],
       ...(mode === 'natural' ? {palmReference: 'shaftHeading' as const} : {}),
     };
     return { rotation, mount, grip: frame.grip.clone().applyQuaternion(mount.clone().invert()), controlFrame };
@@ -486,25 +485,21 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
       const shaft = forward.clone().multiplyScalar(Math.cos(gripAngle)).addScaledVector(across, Math.sin(gripAngle)).normalize();
       const fingerLength = points.length ? points.reduce((sum, p) => sum + p[0].distanceTo(p[1]) + p[1].distanceTo(p[2]), 0) / points.length : .054;
       const grip = points.length ? points.reduce((sum, p) => sum.add(p[0]), new THREE.Vector3()).divideScalar(points.length) : forward.clone().multiplyScalar(.06);
-      grip.addScaledVector(palm, fingerLength * .5).addScaledVector(forward, -fingerLength * .08);
+      const shaftRadius = STICK_PROFILE.terminal.at(-1)![1];
+      // Grip-local distances, including a typical pad radius inferred from each
+      // finger's proximal length. Optional finger bones may be absent.
+      const padRadii = points.map(p => .24 * p[0].distanceTo(p[1]));
+      const palmDepth = Math.max(fingerLength * .5, ...points.map(([base], i) =>
+        base.clone().sub(grip).dot(palm) + shaftRadius + padRadii[i]));
+      grip.addScaledVector(palm, palmDepth).addScaledVector(forward, -fingerLength * .08);
       frames.push({forward, palm, shaft, grip});
-      // Each finger wraps in its own plane perpendicular to the diagonal shaft.
-      // Preserve every bone length; use a joint-centre clearance, not a claim of
-      // collision-free arbitrary skin. Missing finger chains remain neutral.
       fingers.forEach((nodes, index) => {
         const p = points[index], centre = grip.clone().addScaledVector(shaft, p[0].clone().sub(grip).dot(shaft));
-        const radial = p[0].clone().sub(centre), distance = radial.length(), axis = radial.normalize();
-        const tangent = shaft.clone().cross(axis).normalize(); if (tangent.dot(palm) < 0) tangent.negate();
         const a = p[0].distanceTo(p[1]), b = p[1].distanceTo(p[2]);
-        const radius = Math.max(fingerLength * .225, Math.abs(distance - a) + .0001);
-        const nextRadius = Math.max(fingerLength * .225, Math.abs(radius - b) + .0001);
-        const angle = Math.acos(THREE.MathUtils.clamp((distance * distance + radius * radius - a * a) / (2 * distance * radius), -1, 1));
-        const bend = Math.acos(THREE.MathUtils.clamp((radius * radius + nextRadius * nextRadius - b * b) / (2 * radius * nextRadius), -1, 1));
-        const circle = (r: number, theta: number) => centre.clone().addScaledVector(axis, r * Math.cos(theta)).addScaledVector(tangent, r * Math.sin(theta));
-        const goals = [p[0], circle(radius, angle), circle(nextRadius, angle + bend), circle(nextRadius, angle + bend + .65)];
+        const directions = wrapFinger(p[0], centre, shaft, forward, [a, b, .7 * b], shaftRadius + padRadii[index]);
         for (let joint = 0; joint < 3; joint++) {
           const rest = p[Math.min(joint + 1, 2)].clone().sub(p[Math.min(joint, 1)]).normalize();
-          this.setWorldRotation(nodes[joint], new THREE.Quaternion().setFromUnitVectors(rest, goals[joint + 1].clone().sub(goals[joint]).normalize()));
+          this.setWorldRotation(nodes[joint], new THREE.Quaternion().setFromUnitVectors(rest, directions[joint]));
         }
       });
       const thumb = ['Metacarpal', 'Proximal', 'Distal'].map(segment => this.humanoid.getNormalizedBoneNode(`${side}Thumb${segment}` as VRMHumanBoneName));
@@ -514,7 +509,14 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
         const length = THREE.MathUtils.clamp(axis.length() * .7, .008, .03);
         axis.normalize().applyQuaternion(distal.getWorldQuaternion(new THREE.Quaternion()).invert());
         end.position.copy(axis.multiplyScalar(length)); distal.add(end);
-        const target = hand.localToWorld(grip.clone().addScaledVector(palm, -.009).addScaledVector(shaft, .004));
+        const proximal = hand.worldToLocal(joints[1].getWorldPosition(new THREE.Vector3()));
+        const thumbSide = hand.worldToLocal(joints[0].getWorldPosition(new THREE.Vector3())).sub(grip);
+        const along = thumbSide.dot(shaft);
+        thumbSide.addScaledVector(shaft, -along);
+        if (thumbSide.lengthSq() < 1e-10) thumbSide.copy(palm).negate();
+        const thumbRadius = .34 * proximal.distanceTo(hand.worldToLocal(distal.getWorldPosition(new THREE.Vector3())));
+        const target = hand.localToWorld(grip.clone().addScaledVector(shaft, along + length)
+          .addScaledVector(thumbSide.normalize(), shaftRadius + thumbRadius));
         const shaftWorld = shaft.clone().applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()));
         fitThumbToShaft(joints, end, target, shaftWorld);
         end.removeFromParent();

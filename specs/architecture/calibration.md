@@ -52,7 +52,7 @@ and reachable outer cymbals. This is the product's reference family, not a unive
 Its measured surface relationships are checked independently of reach and hardware clearance; assigning
 every note cannot substitute for preserving that arrangement.
 
-The source of this arrangement is [`shared/default-kit.json`](../../shared/default-kit.json). The built-in
+In the default kit the shared closed/open hi-hat anchor is 13 cm above the snare anchor. The pedal keeps its separate floor anchor. The source of this arrangement is [`shared/default-kit.json`](../../shared/default-kit.json). The built-in
 skeleton starts at the authored 0.79 m seat height and 0.14 m forward position; opening the app installs
 that setup without running a layout search. This shortcut applies only on startup; selecting the built-in
 rig later follows ordinary fitting. Imported humanoids keep measured bone lengths and obtain their own seat profile.
@@ -209,7 +209,7 @@ Each sample must be reachable, with these bounds:
 A shared soft objective additionally prefers elevation below `35° + 55° × a`,
 interior elbow angles 80–140°, and a forearm no more than 20° downward. Squared
 radian excesses have weights 0.22, 0.12 (folded), 0.06 (extended) and 0.06
-(downward), plus `0.08 × (palmRoll / (π/2))²` for natural grip to prefer inward/thumb-up when feasible. Layout, pitch, body and temporal selection share that term; explicit palm preferences do not acquire it. The total remains capped at 0.39 per arm. These are adjustable animation priors;
+(downward), plus `0.08 × ((palmRoll − preferredRoll) / (π/2))²` for natural grip to prefer inward/thumb-up when feasible. Layout, pitch, body and temporal selection share that term; explicit palm preferences do not acquire it. The total remains capped at 0.39 per arm. These are adjustable animation priors;
 Yamaha's relaxed-arm examples inform the objective, not its numeric limits.
 Ready-pair selection minimizes this objective, `0.015 × wristOffset²` and bounded
 body-overlap penalties among candidates satisfying anatomical and physical-tool
@@ -349,7 +349,7 @@ quantity in contact checks.
 
 The shared matched grip uses a shaft 30° from measured hand-local forward toward the orthogonal across-palm axis. Finger curl, thumb, mount and grip/tool offsets are measured together against that shaft; `handFrames` supply forearm/palm axes and desired palm. This authored angle is not an anatomical universal or a guarantee of inward palms at every hit.
 The initial shaft approach aims from shoulder to target in XZ, with 0.25 rad downward inclination plus pitch. Optional `palmReference: shaftHeading` rotates desired palm from +Z by horizontal yaw.
-Natural uses inward followed by 0–90° pronation, side-signed in `palmRollRange`; explicit up/inward/down allow ±0.15 rad around their world preference.
+Natural permits ±90° roll from inward. Its static contact search softly prefers 30° toward palm-up. The performance path aims inward with clearance-limited pronation for cross-body reach. The policy caps the upward elevation of the actual palm normal at 60°. The earlier one-sided range retains its inward preference; explicit up/inward/down allow ±0.15 rad around their world preference.
 Ranges contain zero, lie within ±π and span at most π. These are grip policies, not anatomical limits.
 Static fitting/contact candidates retain the legacy anatomical elbow pole: 0.45 times the outward shoulder axis plus down, transported by shortest arc from body-forward to shoulder-to-wrist.
 The solver first tries a rigid twist about the wrist-to-tip axis, preserving the existing elbow, wrist and contact exactly. It intersects the palm policy and existing wrist-swing constraints as sinusoidal inequalities, then prefers wrist comfort among feasible witnesses. Shared `HandEnvironment` applies intended-piece whole-tool clearance inside this selection; an obstructed witness does not hide the remaining bounded alternatives.

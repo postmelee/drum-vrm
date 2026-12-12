@@ -5,6 +5,72 @@ It covers the unpublished v22 work on `codex/kit-grip-refinement`, starting from
 `9e3af50aa46083ae97774c8cfae2ef339eb36ab6`. Intermediate measurements below do not
 establish a final candidate, owner visual acceptance or Pages deployment.
 
+## V28 rebound and return
+
+V27 ranked a shared neutral hand pose by total improvement over a run of repeated notes. On the short-arm public profiles the conservative route still rotated the palm toward the floor during recovery. V28 can rotate the forearm and rigid tool together about the elbow-to-tip axis, keeping the tip, both arm lengths and wrist bend. On an inward transfer it can connect the actual contact poses in joint space. Selection considers neighboring poses and checks the opposite hand, body, equipment and posture before accepting a sample.
+
+Posture Study 2–4 s includes eight complete right-hand rebound cycles. At the highest actual tip in each cycle, signed palm tilt (negative toward the floor) measured −11.5° to +1.2° on AvatarSample_B, −0.4° to +1.0° on Seed-san, and −15.7° to 0.0° on Twist. The skeleton measured −6.0° to −5.7°. The public models still tilted downward by 66–68° near contact. Their wrist excursions stayed within 0.001° of v27, and their individual tip-rise heights stayed within 0.01 cm.
+
+On Studio Groove the source floor tom occurs at 7.875 s and the next hat at 8.250 s. Seed-san’s elbow rise from the tom dropped from 9.57 to 5.67 cm. The outer torso envelope still intersects the arm by 70.5 mm and the equipment proxy by 31.1 mm in the inspection clip. Its ordinary core and the physical stick remain clear there. The maximum successive 120 Hz stick-tip displacement on this return increased from 4.4 to 8.4 cm, so the faster portion merits visual review.
+
+Candidate acceptance checks the physical tool in the actual f32 replay representation and retains distinct source and inspection times. A preliminary build missed two shallow Seed-san stick penetrations around contact. The corrected Seed-san sweep gives zero physical stick/equipment penetrations over Studio Groove. Production WASM SHA-256 is `5bc8be57358d1989cadfcfbf25b98a9dd2c16438710e9151a35fa749f766a43b`.
+
+Both full source-MIDI runs retained all 53 and 193 hit records, contact events and fitted kit values on all four profiles. No sampled collision channel increased in penetration count or peak depth at 120 Hz (0.01 mm depth tolerance). Restoring each prepared plan reproduced the evaluated sample poses.
+
+## V27 fixed-layout grip comparison
+
+The comparison reuses each model’s v26 fitted kit and seat. The natural-grip route was losing the whole-song comparison against the conservative contact route. The latter also supplied the playback grip on all three public models. V27 retains that route as a contact baseline, tests inward forearm roll and shares a feasible wrist orientation between repeated strikes. Rebound height still comes from the timed stroke. For an inward instrument change, it compares free arcs and elbow swivel while preserving impact poses, source times, socket offset and bone lengths.
+
+The production WASM (SHA-256 `915e35479453673e8df73a5234e4199eef1f35cf3dd3a25c8ceef203294f1149`) planned both complete demos with the production adapters. All four profiles retain the same hit IDs, times, limbs and targets (53 and 193), with zero omitted events. Across the three public models, none of the seven whole-song clearance channels increased in penetrating sample count or peak depth at 120 Hz (0.01 mm comparison tolerance). Existing whole-song warnings persist.
+
+| Model | Groove palm tilt below horizontal | Groove wrist excursion | Right elbow rise before → after | Remaining proxy overlap in the return clip |
+| --- | ---: | ---: | ---: | --- |
+| AvatarSample_B | 23–90° | 11.1° | 10.1 → 5.5 cm | None detected |
+| Seed-san | 10–82° | 29.5° | 11.3 → 9.6 cm | Outer torso 70.5 mm, equipment 31.1 mm |
+| Twist | 10–81° | 13.7° | 8.1 → 5.6 cm | Equipment 14.8 mm |
+
+The return clip has no sampled ordinary-core or physical stick/equipment penetration on any of the three. Seed-san previously penetrated the ordinary core by 21.4 mm. The reference skeleton keeps a 5.7–6.5° groove palm tilt and a 2.6 cm return rise. The public palms still turn substantially downward during portions of the groove. The original rebound heights remain visible, and AvatarSample_B still overlaps its outer torso envelope by up to 14.0 mm in the groove. These are proxy distances and rendered joint measurements.
+
+## Public VRM rebound and floor-tom return — 2026-11-22
+
+Unpublished working tree based on `f180638`, planner v26, WASM SHA-256
+`105bd9f6ba71cafb247ca436fefd1eebc20c26e84dabde0e2db83805f51410d4`.
+Each original public model passed its provenance hash. Each received the
+natural palm setting, the Studio kit and the standard automatic fit starting
+from the 13 cm reference. A second run moved the fitted hi-hat, open hat and
+pedal forward together by 3 cm, keeping the seat and other kit pieces fixed.
+Production browser adapters displayed the original textured models.
+
+Posture Study contains the repeated right-hand hats at 2–4 s. Its floor-tom
+phrase goes to the ride. Studio Groove contains the right-hand floor tom at
+7.875 s and the next right-hand hi-hat at 8.250 s in every tested layout.
+Rebound measures right stick-tip rise after each of eight hat impacts. Return
+rise measures the highest raw right elbow above its height at the floor impact,
+up to the next hat. Both tracks were sampled at 120 Hz.
+
+| Model | Fitted hat minus snare (cm) | Hat rebound, fitted (cm) | Elbow rise, fitted / forward (cm) | Peak equipment overlap in 7.5–8.5 s, fitted / forward (mm) |
+| --- | ---: | ---: | ---: | ---: |
+| Native reference | 13.0 | 6.9–8.9 | 2.6 / — | 10.6 / — |
+| AvatarSample_B | 12.5 | 17.7–19.5 | 10.1 / 11.2 | 45.5 / 12.9 |
+| Seed-san | 13.0 | 17.7–19.5 | 11.3 / 7.3 | 48.5 / 25.6 |
+| Twist | 13.7 | 12.4–13.9 | 8.1 / 10.8 | 15.9 / 15.3 |
+
+All 53 and 193 hits were assigned with zero omitted source events. Whole-song
+120 Hz tool, body and equipment proxy inspection still found overlap on each
+public model. In the fitted hat groove AvatarSample_B has a 15.4 mm outer torso
+envelope overlap. Seed-san and Twist clear the sampled groove. During the fitted
+return Seed-san penetrates the ordinary torso core by 21.4 mm at 7.992 s.
+Moving its hat forward clears that sampled core overlap, with outer envelope and
+equipment overlap still present. Skin, clothing and accessory volumes were not
+measured.
+
+A separate replay reproduced the first groove frame and read the prepared
+`conservativeGrip` flag for Posture Study. It was true on all three public
+models and false on the native skeleton. The public palm normals lay roughly
+76–90° below horizontal during the fitted groove. The native palm was 6° below
+horizontal. Keep the forward layout as a local comparison. Isolate the grip
+fallback and right-arm crossover path before proposing a common kit change.
+
 ## Endpoint correction — 2026-11-22
 
 Using the same fitted inputs as the November 3 comparison, WASM

@@ -499,6 +499,47 @@ fn optimize_segment(segment: Segment, samples: &[Sample], selected: &[Segment]) 
             motion_cost(samples, &all, candidate, selected) < old - 1e-12 * old.abs().max(1.)
         })
     };
+    // Repeated strikes share an impact pose, but their interior wrist flex
+    // belongs to the rebound. Reconstruct its measured peak from the authored
+    // stroke before scoring a smoother endpoint-to-endpoint replacement.
+    let limb = segment.limb;
+    let first = samples.first()?;
+    let last = samples.last()?;
+    if segment.from.source
+        && segment.to.source
+        && first.input.intended_pieces[limb].is_some()
+        && first.input.intended_pieces[limb] == last.input.intended_pieces[limb]
+        && distance(first.targets[limb], last.targets[limb]) < 1e-6
+    {
+        if let Some(peak) = samples
+            .iter()
+            .max_by(|a, b| a.targets[limb][1].total_cmp(&b.targets[limb][1]))
+        {
+            if let Some(seed) = seed_from_hand(&segment, peak, &peak.hands[limb]) {
+                let mut rebound = segment.clone();
+                // Retain as much of that swing as the complete paired path
+                // permits. A failed gesture must leave the baseline repair intact.
+                for weight in [1., 0.5] {
+                    for (p, target) in rebound.parameters[4..].iter_mut().zip(&seed[4..]) {
+                        *p = weight * target;
+                    }
+                    if samples.iter().all(|s| {
+                        candidate_hands(s, &rebound, selected)
+                            .is_some_and(|hands| physical_valid(s, &hands, limb))
+                    }) {
+                        return Some(rebound);
+                    }
+                    if !already_valid {
+                        if let Some(fitted) =
+                            fit_segment(rebound.clone(), samples, selected, None, true)
+                        {
+                            return Some(fitted);
+                        }
+                    }
+                }
+            }
+        }
+    }
     // A physically safe path may still swing between different static witnesses.
     // Only consider replacing it when the measured endpoint interpolation reduces
     // the existing actual-motion objective. Accepted replacements must improve
@@ -544,6 +585,9 @@ fn optimize_segment(segment: Segment, samples: &[Sample], selected: &[Segment]) 
         if let Some(parameters) = parameters {
             let mut seeded = segment.clone();
             seeded.parameters = *parameters;
+            if preserve_forearm {
+                seeded.parameters[4..].fill(0.);
+            }
             if let Some(fitted) =
                 fit_segment(seeded, samples, selected, Some(worst), preserve_forearm)
             {
@@ -560,9 +604,13 @@ fn fit_segment(
     required: Option<usize>,
     preserve_forearm: bool,
 ) -> Option<Segment> {
-    if preserve_forearm {
-        segment.parameters[4..].fill(0.);
-    }
+    let wrist = segment.parameters;
+    let with_wrist = |mut parameters: optimizer::Parameters| {
+        if preserve_forearm {
+            parameters[4..].copy_from_slice(&wrist[4..]);
+        }
+        parameters
+    };
     // Use sparse collocation for numerical work. Dense validation adds the
     // worst missing constraints; it is never replaced by the optimizer score.
     let mut active: Vec<usize> = (0..=8).map(|i| i * (samples.len() - 1) / 8).collect();
@@ -592,7 +640,7 @@ fn fit_segment(
         let current = segment.clone();
         let residuals = |parameters: &optimizer::Parameters| {
             let mut c = current.clone();
-            c.parameters = *parameters;
+            c.parameters = with_wrist(*parameters);
             active
                 .iter()
                 .flat_map(|&i| {
@@ -603,11 +651,15 @@ fn fit_segment(
         };
         let cost = |parameters: &optimizer::Parameters| {
             let mut c = current.clone();
-            c.parameters = *parameters;
+            c.parameters = with_wrist(*parameters);
             motion_cost(samples, &active, &c, selected)
         };
         segment.parameters = if preserve_forearm {
-            optimizer::optimize_plane_twist(segment.parameters, residuals, cost)
+            with_wrist(optimizer::optimize_plane_twist(
+                segment.parameters,
+                residuals,
+                cost,
+            ))
         } else {
             optimizer::optimize(segment.parameters, residuals, cost)
         };

@@ -206,6 +206,88 @@ fn bounded_roll_checks_the_periodic_arc_endpoints() {
 }
 
 #[test]
+fn open_grip_allows_mirrored_upward_roll_with_a_bounded_palm_elevation() {
+    for side in [-1., 1.] {
+        let mut p = profile(1., [side, 0., 0.]);
+        let frame = &mut p.hand_frames.as_mut().unwrap()[0];
+        frame.palm_reference = Some(crate::rig::PalmReference::ShaftHeading);
+        frame.palm_roll_range = Some([-std::f64::consts::FRAC_PI_2, std::f64::consts::FRAC_PI_2]);
+        let conservative = p.conservative_grip().unwrap();
+        let roll = |degrees: f64| {
+            multiply(
+                axis_rotation([0., 0., 1.], side * degrees.to_radians()),
+                p.contact_rotations[0],
+            )
+        };
+        assert!(orientation_policy_valid(&p, 0, roll(30.)));
+        assert!(!orientation_policy_valid(&conservative, 0, roll(30.)));
+        assert!(!orientation_policy_valid(&p, 0, roll(70.)));
+        assert!(orientation_policy_deficit(&p, 0, roll(70.)) > 0.);
+    }
+}
+
+#[test]
+fn running_grip_turns_inward_around_the_actual_tool_contact() {
+    let mut p = profile(1., [1., 0., 0.]);
+    p.roots[1] = [0.19, 1.235, 0.06];
+    let f = &mut p.hand_frames.as_mut().unwrap()[0];
+    f.palm_reference = Some(crate::rig::PalmReference::ShaftHeading);
+    f.palm_roll_range = Some([-std::f64::consts::FRAC_PI_2, std::f64::consts::FRAC_PI_2]);
+    let turn = multiply(axis_rotation([0., 0., 1.], 0.85), p.contact_rotations[0]);
+    let old = solve_wrist(&p, 0, [0.03, 0.96, 0.56], turn, 0.);
+    assert!(old.reachable);
+    let before = palm_orientation(&p, 0, &p.hand_frames.as_ref().unwrap()[0], old.rotation).1;
+    let hand = inward_forearm(&p, 0, old, 1., [0., 1., 0.]);
+    let after = palm_orientation(&p, 0, &p.hand_frames.as_ref().unwrap()[0], hand.rotation).1;
+    assert!(
+        before > 0.7 && after < 0.,
+        "cross-body palm {before} -> {after}"
+    );
+    assert!(distance(add(hand.end, p.offset(0, hand.rotation)), old.tip) < 1e-8);
+    assert!((distance(p.roots[0], hand.middle) - p.lengths[0][0]).abs() < 1e-8);
+    assert!((distance(hand.middle, hand.end) - p.lengths[0][1]).abs() < 1e-8);
+    assert_eq!(
+        inward_forearm(&p, 0, old, 0., [0., 1., 0.]).rotation,
+        old.rotation
+    );
+    assert_eq!(
+        inward_forearm(&p.conservative_grip().unwrap(), 0, old, 1., [0., 1., 0.]).rotation,
+        old.rotation
+    );
+}
+
+#[test]
+fn crossover_elbow_drops_without_changing_the_rebounding_hand_or_tool() {
+    let mut p = profile(1., [1., 0., 0.]);
+    let root = [0.2, 1.3, 0.];
+    p.roots[0] = [-0.2, 1.3, 0.];
+    p.roots[1] = root;
+    let hand = HandSolution {
+        middle: [0.23, 1.11, 0.23],
+        end: [0., 1.04, 0.35],
+        tip: [-0.35, 1.02, 0.45],
+        rotation: p.contact_rotations[1],
+        reachable: true,
+    };
+    p.lengths[1] = [distance(root, hand.middle), distance(hand.middle, hand.end)];
+    let angle = hand.crossover_settle_angle(&p, 1, 1.04, 1.);
+    let settled = hand.swivel_elbow(root, angle);
+    assert!(settled.middle[1] < hand.middle[1] - 0.02);
+    assert_eq!(
+        (settled.end, settled.tip, settled.rotation),
+        (hand.end, hand.tip, hand.rotation)
+    );
+    assert!((distance(root, settled.middle) - p.lengths[1][0]).abs() < 1e-10);
+    assert!((distance(settled.middle, hand.end) - p.lengths[1][1]).abs() < 1e-10);
+    assert_eq!(hand.crossover_settle_angle(&p, 1, hand.middle[1], 1.), 0.);
+    let outward = HandSolution {
+        tip: [0.4, 1.02, 0.45],
+        ..hand
+    };
+    assert_eq!(outward.crossover_settle_angle(&p, 1, 1.04, 1.), 0.);
+}
+
+#[test]
 fn shaft_heading_keeps_thumb_up_reference_for_side_and_cross_body_targets() {
     for side in [-1., 1.] {
         let mut p = profile(1., [-side, 0., 0.]);
@@ -1241,5 +1323,24 @@ fn reference_solve_wrist(
         tip: add(end, profile.offset(limb, rotation)),
         rotation,
         reachable,
+    }
+}
+
+#[test]
+fn pivoting_the_distal_chain_keeps_contact_and_wrist_rebound() {
+    let rig = profile(0.85, [1., 0., 0.]);
+    for pitch in [-0.25, 0., 0.22] {
+        let h = rig.solve_hand(0, [-0.24, 1.05, 0.42], pitch).unwrap();
+        for anchor in [h.middle, rig.roots[0]] {
+            for angle in [-1.2, -0.15, 0.9] {
+                let rotated = h.pivot_at_tip(anchor, angle);
+                assert!(distance(add(rotated.end, rig.offset(0, rotated.rotation)), h.tip) < 1e-8);
+                assert!(
+                    (rig.wrist_deviation(0, &rotated) - rig.wrist_deviation(0, &h)).abs() < 1e-7
+                );
+                assert!((distance(rig.roots[0], rotated.middle) - rig.lengths[0][0]).abs() < 1e-8);
+                assert!((distance(rotated.middle, rotated.end) - rig.lengths[0][1]).abs() < 1e-8);
+            }
+        }
     }
 }

@@ -35,6 +35,27 @@ fn unit(v: Vec3) -> Vec3 {
         mul(v, 1.0 / n)
     }
 }
+impl HandSolution {
+    fn turn_chain(self, joint: Vec3, axis: Vec3, angle: f64) -> Self {
+        let q = axis_rotation(unit(axis), angle);
+        let turn = |v| add(joint, rotate(q, sub(v, joint)));
+        Self {
+            middle: turn(self.middle),
+            end: turn(self.end),
+            tip: turn(self.tip),
+            rotation: normalize(multiply(q, self.rotation)),
+            ..self
+        }
+    }
+    /// Rigid rotation of the distal chain about a joint-to-tip line fixes
+    /// both endpoints and preserves wrist flex and the measured tool socket.
+    pub(crate) fn pivot_at_tip(self, joint: Vec3, angle: f64) -> Self {
+        Self {
+            tip: self.tip,
+            ..self.turn_chain(joint, sub(self.tip, joint), angle)
+        }
+    }
+}
 fn projected(normal: Vec3, axis: Vec3) -> Vec3 {
     let mut value = sub(normal, mul(axis, dot(normal, axis)));
     if distance(value, [0.0; 3]) < 1e-8 {
@@ -420,11 +441,14 @@ fn twist_preserving_arm_where(
     let shaft = rotate(old.rotation, unit(profile.tip_offsets[limb]));
     let actual = unit(sub(old.end, old.middle));
     let [minimum, maximum] = reference.palm_roll_range?;
-    if reference.palm_reference.is_some() && !natural_palm_interval(reference) {
+    if reference.palm_reference.is_some()
+        && !natural_palm_interval(reference)
+        && !open_palm_interval(reference)
+    {
         return None;
     }
     let palm_bounds = if reference.palm_reference.is_some() {
-        // The default matched-grip interval is inward/thumb-up through down.
+        // Project the calibrated palm and shaft onto the two admissible half-spaces.
         // (shaft x palm).Y transports the inward half-plane with shaft heading.
         [
             (palm, [0., -1., 0.]),
@@ -447,7 +471,15 @@ fn twist_preserving_arm_where(
         ]
     };
     let constraints = [
-        (palm_bounds[0].0, palm_bounds[0].1, 0.),
+        (
+            palm_bounds[0].0,
+            palm_bounds[0].1,
+            if open_palm_interval(reference) {
+                -OPEN_PALM_MAX_Y
+            } else {
+                0.
+            },
+        ),
         (palm_bounds[1].0, palm_bounds[1].1, 0.),
         (forward, actual, crate::posture::MAX_WRIST_SWING.cos()),
     ];
@@ -528,6 +560,11 @@ pub fn inward_grip_cost(profile: &RigProfile, limb: usize, rotation: Quat) -> f6
     let Some(reference) = profile.hand_frames.as_ref().map(|frames| &frames[limb]) else {
         return 0.;
     };
+    if open_palm_interval(reference) {
+        let (roll, _) = palm_orientation(profile, limb, reference, rotation);
+        let preferred = reference.desired_palm[0] * std::f64::consts::FRAC_PI_6;
+        return 0.08 * ((roll - preferred) / std::f64::consts::FRAC_PI_2).powi(2);
+    }
     if !natural_palm_interval(reference) {
         return 0.;
     }
@@ -750,6 +787,213 @@ fn solve_approach_yaw(
     best.hand.hand
 }
 
+// Allow a half-open palm while keeping the thumb side above the shaft.
+const OPEN_PALM_MAX_Y: f64 = 0.866_025_403_784_438_6; // sin(60 degrees)
+pub(super) fn open_palm_interval(reference: &HandControlFrame) -> bool {
+    reference.palm_reference.is_some()
+        && reference.palm_roll_range
+            == Some([-std::f64::consts::FRAC_PI_2, std::f64::consts::FRAC_PI_2])
+        && reference.desired_palm[0].abs() == 1.
+        && reference.desired_palm[1] == 0.
+        && reference.desired_palm[2] == 0.
+}
+/// With the thumb above the shaft the diagonal grip projects mostly into
+/// the vertical plane. Bring the shaft heading toward the forearm heading
+/// and recover the actual wrist from the unchanged socket and contact.
+#[cfg(test)]
+pub(super) fn inward_forearm(
+    profile: &RigProfile,
+    limb: usize,
+    hand: HandSolution,
+    weight: f64,
+    normal: Vec3,
+) -> HandSolution {
+    approached_grip(profile, limb, hand, weight, normal, Some([0.; 2]))
+}
+pub(super) fn approached_grip(
+    profile: &RigProfile,
+    limb: usize,
+    hand: HandSolution,
+    weight: f64,
+    normal: Vec3,
+    approach: Option<[f64; 2]>,
+) -> HandSolution {
+    let Some(reference) = profile.hand_frames.as_ref().and_then(|f| f.get(limb)) else {
+        return hand;
+    };
+    if weight <= 0. || !open_palm_interval(reference) {
+        return hand;
+    }
+    let shaft = unit(rotate(hand.rotation, profile.tip_offsets[limb]));
+    let reach = sub(hand.end, hand.middle);
+    if reach[0].hypot(reach[2]) < 1e-6 || shaft[0].hypot(shaft[2]) < 1e-6 {
+        return hand;
+    }
+    let root = profile.roots[limb];
+    let side = if limb == 0 { -1. } else { 1. };
+    let across = unit(sub(profile.roots[1], profile.roots[0]));
+    let crossing = (-side * dot(sub(hand.tip, root), across)
+        / profile.lengths[limb].iter().sum::<f64>())
+    .clamp(0., 1.);
+    // Preserve attack slope in the tangent plane of the actual struck surface.
+    let tangent = projected(shaft, normal);
+    let toward = projected(reach, normal);
+    let yaw = dot(normal, cross(tangent, toward)).atan2(dot(tangent, toward));
+    let (aim, swing) = if let Some(offset) = approach {
+        let aim = rotate(axis_rotation(normal, weight * (yaw + offset[0])), shaft);
+        let cross_axis = unit([aim[2], 0., -aim[0]]);
+        let aim = rotate(
+            axis_rotation(cross_axis, weight * (offset[1] - 2_f64.to_radians())),
+            aim,
+        );
+        (aim, shortest_arc(shaft, aim, [0., 1., 0.]))
+    } else {
+        // Roll around the actual wrist-to-tip lever when the hand has
+        // insufficient reach to swing its shaft heading across the body.
+        (unit(sub(hand.tip, hand.end)), [0., 0., 0., 1.])
+    };
+    let heading = unit([aim[0], 0., aim[2]]);
+    let palm = rotate(
+        multiply(
+            multiply(swing, hand.rotation),
+            inverse(profile.contact_rotations[limb]),
+        ),
+        reference.palm,
+    );
+    let inward = reference.desired_palm[0];
+    let desired = [inward * heading[2], -0.12 * crossing, -inward * heading[0]];
+    let from = projected(palm, aim);
+    let to = projected(desired, aim);
+    let roll = dot(aim, cross(from, to)).atan2(dot(from, to));
+    let turn = multiply(axis_rotation(aim, roll * weight), swing);
+    let rotation = normalize(multiply(turn, hand.rotation));
+    let wrist = add(hand.tip, rotate(turn, sub(hand.end, hand.tip)));
+    let (middle, end) =
+        crate::motion::two_bone_lengths(root, wrist, sub(hand.middle, root), profile.lengths[limb]);
+    if distance(wrist, end) > 1e-7 {
+        return hand;
+    }
+    let axis = unit(sub(end, root));
+    let center = add(root, mul(axis, dot(sub(middle, root), axis)));
+    let radial = sub(middle, center);
+    let direction = rotate(
+        multiply(rotation, inverse(profile.contact_rotations[limb])),
+        reference.forearm,
+    );
+    let a = dot(radial, direction);
+    let b = dot(cross(axis, radial), direction);
+    // Transport the stroke around its new neutral wrist bend. The
+    // calibrated grip diagonal supplies a modest neutral cross-body bend.
+    let diagonal = dot(direction, aim).clamp(-1., 1.).acos();
+    let flex = (wrist_deviation(profile, limb, &hand) + weight * crossing * diagonal * 0.2)
+        .min(crate::posture::MAX_WRIST_SWING);
+    let required = dot(sub(end, center), direction) - profile.lengths[limb][1] * flex.cos();
+    let phase = b.atan2(a);
+    let half = (required / a.hypot(b).max(1e-12)).clamp(-1., 1.).acos();
+    let wrap = |r: f64| r.sin().atan2(r.cos());
+    let candidates = [wrap(phase - half), wrap(phase + half)];
+    // Across the torso, let the elbow carry part of the pronation. Limit
+    // variation about that plane so wrist rebound does not pump the elbow.
+    let neutral_plane = (roll * crossing).clamp(-diagonal.min(0.5), diagonal.min(0.5));
+    let freedom = 0.5 - 0.25 * crossing;
+    let swivel = candidates
+        .into_iter()
+        .min_by(|a, b| a.abs().total_cmp(&b.abs()))
+        .unwrap()
+        .clamp(
+            weight * (neutral_plane - freedom).max(-0.5),
+            weight * (neutral_plane + freedom).min(0.5),
+        );
+    let pose = |angle| HandSolution {
+        middle: add(center, rotate(axis_rotation(axis, angle), radial)),
+        end,
+        rotation,
+        ..hand
+    };
+    let mut best = pose(swivel);
+    // A palm-down base often starts inside the torso envelope. The nearest
+    // wrist-flex solution then puts the crossing elbow on the wrong side of
+    // that envelope. Search the same elbow circle before rejecting grip roll.
+    let base_palm = rotate(
+        multiply(hand.rotation, inverse(profile.contact_rotations[limb])),
+        reference.palm,
+    );
+    if base_palm[1] < -0.5 && crossing > 0. {
+        let penalty = |h: &HandSolution| {
+            let core = crate::clearance::upper_body_core(profile, limb, h)
+                .minimum()
+                .min(0.);
+            let outer = crate::clearance::hand_clearance(profile, limb, h).min(0.);
+            let violation = crate::posture::anatomical_violation(profile, limb, h.tip, h);
+            let lift = (h.middle[1] - hand.middle[1]).max(0.);
+            100. * (core * core + outer * outer + violation) + lift * lift
+        };
+        let mut cost = penalty(&best);
+        for step in -10..=10 {
+            let offset = f64::from(step) * 0.08 * weight;
+            let candidate = pose(swivel + offset);
+            let next = penalty(&candidate) + 0.0005 * offset * offset;
+            if next < cost {
+                best = candidate;
+                cost = next;
+            }
+        }
+    }
+    best
+}
+/// Swivel around the fixed shoulder–wrist line. The wrist and tool retain
+/// their complete routed transforms, including attack and rebound.
+impl HandSolution {
+    pub(crate) fn swivel_elbow(mut self, root: Vec3, angle: f64) -> Self {
+        if angle != 0. {
+            let axis = unit(sub(self.end, root));
+            self.middle = add(
+                root,
+                rotate(axis_rotation(axis, angle), sub(self.middle, root)),
+            );
+        }
+        self
+    }
+
+    pub(crate) fn crossover_settle_angle(
+        &self,
+        profile: &RigProfile,
+        limb: usize,
+        routed_height: f64,
+        roll_weight: f64,
+    ) -> f64 {
+        let root = profile.roots[limb];
+        let axis = unit(sub(self.end, root));
+        let offset = sub(self.middle, root);
+        let radial = sub(offset, mul(axis, dot(offset, axis)));
+        let tangent_y = cross(axis, radial)[1];
+        let amplitude = radial[1].hypot(tangent_y);
+        let across = unit(sub(profile.roots[1 - limb], root));
+        let crossing = dot(sub(self.tip, root), across) / profile.lengths[limb].iter().sum::<f64>();
+        let upper = profile.lengths[limb][0];
+        // A soft ceiling on extra lift leaves the original reach to high drums
+        // intact. Ease into the limit and into the cross-body stroke.
+        let ceiling = routed_height.max(root[1] - upper * 42_f64.to_radians().cos());
+        let blend = 0.015 * upper;
+        let excess = self.middle[1] - (ceiling - blend);
+        if excess <= 0. || crossing <= 0. || self.middle[1] <= routed_height || amplitude < 1e-9 {
+            return 0.;
+        }
+        let drop = (excess * excess / (blend + excess)).min(self.middle[1] - routed_height)
+            * (4. * crossing).min(1.)
+            * roll_weight;
+        let phase = tangent_y.atan2(radial[1]);
+        let half = ((radial[1] - drop) / amplitude).clamp(-1., 1.).acos();
+        let wrap = |r: f64| r.sin().atan2(r.cos());
+        let a = wrap(phase - half);
+        let b = wrap(phase + half);
+        if a.abs() <= b.abs() {
+            a
+        } else {
+            b
+        }
+    }
+}
 fn natural_palm_interval(reference: &HandControlFrame) -> bool {
     let Some([minimum, maximum]) = reference.palm_roll_range else {
         return false;
@@ -783,6 +1027,7 @@ pub fn orientation_policy_valid(profile: &RigProfile, limb: usize, rotation: Qua
     roll >= minimum - 1e-9
         && roll <= maximum + 1e-9
         && (!natural_palm_interval(reference) || up <= 1e-9)
+        && (!open_palm_interval(reference) || up <= OPEN_PALM_MAX_Y + 1e-9)
 }
 
 /// Signed violation of the same palm policy, for continuous phase fitting.
@@ -805,6 +1050,8 @@ pub fn orientation_policy_deficit(profile: &RigProfile, limb: usize, rotation: Q
     let deficit = (minimum - roll).max(roll - maximum);
     if natural_palm_interval(reference) {
         deficit.max(up)
+    } else if open_palm_interval(reference) {
+        deficit.max(up - OPEN_PALM_MAX_Y)
     } else {
         deficit
     }

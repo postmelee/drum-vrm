@@ -12,6 +12,9 @@ beforeAll(() => initSync({ module: readFileSync(new URL('../src/wasm/drum_engine
 it('uses the same default physical kit in Rust plans and the browser', () => {
   const plan = JSON.parse(plan_midi(makePostureDemo(), JSON.stringify({tracks:[1],channel:0,mappingProfile:'logicDkdGm',countInNote75:true})));
   expect(plan.kit).toEqual(DEFAULT_KIT);
+  const height = (id: string) => DEFAULT_KIT.find(piece => piece.id === id)!.position[1];
+  expect(height('hihat') - height('snare')).toBeCloseTo(0.13, 8);
+  expect(height('openHat')).toBe(height('hihat'));
 });
 
 it('starts the measured studio kit without body, approach or generated support collisions', () => {

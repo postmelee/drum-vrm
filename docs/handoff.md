@@ -5,6 +5,8 @@ own measured results and publication evidence.
 
 ## Current review and next work
 
+The v28 local comparison keeps each model’s fitted kit, seat and source MIDI fixed. Review the right palm through impact and rebound in Posture Study (2–4 s), then Seed-san’s right elbow between the floor tom and hi-hat in Studio Groove (7.875–8.250 s). The [measured comparison](verification/coupled-hand-path-and-preparation.md#v28-rebound-and-return) records which parts of the stroke still differ from the reference skeleton.
+
 The kit/grip batch on `codex/kit-grip-refinement` remains **draft, not published**.
 The owner authorized pushing the branch and continuing the common motion work
 before broader VRM 0.0/FBX validation. The [current v22 evidence](verification/coupled-hand-path-and-preparation.md)
@@ -29,8 +31,17 @@ The [current evidence](verification/coupled-hand-path-and-preparation.md) separa
 intermediate failures from later corrections. Keep body/costume advisory findings
 distinct from ordinary-core, anatomical and physical-tool failures.
 
-Next finish those scans and the remaining common phase failures, check the
-larger count-in and elbow motion with the owner, then hand the exact candidate
+The local v24 review compares the native skeleton with v23 at the same 13 cm
+hi-hat–snare height difference. In Posture Study (2–4 s), the right palm tilts
+56.5–60° upward, with the thumb side elevated 19.5–32.1°. Wrist flex excursion
+changes from 13.1° to 17.5° and elbow height excursion from 0.7 to 3.3 cm.
+All 53 hits retain their assignments and times, with no sampled path warnings.
+Studio Groove retains the previous grip for the song: its 193 assignments and
+existing collision diagnostics match v23. The right elbow rises 2.61 cm from the
+floor tom at 7.875 s to the hi-hat at 8.250 s in both versions.
+For the local finger review, the native Posture Study groove reproduces the approved wrist and stick-tip samples. The right distal thumb now tracks the barrel within 1.4° and the previous 8.5 mm worst estimated finger-pad overlap is eliminated on those samples. Actual avatar skin can differ.
+In the v25 native Posture Study review (13 cm, 2–4 s), all eight right-hand hat strikes show a 6.4° downward palm. Across the groove it stays 5.7–6.5° below horizontal, with wrist excursion of 17.1° and elbow height excursion of 7.3 cm (v24: 17.5° and 3.3 cm). All 53 hit records match v24. The 120 Hz sweep found no whole-tool, paired-stick, equipment or ordinary torso-core penetrations beyond the inspection tolerances. Prepared restore reproduced the tested poses. The v26 local comparison reduces the right elbow excursion to 3.67 cm with 17.83° of relative wrist flexion. Across 1,561 samples of the same native demo, only the right elbow position changes in the pose buffer. All 53 hits retain their assignments and targets, and the clearance sweep finds no new penetrations. The [public VRM review](verification/coupled-hand-path-and-preparation.md#public-vrm-rebound-and-floor-tom-return--2026-11-22) found that all three public rigs selected the conservative grip on Posture Study. They retained all hits in both demos but showed higher elbow lift on the Studio Groove return. A 3 cm forward hat helped Seed-san and increased the lift on the other two. Keep the current reference layout for owner review of this comparison.
+Next finish the remaining common phase checks and review the motion with the owner, then hand the exact candidate
 and reproducible acceptance record to the import chat. Do not restart isolated
 avatar-specific angle sweeps or infer natural movement from marker accuracy.
 Fast-fill explanations and broader model coverage remain separate work; do not

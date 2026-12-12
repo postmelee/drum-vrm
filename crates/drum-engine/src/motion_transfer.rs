@@ -103,6 +103,28 @@ pub(super) fn clearance_waypoint(
                 let offset = inside * (height - lower[1]) / (bottom - TOP_MARGIN - lower[1]);
                 let mut corner = [lower[0], height, lower[2]];
                 corner[axis] += sign * offset;
+                let outside = sign * (lower[axis] - edge);
+                if outside > 2. * extents[axis]
+                    && bodies.iter().any(|source| {
+                        let half = box_world_half_extents(source);
+                        (lower[1] - source.center[1] - half[1]).abs() <= TOP_MARGIN
+                            && [0, 2].into_iter().all(|i| {
+                                (lower[i] - source.center[i]).abs() <= half[i] + CORRIDOR_MARGIN
+                            })
+                    })
+                {
+                    // Starting over a full body width beyond the rim leaves room
+                    // for a lateral approach. Reach clearance height at the rim
+                    // instead of lifting vertically
+                    // over the departure contact before starting lateral travel.
+                    let fraction = (edge - lower[axis]) / (upper[axis] - lower[axis]);
+                    if !fraction.is_finite() || !(0.0..1.0).contains(&fraction) {
+                        continue;
+                    }
+                    corner = super::lerp(lower, upper, fraction);
+                    corner[axis] = edge;
+                    corner[1] = height;
+                }
                 let length = distance(a, corner) + distance(corner, b);
                 if 1.5 * length > MAX_TIP_SPEED * duration
                     || best.is_some_and(|(old, _)| length >= old)
@@ -313,6 +335,27 @@ mod tests {
         assert!(clearance_waypoint(a, b, 0.5, 0.01, false, &bodies).is_none());
         assert!(clearance_waypoint(a, b, 0.5, duration, true, &bodies).is_none());
     }
+    #[test]
+    fn long_approach_travels_toward_rim_during_the_ascent() {
+        let a = [-0.6, 0.8, 0.4];
+        let b = [0.4, 1.0, 0.4];
+        let bodies = [
+            body([0.4, 0.98, 0.4], [0.16, 0.02, 0.16]),
+            body([-0.6, 0.7, 0.4], [0.16, 0.1, 0.16]),
+        ];
+        let point = clearance_waypoint(a, b, 0.2, 0.5, false, &bodies).unwrap();
+        assert!(point[0] - a[0] > point[1] - a[1]);
+        for step in 0..=120 {
+            let u = step as f64 / 120.;
+            let p = clearance_waypoint(a, b, u, 0.5, false, &bodies).unwrap();
+            if p[0] >= 0.24 {
+                assert!(p[1] >= 1.0 - 1e-12);
+            }
+            let reverse = clearance_waypoint(b, a, 1. - u, 0.5, false, &bodies).unwrap();
+            assert!(distance(p, reverse) < 1e-12);
+        }
+    }
+
     #[test]
     fn clears_an_intervening_body_without_moving_either_contact() {
         let a = [-0.3, 1., 0.];

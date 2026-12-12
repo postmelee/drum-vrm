@@ -1,0 +1,439 @@
+//! Join different playing surfaces in the free interval between actual contacts.
+//! Contact poses, the stick socket and both segment lengths stay fixed.
+use super::{add, distance, lerp, mul, smooth, sub, two_bone_lengths, Motion};
+use crate::rig::{HandSolution, RigProfile};
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Transfer {
+    rebound: Option<HandSolution>,
+    start: f64,
+    end: f64,
+    hands: [HandSolution; 2],
+    lift: f64,
+    forward: f64,
+    settle: f64,
+    follow_stroke: bool,
+    blend: f64,
+    orient: f64,
+    focus: f64,
+    radius: f64,
+}
+
+pub(super) fn mix(a: [f64; 4], b: [f64; 4], t: f64) -> [f64; 4] {
+    let sign = if a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>() < 0. {
+        -1.
+    } else {
+        1.
+    };
+    let v: [f64; 4] = std::array::from_fn(|i| a[i] * (1. - t) + sign * b[i] * t);
+    let n = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    v.map(|x| x / n)
+}
+
+impl Transfer {
+    fn sample(&self, p: &RigProfile, time: f64, base: HandSolution) -> Option<HandSolution> {
+        let u = (time - self.start) / (self.end - self.start);
+        if u <= 0. || u >= 1. {
+            return Some(base);
+        }
+        if let Some(rest) = self.rebound {
+            let tip = base.tip;
+            let delta = (tip[1] - rest.tip[1]) / distance(rest.tip, rest.end);
+            let pitch = -self.orient * delta.clamp(-0.8, 0.8).asin();
+            let shaft = crate::rig::rotate(rest.rotation, p.tip_offsets[1]);
+            let len = shaft[0].hypot(shaft[2]).max(1e-9);
+            let (sn, cs) = (pitch / 2.).sin_cos();
+            let x = shaft[2] / len * sn;
+            let z = -shaft[0] / len * sn;
+            let [a, b, c, d] = rest.rotation;
+            let turn = [
+                cs * a + x * d - z * b,
+                cs * b + z * a - x * c,
+                cs * c + z * d + x * b,
+                cs * d - x * a - z * c,
+            ];
+            let ease = self.blend * smooth((time - self.start).min(self.end - time) / 0.08);
+            let rotation = mix(base.rotation, turn, ease);
+            let wrist = sub(tip, p.offset(1, rotation));
+            let pole = sub(lerp(base.middle, rest.middle, ease), p.roots[1]);
+            let (middle, end) = two_bone_lengths(p.roots[1], wrist, pole, p.lengths[1]);
+            return (distance(end, wrist) < 1e-6).then_some(HandSolution {
+                middle,
+                end,
+                tip,
+                rotation,
+                reachable: true,
+            });
+        }
+        let f = smooth(u);
+        let [a, b] = self.hands;
+        let arc = 4. * f * (1. - f);
+        let envelope = smooth((1. - ((u - self.focus).abs() / self.radius).powi(2)).max(0.));
+        if envelope == 0. && self.settle == 0. {
+            return Some(base);
+        }
+        let ease = envelope * self.blend * smooth((u.min(1. - u) * 8.).min(1.));
+        let forward = crate::clearance::body_axes(p)[1];
+        let tip = lerp(
+            base.tip,
+            add(
+                if self.follow_stroke {
+                    base.tip
+                } else {
+                    lerp(a.tip, b.tip, f)
+                },
+                add([0., self.lift * arc, 0.], mul(forward, self.forward * arc)),
+            ),
+            ease,
+        );
+        let rotation = mix(
+            base.rotation,
+            mix(a.rotation, b.rotation, f),
+            self.orient * ease,
+        );
+        let end = sub(tip, p.offset(1, rotation));
+        let pole = sub(
+            if self.follow_stroke {
+                add(
+                    base.middle,
+                    mul(
+                        add(crate::clearance::body_axes(p)[0], [0., -1., 0.]),
+                        ease * self.forward,
+                    ),
+                )
+            } else {
+                lerp(base.middle, lerp(a.middle, b.middle, f), ease)
+            },
+            p.roots[1],
+        );
+        let (middle, actual) = two_bone_lengths(p.roots[1], end, pole, p.lengths[1]);
+        if distance(actual, end) >= 1e-6 {
+            return None;
+        }
+        let h = HandSolution {
+            end,
+            middle,
+            tip,
+            rotation,
+            reachable: true,
+        };
+        if self.settle == 0. {
+            return Some(h);
+        }
+        // The contact heights set the ceiling for the free swing. Swivelling
+        // around the wrist preserves its rotation, position and stick rebound.
+        let ceiling = a.middle[1] + (b.middle[1] - a.middle[1]) * f + 0.012;
+        let excess = (middle[1] - ceiling).max(0.);
+        if excess <= 0. {
+            return Some(h);
+        }
+        let step = self.settle * smooth(u.min(1. - u) * 8.) * (excess / 0.045).min(1.);
+        let mut best = h;
+        let cost = |y: f64| (y - ceiling).abs();
+        for sign in [-1., 1.] {
+            for i in 1..=4 {
+                let moved = h.swivel_elbow(p.roots[1], sign * step * (i as f64) / 4.);
+                if cost(moved.middle[1]) < cost(best.middle[1]) {
+                    best = moved;
+                }
+            }
+        }
+        Some(best)
+    }
+}
+
+impl Motion {
+    pub(super) fn transfer_hand(
+        &self,
+        time: f64,
+        p: &RigProfile,
+        base: HandSolution,
+    ) -> HandSolution {
+        let i = self.grip_transfers.partition_point(|s| s.end < time);
+        let routed = self
+            .grip_transfers
+            .get(i)
+            .filter(|s| s.start <= time)
+            .and_then(|s| s.sample(p, time, base))
+            .unwrap_or(base);
+        super::rebound_path::at(&self.rebound_path, time, p, routed)
+    }
+    pub(super) fn prepare_grip_transfers(&mut self) {
+        let Some(profile) = self.requested_grip_profile.as_ref() else {
+            return;
+        };
+        let base = self.profile.as_ref().unwrap();
+        let mut selected = Vec::new();
+        let times = self.inspection_times();
+        let indices = &self.limbs[1];
+        let mut i = 0;
+        while i + 1 < indices.len() {
+            let a = &self.plan.hits[indices[i]];
+            i += 1;
+            let repeated = a.piece_id == self.plan.hits[indices[i]].piece_id;
+            if repeated {
+                while i + 1 < indices.len()
+                    && self.plan.hits[indices[i + 1]].piece_id == a.piece_id
+                    && self.plan.hits[indices[i + 1]].time - self.plan.hits[indices[i]].time <= 0.45
+                    && self.plan.hits[indices[i + 1]].time - a.time <= 2.
+                {
+                    i += 1;
+                }
+            }
+            let b = &self.plan.hits[indices[i]];
+            let (start, end) = (a.time, b.time);
+            if end - start < 0.08
+                || (!repeated && (end - start > 0.8 || b.target[0] >= a.target[0]))
+                || (repeated && (a.target[0] >= 0. || end - start > 2.))
+            {
+                continue;
+            }
+            let mut ts = vec![start, end];
+            let range = times.partition_point(|t| *t <= start)..times.partition_point(|t| *t < end);
+            ts.extend_from_slice(&times[range]);
+            let steps = ((end - start) * 120.).ceil() as usize;
+            ts.extend((1..steps).map(|i| start + (end - start) * i as f64 / steps as f64));
+            ts.sort_by(f64::total_cmp);
+            ts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+            let samples: Vec<_> = ts
+                .iter()
+                .filter_map(|&t| {
+                    let yaw = crate::body_motion::at(&self.body_turns, t);
+                    let p = base.turned(yaw);
+                    let controls = crate::hand_coordination::at_with_orientations(
+                        &self.hand_swivels,
+                        &self.hand_orientations,
+                        t,
+                    );
+                    let hands = [0, 1].map(|l| {
+                        let (tip, pitch) = self.stroke_at(l, t);
+                        self.hand_solution_at(t, l, &p, &controls, tip, pitch)
+                    });
+                    Some((t, profile.turned(yaw), [hands[0]?, hands[1]?]))
+                })
+                .collect();
+            if samples.len() != ts.len() {
+                continue;
+            }
+            let ends = [samples[0].2[1], samples.last().unwrap().2[1]];
+            let assess = |candidate: Option<&Transfer>,
+                          bounds: Option<(&[f64; 11], &[usize; 11])>| {
+                let mut worst = [0_f64; 11];
+                let mut counts = [0_usize; 11];
+                let mut lift = 0_f64;
+                let mut grip_gain = 0.;
+                for (t, p, pair) in &samples {
+                    let h = if let Some(route) = candidate {
+                        route.sample(p, *t, pair[1])?
+                    } else {
+                        pair[1]
+                    };
+                    grip_gain += p.inward_palm_gain(1, pair[1].rotation, h.rotation);
+                    let single = super::forearm_roll::hand_limits(
+                        p,
+                        1,
+                        &h,
+                        self.equipment.as_deref(),
+                        self.contact_piece_at(1, *t),
+                    );
+                    let both = super::forearm_roll::pair_limits(p, &[pair[0], h]);
+                    for (i, gap) in single.into_iter().chain(both).enumerate() {
+                        worst[i] = worst[i].min(gap);
+                        counts[i] += usize::from(gap < -1e-5);
+                        if bounds.is_some_and(|(limits, n)| {
+                            worst[i] < limits[i] - 1e-6 || counts[i] > n[i]
+                        }) {
+                            return None;
+                        }
+                    }
+                    lift = lift.max(h.middle[1] - ends[0].middle[1]);
+                }
+                Some((worst, counts, lift, grip_gain))
+            };
+            let (limits, counts, rise, _) = assess(None, None).unwrap();
+            if repeated {
+                // Repeated strokes can share one relaxed hand orientation. Drive
+                // its wrist pitch from the actual stick rise at each source time.
+                let (_, ref_profile, ref_hands) = samples
+                    .iter()
+                    .max_by(|(_, p, a), (_, _, b)| {
+                        p.inward_palm_gain(1, b[1].rotation, a[1].rotation)
+                            .total_cmp(&0.)
+                    })
+                    .unwrap();
+                let best = ref_hands[1];
+                let mut gain = 0.;
+                let mut selected_groove = None;
+                let mut references = vec![best, ends[0]];
+                let normal = self.forearm_normal(start, 1, ends[0].tip);
+                for offset in [-1.5, -0.75, 0., 0.75, 1.5] {
+                    for pitch in [-0.45, 0., 0.45] {
+                        let r =
+                            ref_profile.approached_grip(1, best, 1., normal, Some([offset, pitch]));
+                        if r.rotation != best.rotation {
+                            references.push(r);
+                        }
+                    }
+                }
+                for rest in references {
+                    for blend in [1., 0.75, 0.5, 0.25] {
+                        for orient in [0.55, 0.85, 1.15] {
+                            let route = Transfer {
+                                rebound: Some(rest),
+                                start,
+                                end,
+                                hands: ends,
+                                blend,
+                                orient,
+                                follow_stroke: false,
+                                focus: 0.,
+                                radius: 1.,
+                                settle: 0.,
+                                lift: 0.,
+                                forward: 0.,
+                            };
+                            if let Some((_, _, _, g)) =
+                                assess(Some(&route), Some((&limits, &counts)))
+                            {
+                                if g > gain {
+                                    gain = g;
+                                    selected_groove = Some(route);
+                                }
+                            }
+                        }
+                    }
+                }
+                selected.extend(selected_groove);
+                continue;
+            }
+            if rise < 0.035 && limits[4] >= 0. {
+                continue;
+            }
+            let mut best = (limits[4], -rise);
+            let mut accepted = None;
+            let focus_t = samples
+                .iter()
+                .min_by(|(_, pa, a), (_, pb, b)| {
+                    if limits[4] < 0. {
+                        crate::clearance::upper_body_core(pa, 1, &a[1])
+                            .minimum()
+                            .total_cmp(&crate::clearance::upper_body_core(pb, 1, &b[1]).minimum())
+                    } else {
+                        b[1].middle[1].total_cmp(&a[1].middle[1])
+                    }
+                })
+                .unwrap()
+                .0;
+            let focus = (focus_t - start) / (end - start);
+            for radius in [0.21, 0.38, 0.70, 2.] {
+                for lift in [0.025, 0.065, 0.11, 0.16] {
+                    for forward in [0., 0.05, 0.10] {
+                        for (blend, orient, follow_stroke) in [
+                            (1., 1., false),
+                            (1., 0., false),
+                            (0.5, 0.5, false),
+                            (0.35, 0., false),
+                            (1., 0., true),
+                            (0.6, 0., true),
+                        ] {
+                            let route = Transfer {
+                                settle: 0.,
+                                rebound: None,
+                                follow_stroke,
+                                focus,
+                                radius,
+                                blend,
+                                orient,
+                                start,
+                                end,
+                                hands: ends,
+                                lift,
+                                forward,
+                            };
+                            let Some((after, _, up, _)) =
+                                assess(Some(&route), Some((&limits, &counts)))
+                            else {
+                                continue;
+                            };
+                            let score = (after[4], -up);
+                            if score > best {
+                                best = score;
+                                accepted = Some(route);
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(route) = accepted {
+                for settle in [0.15, 0.35, 0.55] {
+                    let trial = Transfer { settle, ..route };
+                    if let Some((after, _, up, _)) = assess(Some(&trial), Some((&limits, &counts)))
+                    {
+                        let score = (after[4], -up);
+                        if score > best {
+                            best = score;
+                            accepted = Some(trial);
+                        }
+                    }
+                }
+            }
+            selected.extend(accepted);
+        }
+        self.grip_transfers = selected;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clearance_detour_preserves_socket_lengths_and_contact_poses() {
+        let p = RigProfile::primitive();
+        let pose = |tip| {
+            let rotation = p.contact_rotations[1];
+            let (middle, end) = two_bone_lengths(
+                p.roots[1],
+                sub(tip, p.offset(1, rotation)),
+                p.bend_poles[1],
+                p.lengths[1],
+            );
+            HandSolution {
+                middle,
+                end,
+                tip,
+                rotation,
+                reachable: true,
+            }
+        };
+        let from = pose([0.38, 1.04, 0.48]);
+        let to = pose([-0.1, 1.15, 0.45]);
+        let route = Transfer {
+            rebound: None,
+            start: 1.,
+            end: 1.4,
+            hands: [from, to],
+            lift: 0.06,
+            forward: 0.05,
+            settle: 0.15,
+            follow_stroke: false,
+            blend: 0.5,
+            orient: 0.5,
+            focus: 0.5,
+            radius: 0.4,
+        };
+        for (t, h) in [(1., from), (1.4, to)] {
+            let out = route.sample(&p, t, h).unwrap();
+            assert_eq!(out.middle, h.middle);
+            assert_eq!(out.end, h.end);
+            assert_eq!(out.rotation, h.rotation);
+            assert_eq!(out.tip, h.tip);
+        }
+        let mid = pose(lerp(from.tip, to.tip, 0.5));
+        let out = route.sample(&p, 1.2, mid).unwrap();
+        assert!(distance(out.tip, mid.tip) > 0.01);
+        assert!(distance(add(out.end, p.offset(1, out.rotation)), out.tip) < 1e-8);
+        assert!((distance(p.roots[1], out.middle) - p.lengths[1][0]).abs() < 1e-8);
+        assert!((distance(out.middle, out.end) - p.lengths[1][1]).abs() < 1e-8);
+    }
+}

@@ -94,7 +94,6 @@ describe('semantic humanoid and hand-local tools', () => {
     const profile = rig.getProfile(); expect(profile.lengths[0][0]).toBeCloseTo(.30); expect(profile.lengths[0][1]).toBeCloseTo(.27);
     expect(profile.lengths[0][0]).not.toBe(.43);
     rig.root.traverse(node => { expect(Math.min(node.scale.x, node.scale.y, node.scale.z)).toBeGreaterThan(0); });
-    expect(rig.humanoid.getNormalizedBoneNode('leftIndexIntermediate')!.quaternion.angleTo(new Quaternion())).toBeGreaterThan(.5);
     expect(rig.getContactSamples().every(sample => sample.errorMeters < 1e-6)).toBe(true);
     for (const side of ['left', 'right']) {
       const socket = rig.root.getObjectByName(`${side}HandToolSocket`)!;
@@ -106,9 +105,19 @@ describe('semantic humanoid and hand-local tools', () => {
         // A diagonal shaft can have any roll. The actual proximal/distal joints
         // must lie on opposite radial sides, with clearance from its centre.
         expect(points[0].x * points[2].x + points[0].y * points[2].y, `${side} ${finger}`).toBeLessThan(0);
-        expect(Math.hypot(points[1].x, points[1].y)).toBeGreaterThan(.006);
-        expect(Math.hypot(points[1].x, points[1].y)).toBeLessThan(.03);
+        const padRadius = points[0].distanceTo(points[1]) * .24;
+        for (const [a, b] of [[points[0], points[1]], [points[1], points[2]]]) {
+          const start = new Vector3(a.x, a.y, 0), step = new Vector3(b.x - a.x, b.y - a.y, 0);
+          const u = Math.max(0, Math.min(1, -start.dot(step) / step.lengthSq()));
+          const gap = start.addScaledVector(step, u).length() - .006 - padRadius;
+          expect(gap).toBeGreaterThan(-1e-6);
+          expect(gap).toBeLessThan(.001);
+        }
       }
+      const distal = rig.root.getObjectByName(side + 'ThumbDistal')!;
+      const axis = new Vector3(side === 'left' ? 1 : -1, 0, 0).transformDirection(distal.matrixWorld);
+      const shaft = rig.getContactSamples()[side === 'left' ? 0 : 1].shaftDirection!;
+      expect(axis.dot(new Vector3(...shaft))).toBeGreaterThan(.99);
     }
     profile.roots[0][0] = 9; expect(rig.getProfile().roots[0][0]).not.toBe(9); rig.dispose();
   });
@@ -148,7 +157,7 @@ describe('semantic humanoid and hand-local tools', () => {
       expect(profile.handFrames![limb].palmReference).toBe(palmOrientation === 'natural' ? 'shaftHeading' : undefined);
       const sample = rig.getContactSamples()[limb];
       expect(new Vector3(...sample.palmNormal!).distanceTo(palm)).toBeLessThan(1e-10);
-      expect(profile.handFrames![limb].palmRollRange).toEqual(palmOrientation === 'natural' ? (limb === 0 ? [-Math.PI / 2, 0] : [0, Math.PI / 2]) : [-.15, .15]);
+      expect(profile.handFrames![limb].palmRollRange).toEqual(palmOrientation === 'natural' ? [-Math.PI / 2, Math.PI / 2] : [-.15, .15]);
       const forearmPalm = new Vector3(0, -1, 0).applyQuaternion(lower.getWorldQuaternion(new Quaternion()));
       forearmPalm.addScaledVector(forearm, -forearmPalm.dot(forearm)).normalize();
       expect(forearmPalm.dot(palm)).toBeGreaterThan(1 - 1e-10);

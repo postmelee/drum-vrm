@@ -7,7 +7,7 @@ use crate::{
 };
 use hand_coordination::{OrientationSample, SwivelSample};
 use serde::{Deserialize, Serialize};
-const FORMAT_VERSION: u32 = 9;
+const FORMAT_VERSION: u32 = 10;
 const MAX_BYTES: usize = 128 * 1024 * 1024;
 pub(super) const MAX_EQUIPMENT_SAMPLES: usize = 16_000;
 
@@ -17,6 +17,7 @@ struct Prepared {
     format_version: u32,
     checksum: String,
     profile_hash: String,
+    conservative_grip: bool,
     plan: PerformancePlan,
     profile: Option<RigProfile>,
     #[serde(deserialize_with = "bounded_track")]
@@ -95,6 +96,7 @@ impl Prepared {
         fingerprint(&(
             self.format_version,
             &self.profile_hash,
+            self.conservative_grip,
             &self.plan,
             &self.profile,
             &self.body_turns,
@@ -162,13 +164,50 @@ pub(super) fn control_times(
     Ok(times)
 }
 impl Motion {
+    pub(super) fn check_hand_controls(&self) -> Result<(), String> {
+        if let Some(profile) = &self.profile {
+            for sample in &self.hand_orientations {
+                let controls = hand_coordination::at_with_orientations(
+                    &self.hand_swivels,
+                    &self.hand_orientations,
+                    sample.time,
+                );
+                let turned = profile.turned(body_motion::at(&self.body_turns, sample.time));
+                let requested = self
+                    .requested_grip_profile
+                    .as_ref()
+                    .map(|p| p.turned(body_motion::at(&self.body_turns, sample.time)));
+                for limb in 0..2 {
+                    let (tip, pitch) = self.stroke_at(limb, controls.time);
+                    if controls.orientations[limb].is_some()
+                        && self
+                            .hand_solution_at(sample.time, limb, &turned, &controls, tip, pitch)
+                            .is_none_or(|hand| {
+                                !requested
+                                    .as_ref()
+                                    .unwrap_or(&turned)
+                                    .hand_orientation_policy_valid(limb, hand.rotation)
+                            })
+                    {
+                        return Err("준비된 연주의 손 방향이 그립 정책과 일치하지 않습니다.".into());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
     pub fn prepared_json(&self) -> String {
+        let requested = self
+            .requested_grip_profile
+            .as_ref()
+            .or(self.profile.as_ref());
         let mut prepared = Prepared {
             format_version: FORMAT_VERSION,
             checksum: String::new(),
-            profile_hash: fingerprint(&self.profile),
+            profile_hash: fingerprint(&requested),
+            conservative_grip: self.requested_grip_profile.is_some(),
             plan: self.plan.clone(),
-            profile: self.profile.clone(),
+            profile: requested.cloned(),
             body_turns: self.body_turns.clone(),
             hand_swivels: self.hand_swivels.clone(),
             hand_orientations: self.hand_orientations.clone(),
@@ -186,7 +225,7 @@ impl Motion {
         if json.len() > MAX_BYTES {
             return Err("준비된 연주 전달 크기가 한계를 초과합니다.".into());
         }
-        let p: Prepared =
+        let mut p: Prepared =
             serde_json::from_str(json).map_err(|e| format!("준비된 연주 형식 오류: {e}"))?;
         if p.format_version != FORMAT_VERSION
             || p.plan.planner_version != PLANNER_VERSION
@@ -205,6 +244,17 @@ impl Motion {
             || p.profile_hash != fingerprint(&expected_profile)
         {
             return Err("준비된 연주의 리그 프로필이 요청과 일치하지 않습니다.".into());
+        }
+        let mut requested_grip_profile = None;
+        if p.conservative_grip {
+            let effective = p
+                .profile
+                .as_ref()
+                .and_then(RigProfile::conservative_grip)
+                .ok_or_else(|| {
+                    "요청한 그립으로부터 보수적인 경로를 복원할 수 없습니다.".to_string()
+                })?;
+            requested_grip_profile = p.profile.replace(effective);
         }
         validate_plan(&p.plan)?;
         if let Some(profile) = &p.profile {
@@ -410,6 +460,7 @@ impl Motion {
                 p.hand_orientations,
                 p.equipment_path,
             )),
+            requested_grip_profile,
         )?;
         // Rebuild cue timing from the same ready poses exactly once, then
         // validate required source and transition knots. Structural/rate checks
@@ -464,28 +515,12 @@ impl Motion {
             )?;
         }
         motion.hand_pose_segments = hand_pose_segments;
+        motion.prepare_forearm_roll();
+        motion.prepare_grip_transfers();
+        motion.prepare_rebound_path();
         // Paired-tool cues are source contacts too, although they are not Hits.
         if let Some(profile) = &motion.profile {
-            for sample in &motion.hand_orientations {
-                let controls = hand_coordination::at_with_orientations(
-                    &motion.hand_swivels,
-                    &motion.hand_orientations,
-                    sample.time,
-                );
-                let turned = profile.turned(body_motion::at(&motion.body_turns, sample.time));
-                for limb in 0..2 {
-                    let (tip, pitch) = motion.stroke_at(limb, controls.time);
-                    if controls.orientations[limb].is_some()
-                        && motion
-                            .hand_solution_at(sample.time, limb, &turned, &controls, tip, pitch)
-                            .is_none_or(|hand| {
-                                !turned.hand_orientation_policy_valid(limb, hand.rotation)
-                            })
-                    {
-                        return Err("준비된 연주의 손 방향이 그립 정책과 일치하지 않습니다.".into());
-                    }
-                }
-            }
+            motion.check_hand_controls()?;
             for cue in &motion.count_in.cues {
                 let turned = profile.turned(body_motion::at(&motion.body_turns, cue.time));
                 let controls = hand_coordination::at_with_orientations(
@@ -523,6 +558,7 @@ impl Motion {
                 }
             }
         }
+
         Ok(motion)
     }
 }

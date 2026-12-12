@@ -1,0 +1,343 @@
+//! Retain the physical rebound and solve the shaft, wrist and elbow together.
+use super::{distance, lerp, sub, two_bone_lengths, Motion};
+use crate::rig::{HandSolution, Quat, RigProfile};
+
+#[derive(Clone, Copy)]
+pub(super) struct Knot {
+    time: f64,
+    hand: HandSolution,
+    active: bool,
+    tip_offset: [f64; 3],
+}
+fn difference(a: Quat, b: Quat) -> f64 {
+    1. - a
+        .iter()
+        .zip(b)
+        .map(|(x, y)| x * y)
+        .sum::<f64>()
+        .abs()
+        .min(1.)
+}
+pub(super) fn at(track: &[Knot], t: f64, p: &RigProfile, base: HandSolution) -> HandSolution {
+    let i = track.partition_point(|k| k.time < t);
+    let Some(b) = track.get(i) else {
+        return base;
+    };
+    if b.time == t {
+        return if b.active { b.hand } else { base };
+    }
+    let Some(a) = i.checked_sub(1).and_then(|i| track.get(i)) else {
+        return base;
+    };
+    if !a.active && !b.active || b.time - a.time > 0.012 {
+        return base;
+    }
+    let f = (t - a.time) / (b.time - a.time);
+    let rotation = super::grip_transfer::mix(a.hand.rotation, b.hand.rotation, f);
+    let tip = super::add(base.tip, lerp(a.tip_offset, b.tip_offset, f));
+    let wrist = sub(tip, p.offset(1, rotation));
+    let (middle, end) = two_bone_lengths(
+        p.roots[1],
+        wrist,
+        sub(lerp(a.hand.middle, b.hand.middle, f), p.roots[1]),
+        p.lengths[1],
+    );
+    if distance(wrist, end) > 1e-7 {
+        return base;
+    }
+    HandSolution {
+        middle,
+        end,
+        tip,
+        rotation,
+        ..base
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Choice {
+    hand: HandSolution,
+    cost: f64,
+    parent: usize,
+}
+
+struct Step {
+    time: f64,
+    original: HandSolution,
+    choices: Vec<Choice>,
+}
+
+fn finish(steps: &mut Vec<Step>, track: &mut Vec<Knot>) {
+    if steps.is_empty() {
+        return;
+    }
+    // The baseline is always candidate zero and connects the two boundaries.
+    let mut index = 0;
+    let start = track.len();
+    for step in steps.drain(..).rev() {
+        let c = step.choices[index];
+        track.push(Knot {
+            time: step.time,
+            hand: c.hand,
+            active: index != 0,
+            tip_offset: sub(c.hand.tip, step.original.tip),
+        });
+        index = c.parent;
+    }
+    track[start..].reverse();
+}
+/// Connect candidate poses across time. The original motion is always present,
+/// so an isolated inward hand or low elbow cannot force a discontinuity.
+fn connect(
+    prev: Option<&Step>,
+    time: f64,
+    right: HandSolution,
+    candidates: Vec<(HandSolution, f64)>,
+    transfer: bool,
+) -> Vec<Choice> {
+    let mut choices = Vec::new();
+    for (index, (hand, gain)) in candidates.into_iter().enumerate() {
+        if prev.is_none() && index != 0 {
+            continue;
+        }
+        let mut best = if prev.is_none() { 0. } else { f64::INFINITY };
+        let mut parent = 0;
+        if let Some(prev) = prev {
+            let dt = (time - prev.time).max(1e-8);
+            let max_turn = 2. * difference(prev.original.rotation, right.rotation).sqrt() + 7. * dt;
+            let max_elbow = distance(prev.original.middle, right.middle) + 0.75 * dt;
+            for (i, old) in prev.choices.iter().enumerate() {
+                let turn = 2. * difference(old.hand.rotation, hand.rotation).sqrt();
+                let travel = distance(old.hand.middle, hand.middle);
+                let wrist = distance(old.hand.end, hand.end);
+                if turn > max_turn + 1e-8 || travel > max_elbow + 1e-8 {
+                    continue;
+                }
+                let cost = old.cost
+                    + (0.0008 * turn.powi(2) + 0.05 * travel.powi(2) + 0.003 * wrist.powi(2)) / dt
+                    - gain * dt;
+                if cost < best {
+                    best = cost;
+                    parent = i;
+                }
+            }
+        }
+        if best.is_finite() {
+            choices.push(Choice {
+                hand,
+                cost: best,
+                parent,
+            });
+        }
+    }
+    if !transfer && choices.len() > 65 {
+        choices[1..].select_nth_unstable_by(64, |a, b| a.cost.total_cmp(&b.cost));
+        choices.truncate(65);
+    }
+    choices
+}
+
+impl Motion {
+    pub(super) fn prepare_rebound_path(&mut self) {
+        let Some(requested) = &self.requested_grip_profile else {
+            return;
+        };
+        let Some(base) = &self.profile else {
+            return;
+        };
+        let hits: Vec<_> = self.limbs[1].iter().map(|&i| &self.plan.hits[i]).collect();
+        let mut times = self.inspection_times();
+        let end = self.plan.duration + crate::model::TAIL;
+        times.extend((0..=(end * 120.).ceil() as usize).map(|i| i as f64 / 120.));
+        times.sort_by(f64::total_cmp);
+        times.dedup_by(|a, b| *a == *b);
+        let mut track: Vec<Knot> = Vec::new();
+        let mut steps: Vec<Step> = Vec::new();
+        let mut endpoints = None;
+        for t in times {
+            let j = hits.partition_point(|h| h.time < t);
+            let before = j.checked_sub(1).and_then(|i| hits.get(i)).copied();
+            let after = hits.get(j).copied();
+            let Some((a, b)) = before.or(after).zip(after.or(before)) else {
+                continue;
+            };
+            let gap = b.time - a.time;
+            let repeated = a.piece_id == b.piece_id
+                && b.target[0] < 0.
+                && before.is_some()
+                && after.is_some()
+                && gap <= 0.45;
+            let crossed = a.target[0] > 0. && b.target[0] < 0. && gap <= 0.8;
+            // Reserve a small lead-in for an incoming repeating stroke.
+            let entering = b.target[0] < 0.
+                && hits.get(j + 1).is_some_and(|n| n.piece_id == b.piece_id)
+                && (0.0..0.15).contains(&(b.time - t));
+            let leaving = j >= 2
+                && a.target[0] < 0.
+                && hits[j - 2].piece_id == a.piece_id
+                && t - a.time < 0.15;
+            if !repeated && !crossed && !entering && !leaving {
+                finish(&mut steps, &mut track);
+                continue;
+            }
+            let yaw = crate::body_motion::at(&self.body_turns, t);
+            let routed = base.turned(yaw);
+            let p = requested.turned(yaw);
+            let controls = crate::hand_coordination::at_with_orientations(
+                &self.hand_swivels,
+                &self.hand_orientations,
+                t,
+            );
+            let hands = [0, 1].map(|l| {
+                let (tip, pitch) = self.stroke_at(l, t);
+                self.hand_solution_at(t, l, &routed, &controls, tip, pitch)
+            });
+            let [Some(left), Some(right)] = hands else {
+                continue;
+            };
+            let limits = |h: &HandSolution| {
+                super::forearm_roll::hand_limits(
+                    &p,
+                    1,
+                    h,
+                    self.equipment.as_deref(),
+                    self.contact_piece_at(1, t),
+                )
+            };
+            // Equipment contact exemptions depend on which side of the
+            // surface the tip occupies. Inspect the actual f32 replay pose.
+            let rendered_tool = |h: &HandSolution| {
+                let f = |v: f64| (v as f32) as f64;
+                let rendered = HandSolution {
+                    middle: h.middle.map(f),
+                    end: h.end.map(f),
+                    tip: h.tip.map(f),
+                    rotation: h.rotation.map(f),
+                    ..*h
+                };
+                self.equipment.as_deref().map_or(f64::INFINITY, |kit| {
+                    crate::equipment_motion::assess_hand(
+                        &routed,
+                        1,
+                        &rendered,
+                        kit,
+                        self.contact_piece_at(1, t),
+                    )
+                    .physical_tool
+                })
+            };
+            let physical = rendered_tool(&right).min(0.);
+            let orig = limits(&right);
+            let paired = super::forearm_roll::pair_limits(&p, &[left, right]);
+            let ok = |h: &HandSolution| {
+                rendered_tool(h) >= physical - 1e-9
+                    && limits(h)
+                        .iter()
+                        .zip(orig)
+                        .all(|(x, y)| *x >= y.min(0.) - 1e-8)
+                    && super::forearm_roll::pair_limits(&p, &[left, *h])
+                        .iter()
+                        .zip(paired)
+                        .all(|(x, y)| *x >= y.min(0.) - 1e-8)
+            };
+            let flex = p.wrist_deviation(1, &right);
+            let mut candidates = vec![(right, 0.)];
+            let mut add_candidate = |h: HandSolution, benefit: f64| {
+                if benefit <= -0.08 || !ok(&h) {
+                    return;
+                }
+                candidates.push((h, benefit));
+            };
+            let anchor = if crossed { p.roots[1] } else { right.middle };
+            for i in -38..=38 {
+                if i == 0 {
+                    continue;
+                }
+                let h = right.pivot_at_tip(anchor, i as f64 * 0.045);
+                let gain = if crossed {
+                    (right.middle[1] - h.middle[1]) * 20.
+                } else {
+                    p.hand_grip_preference_cost(1, right.rotation)
+                        - p.hand_grip_preference_cost(1, h.rotation)
+                        + p.inward_palm_gain(1, right.rotation, h.rotation)
+                };
+                add_candidate(h, gain);
+            }
+            if crossed {
+                let envelope = (std::f64::consts::PI * (t - a.time) / gap).sin().powi(2);
+                if endpoints.as_ref().is_none_or(|(id, _, _)| *id != j) {
+                    let pose = |time| {
+                        let root = base.turned(crate::body_motion::at(&self.body_turns, time));
+                        let c = crate::hand_coordination::at_with_orientations(
+                            &self.hand_swivels,
+                            &self.hand_orientations,
+                            time,
+                        );
+                        let (tip, pitch) = self.stroke_at(1, time);
+                        self.hand_solution_at(time, 1, &root, &c, tip, pitch)
+                    };
+                    endpoints = pose(a.time)
+                        .zip(pose(b.time))
+                        .map(|(from, to)| (j, from, to));
+                }
+                if let Some((_, from, to)) = endpoints {
+                    let u = super::smooth((t - a.time) / gap);
+                    let root = p.roots[1];
+                    let extend = |base, dir, length| {
+                        super::add(base, super::mul(super::normalized(dir), length))
+                    };
+                    let upper = lerp(sub(from.middle, root), sub(to.middle, root), u);
+                    let lower = lerp(sub(from.end, from.middle), sub(to.end, to.middle), u);
+                    let straight = super::grip_transfer::mix(from.rotation, to.rotation, u);
+                    for side in [0., 0.06, 0.14] {
+                        for lift in [0., 0.06, 0.14, 0.22] {
+                            let dir = super::add(upper, [side * envelope, 0., 0.]);
+                            let forearm = super::add(lower, [0., lift * envelope, 0.04 * envelope]);
+                            for step in 1..=10 {
+                                let w = step as f64 / 10.;
+                                let middle = extend(
+                                    root,
+                                    lerp(sub(right.middle, root), dir, w),
+                                    p.lengths[1][0],
+                                );
+                                let end = extend(
+                                    middle,
+                                    lerp(sub(right.end, right.middle), forearm, w),
+                                    p.lengths[1][1],
+                                );
+                                for orient in [0., 0.5, 1.] {
+                                    let rotation = super::grip_transfer::mix(
+                                        right.rotation,
+                                        straight,
+                                        w * orient,
+                                    );
+                                    let tip = super::add(end, p.offset(1, rotation));
+                                    let h = HandSolution {
+                                        middle,
+                                        end,
+                                        tip,
+                                        rotation,
+                                        ..right
+                                    };
+                                    add_candidate(
+                                        h,
+                                        (right.middle[1] - middle[1]) * 20.
+                                            - 0.25 * (p.wrist_deviation(1, &h) - flex).abs(),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let choices = connect(steps.last(), t, right, candidates, crossed);
+            steps.push(Step {
+                time: t,
+                original: right,
+                choices,
+            });
+        }
+        finish(&mut steps, &mut track);
+        self.rebound_path = track;
+    }
+}
