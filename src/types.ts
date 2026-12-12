@@ -116,7 +116,12 @@ export const TAIL = 0.25;
 export const FPS = 30;
 export const SAMPLE_RATE = 48000;
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
-export const outputFrameCount = (plan: PerformancePlan) => Math.ceil((PRE_ROLL + plan.duration + TAIL) * FPS);
+// An overlapping WAV may outlast the MIDI. Work in samples to avoid an
+// extra video frame from a floating-point round-trip through seconds.
+export const outputFrameCount = (plan: PerformancePlan, wavEndSample = 0) => Math.max(
+  Math.ceil((PRE_ROLL + plan.duration + TAIL) * FPS),
+  Math.min(Math.ceil((PRE_ROLL + 300 + TAIL) * FPS), Math.ceil(wavEndSample / (SAMPLE_RATE / FPS))),
+);
 export const outputDuration = (plan: PerformancePlan) => outputFrameCount(plan) / FPS;
 
 export interface PoseInspection { equipmentClearanceMeters?:number; toolEquipmentClearanceMeters?:number; toolPairClearanceMeters?:number; intentionalStickContact?:boolean; countIn?:{sourceEventId:string;time:number;contactPoint:Vec3}; scope: "skeletal-proxies"; torsoClearanceMeters: number; upperBodyCoreClearanceMeters?: number; armClearanceMeters: number; stickClearanceMeters: number; crossClearanceMeters?: number; geometrySource?: string; boneLengthErrorMeters: number; poseFloats: number; }

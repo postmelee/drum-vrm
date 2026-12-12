@@ -129,8 +129,8 @@ describe('editable procedural models preserve playing contacts', () => {
     { id: 'ride', label: 'Ride', position: [.66, 1.15, .67], radius: .28 },
     { id: 'crashRight', instrument: 'crash', label: 'Crash Right', position: [.62, 1.2, .5], radius: .3 },
   ];
-  it('keeps the real surface at every canonical target across all procedural presets and width limits', () => {
-    for (const preset of ['studio', 'vintage', 'electronic'] as KitPresetId[]) {
+  it.each(['studio', 'vintage', 'electronic'] as KitPresetId[])(
+    'keeps %s playing surfaces at every canonical target across width limits', preset => {
       for (const scale of [.65, 1, 1.4]) for (const piece of pieces.filter(piece => piece.id !== 'pedalHat')) {
         const model = createPieceModel(piece, resolvePieceVisual(preset, piece.id, { scale }), preset, pieces);
         model.root.updateMatrixWorld(true);
@@ -147,8 +147,8 @@ describe('editable procedural models preserve playing contacts', () => {
         }
         disposeModel(model.root);
       }
-    }
-  });
+    },
+  );
   it('changes drum depth and width without translating its playing head', () => {
     const piece = pieces[1];
     const bounds = (model: 'standard' | 'deep' | 'compact', scale: number) => {
@@ -275,6 +275,49 @@ describe('scene performance lifecycle', () => {
 
 
 describe('project drum appearance restoration',()=>{
+  it('keeps the previous score, kit and rig on equipment or rig failures, then adopts a retry', async () => {
+    const hardware=new KitHardwareLayer(), kitGroup=new Group(), stage=new Group();
+    const original=new NativeHumanoidRigAdapter(), replacement=new NativeHumanoidRigAdapter();
+    const release=vi.spyOn(original,'dispose');
+    stage.add(hardware.root,kitGroup,original.root);
+    const scene=Object.create(DrumScene.prototype) as DrumScene;
+    const oldPlan={schemaVersion:2,kit:structuredClone(DEFAULT_KIT),hits:[],diagnostics:[],duration:1,tempoCount:1};
+    Object.assign(scene,{kit:oldPlan.kit,plan:oldPlan,hardware,kitGroup,scene:stage,libraries:new Map(),rig:original,
+      preset:'studio',overrides:new Map(),imported:new Map(),proceduralOverrides:new Set(),pieceLoadVersions:new Map(),
+      selected:null,selectionBox:null,songTime:0,editorMode:false,exportMode:false,reducedMotion:{matches:false},
+      hitResponse:{enabled:false,strength:0},loadGeneration:0,disposed:false,stickTrace:new Group(),
+      theme:'light',skeletonVisible:true,modelVisible:true,characterVisible:true,cameraView:'stage'});
+    try {
+      scene.setPieceVisual('snare',{finish:'#1a2030'});
+      const geometry=await scene.whenEquipmentReady(), saved=scene.getKitLayout();
+      const pieces=saved.filter(piece=>!['openHat','pedalHat'].includes(piece.id))
+        .map(piece=>({id:piece.id,settings:scene.getPieceVisual(piece.id)}));
+      pieces.find(piece=>piece.id==='snare')!.settings.finish='#c05588';
+      const next={...oldPlan,kit:structuredClone(saved),duration:2};
+      next.kit.find(piece=>piece.id==='crash')!.position[0]+=.03;
+      for (const failure of ['equipment','rig'] as const) {
+        const staged=await scene.prepareProjectAppearance('studio',pieces,new Map());
+        if (failure==='equipment') vi.spyOn(scene,'whenEquipmentReady').mockRejectedValueOnce(new Error('equipment'));
+        else vi.spyOn(replacement,'calibrate').mockImplementationOnce(()=>{throw new Error('rig');});
+        await expect(scene.adoptProject(staged,next,replacement)).rejects.toThrow(failure);
+        staged.dispose();
+        expect(await scene.whenEquipmentReady()).toEqual(geometry);
+        expect(scene.getKitLayout()).toEqual(saved);
+        expect(scene.getPieceVisual('snare').finish).toBe('#1a2030');
+        expect(scene.rig).toBe(original);expect(release).not.toHaveBeenCalled();
+        expect(Reflect.get(scene,'plan')).toBe(oldPlan);
+      }
+      const retry=await scene.prepareProjectAppearance('studio',pieces,new Map());
+      await scene.adoptProject(retry,next,replacement);retry.dispose();
+      expect(scene.rig).toBe(replacement);expect(release).toHaveBeenCalledOnce();
+      expect(scene.getPieceVisual('snare').finish).toBe('#c05588');
+      expect(Reflect.get(scene,'plan')).toBe(next);
+    } finally {
+      Reflect.set(scene,'disposed',true);
+      if (!release.mock.calls.length) original.dispose();
+      replacement.dispose();hardware.dispose();disposeModel(kitGroup);
+    }
+  });
   it('restores accepted mount metadata and hardware after an abandoned support change', async () => {
     const hardware=new KitHardwareLayer(),kitGroup=new Group(),stage=new Group();stage.add(hardware.root,kitGroup);
     const scene=Object.create(DrumScene.prototype) as DrumScene;

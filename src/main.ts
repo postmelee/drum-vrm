@@ -33,8 +33,9 @@ import { preparePerformanceInSetup } from './preparation';
 import { DrumAudio } from './audio';
 import { importGuidance } from './import-guidance';
 import { automaticImportSelection, mappingLabel } from './automatic-mapping';
-import { fileReference, missingProjectAssets, parseProject, projectEngineHash, MAX_PROJECT_BYTES, type DrumProject, type ProjectAsset } from './project';
-import { createReviewSnapshot, reviewOrder, reviewTimes, summarizePoseReview, summarizeProxyReview, type PoseReview } from './performance-review';
+import { fileReference, missingProjectAssets, parseProject, projectDownload, projectEngineHash, MAX_PROJECT_BYTES, type DrumProject, type ProjectAsset } from './project';
+import { createReviewSnapshot, reviewDiagnostics, reviewOrder, reviewTimes, summarizePoseReview, summarizeProxyReview, type PoseReview } from './performance-review';
+import { suggestWavOffset } from './wav-tempo';
 import { loadLocalWav, alignWavToPlan, type LocalWav, type WavAlignmentInfo } from './wav';
 import { SynthesisClient } from './synthesis';
 import { probeExport, exportVideo } from './export';
@@ -75,7 +76,7 @@ function reportError(error: unknown, field?: string) {
   feedback.fail(text);
 }
 const stage = get<HTMLCanvasElement>('stage');
-const engine = new EngineClient();
+let engine = new EngineClient();
 const synthesis = new SynthesisClient();
 let scene: DrumScene;
 try { scene = new DrumScene(stage); } catch { notifications.post('startup', 'error', {title:msg('Unable to start the 3D view', '3D 화면을 시작할 수 없습니다'), detail:msg('Use a browser with WebGL support.', 'WebGL을 지원하는 브라우저를 사용하세요.')}); throw new Error('WebGL unavailable'); }
@@ -86,6 +87,7 @@ let audio: DrumAudio | null = null;
 let buffer: AudioBuffer | null = null;
 let wav: LocalWav | null = null;
 let wavOffset = 0;
+let keepWavEnding = false;
 let wavAlignmentInfo: WavAlignmentInfo | undefined;
 let fitProposal: KitFitProposal | null = null;
 // Explicit manual/restored layout; automatic fits never feed their output back here.
@@ -221,7 +223,7 @@ async function applyCalibrationWork(seat: HumanoidCalibration, kit: KitPiece[], 
     staged=await prepareSetupInBackground(profile,kit);
     sceneChanged=true;scene.setKitLayout(kit);scene.setCalibration(seat);await scene.whenEquipmentReady();
     const next=staged.commit();
-    if(next&&plan){plan=next;scene.setPlan(plan);timeline.setPlan(plan);renderDiagnostics();updateFrame(time);}
+    if(next&&plan){plan=next;scene.setPlan(plan);timeline.setPlan(plan,buffer?.duration);renderDiagnostics();updateFrame(time);}
     if(!automatic){fitBaseline=structuredClone(kit);preFitSetup=null;}
     fitProposal=null;invalidateReview();fitState=msg("Manual calibration · current layout", "수동 보정 · 현재 배치");refreshFitState();invalidateVideo();
     const unavailable=plan?.hits.filter(h=>h.limb===null).length??0;
@@ -377,7 +379,7 @@ async function adoptRig(adapter: HumanoidRigAdapter, initialSeat = adapter.getAu
     scene.setRig(adapter);
   }catch(error){scene.setKitLayout(oldKit);staged.dispose();throw error;}
   const next=staged.commit();
-  if(next&&plan){plan=next;scene.setPlan(plan);timeline.setPlan(plan);renderDiagnostics();updateFrame(audio?.currentTime??0);}
+  if(next&&plan){plan=next;scene.setPlan(plan);timeline.setPlan(plan,buffer?.duration);renderDiagnostics();updateFrame(audio?.currentTime??0);}
   preFitSetup=result.applied?{seat:{...adapter.getAutomaticCalibration(oldKit),palmOrientation},kit:oldKit}:null;
   invalidateReview();showFitResult(result);invalidateVideo();refreshCalibration();refreshTarget();await refreshIdlePose();
 }
@@ -556,12 +558,12 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&activePanel)get<HTM
 setTheme(theme);
 
 const clockText = (seconds: number) => `${Math.floor(Math.max(0, seconds) / 60).toString().padStart(2,'0')}:${Math.floor(Math.max(0,seconds) % 60).toString().padStart(2,'0')}`;
-const preciseClockText = (seconds: number) => `${clockText(seconds)}.${Math.floor((Math.max(0,seconds)%1)*1000).toString().padStart(3,'0')}`;
+const preciseClockText = (seconds: number) => `${seconds < 0 ? '−' : ''}${clockText(Math.abs(seconds))}.${Math.floor((Math.abs(seconds)%1)*1000).toString().padStart(3,'0')}`;
 function status(text: string, kind = '') { get('status').className = `status ${kind}`; bindText(get('status'), text); }
 function message(text: string, error = false) { if (error) feedback.fail(text); else feedback.progress(text); }
 function controls() {
   for (const id of ['play','reset','seek','export']) (get(id) as HTMLButtonElement).disabled = !plan || busy || exporting || modelBusy;
-  for (const id of ['upload','demo-select','demo-load','replan','channel','mapping-profile','wav-import','wav-remove','wav-offset','wav-apply','mute-export','background']) (get(id) as HTMLInputElement).disabled = busy || exporting || modelBusy;
+  for (const id of ['upload','demo-select','demo-load','replan','channel','mapping-profile','wav-import','wav-remove','wav-offset','wav-suggest','wav-ending','wav-apply','mute-export','background']) (get(id) as HTMLInputElement).disabled = busy || exporting || modelBusy;
   for (const el of document.querySelectorAll<HTMLInputElement>('#tracks input')) el.disabled = busy || exporting || modelBusy;
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-camera]')) el.disabled = exporting || activePanel==='drums';
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-panel], #close-panel, #theme, #character-visible')) el.disabled=exporting || modelBusy;
@@ -573,6 +575,7 @@ function controls() {
   get<HTMLButtonElement>('export').disabled = !plan || busy || exporting || modelBusy;
   get<HTMLInputElement>('count-in-75').disabled = busy || exporting || modelBusy;
   get<HTMLButtonElement>('wav-remove').disabled = busy || exporting || modelBusy || !wav;
+  get<HTMLInputElement>('wav-ending').disabled = busy || exporting || modelBusy || !wav;
   get<HTMLButtonElement>('wav-apply').disabled = busy || exporting || modelBusy || !wav;
   get<HTMLInputElement>('hihat-policy').disabled=busy||exporting||modelBusy;
   get<HTMLInputElement>('hihat-openness').disabled=busy||exporting||modelBusy||!get<HTMLInputElement>('hihat-policy').checked;
@@ -599,6 +602,7 @@ function updateFrame(time: number) {
 }
 function fillSelection(info: MidiInfo) {
   clearAutomaticMapping();
+  bindText(get('mapping-pending'), '');
   const list = get('tracks'); list.replaceChildren();
   for (const track of info.tracks.filter(t=>t.noteCount>0)) {
     const label = document.createElement('label'); label.className = 'track-option';
@@ -631,9 +635,10 @@ async function prepareSelection(data: Uint8Array, selection: DrumProject['select
   message(msg("Preparing strikes and limb motion…", "타격과 손발 동작을 준비하고 있습니다…"));
   const prepared=await preparePerformanceInSetup({setup:{profile:scene.getRigProfile(),kit:scene.getKitLayout()},candidate:()=>engine.plan(data,selection,false),
     audio:async candidate=>{message(wav?msg("Aligning WAV to the performance…", "WAV를 연주 시간에 맞추고 있습니다…"):msg("Preparing synthesized drum audio…", "합성 드럼 오디오를 준비하고 있습니다…"));
-      const aligned=wav?alignWavToPlan(wav.buffer,candidate,wavOffset):null;
+      const aligned=wav?alignWavToPlan(wav.buffer,candidate,wavOffset,keepWavEnding):null;
       return {buffer:aligned?.buffer??await synthesis.run(candidate),alignment:aligned?.info};},
-    commit:(candidate,profile,kit)=>engine.restorePlan(candidate,profile,kit),current:()=>generation===loadGeneration});
+    commit:(candidate,profile,kit)=>engine.restorePlan(candidate,profile,kit),current:()=>generation===loadGeneration,
+    discard:candidate=>engine.discardPreflight(candidate)});
   if(!prepared)return false;
   bindText(get('mapping-pending'), '');
   plan = prepared.plan;preparedSelection=selection;arrangement=arrangementOf(plan);
@@ -641,9 +646,8 @@ async function prepareSelection(data: Uint8Array, selection: DrumProject['select
   buffer = prepared.audio.buffer;
   audio?.dispose(); audio = new DrumAudio(buffer); audio.setVolume(Number(get<HTMLInputElement>('volume').value));
   scene.setPlan(plan);audio.seek(restoreTime);updateFrame(audio.currentTime);invalidateVideo();
-  const total = outputDuration(plan);
-  get<HTMLInputElement>('seek').max = String(total); get<HTMLInputElement>('seek').value = String(audio.currentTime);
-  bindText(get('duration'), clockText(total)); timeline.setPlan(plan);
+  syncTransport(buffer.duration);
+  get<HTMLInputElement>('seek').value = String(audio.currentTime);
   bindText(get('metric-duration'), clockText(plan.duration)); bindText(get('metric-hits'), plan.hits.length.toLocaleString()); bindText(get('metric-tempos'), String(plan.tempoCount));
   bindText(get('plan-label'), 'READY'); get('stage-empty').hidden = true;
   invalidateReview();renderDiagnostics();
@@ -668,14 +672,14 @@ function renderDiagnostics() {
   const countIn = interpretations.filter(event=>event.kind==='countIn').length;
   const unmapped = interpretations.filter(event=>event.kind==='unmapped').length;
   const omitted=interpretations.filter(event=>event.kind==='omitted').length;
-  const pathWarnings=plan.diagnostics.filter(d=>['BODY_PATH_CLEARANCE','UPPER_BODY_PATH_CLEARANCE','EQUIPMENT_PATH_CLEARANCE','EQUIPMENT_LAYOUT_CLEARANCE','COUNT_IN_GESTURE_UNAVAILABLE','POSTURE_LIMIT','CONTACT_PITCH_LIMIT','HIHAT_SURFACE_STATIC'].includes(d.code)).length;
+  const {pathWarnings,details}=reviewDiagnostics(plan.diagnostics);
   const warnings=unmapped+unresolved+pathWarnings;bindText(get('analysis-badge'), warnings?` ${warnings}`:'');get('analysis-badge').hidden=!warnings;
   bindText(get('analysis-summary'), warnings?msg("{0} unmapped · {1} unassigned motions · {2} motion diagnostics", "미매핑 {0}개 · 동작 미배정 {1}개 · 동작 진단 {2}개", unmapped, unresolved, pathWarnings):msg("All strikes have assigned motion. Run a separate path review.", "모든 타격에 동작이 배정되었습니다. 경로 검수는 별도로 실행하세요."));
   bindText(get('source-summary'), warnings?msg("{0} items need attention · see Analysis.", "확인할 항목 {0}개 · 분석에서 확인하세요.", warnings):'');get('source-analysis').hidden=!warnings;
   bindText(get('interpretation-summary'), msg("{0} · {1} count-in · {2} controls · {3} unmapped · {4} omitted · {5} hand overrides · {6} unassigned motions", "{0} · 카운트인 {1}개 · 제어 {2}개 · 미매핑 {3}개 · 제외 {4}개 · 손 지정 {5}개 · 동작 미배정 {6}개", mappingLabel(plan.mappingProfile), countIn, interpretations.filter(event=>event.kind==='control').length, unmapped, omitted, Object.keys(plan.handOverrides??{}).length, unresolved));
   get('diagnostics').hidden = !plan.diagnostics.length;
   bindText(get('diagnostic-summary'), msg("{0} diagnostics{1}", "분석 알림 {0}개{1}", plan.diagnostics.length, unresolved?msg(" · {0} unassigned hits", " · 표현하지 못한 타격 {0}개", unresolved):''));
-  for (const item of plan.diagnostics.slice(0,100)) {
+  for (const item of details) {
     const li=document.createElement('li'), detail=document.createElement('details'), summary=document.createElement('summary');
     const hit=item.hitId!==undefined?plan.hits[item.hitId]:undefined;
     bindText(summary,joinMessages([raw(item.time!==undefined?preciseClockText(item.time):'—'), diagnosticTitle(item.code), ...(hit?[raw(`${hit.pieceId??hit.instrument} (${hit.note})`)]:[])]));
@@ -685,7 +689,7 @@ function renderDiagnostics() {
     if(item.time!==undefined){const jump=document.createElement('button');bindText(jump,msg('Go to time','해당 시각으로 이동'));jump.onclick=()=>{if(!plan||busy||exporting||modelBusy)return;const time=item.time!+PRE_ROLL;audio?.seek(time);updateFrame(time);};detail.append(jump);}
     li.append(detail);diagnosticList.append(li);
   }
-  if(plan.diagnostics.length>100){const li=document.createElement('li');bindText(li, msg("{0} more diagnostics", "외 {0}개 알림", plan.diagnostics.length-100));diagnosticList.append(li);}
+  if(plan.diagnostics.length>details.length){const li=document.createElement('li');bindText(li, msg("{0} more diagnostics", "외 {0}개 알림", plan.diagnostics.length-details.length));diagnosticList.append(li);}
   status(msg("Ready", "준비 완료"),'ready'); timeline.resize();
 }
 function clearPerformance() {
@@ -797,6 +801,10 @@ function showWavInfo(info?: WavAlignmentInfo) {
   if(info)wavAlignmentInfo=info;
   if(!plan)wavAlignmentInfo=undefined;
   info=info??wavAlignmentInfo;
+  const suggested=wav&&plan?suggestWavOffset(wav.tempos,plan):null;
+  const suggestion=get<HTMLButtonElement>('wav-suggest');
+  suggestion.hidden=suggested===null || suggested===wavOffset;
+  if(suggested!==null)bindText(suggestion,msg('Use tempo markers · {0} s','템포 표시로 입력 · {0}초',suggested.toFixed(3)));
   if(!wav){wavAlignmentInfo=undefined;bindText(get('audio-details'), '');bindText(get('wav-info'), msg("Synthesized drums", "합성 드럼"));return;}
   const parts=[raw(wav.name), msg("{0} s", "{0}초", wav.buffer.duration.toFixed(2)), msg("Start {0} s", "시작 {0}초", wavOffset.toFixed(3))];
   if(info){
@@ -809,8 +817,13 @@ function showWavInfo(info?: WavAlignmentInfo) {
   bindText(get('wav-info'), joinMessages(parts.slice(0, 3)));
   if(info?.copiedSeconds===0){bindText(get('wav-info'),msg('WAV does not overlap the song', 'WAV가 곡 범위와 겹치지 않습니다'));feedback.warn(msg('WAV alignment needs attention', 'WAV 시작 위치를 확인해 주세요'),panelAction('source','wav-offset'),true);}
 }
+function syncTransport(duration:number) {
+  get<HTMLInputElement>('seek').max=String(duration);
+  bindText(get('duration'),clockText(duration));
+  timeline.setPlan(plan,duration);
+}
 function replaceAudio(next:AudioBuffer,time=audio?.pause()??0) {
-  audio?.dispose();buffer=next;audio=new DrumAudio(next);audio.setVolume(Number(get<HTMLInputElement>('volume').value));audio.seek(time);invalidateVideo();updateFrame(time);status(msg("Paused", "일시정지"));
+  audio?.dispose();buffer=next;audio=new DrumAudio(next);audio.setVolume(Number(get<HTMLInputElement>('volume').value));audio.seek(time);syncTransport(next.duration);invalidateVideo();updateFrame(audio.currentTime);status(msg("Paused", "일시정지"));
 }
 get('wav-import').onclick=()=>get<HTMLInputElement>('wav-file').click();
 get<HTMLInputElement>('wav-file').onchange=async event=>{
@@ -819,25 +832,34 @@ get<HTMLInputElement>('wav-file').onchange=async event=>{
   const generation=++loadGeneration,time=audio?.pause()??0;busy=true;controls();status(plan?msg("Paused", "일시정지"):msg("Idle", "대기"));bindText(get('wav-info'), msg("Reading WAV…", "WAV를 읽고 있습니다…"));
   try{
     const candidate=await loadLocalWav(file);if(generation!==loadGeneration)return;
-    const aligned=plan?alignWavToPlan(candidate.buffer,plan,wavOffset):null;
+    const aligned=plan?alignWavToPlan(candidate.buffer,plan,wavOffset,keepWavEnding):null;
     const reference=await fileReference('wav',file);if(generation!==loadGeneration)return;
     wav=candidate;commitProjectFile(reference,file);if(aligned)replaceAudio(aligned.buffer,time);showWavInfo(aligned?.info);
   }catch(error){if(generation===loadGeneration){showWavInfo();message(uiError(error),true);}}
   finally{if(generation===loadGeneration){busy=false;controls();}}
 };
+get('wav-suggest').onclick=()=>{
+  if(!wav||!plan||busy||exporting||modelBusy)return;
+  const suggestion=suggestWavOffset(wav.tempos,plan);
+  if(suggestion===null)return;
+  const field=get<HTMLInputElement>('wav-offset');
+  field.value=suggestion.toFixed(3);
+  field.focus();
+};
 get('wav-apply').onclick=()=>{
   if(!wav||busy||exporting||modelBusy)return;
   const field=get<HTMLInputElement>('wav-offset');if(!field.reportValidity())return;
-  try{const next=field.valueAsNumber;const aligned=plan?alignWavToPlan(wav.buffer,plan,next):null;
+  try{const next=field.valueAsNumber,ending=get<HTMLInputElement>('wav-ending').checked;
+    const aligned=plan?alignWavToPlan(wav.buffer,plan,next,ending):null;
     if(!Number.isFinite(next)||Math.abs(next)>300)throw new Error(msg("WAV start offset must be between −300 and 300 seconds.", "WAV 시작 위치는 −300–300초 범위여야 합니다."));
-    wavOffset=next;if(aligned)replaceAudio(aligned.buffer);showWavInfo(aligned?.info);
+    wavOffset=next;keepWavEnding=ending;if(aligned)replaceAudio(aligned.buffer);showWavInfo(aligned?.info);
   }catch(error){message(uiError(error),true);}
 };
 get('wav-remove').onclick=async()=>{
   if(!wav||busy||exporting||modelBusy)return;
   const generation=++loadGeneration,time=audio?.pause()??0;busy=true;controls();status(plan?msg("Paused", "일시정지"):msg("Idle", "대기"));
   try{const next=plan?await synthesis.run(plan):null;if(generation!==loadGeneration)return;
-    wav=null;sourceReferences=sourceReferences.filter(ref=>ref.kind!=='wav');wavOffset=0;get<HTMLInputElement>('wav-offset').value='0';if(next)replaceAudio(next,time);showWavInfo();
+    wav=null;sourceReferences=sourceReferences.filter(ref=>ref.kind!=='wav');wavOffset=0;keepWavEnding=false;get<HTMLInputElement>('wav-ending').checked=false;get<HTMLInputElement>('wav-offset').value='0';if(next)replaceAudio(next,time);showWavInfo();
   }catch(error){if(generation===loadGeneration)message(uiError(error),true);}
   finally{if(generation===loadGeneration){busy=false;controls();}}
 };
@@ -886,14 +908,15 @@ async function applyArrangementWork(next:Arrangement) {
   if(!plan||!preparedSelection||!bytes||busy||exporting||modelBusy)return;
   const oldPlan=plan,oldSelection=preparedSelection,time=audio?.pause()??0,selectedId=get<HTMLSelectElement>('arrangement-event').value;
   busy=true;projectBusy=true;controls();status(msg("Preparing note edits", "음표 편집 준비 중"),'working');
+  let candidate:PerformancePlan|undefined;
   try {
     const selection={...structuredClone(oldSelection),...next};
-    const candidate=await engine.plan(bytes,selection,false);
-    const aligned=wav?alignWavToPlan(wav.buffer,candidate,wavOffset):null;
+    candidate=await engine.plan(bytes,selection,false);
+    const aligned=wav?alignWavToPlan(wav.buffer,candidate,wavOffset,keepWavEnding):null;
     const nextBuffer=aligned?.buffer??await synthesis.run(candidate);
     const restored=await engine.restorePlan(candidate,scene.getRigProfile(),scene.getKitLayout());
     plan=restored;preparedSelection=selection;arrangement=arrangementOf(restored);invalidateReview();
-    scene.setPlan(plan);timeline.setPlan(plan);replaceAudio(nextBuffer,time);showWavInfo(aligned?.info);invalidateVideo();
+    scene.setPlan(plan);replaceAudio(nextBuffer,time);showWavInfo(aligned?.info);invalidateVideo();
     bindText(get('metric-hits'), plan.hits.length.toLocaleString());renderDiagnostics();
     selectArrangementEvent(selectedId);
     bindText(get('arrangement-status'), '');
@@ -901,7 +924,7 @@ async function applyArrangementWork(next:Arrangement) {
     plan=oldPlan;preparedSelection=oldSelection;
     reportError(error, 'arrangement-status');
     status(msg("Edits need attention", "편집 확인 필요"),'error');
-  } finally {busy=false;projectBusy=false;controls();updateFrame(time);}
+  } finally {if(candidate)engine.discardPreflight(candidate);busy=false;projectBusy=false;controls();updateFrame(time);}
 }
 get('arrangement-apply').onclick=()=>{
   if(!plan)return;
@@ -992,19 +1015,18 @@ get('review-scan').onclick=async()=>{
   finally{if(generation===reviewGeneration){reviewRunning=false;busy=false;status(msg("Paused", "일시정지"));controls();updateFrame(restoreTime);}}
 };
 get('review-download').onclick=()=>{
-  if(!plan||busy||exporting||modelBusy)return;
-  const report=createReviewSnapshot(plan,scene.getRigProfile(),{
+  if(!plan||!preparedSelection||busy||exporting||modelBusy)return;
+  const report=createReviewSnapshot(plan,scene.getRigProfile(),preparedSelection,{
     calibration:scene.getCalibration(),fitState,hasUnappliedFitProposal:false,
     audio:{source:wav?'localWav':'synthesized',wavInfo:wav?.info,alignment:wavAlignmentInfo,offsetSeconds:wavOffset},
-    selection:{tracks:[...document.querySelectorAll<HTMLInputElement>('#tracks input:checked')].map(input=>Number(input.value)),channel:get<HTMLSelectElement>('channel').value},
   },currentReviewMeasurement());
   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
   const link=document.createElement('a');link.href=url;link.download='drum-vrm-review.json';link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);status(msg("Paused", "일시정지"));
 };
 
-function downloadJson(value:unknown,name:string) {
-  const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+function downloadJson(blob:Blob,name:string) {
+  const url=URL.createObjectURL(blob);
   const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 get('project-save').onclick=async()=>{
@@ -1015,10 +1037,9 @@ get('project-save').onclick=async()=>{
     const project:DrumProject={format:'drum-vrm-project',schemaVersion:1,engineModuleSha256:await projectEngineHash(),plan:current,profile:scene.getRigProfile(),selection,
       calibration:scene.getCalibration(),kit:scene.getKitLayout(),rig:currentFBX?'fbx':sourceReferences.some(ref=>ref.kind==='vrm')?'vrm':'native',...(currentFBX?{fbx:structuredClone(currentFBX)}:{}),assets:structuredClone(sourceReferences),
       appearance:{preset:committedPreset as KitPresetId,pieces:current.kit.filter(piece=>!['openHat','pedalHat'].includes(piece.id)).map(piece=>({id:piece.id,settings:scene.getPieceVisual(piece.id)}))},
-      camera:scene.getViewState(),hitResponse:scene.getHitResponse(),audio:{source:wav?'wav':'synthesized',offsetSeconds:wavOffset,volume:Number(get<HTMLInputElement>('volume').value)},
+      camera:scene.getViewState(),hitResponse:scene.getHitResponse(),audio:{source:wav?'wav':'synthesized',offsetSeconds:wavOffset,...(wav&&keepWavEnding?{keepEnding:true}:{}),volume:Number(get<HTMLInputElement>('volume').value)},
       view:{theme,background:get<HTMLInputElement>('background').value,skeleton:get<HTMLInputElement>('skeleton-visible').checked,model:get<HTMLInputElement>('model-visible').checked,character:get<HTMLInputElement>('character-visible').checked,timelineZoom:Number(get<HTMLInputElement>('timeline-zoom').value)},outputTime};
-    parseProject(JSON.stringify(project));
-    downloadJson(project,`${fileName.replace(/\.(mid|midi)$/i,'')}.drumvrm.json`);
+    downloadJson(projectDownload(project),`${fileName.replace(/\.(mid|midi)$/i,'')}.drumvrm.json`);
     bindText(get('project-message'), '');
   }catch(error){reportError(error, 'project-message');}
   finally{busy=false;projectBusy=false;controls();status(msg("Paused", "일시정지"));}
@@ -1036,10 +1057,12 @@ async function restorePendingProject() {
   let adapter:HumanoidRigAdapter|null=null;
   let preparedAppearance:Awaited<ReturnType<DrumScene['prepareProjectAppearance']>>|null=null;
   let modelInfo:VRMInspection|null=null;
+  // The active evaluator stays playable until the project scene also succeeds.
+  const nextEngine=engine.forkForProject();
   try {
     if(await projectEngineHash()!==project.engineModuleSha256)throw new Error(msg("The saved project uses a different engine version. Open it in the matching app version or prepare a new performance from the original MIDI.", "저장한 프로젝트와 현재 엔진 버전이 다릅니다. 동일 버전에서 열거나 원본 MIDI로 새 연주를 준비해 주세요."));
-    const midiFile=file('midi')!,midiBytes=new Uint8Array(await midiFile.arrayBuffer()),info=await engine.inspect(midiBytes);
-    await engine.validateProjectSource(midiBytes,project.selection,project.plan);
+    const midiFile=file('midi')!,midiBytes=new Uint8Array(await midiFile.arrayBuffer()),info=await nextEngine.inspect(midiBytes);
+    await nextEngine.validateProjectSource(midiBytes,project.selection,project.plan);
     if(project.rig==='vrm'){
       const loaded=await loadLocalVRM(file('vrm')!);modelInfo=loaded.info;
       try{adapter=new VRMHumanoidRigAdapter(loaded.vrm,`vrm1:${project.assets.find(asset=>asset.kind==='vrm')!.sha256}`);}
@@ -1053,20 +1076,24 @@ async function restorePendingProject() {
     }else adapter=new NativeHumanoidRigAdapter();
     const profile=adapter.setCalibration(project.calibration,project.kit);
     if(JSON.stringify(profile)!==JSON.stringify(project.profile))throw new Error(msg("The saved body measurements differ from the current rig. Prepare a new performance from the original MIDI.", "저장한 체형 측정값과 현재 리그가 다릅니다. 원본 MIDI로 새 연주를 준비해 주세요."));
-    const nextPlan=await engine.restorePlan(project.plan,profile,project.kit,false);
+    const restored=await nextEngine.restorePlan(project.plan,profile,project.kit);
+    const pose=nextEngine.evaluate(project.outputTime-PRE_ROLL);
+    if(!pose)throw new Error(msg('The saved pose is unavailable.', '저장된 자세를 불러올 수 없습니다.'));
+    adapter.applyPose(pose);
     const nextWav=project.audio.source==='wav'?await loadLocalWav(file('wav')!):null;
-    const aligned=nextWav?alignWavToPlan(nextWav.buffer,nextPlan,project.audio.offsetSeconds):null;
-    const nextBuffer=aligned?.buffer??await synthesis.run(nextPlan);
+    const aligned=nextWav?alignWavToPlan(nextWav.buffer,restored,project.audio.offsetSeconds,project.audio.keepEnding):null;
+    const nextBuffer=aligned?.buffer??await synthesis.run(restored);
     const parts=new Map<PieceId,File>();for(const ref of project.assets)if(ref.kind==='drumPart')parts.set(ref.pieceId!,projectFiles.get(ref.sha256)!);
     preparedAppearance=await scene.prepareProjectAppearance(project.appearance.preset,project.appearance.pieces,parts);
     preparedAppearance.validateLayout(project.kit);
-    // Every file, setting, measured body and Rust plan has passed before replacing the session.
-    const restored=await engine.restorePlan(project.plan,profile,project.kit);
-    audio?.pause();openPanel('source');preparedAppearance.apply(project.kit);preparedAppearance=null;scene.setRig(adapter);adapter=null;
-    scene.setCalibration(project.calibration);await scene.whenEquipmentReady();
+    await scene.adoptProject(preparedAppearance,restored,adapter);
+    adapter=null;
+    const previousEngine=engine;engine=nextEngine;previousEngine.dispose();
+    audio?.pause();openPanel('source');
     notifications.invalidate('performance');notifications.invalidate('audio');notifications.invalidate('review');
     plan=restored;bytes=midiBytes;fileName=midiFile.name;preparedSelection=structuredClone(project.selection);arrangement=arrangementOf(restored);sourceReferences=structuredClone(project.assets);currentFBX=project.fbx?structuredClone(project.fbx):undefined;
-    wav=nextWav;wavOffset=project.audio.offsetSeconds;wavAlignmentInfo=aligned?.info;
+    wav=nextWav;wavOffset=project.audio.offsetSeconds;keepWavEnding=!!project.audio.keepEnding;
+    get<HTMLInputElement>('wav-ending').checked=keepWavEnding;wavAlignmentInfo=aligned?.info;
     committedPreset=project.appearance.preset;get<HTMLSelectElement>('kit-preset').value=committedPreset;
     bindText(get('file-name'), raw(fileName));bindText(get('file-detail'), msg("{0} KiB · restored from project", "{0} KiB · 프로젝트에서 복원", (midiBytes.byteLength/1024).toFixed(1)));
     fillSelection(info);
@@ -1083,14 +1110,13 @@ async function restorePendingProject() {
     scene.setViewState(project.camera);for(const button of document.querySelectorAll<HTMLButtonElement>('[data-camera]'))button.setAttribute('aria-pressed',String(button.dataset.camera===project.camera.view));
     const characterPreset=CHARACTER_PRESETS.find(entry=>entry.sha256===project.assets.find(asset=>asset.kind==='vrm')?.sha256);
     committedCharacter=project.rig==='native'?'native':characterPreset?.id??'local';refreshCharacterPreset();
-    scene.setPlan(plan);timeline.setPlan(plan);replaceAudio(nextBuffer,project.outputTime);showWavInfo(aligned?.info);showModelInfo(modelInfo,characterPreset);
+    replaceAudio(nextBuffer,project.outputTime);showWavInfo(aligned?.info);showModelInfo(modelInfo,characterPreset);
     if(project.rig==='fbx')showFBXInfo(project.assets.find(a=>a.kind==='fbx')!.name);
     bindText(get('character-message'), project.rig==='fbx'?msg("Project FBX", "프로젝트 FBX"):project.rig==='vrm'?msg("Project VRM", "프로젝트 VRM"):msg("Default skeleton", "기본 스켈레톤"));
-    get<HTMLInputElement>('seek').max=String(outputDuration(plan));bindText(get('duration'), clockText(outputDuration(plan)));
     bindText(get('metric-duration'), clockText(plan.duration));bindText(get('metric-hits'), plan.hits.length.toLocaleString());bindText(get('metric-tempos'), String(plan.tempoCount));bindText(get('plan-label'), 'READY');get('stage-empty').hidden=true;
     fitProposal=null;preFitSetup=null;fitBaseline=structuredClone(project.kit);fitState=msg("Saved layout restored", "저장한 배치 복원");invalidateReview();refreshCalibration();refreshTarget();refreshPiece();renderDiagnostics();
     pendingProject=null;get('project-relink').hidden=true;bindText(get('project-message'), '');
-  } finally {adapter?.dispose();preparedAppearance?.dispose();}
+  } finally {if(nextEngine!==engine)nextEngine.dispose();adapter?.dispose();preparedAppearance?.dispose();}
 }
 get('project-open').onclick=()=>get<HTMLInputElement>('project-file').click();
 get<HTMLInputElement>('project-file').onchange=async event=>{
@@ -1131,7 +1157,7 @@ get('cancel-analysis').onclick=()=>{feedback.cancel();const wasReview=reviewRunn
 get('replan').onclick=async()=>{if(!bytes||busy||exporting||modelBusy)return;const generation=++loadGeneration,time=audio?.pause()??0;busy=true;controls();status(msg("Preparing", "준비 중"),'working');try{if(await prepare(generation,time))get('mapping-provisional').hidden=true;}catch(e){if(generation===loadGeneration){message(msg("{0} The previous performance is preserved. Check that note edits remain compatible with the changed mapping and track selection.", "{0} 기존 연주는 유지됩니다. 음표 편집과 변경한 매핑·트랙 선택의 호환성을 확인하세요.", uiError(e)),true);status(msg("Needs attention", "확인 필요"),'error');}}finally{if(generation===loadGeneration){busy=false;controls();}}};
 get('play').onclick=async()=>{
   if(!audio||!plan)return;
-  try{if(audio.playing){audio.pause();status(msg("Paused", "일시정지"));}else{if(audio.currentTime>=outputDuration(plan)-.01)audio.seek(0);await audio.play();status(msg("Playing", "연주 중"),'playing');}}
+  try{if(audio.playing){audio.pause();status(msg("Paused", "일시정지"));}else{if(audio.currentTime>=(buffer?.duration??outputDuration(plan))-.01)audio.seek(0);await audio.play();status(msg("Playing", "연주 중"),'playing');}}
   catch(e){message(msg("Unable to start audio. {0}", "소리를 시작하지 못했습니다. {0}", uiError(e)),true);}
 };
 get('reset').onclick=()=>{audio?.pause();audio?.seek(0);updateFrame(0);status(msg("Ready", "준비 완료"),'ready');};
@@ -1152,7 +1178,7 @@ get('export').onclick=async()=>{
     if(!profiles.length)throw new Error(msg("No supported video/audio encoder was found in this browser. Use a recent version of Chrome or Edge.", "이 브라우저에서 지원하는 영상·오디오 인코더를 찾지 못했습니다. 최신 Chrome 또는 Edge를 사용해 주세요."));
     const profile=profiles[0];
     scene.setExportMode(true);scene.resize(1280,720);
-    const result=await exportVideo({canvas:stage,renderFrame:(songTime)=>{const pose=engine.evaluate(songTime);if(pose)scene.applyPose(pose,songTime);scene.render();},plan:currentPlan,audio:currentBuffer,profile,signal:exportController.signal,onProgress:p=>{get<HTMLProgressElement>('progress').value=p;bindText(get('progress-text'), `${Math.round(p*100)}% · ${profile.extension.toUpperCase()}`);}});
+    const result=await exportVideo({canvas:stage,renderFrame:(songTime)=>{const pose=engine.evaluate(songTime);if(pose)scene.applyPose(pose,songTime);scene.render();},plan:currentPlan,audio:currentBuffer,keepWavEnding,profile,signal:exportController.signal,onProgress:p=>{get<HTMLProgressElement>('progress').value=p;bindText(get('progress-text'), `${Math.round(p*100)}% · ${profile.extension.toUpperCase()}`);}});
     if(downloadUrl)URL.revokeObjectURL(downloadUrl);downloadUrl=URL.createObjectURL(result.blob);
     const download=get<HTMLAnchorElement>('download');download.href=downloadUrl;download.download=`${fileName.replace(/\.(mid|midi)$/i,'').replace(/[^\p{L}\p{N} _-]/gu,'_')}-drum.${result.extension}`;download.hidden=false;
     bindText(get('export-note'), msg("{0} · {1} frames · {2} s · {3} · {4} MiB", "{0} · {1} 프레임 · {2}초 · {3} · {4} MiB", result.extension.toUpperCase(), result.frames, result.duration.toFixed(2), profile.audioCodec?(wav?msg("Includes user WAV", "사용자 WAV 포함"):msg("Includes synthesized drums", "합성 드럼 오디오 포함")):msg("Silent export selected", "선택한 무음 출력"), (result.blob.size/1048576).toFixed(1)));
@@ -1163,7 +1189,7 @@ get('export').onclick=async()=>{
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|SELECT|BUTTON|TEXTAREA/.test((e.target as HTMLElement).tagName)){e.preventDefault();get<HTMLButtonElement>('play').click();}});
 const resizeObserver=new ResizeObserver(()=>{if(!exporting){scene.resize();timeline.resize();}});resizeObserver.observe(get('stage-view'));
 let disposed=false;
-function tick(){if(disposed)return;if(!exporting){const time=audio?.currentTime??0;if(plan){updateFrame(time);get<HTMLInputElement>('seek').value=String(time);bindText(get('current-time'), clockText(time));timeline.setTime(time);const playing=audio?.playing??false;if(get('play').dataset.icon!==(playing?'pause':'play')){setButtonIcon(get('play'),playing?'pause':'play');bindAttribute(get('play'), 'aria-label', playing?msg("Pause", "일시정지"):msg("Play", "재생"));}if(!playing&&get('status').classList.contains('playing'))status(time>=outputDuration(plan)-.02?msg("Performance complete", "연주 완료"):msg("Paused", "일시정지"),time>=outputDuration(plan)-.02?'ready':'');}scene.render();}requestAnimationFrame(tick);}tick();
+function tick(){if(disposed)return;if(!exporting){const time=audio?.currentTime??0;if(plan){updateFrame(time);get<HTMLInputElement>('seek').value=String(time);bindText(get('current-time'), clockText(time));timeline.setTime(time);const playing=audio?.playing??false;if(get('play').dataset.icon!==(playing?'pause':'play')){setButtonIcon(get('play'),playing?'pause':'play');bindAttribute(get('play'), 'aria-label', playing?msg("Pause", "일시정지"):msg("Play", "재생"));}if(!playing&&get('status').classList.contains('playing'))status(time>=(buffer?.duration??outputDuration(plan))-.02?msg("Performance complete", "연주 완료"):msg("Paused", "일시정지"),time>=(buffer?.duration??outputDuration(plan))-.02?'ready':'');}scene.render();}requestAnimationFrame(tick);}tick();
 controls();timeline.resize();setCharacterDisplay('skeleton');
 async function initializeStudio() {
   modelBusy=true;controls();
@@ -1190,7 +1216,7 @@ function notifyHandler(id: string, event: 'onclick' | 'onchange', scope: string,
 }
 notifyHandler('replan','onclick','performance',msg('Preparing MIDI…','MIDI 준비 중…'),msg('MIDI settings applied','MIDI 설정을 적용했습니다'),'source');
 notifyHandler('wav-file','onchange','audio',msg('Reading WAV…','WAV를 읽는 중…'),msg('WAV loaded','WAV를 불러왔습니다'),'source');
-notifyHandler('wav-apply','onclick','audio',msg('Aligning audio…','오디오 정렬 중…'),msg('Audio offset applied','오디오 시작 위치를 적용했습니다'),'source');
+notifyHandler('wav-apply','onclick','audio',msg('Aligning audio…','오디오 정렬 중…'),msg('Audio settings applied','오디오 설정을 적용했습니다'),'source');
 notifyHandler('wav-remove','onclick','audio',msg('Restoring audio…','오디오 복원 중…'),msg('Synthesized drums restored','합성 드럼으로 복원했습니다'),'source');
 notifyHandler('project-save','onclick','project-save',msg('Saving project…','프로젝트 저장 중…'),msg('Project file ready','프로젝트 파일을 준비했습니다'),'source');
 notifyHandler('project-file','onchange','project',msg('Opening project…','프로젝트 여는 중…'),msg('Project restored','프로젝트를 복원했습니다'),'source');

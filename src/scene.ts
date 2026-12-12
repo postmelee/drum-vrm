@@ -246,9 +246,9 @@ export class DrumScene {
   private plan: PerformancePlan | null = null;
   private kit: readonly KitPiece[] = DEFAULT_KIT;
   private preset: KitPresetId = 'studio';
-  private readonly overrides = new Map<PieceId, PieceVisualOptions>();
-  private readonly imported = new Map<PieceId, ImportedModel>();
-  private readonly proceduralOverrides = new Set<PieceId>();
+  private overrides = new Map<PieceId, PieceVisualOptions>();
+  private imported = new Map<PieceId, ImportedModel>();
+  private proceduralOverrides = new Set<PieceId>();
   private readonly pieceLoadVersions = new Map<PieceId, number>();
   private readonly libraries = new Map<KitPresetId, Partial<Record<Instrument, THREE.Group>>>();
   private readonly libraryPromises = new Map<KitPresetId, Promise<Partial<Record<Instrument, THREE.Group>>>>();
@@ -546,6 +546,31 @@ export class DrumScene {
         this.rebuildKit();discarded.forEach(model=>disposeModelSource(model.root));
       },
     };
+  }
+  /** Keep the previous source models alive until routed hardware and the
+   * replacement rig are ready. Only setRig transfers character ownership. */
+  async adoptProject(appearance: Awaited<ReturnType<DrumScene['prepareProjectAppearance']>>,
+                     plan: PerformancePlan, adapter: HumanoidRigAdapter): Promise<void> {
+    const previous = { kit:this.kit, plan:this.plan, preset:this.preset, imported:this.imported,
+      overrides:this.overrides, proceduralOverrides:this.proceduralOverrides };
+    this.imported = new Map();
+    this.overrides = new Map();
+    this.proceduralOverrides = new Set();
+    this.plan = plan;
+    try {
+      appearance.apply(plan.kit);
+      await this.whenEquipmentReady();
+      this.setRig(adapter);
+    } catch (error) {
+      const rejected = this.imported;
+      this.plan = previous.plan; this.kit = previous.kit; this.preset = previous.preset;
+      this.imported = previous.imported; this.overrides = previous.overrides;
+      this.proceduralOverrides = previous.proceduralOverrides;
+      try { this.rebuildKit(); await this.whenEquipmentReady(); }
+      finally { rejected.forEach(model => disposeModelSource(model.root)); }
+      throw error;
+    }
+    previous.imported.forEach(model => disposeModelSource(model.root));
   }
   getPieceVisual(id: PieceId): PieceVisualSettings {
     const canonical = canonicalPieceId(id);

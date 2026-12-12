@@ -6,7 +6,7 @@
 
 Source MIDI time remains unchanged. Output time adds a 0.5-second preparation window
 and a 0.25-second tail. At output frame `i`, evaluate song time `i / 30 - 0.5`.
-The output frame count is `ceil((0.5 + sourceDuration + 0.25) * 30)`; a 30-second
+The default output frame count is `ceil((0.5 + sourceDuration + 0.25) * 30)`; a 30-second
 source therefore produces 923 frames. Apply the same shift to synthesized audio
 and to the song-time placement of imported WAV audio.
 
@@ -42,7 +42,7 @@ The unshifted source buffer remains local and unchanged. Mono is copied equally 
 stereo. There is no loudness normalization, limiter, stem extraction or mixing with
 the synthesized drums.
 
-`alignWavToPlan(source, plan, offsetSeconds)` returns the aligned stereo buffer and
+`alignWavToPlan(source, plan, offsetSeconds, keepEnding = false)` returns the aligned stereo buffer and
 trim/padding information. Offset is finite and bounded to −300…300 seconds. Its sign
 refers to song time: positive places WAV sample zero later; it never moves MIDI.
 The integer output-sample shift is:
@@ -51,16 +51,31 @@ The integer output-sample shift is:
 
 At +0.25 seconds, source sample zero occurs at output 0.75 seconds. At −0.25 seconds
 it occurs at output 0.25 seconds, inside the preparation window. Only samples before
-output zero are trimmed from the beginning. Samples after the fixed video end are
+output zero are trimmed from the beginning. Samples after the selected video end are
 trimmed; uncovered output samples are zero. The buffer length always matches the
 frame-rounded video duration. Alignment reports copied duration, start/end trimming,
 leading/trailing padding and the effective sample-rounded offset, including zero
 overlap. The UI displays trimming and lack of overlap rather than hiding them.
 
+[Tempo marker matching](../../src/wav-tempo.ts) reads RIFF cue points and
+`LIST/adtl/labl` tempo labels before decoding. It bounds parsing at 4,096 chunks,
+4,096 cues and 64 bytes per label. A suggestion needs matching initial tempos at
+zero and at least three subsequent changes in the same order, with equal counts,
+BPM error at most 0.05 and a spread of at most 2 ms across all noninitial MIDI
+minus WAV times. It rounds the median to milliseconds. A suggestion only fills
+the input. Missing or ambiguous metadata leaves manual alignment available.
+
+When `keepEnding` is true and the WAV overlaps the original output, take the
+larger of the default frame count and `ceil((shift + sourceSamples) / 1600)`,
+capped at the default for 300 seconds of MIDI. Include any final partial frame
+with silence padding. Preview, timeline, seek and video share this endpoint.
+The MIDI duration, motion plan, hit times and review source remain unchanged.
+With no overlap, retain the original silent result and warning.
+
 Preview and export use the same aligned buffer. Loading WAV replaces drum synthesis;
 removing it restores synthesis. Reapplying an offset starts from the unchanged source,
 so edits do not accumulate resampling or trimming. A changed plan realigns that source
-to the new duration. [Local projects](project-format.md) retain the offset and require the same WAV file to be relinked; a silent export is still an
+to the new duration. [Local projects](project-format.md) retain the offset and ending choice and require the same WAV file to be relinked; a silent export is still an
 explicit choice. See the [export guide](../../docs/export.md) for controls.
 
 ## Encoding

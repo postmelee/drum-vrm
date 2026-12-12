@@ -4,7 +4,7 @@ import {
   Mp4OutputFormat, Output, Quality, WebMOutputFormat,
   canEncodeAudio, canEncodeVideo,
 } from 'mediabunny';
-import { FPS, outputDuration, outputFrameCount, PRE_ROLL, SAMPLE_RATE, type PerformancePlan } from './types';
+import { FPS, outputFrameCount, PRE_ROLL, SAMPLE_RATE, type PerformancePlan } from './types';
 
 export const EXPORT_WIDTH = 1280;
 export const EXPORT_HEIGHT = 720;
@@ -197,6 +197,7 @@ export interface ExportOptions {
   renderFrame: (songTime: number) => void | Promise<void>;
   plan: PerformancePlan;
   audio: AudioBuffer;
+  keepWavEnding?: boolean;
   profile: ExportProfile;
   signal?: AbortSignal;
   onProgress?: (progress: number) => void;
@@ -220,8 +221,8 @@ export async function exportVideo(options: ExportOptions): Promise<ExportResult>
   if (canvas.width !== EXPORT_WIDTH || canvas.height !== EXPORT_HEIGHT) {
     throw new Error(msg("The export canvas must be 1280 × 720 pixels.", "내보내기 캔버스는 1280 × 720 픽셀이어야 합니다."));
   }
-  const frames = outputFrameCount(plan);
-  const duration = outputDuration(plan);
+  const frames = outputFrameCount(plan, options.keepWavEnding ? audio.length : 0);
+  const duration = frames / FPS;
   const samples = Math.round(duration * SAMPLE_RATE);
   if (audio.numberOfChannels !== 2 || audio.sampleRate !== SAMPLE_RATE || audio.length !== samples) {
     throw new Error(msg("The selected audio duration, channels or sample rate do not match the video settings.", "선택한 오디오의 길이·채널·샘플 레이트가 영상 설정과 일치하지 않습니다."));

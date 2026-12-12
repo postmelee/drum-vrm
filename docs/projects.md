@@ -14,7 +14,7 @@ The repository build can save a prepared performance and its setup as a local
    WAV, VRM, FBX, selected textures or custom drum GLB. Names may change, but file contents must match the
    saved SHA-256 and size. Bundled drum presets do not need relinking.
 5. Once all references match, the app restores the prepared plan, selected tracks,
-   interpretation and explicit note edits, seat, kit, appearance, camera, hit response, WAV offset, visibility
+   interpretation and explicit note edits, seat, kit, appearance, camera, hit response, WAV offset and ending choice, visibility
    and playhead. Play and seek to check the result.
 
 The project **contains MIDI note data and the performance plan**. Keep it private

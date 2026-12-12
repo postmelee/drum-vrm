@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { alignWavPcm, alignWavToPlan, inspectWav, loadLocalWav, MAX_WAV_BYTES } from '../src/wav';
-import { outputDuration, SAMPLE_RATE, type PerformancePlan } from '../src/types';
+import { outputDuration, outputFrameCount, SAMPLE_RATE, type PerformancePlan } from '../src/types';
 
 const plan = (duration = 1): PerformancePlan => ({ schemaVersion: 1, duration, hits: [], diagnostics: [], kit: [], tempoCount: 1 });
 const pcm = (samples: number[], right?: number[]) => ({ sampleRate: SAMPLE_RATE, channels: right ? [Float32Array.from(samples), Float32Array.from(right)] : [Float32Array.from(samples)] });
@@ -61,6 +61,45 @@ describe('bounded WAV preflight', () => {
 });
 
 describe('WAV time alignment', () => {
+  it('keeps the final stereo sample in the next whole frame only when requested', () => {
+    const p = plan(1.25);
+    const end = outputFrameCount(p) * 1600;
+    const source = { sampleRate:SAMPLE_RATE, channels:[new Float32Array(end + 1), new Float32Array(end + 1)] };
+    source.channels[0][end] = 0.5;
+    source.channels[1][end] = -0.25;
+    const original = alignWavPcm(source, p, -0.5);
+    expect(original.info.trimmedEndSeconds).toBe(1 / SAMPLE_RATE);
+    const extended = alignWavPcm(source, p, -0.5, true);
+    expect(extended.channels.map(c => c[end])).toEqual([0.5, -0.25]);
+    expect(extended.channels[0].length).toBe(end + 1600);
+    expect(extended.info.trimmedEndSeconds).toBe(0);
+    expect(extended.info.trailingSilenceSeconds).toBe(1599 / SAMPLE_RATE);
+    expect(alignWavPcm(source, p, -0.5 - 1/SAMPLE_RATE, true).channels[0].length).toBe(end);
+    expect(alignWavPcm(source, p, 300, true).info.copiedSeconds).toBe(0);
+    expect(outputFrameCount(p, 600 * SAMPLE_RATE)).toBe(outputFrameCount(plan(300)));
+    expect(p.duration).toBe(1.25);
+  });
+  it('keeps authored start, midpoint and final pulses sample-aligned through a full song', () => {
+    const song = plan(193.025623);
+    // Mono IEEE float RIFF at output rate. Read the authored samples directly
+    // to test alignment separately from browser codecs or decoder resampling.
+    const bytes = wav({ tag:3, bits:32, frames:193*SAMPLE_RATE });
+    const source = new Float32Array(bytes,44);
+    const pulses = [1,96*SAMPLE_RATE+17,source.length-1];
+    for (const index of pulses) source[index]=.5;
+    const info=inspectWav(bytes);
+    expect(info.duration).toBe(193);
+    const aligned=alignWavPcm({sampleRate:info.sampleRate,channels:[source]},song,.125);
+    expect(aligned.info.copiedSeconds).toBe(193);
+    expect(aligned.info.outputDurationSeconds).toBe(193.8);
+    for (const channel of aligned.channels) {
+      expect(channel.length).toBe(5814 * 1600); // 30 fps, 48 kHz
+      for (const index of pulses) {
+        const output=index+30000; // 0.5 s pre-roll + 0.125 s user offset
+        expect([...channel.subarray(output-1,output+2)]).toEqual([0,.5,0]);
+      }
+    }
+  });
   it('adds the shared pre-roll once and copies mono equally without changing it', () => {
     const source = pcm([0.25, -0.5, 0.75]);
     const result = alignWavPcm(source, plan(), 0);

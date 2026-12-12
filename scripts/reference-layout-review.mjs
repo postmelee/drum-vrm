@@ -1,7 +1,7 @@
 // Numeric acceptance of one measured Studio layout, independent of MIDI.
 // node scripts/reference-layout-review.mjs --mode inputs --output .local/reference-layout/inputs-<id>
 // node scripts/reference-layout-review.mjs --mode fit --input <input.json> --output <new-directory>
-// node scripts/reference-layout-review.mjs --mode review --output <new-directory> [--models native,twist]
+// node scripts/reference-layout-review.mjs --mode review --output <new-directory> [--models native,twist] [--studies catalog]
 // Review repeats original fitting, checks the adopted setup's fit idempotence,
 // repeats preparation, then evaluates ordered/reversed poses.
 // Inputs are geometry-only in-memory copies of unchanged licensed public VRMs.
@@ -16,6 +16,7 @@ import { Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin } from '@pixiv/three-vrm';
 import * as wasm from '../src/wasm/drum_engine.js';
+import { reviewStudy, studyIds, preservesArrangement } from './lib/review-studies.mjs';
 import { motionReviewLandmarks } from './lib/review-landmarks.mjs';
 import { KINEMATIC_HALF_WINDOW_SECONDS, motionValidity, sampledToolPathsPassed, sampledUpperBodyPathsPassed, summarizeMotionSamples } from './lib/review-motion-metrics.mjs';
 
@@ -23,10 +24,12 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 process.chdir(root);
 const args = process.argv.slice(2), options = {};
 for (let index = 0; index < args.length; index += 2) {
-  if (!['--mode', '--output', '--input', '--models', '--hardware'].includes(args[index]) || !args[index + 1]) throw Error('Expected --mode, --output, --input, --models or --hardware followed by a value');
+  if (!['--mode', '--output', '--input', '--models', '--studies', '--hardware'].includes(args[index]) || !args[index + 1]) throw Error('Expected --mode, --output, --input, --models, --studies or --hardware followed by a value');
   options[args[index].slice(2)] = args[index + 1];
 }
 const mode = options.mode ?? 'review';
+if (mode !== 'review' && options.studies) throw Error('--studies is only available in review mode');
+const selectedStudies = mode === 'review' ? studyIds(options.studies) : [];
 const hardware = options.hardware ?? 'floor-legs';
 if (!['floor-legs','suspended-floor'].includes(hardware)) throw Error('Unknown hardware preset');
 if (mode === 'fit' && options.hardware) throw Error('Quick fit preserves the hardware encoded in its input');
@@ -48,6 +51,7 @@ wasm.initSync({ module: binary });
 const sourceFiles = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'crates/drum-engine', 'src', 'shared'], { encoding: 'utf8' })
   .split('\n').filter(Boolean).sort().map(path => ({ path, sha256: hash(fs.readFileSync(path)) }));
 const environment = {
+  selectedStudies, studyHelperHash: hash(fs.readFileSync('scripts/lib/review-studies.mjs')),
   createdAt: new Date().toISOString(), hardware: mode === 'fit' ? 'input-defined' : hardware, node: process.version, platform: `${process.platform}/${process.arch}`,
   commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   worktree: execFileSync('git', ['status', '--short'], { encoding: 'utf8' }).trim(),
@@ -178,10 +182,7 @@ if (mode === 'fit') {
       try { piece.geometry = built.geometry; } finally { models.disposeModel(built.root); }
     }
     nominal.find(piece => piece.id === 'openHat').geometry = structuredClone(nominal.find(piece => piece.id === 'hihat').geometry);
-    const studies = mode === 'review' ? [
-      { id: 'posture', bytes: demos.makePostureDemo(), selection: { tracks: [1], channel: 0, mappingProfile: 'logicDkdGm', countInNote75: true } },
-      { id: 'interpretation', bytes: demos.makeInterpretationDemo(), selection: { tracks: [1], channel: 0, mappingProfile: 'logicDkdGm', countInNote75: true, hihatPolicy: 'shortOpenClose', hihatOpenness: .2 } },
-    ].map(study => ({ ...study, source: JSON.parse(wasm.plan_midi(study.bytes, JSON.stringify(study.selection))) })) : [];
+    const studies = selectedStudies.map(id => reviewStudy(id, demos, wasm));
     const summary = [];
     for (const id of ids) {
       let rig, modelHash = null, provenanceFile = null;
@@ -305,7 +306,7 @@ if (mode === 'fit') {
             const record = { id: study.id, midiHash: hash(study.bytes), selection: study.selection, plannerVersion: plan.plannerVersion,
               prepareMs, hitCount: plan.hits.length, unassigned: plan.hits.filter(hit => hit.limb === null).map(hit => ({ id: hit.id, sourceEventId: hit.sourceEventId, time: hit.time, pieceId: hit.pieceId })),
               layoutRoundTripMaxDifference: maxNumericDifference(applied, plan.kit), layoutAfterSeekUnchanged: JSON.stringify(JSON.parse(run.plan_json()).kit) === beforeSeek,
-              sourcePreserved: JSON.stringify(plan.sourceEvents) === JSON.stringify(study.source.sourceEvents) && JSON.stringify(study.source) === sourceBefore,
+              sourcePreserved: preservesArrangement(study, plan) && JSON.stringify(plan.sourceEvents) === JSON.stringify(study.source.sourceEvents) && JSON.stringify(study.source) === sourceBefore,
               poseDeterministic, markerDifference, planDeterministic, preparedRoundTrip, preparedRoundTripError, posesFinite: samples.every(sample => sample.pose.every(Number.isFinite)),
               diagnostics: plan.diagnostics, landmarks, samples, sequence, motionValidity: validity, kinematics, posture, phaseReview,
               impactMeasurements, missingImpactMarkers,

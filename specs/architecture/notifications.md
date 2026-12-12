@@ -33,6 +33,13 @@ Do not paste analysis output, caveats, implementation explanations or entire
 operation histories into `.hint` paragraphs. Do not simply move those paragraphs
 into long toasts. Colors never substitute for labels.
 
+Analysis counts unmapped notes, unassigned hits and motion diagnostics across
+the full plan, including both whole-stick/equipment and stick/stick intersections.
+Each diagnostic counts once, regardless of the number of samples it describes.
+The 100-entry detail list reserves the first occurrence of each
+[blocking motion code](../../src/review-clearance.ts) before filling remaining
+slots in source order. The report retains aggregate counts for every code.
+
 ## Placement and appearance
 
 At narrow widths the toolbar menu stays on one row in both languages, including

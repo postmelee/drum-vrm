@@ -1,11 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { createReviewSnapshot, reviewOrder, reviewTimes, summarizePoseReview, summarizeProxyReview } from '../src/performance-review';
+import { createReviewSnapshot, reviewDiagnostics, reviewOrder, reviewTimes, summarizePoseReview, summarizeProxyReview } from '../src/performance-review';
 import type { PerformancePlan, PoseInspection, RigProfile } from '../src/types';
 import { POSE_CLEARANCE_TOLERANCE_METERS } from '../src/review-clearance';
 
 const plan = { schemaVersion: 2, duration: .2, hits: [{ id: 0, time: .123456, limb: null, tick: 10, track: 0, channel: 9, note: 38, velocity: 80, instrument: 'snare', target: [0, 1, 0] }], sourceEvents: [{ id: 'private-note', track: 0, eventIndex: 0, tick: 0, timeUs: 0, channel: 9, message: { kind: 'noteOn', key: 75, velocity: 90 } }], interpretations: [{ sourceEventId: 'private-note', kind: 'unmapped' }], kit: [], tempoCount: 1, diagnostics: [{ code: 'unmapped', message: 'Private source detail' }] } as PerformancePlan;
 
 describe('local performance review', () => {
+  it('counts either physical tool warning alone and keeps both discoverable beyond 100 diagnostics', () => {
+    const tools = ['TOOL_EQUIPMENT_PATH_CLEARANCE','TOOL_PAIR_PATH_CLEARANCE']
+      .map((code, i) => ({code, message:'overlap', time:120+i}));
+    for (const tool of tools) expect(reviewDiagnostics([tool]).pathWarnings).toBe(1);
+    const diagnostics = [
+      {code:'UNMAPPED_NOTE',message:'source'},
+      ...Array.from({length:110}, (_, time) => ({code:'COUNT_IN_GESTURE_UNAVAILABLE',message:'cue',time})),
+      ...tools, {code:'BODY_PATH_CLEARANCE',message:'advisory'},
+    ];
+    const {pathWarnings,details} = reviewDiagnostics(Object.freeze(diagnostics));
+    expect(pathWarnings).toBe(113);
+    expect(details).toHaveLength(100);
+    expect(details.slice(0,3)).toEqual([diagnostics[1],...tools]);
+    expect(new Set(details).size).toBe(details.length);
+  });
   it('keeps ordinary torso penetration separate from large costume advisories and missing old evidence', () => {
     const sample:PoseInspection={scope:'skeletal-proxies',torsoClearanceMeters:-.2,armClearanceMeters:-.1,stickClearanceMeters:.01,boneLengthErrorMeters:0,poseFloats:77};
     expect(summarizeProxyReview([0],[sample]).upperBodyCoreSamples).toBeUndefined();
@@ -40,7 +55,12 @@ describe('local performance review', () => {
     expect(result.nonfiniteValues).toBe(1);
   });
   it('keeps private note streams and diagnostic text out of a downloaded aggregate report', () => {
-    const report = createReviewSnapshot(plan, { id: 'local-rig' } as RigProfile, { fitState: 'manual' }, { pose: [1,2,3] });
+    const prepared = {tracks:[0], channel:9, omittedSourceEventIds:['private-note']};
+    const draft = {tracks:[1], channel:'all'};
+    const report = createReviewSnapshot(plan, { id: 'local-rig' } as RigProfile, prepared, { fitState: 'manual', selection:draft }, { pose: [1,2,3] });
+    prepared.tracks[0] = 5;
+    expect(report.setup.selection).toEqual({tracks:[0],channel:'9'});
+    expect(createReviewSnapshot(plan, report.profile, {tracks:[0],channel:null}, {}, {}).setup.selection.channel).toBe('all');
     expect(report.interpretation).toMatchObject({ unassignedHits: 1, diagnosticCounts: { unmapped: 1 } });
     const json = JSON.stringify(report);
     expect(json).not.toContain('private-note');

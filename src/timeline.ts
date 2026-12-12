@@ -133,6 +133,7 @@ export class DrumTimeline {
   private readonly observer: ResizeObserver;
   private readonly options: TimelineOptions;
   private readonly stopLocaleUpdates: () => void;
+  private duration = 0;
   private plan: PerformancePlan | null = null;
   private rows: NoteRow[] = [];
   private theme: Theme = 'light';
@@ -189,7 +190,8 @@ export class DrumTimeline {
     this.stopLocaleUpdates = onLocaleChange(() => this.draw());
   }
 
-  setPlan(plan: PerformancePlan | null): void {
+  setPlan(plan: PerformancePlan | null, duration?: number): void {
+    this.duration = plan ? duration ?? outputDuration(plan) : 0;
     this.plan = plan; this.selected = null; this.time = 0;
     const byNote = new Map<number, NoteRow>();
     for (const hit of plan ? createTimelineNotes(plan) : []) {
@@ -198,7 +200,7 @@ export class DrumTimeline {
     }
     this.rows = [...byNote.values()].sort((a, b) => b.note - a.note);
     this.scroll.scrollLeft = 0; this.scroll.scrollTop = 0;
-    this.scroll.setAttribute('aria-valuemax', String(plan ? outputDuration(plan) : 0));
+    this.scroll.setAttribute('aria-valuemax', String(this.duration));
     this.scroll.setAttribute('aria-disabled', String(!plan));
     bindText(this.accessible, plan ? msg('{0} source notes · {1} hits. {2}. Left and right arrows seek 0.1 seconds, or 1 second with Shift; Home and End go to the start and end.', '{0}개 원본 음표 · {1}개 타격. {2}. 좌우 화살표 0.1초, Shift와 함께 1초, Home과 End로 처음과 끝을 탐색합니다.', this.rows.reduce((count,row)=>count+row.hits.length,0), plan.hits.length, joinMessages(this.rows.map(row => msg('MIDI {0} {1}, {2} notes', 'MIDI {0} {1}, {2}개', row.note, row.name, row.hits.length)), '. ')) : msg('Load a MIDI file to display notes and bars for each instrument.', 'MIDI 파일을 불러오면 악기별 음표와 마디가 표시됩니다.'));
     this.inspector.style.display = 'none';
@@ -208,7 +210,7 @@ export class DrumTimeline {
   }
 
   setTime(outputTime: number): void {
-    const next = Math.max(0, Math.min(this.plan ? outputDuration(this.plan) : 0, Number.isFinite(outputTime) ? outputTime : 0));
+    const next = Math.max(0, Math.min(this.duration, Number.isFinite(outputTime) ? outputTime : 0));
     const moved = Math.abs(next - this.time) > 0.00001;
     this.time = next;
     if (moved && this.plan) {
@@ -233,7 +235,7 @@ export class DrumTimeline {
   }
 
   resize(): void {
-    const duration = this.plan ? outputDuration(this.plan) : 8;
+    const duration = this.plan ? this.duration : 8;
     // A second measurement accounts for scrollbars introduced by the first pass.
     for (let pass = 0; pass < 2; pass++) {
       this.width = Math.max(1, this.scroll.clientWidth);
@@ -346,7 +348,7 @@ export class DrumTimeline {
     const rect = this.canvas.getBoundingClientRect();
     const x = event.clientX - rect.left, y = event.clientY - rect.top;
     if (x < this.labelWidth) return;
-    const time = Math.max(0, Math.min(outputDuration(this.plan), (x - this.labelWidth + this.scroll.scrollLeft) / this.pixelsPerSecond));
+    const time = Math.max(0, Math.min(this.duration, (x - this.labelWidth + this.scroll.scrollLeft) / this.pixelsPerSecond));
     const rowIndex = Math.floor((y - this.rulerHeight + this.scroll.scrollTop) / this.rowHeight);
     const row = y >= this.rulerHeight ? this.rows[rowIndex] : undefined;
     let hit: TimelineNote | null = null;
@@ -373,8 +375,8 @@ export class DrumTimeline {
     if (!this.plan || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     const delta = event.shiftKey ? 1 : .1;
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? outputDuration(this.plan) : this.time + (event.key === 'ArrowLeft' ? -delta : delta);
-    this.options.onSeek(Math.max(0, Math.min(outputDuration(this.plan), next)));
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? this.duration : this.time + (event.key === 'ArrowLeft' ? -delta : delta);
+    this.options.onSeek(Math.max(0, Math.min(this.duration, next)));
   }
 
   dispose(): void {

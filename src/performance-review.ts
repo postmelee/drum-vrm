@@ -1,6 +1,26 @@
 import { msg } from './i18n';
-import type { PerformancePlan, PoseInspection, RigProfile } from './types';
-import { POSE_CLEARANCE_TOLERANCE_METERS } from './review-clearance';
+import type { Diagnostic, PerformancePlan, PoseInspection, RigProfile, Selection } from './types';
+import { MOTION_BLOCKERS, POSE_CLEARANCE_TOLERANCE_METERS } from './review-clearance';
+
+const motionWarnings = new Set([
+  ...MOTION_BLOCKERS,
+  'BODY_PATH_CLEARANCE', 'EQUIPMENT_PATH_CLEARANCE', 'EQUIPMENT_LAYOUT_CLEARANCE', 'HIHAT_SURFACE_STATIC',
+]);
+const DETAIL_LIMIT = 100;
+
+/** Count the entire plan. Keep blocking details reachable even on a long
+ * score with many source diagnostics, without changing stored event order. */
+export function reviewDiagnostics(diagnostics: readonly Diagnostic[]) {
+  const firstBlocker = new Map<string, Diagnostic>(), others: Diagnostic[] = [];
+  let pathWarnings = 0;
+  for (const diagnostic of diagnostics) {
+    if (motionWarnings.has(diagnostic.code)) pathWarnings++;
+    if (MOTION_BLOCKERS.has(diagnostic.code) && !firstBlocker.has(diagnostic.code)) {
+      firstBlocker.set(diagnostic.code, diagnostic);
+    } else if (others.length < DETAIL_LIMIT) others.push(diagnostic);
+  }
+  return { pathWarnings, details: [...firstBlocker.values(), ...others].slice(0, DETAIL_LIMIT) };
+}
 
 export interface PoseReview {
   samples: number;
@@ -104,7 +124,7 @@ export function summarizeProxyReview(times: number[], inspections: readonly Pose
 
 /** Explicitly copy only setup and aggregate evidence. Never serialize a plan:
  * it contains the user's source note stream. The report is a local download. */
-export function createReviewSnapshot(plan: PerformancePlan, profile: RigProfile, setup: Record<string, unknown>, measurement: Record<string, unknown>) {
+export function createReviewSnapshot(plan: PerformancePlan, profile: RigProfile, selection: Selection, setup: Record<string, unknown>, measurement: Record<string, unknown>) {
   const interpretations = plan.interpretations ?? [];
   const counts = Object.fromEntries(['strike','control','countIn','unmapped','preserved','omitted'].map(kind => [kind, interpretations.filter(event => event.kind === kind).length]));
   const diagnosticCounts: Record<string, number> = {};
@@ -116,7 +136,9 @@ export function createReviewSnapshot(plan: PerformancePlan, profile: RigProfile,
     interpretation: { mappingProfile: plan.mappingProfile ?? 'gm', mappingVersion: plan.mappingVersion,
       countInNote75: plan.countInNote75 ?? false, hihatPolicy: plan.hihatPolicy ?? 'literal', hihatOpenness: plan.hihatOpenness,
       counts, unassignedHits: plan.hits.filter(hit => hit.limb === null).length, diagnosticCounts },
-    profile: structuredClone(profile), kit: structuredClone(plan.kit), setup, measurement,
+    profile: structuredClone(profile), kit: structuredClone(plan.kit),
+    // Preserve the schema-1 channel string and omit source IDs from note edits.
+    setup: { ...setup, selection: { tracks: [...selection.tracks], channel: String(selection.channel ?? 'all') } }, measurement,
     limits: ['No uploaded files or source note stream are included.', 'Sampled proxy/contact checks do not certify continuous mesh or skin clearance.'],
   };
 }

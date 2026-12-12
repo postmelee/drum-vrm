@@ -1,6 +1,6 @@
 import { validateFBXConfig, imageKey, type FBXConfig } from './fbx-config';
 import { msg } from './i18n';
-import { validateKitLayout } from './kit-calibration';
+import { sameKitLayout, validateKitLayout } from './kit-calibration';
 import { validateHitResponse, type HitResponseSettings } from './hit-response';
 import { validateBodyGeometry } from './body-geometry';
 import { resolvePieceVisual, type KitPresetId, type PieceVisualSettings } from './model-procedural';
@@ -10,6 +10,13 @@ import type { KitPiece, PerformancePlan, PieceId, RigProfile, Selection } from '
 
 export const PROJECT_SCHEMA_VERSION = 1;
 export const MAX_PROJECT_BYTES = 32 * 1024 * 1024;
+
+/** Validate exactly the UTF-8 JSON that will be downloaded and reopened. */
+export function projectDownload(project: DrumProject): Blob {
+  const json = JSON.stringify(project);
+  parseProject(json);
+  return new Blob([json], { type: 'application/json' });
+}
 export interface ProjectAsset { kind:'midi'|'wav'|'vrm'|'fbx'|'fbxTexture'|'drumPart'; name:string; sha256:string; bytes:number; pieceId?:PieceId; }
 export interface DrumProject {
   format:'drum-vrm-project';schemaVersion:1;
@@ -19,7 +26,7 @@ export interface DrumProject {
   rig:'native'|'vrm'|'fbx';fbx?:FBXConfig;assets:ProjectAsset[];
   appearance:{preset:KitPresetId;pieces:{id:PieceId;settings:PieceVisualSettings}[]};
   camera:SceneViewState;hitResponse:HitResponseSettings;
-  audio:{source:'synthesized'|'wav';offsetSeconds:number;volume:number};
+  audio:{source:'synthesized'|'wav';offsetSeconds:number;keepEnding?:boolean;volume:number};
   view:{theme:'light'|'dark';background:string;skeleton:boolean;model:boolean;character:boolean;timelineZoom:number};
   outputTime:number;
 }
@@ -62,7 +69,9 @@ export function parseProject(json:string):DrumProject {
   if(plan.schemaVersion!==2||!Array.isArray(plan.hits)||!Array.isArray(plan.sourceEvents)||plan.hits.length>50000||plan.sourceEvents.length>200000)throw new Error(msg("The project performance plan is invalid or too large.", "프로젝트 연주 계획이 잘못되었거나 너무 큽니다."));
   number(plan.duration,0,300);
   const kit=validateKitLayout(input.kit as KitPiece[]);
-  if(JSON.stringify(kit)!==JSON.stringify(validateKitLayout(plan.kit)))throw new Error(msg("The saved layout differs from the performance plan.", "저장한 배치와 계획의 배치가 다릅니다."));
+  // Rust and the displayed kit may serialize the same nested descriptors in
+  // different key orders. Use the same physical comparison as the renderer.
+  if(!sameKitLayout(kit,validateKitLayout(plan.kit)))throw new Error(msg("The saved layout differs from the performance plan.", "저장한 배치와 계획의 배치가 다릅니다."));
   const calibration=record(input.calibration),selection=record(input.selection),appearance=record(input.appearance),audio=record(input.audio),view=record(input.view);
   if(!Array.isArray(selection.tracks)||!selection.tracks.length||selection.tracks.length>512)throw new Error(msg("Invalid project track selection.", "프로젝트 트랙 선택이 잘못되었습니다."));
   const tracks=selection.tracks.map(track=>{const n=number(track,0,511);if(!Number.isInteger(n))throw new Error(msg("Track numbers must be integers.", "트랙 번호가 정수가 아닙니다."));return n;});
@@ -113,7 +122,7 @@ export function parseProject(json:string):DrumProject {
     calibration:{seatHeight:number(calibration.seatHeight,.3,1.2),seatForward:number(calibration.seatForward,-.5,.5),palmOrientation:choice(calibration.palmOrientation,['natural','up','inward','down'])},
     selection:{tracks,channel,mappingProfile,countInNote75,hihatPolicy,hihatOpenness,omittedSourceEventIds,handOverrides},appearance:{preset,pieces},camera:validateProjectView(input.camera),
     hitResponse:validateHitResponse(record(input.hitResponse) as unknown as HitResponseSettings),
-    audio:{source:audioSource,offsetSeconds:number(audio.offsetSeconds,-300,300),volume:number(audio.volume,0,1)},
+    audio:{source:audioSource,...(bool(audio.keepEnding??false)&&audioSource==='wav'?{keepEnding:true}:{}),offsetSeconds:number(audio.offsetSeconds,-300,300),volume:number(audio.volume,0,1)},
     view:{theme:choice(view.theme,['light','dark']),background:color(view.background),skeleton:bool(view.skeleton),model:bool(view.model),character:bool(view.character),timelineZoom:number(view.timelineZoom,1,16)},
     outputTime:number(input.outputTime,0,301)};
 }

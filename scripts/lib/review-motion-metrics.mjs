@@ -1,13 +1,6 @@
 /** Review evidence, not another planner or a continuous motion certificate. */
-import { inspectedClearancePassed } from '../../src/review-clearance.ts';
+import { inspectedClearancePassed, MOTION_BLOCKERS } from '../../src/review-clearance.ts';
 export const KINEMATIC_HALF_WINDOW_SECONDS = 1 / 240;
-const blockingCodes = new Set([
-  'POSTURE_LIMIT', 'CONTACT_PITCH_LIMIT', 'COUNT_IN_GESTURE_UNAVAILABLE',
-  // The planner also inspects refined times absent from the review grid.
-  // A clear outer sample cannot erase a measured physical failure there.
-  'TOOL_EQUIPMENT_PATH_CLEARANCE', 'TOOL_PAIR_PATH_CLEARANCE',
-  'UPPER_BODY_PATH_CLEARANCE',
-]);
 
 /** Count-in has no ordinary Hit: compare source intent to both planned contacts. */
 export function motionValidity(plan) {
@@ -32,7 +25,7 @@ export function motionValidity(plan) {
     const valid = pair.length === 2 && [0, 1].every(limb => pair.filter(event => event.limb === limb && Number.isFinite(event.time) && Math.abs(event.time - cue.time) <= 1e-9).length === 1);
     return valid ? [] : [{ sourceEventId: cue.id, time: cue.time, contactIds: pair.map(event => event.id), limbs: pair.map(event => event.limb) }];
   });
-  const blockingDiagnostics = (plan.diagnostics ?? []).filter(diagnostic => blockingCodes.has(diagnostic.code));
+  const blockingDiagnostics = (plan.diagnostics ?? []).filter(diagnostic => MOTION_BLOCKERS.has(diagnostic.code));
   const countIn = {
     expectedCueCount: expected.length, plannedCueCount: expected.length - incompleteCues.length,
     expectedContactCount: expected.length * 2, plannedContactCount: contacts.length,

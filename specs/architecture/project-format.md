@@ -3,8 +3,9 @@
 **English** · [한국어](project-format.ko.md)
 
 [project.ts](../../src/project.ts) owns schema 1 of `drum-vrm-project`.
-It is a local JSON container, bounded to 32 MiB; saving and relinking do not transmit
-files. See the [user workflow](../../docs/projects.md).
+The app validates and downloads the same compact UTF-8 JSON, with a 32 MiB
+limit on both save and open. Saving and relinking keep files local.
+See the [user workflow](../../docs/projects.md).
 
 | Field | Responsibility |
 | --- | --- |
@@ -15,29 +16,48 @@ files. See the [user workflow](../../docs/projects.md).
 | `assets` | Kind, display name, SHA-256, byte size and optional drum-piece ID; never a fetch URL or embedded binary |
 | `appearance` | Bundled preset and per-piece procedural/library/imported choice, finish, explicit `finishOverride`, scale and rotation. A displayed default color must not tint original library/imported materials unless it was chosen as an override. |
 | `camera`, `hitResponse`, `view` | Actual camera position/target, view mode, feedback, theme/background, visibility and piano-roll zoom |
-| `audio`, `outputTime` | Synthesized/WAV choice, explicit song-time WAV offset, volume and output-time playhead |
+| `audio`, `outputTime` | Synthesized/WAV choice, explicit song-time WAV offset, optional `keepEnding` boolean (default false, WAV only), volume and output-time playhead |
 
 The project preserves selected MIDI messages and derived motion data. It is **not**
 the privacy-minimized review report and should not be published as if it contained
 only settings. It excludes raw input files, audio PCM, model geometry and asset
 permissions. Hashes establish same-content relinking, not authorship or reuse rights.
 
+Both the project and the separate [review report](../../src/performance-review.ts)
+use the track and channel selection that prepared the performance. Pending UI
+edits enter neither file until applied. Review schema 1 stores the zero-based
+channel as a string or `all` and omits individual source IDs from the selection.
+
 ## Restore transaction
 
 The browser checks schema/version, finite bounded settings, required piece identities,
 unique asset references and consistency between selected policies/layout and plan.
+The renderer and project validator use the same layout comparison. Object key
+order, an omitted default instrument and numeric round-off up to `1e-10` are
+equivalent. A changed contact position or playing surface outside that tolerance
+prevents saving or reopening the inconsistent project.
 Missing references leave the active session intact. Relinking matches SHA-256 and
 byte size; a renamed identical file is accepted, a same-name modified file is not.
 MIDI is required even though the plan retains selected messages, so later track and
 mapping edits still have the original input. WAV/VRM/FBX/selected images/custom GLB are required only
 when used by the project. Bundled geometry is loaded from the app's own preset assets.
 
+The same tab can reuse its last validated worker response when the complete
+plan, normalized layout and measured profile match the cached inputs exactly.
+The candidate owns a separate evaluator and still goes through source and asset
+checks. It never borrows the active instance. A fresh tab prepares the project
+again. The worker payload is never written to the project.
+
 Before committing, the app re-parses the matched MIDI and compares retained source
 events, timing maps, interpretation and controls with the saved plan. It constructs
 the actual rig, reapplies calibration, checks the measured profile, asks Rust to
 validate/rebuild the performance, decodes WAV and prepares all external drum geometry.
-Failed preflight leaves the currently rendered session unchanged. The final settings,
-scene and audio replacement occur only after these asynchronous checks complete.
+The candidate evaluator checks the saved pose on the incoming rig. The browser
+keeps the current evaluator, audio, character and original drum sources until it
+has rebuilt the hardware and configured that rig. On failure during appearance,
+equipment or rig preparation, it discards the candidate and restores the previous
+kit and score. This reuses the existing renderer. It does not provide crash recovery
+or rollback of an unexpected UI failure after the ownership transfer.
 
 Rust remains authoritative for plan/rig validity. The browser does not accept stored
 limb assignments, velocities or controls merely because the JSON parser succeeded.
