@@ -16,7 +16,7 @@ import { Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin } from '@pixiv/three-vrm';
 import * as wasm from '../src/wasm/drum_engine.js';
-import { reviewStudy, studyIds, preservesArrangement } from './lib/review-studies.mjs';
+import { regressionTimes, reviewStudy, studyIds, preservesArrangement } from './lib/review-studies.mjs';
 import { motionReviewLandmarks } from './lib/review-landmarks.mjs';
 import { KINEMATIC_HALF_WINDOW_SECONDS, motionValidity, sampledToolPathsPassed, sampledUpperBodyPathsPassed, summarizeMotionSamples } from './lib/review-motion-metrics.mjs';
 
@@ -170,7 +170,8 @@ if (mode === 'fit') {
     unresolved: result.equipment.unresolvedPieceIds, scale: result.fit.scale, fitMs: result.fitMs, output }, null, 2));
   if (!result.fit.complete || result.fit.layoutViolations?.length || result.equipment.unresolvedPieceIds.length) process.exitCode = 1;
 } else {
-  const vite = await createServer({ root, configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom' });
+  const vite = await createServer({ root, configFile: false, cacheDir: resolve(output, 'vite-cache'),
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom' });
   try {
     const [native, vrm, demos, scene, bodies, models, calibration, checkpoints, layouts, automaticFit, review, contacts] = await Promise.all([
       'rig-humanoid', 'rig-vrm', 'demo', 'scene', 'instrument-body', 'model-procedural', 'kit-calibration', 'review-checkpoints', 'kit-layout-presets', 'automatic-fit', 'performance-review', 'contact-events',
@@ -249,7 +250,9 @@ if (mode === 'fit') {
               poseDeterministic &&= JSON.stringify(Array.from(pose)) === JSON.stringify(sample.pose);
               markerDifference = Math.max(markerDifference, maxNumericDifference(rig.getContactSamples(), sample.markers));
             }
-            const sequenceTimes = [...new Set([...review.reviewTimes(plan), ...times])].sort((a, b) => a - b);
+            const sequenceTimes = [...new Set([
+              ...review.reviewTimes(plan), ...regressionTimes(study.id), ...times,
+            ])].sort((a, b) => a - b);
             const ordered = sequenceTimes.map(time => run.evaluate_rig_at(time));
             const shuffled = new Array(sequenceTimes.length);
             for (const index of review.reviewOrder(sequenceTimes.length)) shuffled[index] = run.evaluate_rig_at(sequenceTimes[index]);

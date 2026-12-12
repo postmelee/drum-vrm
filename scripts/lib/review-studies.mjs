@@ -3,6 +3,25 @@ import { createHash } from 'node:crypto';
 
 const hitCounts = new Map([['posture',53], ['studio',193], ['interpretation',82], ['transparent-girl',1720]]);
 
+// Fixed regression intervals from docs/verification/full-song-performance.md.
+// Run the same probes for every profile. Never feed them into the planner.
+const probes = new Map([
+  ['studio', [[-.20, .35, 480], [7.875, 8.25, 480]]],
+  ['posture', [[6.35, 6.55, 480]]],
+  ['transparent-girl', [[15.40, 15.58, 960], [19.29, 19.49, 960],
+    [41.54, 41.79, 960], [178.10, 178.30, 960]]],
+]);
+
+export function regressionTimes(id) {
+  const times = [];
+  for (const [start, end, rate] of probes.get(id) ?? []) {
+    for (let tick = Math.floor(start * rate); tick <= Math.ceil(end * rate); tick++) {
+      times.push(tick / rate);
+    }
+  }
+  return times;
+}
+
 export function studyIds(value = 'posture,interpretation') {
   const ids = value === 'catalog' ? [...hitCounts.keys()] : value.split(',');
   if (new Set(ids).size !== ids.length || ids.some(id => !hitCounts.has(id))) {
