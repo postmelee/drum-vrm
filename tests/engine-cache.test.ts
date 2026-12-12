@@ -70,6 +70,23 @@ it('installs the same finalized candidate without repeating planning after audio
   }finally{engine.dispose();rig.dispose();}
 });
 
+it('checks the proposed playhead pose without replacing the active performance',async()=>{
+  const {rig,profile,bytes,selection,kit,engine}=fixture();
+  try{
+    await engine.setSetup(profile,kit);
+    await engine.plan(bytes,selection);
+    const before=engine.evaluate(.5);
+    const staged=await engine.prepareSetup(profile,kit);
+    try{
+      expect(staged.evaluate(.5)).toEqual(before);
+      engine.evaluate(.8);
+      expect(staged.evaluate(.5)).toEqual(before);
+    }finally{staged.dispose();}
+    expect(()=>staged.evaluate(.5)).toThrow('consumed');
+    expect(engine.evaluate(.5)).toEqual(before);
+  }finally{engine.dispose();rig.dispose();}
+});
+
 it('requires full source, profile and requested layout identity for candidate reuse',async()=>{
   const {requests,rig,profile,bytes,selection,kit,engine}=fixture();
   try{

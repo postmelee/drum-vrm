@@ -227,6 +227,73 @@ measured budgets. The normal unit-test timeout is unchanged. The 14 Node
 review-tool tests, TypeScript, production web build and documentation
 structure checks passed locally.
 
+## Shared skeleton follow-up
+
+Local changes after `1cb71d6`, 2026-12-13 KST, same measured v29 WASM.
+The [shared mode](../../specs/architecture/rig-contract.md#shared-skeleton)
+keeps the rendered character separate from the planning body. The full-song
+matrix above uses fitted bodies and remains a separate regression baseline.
+
+### Switching and relinking
+
+- In Chromium with software rendering, reopen the original native project
+  in a fresh tab and relink the exact MIDI and private WAV. Initial preparation
+  took 264.86 s. Pause at output 19.797 s, then select AvatarSample_B,
+  Seed-san, Twist and the native skeleton. Observed times from selection until
+  controls re-enabled were 2.561, 0.678, 0.707 and 0.015 s. Other work ran
+  concurrently. These are observations on this machine, not latency targets.
+- Log browser worker requests and save after each change. Initial open issued
+  inspect, source and prepare. All four swaps together issued zero further
+  requests. Saved plan, profile, selection, kit, calibration, audio options
+  and playhead were identical, including all 1,720 hits. This test preceded
+  the final display-only cross-body adjustment below.
+- Also use Posture Study at output 3.5 s. The loopback selector offered six
+  local FBX and three VRM 0.0 entries. All opened with the actual importers.
+  A shared FBX with images and a shared VRM reopened in the same tab.
+  An invalid VRM and cancellation during fitting retained the previous
+  performance. In the final development build the nine idle swaps took
+  0.244–1.830 s including file loading. No fit or preparation request was
+  sent. Selected FBX imports warned about vertices with more than four
+  skin weights. The loader retains four, so visible deformation may differ
+  from the authoring application. Production preview
+  offered only the original public choices. Changing Seed-san to fitted
+  sent fit and prepare. Returning to shared sent prepare. Both languages
+  fit the 390 px settings view. Desktop selection and pause also passed.
+- The private catalog passed digest comparison on all 43 distinct model and
+  image files. Static access, cross-origin requests and access from a
+  non-loopback bind were checked separately. The model bytes, names, hashes,
+  private mappings and mix remain outside the repository and distribution.
+
+### Render-adapter probes
+
+Replay the native prepared data once per score. For each selected model set
+the shared calibration, verify the planning profile against the original,
+then call `applyAt` with the evaluated native pose, plan and exact event time.
+Compare the attached marker, including paired shaft contacts, with the
+planned surface in the same frame. Exclude kick beater events, which are
+owned by the pedal mechanism. Repeat in reverse order at sampled times.
+
+- The original native toe centre was 10 mm below the sole plane. Its new
+  position is 15 mm above, leaving 3 mm under the 12 mm joint marker.
+  The original native profile serialized identically. Preserve measured
+  footwear where present. The private set spanned about 116–141 mm of
+  ankle-to-sole depth.
+- On short arms, the native torso turn alone left up to 54.69 mm of
+  cross-body error at the left-hand strikes on the right crash at
+  41.704, 74.985 and 153.185 s. The correction follows assigned opposite-side
+  targets in absolute time. It uses no character, score or instrument names.
+- The nine private models produced 15,534 full-song observations, 1,726 each
+  including six shaft markers. Worst errors were 0.000324 mm for stick tips,
+  0.000251 mm for soles and 0.000614 mm for shaft contacts. Every 41st
+  observation in reverse matched the forward error exactly.
+- The three bundled VRMs across all four scores produced 6,198 observations
+  using geometry and constraints without textures. Maximum error was
+  0.000536 mm. Every 23rd reverse sample matched all contact fields.
+  Peak played-hand wrist swing reached 69.71° on AvatarSample_B. A shared
+  pose can exceed the fitted wrist criterion. These observations do not
+  establish visible skin clearance, natural wrist motion, continuous
+  shaft clearance, or resolution of the native arm and stick failures.
+
 ## Earlier grip measurements
 
 These observations are preserved from the previous work entrypoint. The

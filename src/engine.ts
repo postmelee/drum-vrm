@@ -126,6 +126,12 @@ export class EngineClient {
     const dispose=()=>{if(pending){pending=false;prepared?.candidate.free();}};
     return {
       plan:prepared?.plan??null,
+      // Test the proposed rig at the paused playhead before releasing the old one.
+      evaluate:(time:number)=>{
+        if(!pending)throw new Error('Prepared setup already consumed');
+        this.assertCurrent(generation);
+        return prepared?.candidate.evaluate_rig_at(time);
+      },
       commit:()=>{
         if(!pending)throw new Error('Prepared setup already consumed');
         try{this.assertCurrent(generation);}catch(error){dispose();throw error;}

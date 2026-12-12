@@ -5,8 +5,8 @@
 The repository build can save a prepared performance and its setup as a local
 `.drumvrm.json` file. This is separate from the [measurement report](calibration.md#inspect-a-problem-passage).
 
-1. Prepare MIDI, choose its mapping/interpretation, fit the character and kit, and
-   align the [WAV](export.md) if used.
+1. Prepare MIDI, choose its mapping and interpretation, and set up the character
+   and kit. Align the [WAV](export.md) if used.
 2. In **Files / Audio**, press **Save project**. Save again after changing settings.
 3. To return, choose **Open project…**. The current session stays
    available while required files are missing or a file fails validation.
@@ -14,8 +14,15 @@ The repository build can save a prepared performance and its setup as a local
    WAV, VRM, FBX, selected textures or custom drum GLB. Names may change, but file contents must match the
    saved SHA-256 and size. Bundled drum presets do not need relinking.
 5. Once all references match, the app restores the prepared plan, selected tracks,
-   interpretation and explicit note edits, seat, kit, appearance, camera, hit response, WAV offset and ending choice, visibility
-   and playhead. Play and seek to check the result.
+   interpretation and explicit note edits, motion mode, seat, kit, appearance,
+   camera, hit response, WAV offset and ending choice, visibility and playhead.
+   Play and seek to check the result.
+
+**Character → Motion** is saved with the project. **Shared skeleton** lets you
+switch characters on the same prepared performance. **Fit to character** plans
+motion for the selected body. Both modes require the original model files on
+reopen. Older VRM and FBX projects retain **Fit to character**. Older projects
+with only the default skeleton use **Shared skeleton** when you add a model.
 
 The project **contains MIDI note data and the performance plan**. Keep it private
 when the source performance is private. It does not include raw MIDI/WAV/VRM/FBX/textures/GLB

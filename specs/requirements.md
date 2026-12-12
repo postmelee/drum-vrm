@@ -52,6 +52,9 @@ drums or a local WAV aligned to the same export clock.
 
 The shared semantic humanoid path serves the built-in skeleton and imported VRM 0.0/1.0 and mapped FBX
 characters, with target-dependent neutral wrists and instrument-relative ready poses.
+The default [shared skeleton](architecture/rig-contract.md#shared-skeleton)
+reuses a prepared song when only the visible character changes. Fitted mode plans
+against the selected body. Both preserve source times and actual bone lengths.
 Seat/contact calibration and explicit static kit fitting can be retained in a
 [local project](architecture/project-format.md), with exact external files relinked. Drum bodies
 can be replaced while retaining common hardware. Output uses fixed-frame browser

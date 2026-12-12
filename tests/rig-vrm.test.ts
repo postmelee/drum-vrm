@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Bone, BufferGeometry, Float32BufferAttribute, Group, MeshBasicMaterial, PerspectiveCamera, Quaternion, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3 } from 'three';
 import { VRM, VRMFirstPerson, VRMHumanoid, VRMNodeConstraintManager, VRMRotationConstraint, type VRMHumanBoneName, type VRMHumanBones } from '@pixiv/three-vrm';
-import { createRestRigPose } from '../src/rig-humanoid';
+import { createRestRigPose, NativeHumanoidRigAdapter } from '../src/rig-humanoid';
+import { SharedHumanoidRigAdapter } from '../src/rig-shared';
 import { VRMHumanoidRigAdapter } from '../src/rig-vrm';
 import { DEFAULT_KIT } from '../src/kit-default';
+import type { PerformancePlan, Vec3 } from '../src/types';
 
 /** Authored bone-only fixture. No downloaded model, texture, skin, or motion. */
 function generatedVRM(proportion = 1, withFingers = false) {
@@ -56,6 +58,90 @@ function matrices(rig: VRMHumanoidRigAdapter): number[] {
   rig.root.updateMatrixWorld(true);
   return Object.values(rig.humanoid.rawHumanBones).flatMap(bone => bone.node.matrixWorld.elements);
 }
+
+describe('shared performance on an imported visual model', () => {
+  it('uses a bounded, seek-independent lean only around an assigned cross-body reach', () => {
+    const { vrm }=generatedVRM(.8,true);
+    const model=new VRMHumanoidRigAdapter(vrm,'short-arms');
+    const shared=new SharedHumanoidRigAdapter(model);
+    try {
+      const profile=shared.setCalibration(shared.getCalibration(),DEFAULT_KIT);
+      const pose=createRestRigPose(profile,DEFAULT_KIT);
+      const target:Vec3=[.4,1.21,.8];
+      pose.set(target,9);
+      const plan:PerformancePlan={schemaVersion:2,duration:4,tempoCount:1,diagnostics:[],kit:DEFAULT_KIT,
+        hits:[{id:1,limb:0,time:2,velocity:90,track:1,tick:960,channel:9,note:49,instrument:'crash',target}]};
+      const copy=structuredClone(plan);
+      const sample=(t:number,source=plan)=>{
+        shared.applyAt(pose,source,t);
+        return shared.getContactSamples()[0].errorMeters;
+      };
+      const before=sample(1), early=sample(1.89), impact=sample(2);
+      expect(before).toBeGreaterThan(.01);
+      expect(early).toBeLessThan(before);
+      expect(impact).toBeLessThan(early);
+      expect(sample(3)).toBe(before);
+      expect(sample(2)).toBe(impact);
+      expect(sample(2,{...plan,hits:[{...plan.hits[0],limb:null}]})).toBe(before);
+      expect(plan).toEqual(copy);
+    } finally { shared.dispose(); }
+  });
+
+  it('keeps a single native profile, real tool contacts and stable raw joints through seek and mode changes', () => {
+    const { vrm, bones } = generatedVRM(1, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'shared-test');
+    const native = new NativeHumanoidRigAdapter(), shared = new SharedHumanoidRigAdapter(model);
+    const before = model.getProfile(), seat = native.getCalibration();
+    expect(shared.root).toBe(model.root);
+    expect(shared.measureCalibration({ ...seat, seatHeight: .7 }, DEFAULT_KIT)).toEqual(native.measureCalibration({ ...seat, seatHeight: .7 }, DEFAULT_KIT));
+    expect(model.getProfile()).toEqual(before);
+    const profile = shared.setCalibration(seat, DEFAULT_KIT);
+    expect(JSON.stringify(profile)).toBe(JSON.stringify(native.getProfile()));
+    expect(shared.getProfile()).toEqual(native.getProfile());
+    expect(model.getProfile().lengths).toEqual(before.lengths);
+    const pose = createRestRigPose(profile, DEFAULT_KIT), copy = pose.slice();
+    shared.applyPose(pose);
+    const initial = matrices(model), samples = shared.getContactSamples();
+    expect(samples.every(sample => sample.errorMeters < 1e-6)).toBe(true);
+    expect(pose).toEqual(copy);
+    expect(bones.leftToes!.getWorldPosition(new Vector3()).y - samples[2].actual[1]).toBeCloseTo(.015, 6);
+    expect(model.root.getObjectByName('leftHandActualStickTip')!.parent!.parent).toBe(bones.leftHand);
+    const moved = pose.slice();
+    new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), .12).toArray(moved, 73);
+    shared.applyPose(moved);
+    expect(matrices(model)).not.toEqual(initial);
+    expect(shared.getContactSamples().every(sample => sample.errorMeters < 1e-6)).toBe(true);
+    shared.applyPose(pose);
+    expect(matrices(model)).toEqual(initial);
+    expect(shared.getContactSamples()).toEqual(samples);
+    expect(shared.detachModel()).toBe(model);
+    shared.dispose();
+    const fitted = model.setCalibration(seat, DEFAULT_KIT);
+    model.applyPose(createRestRigPose(fitted, DEFAULT_KIT));
+    expect(model.getContactSamples().every(sample => sample.errorMeters < 1e-6)).toBe(true);
+    expect(model.root.getObjectByName('leftFootSoleContact')!.position.y).toBe(-.025);
+    model.dispose(); native.dispose();
+  });
+
+  it('reports true residuals for impossible targets without extending the raw bones', () => {
+    const { vrm, bones } = generatedVRM(.8);
+    const model = new VRMHumanoidRigAdapter(vrm, 'small');
+    const shared = new SharedHumanoidRigAdapter(model);
+    const pose = createRestRigPose(shared.getProfile(), DEFAULT_KIT);
+    pose[11] += 2;
+    shared.applyPose(pose);
+    const sample = shared.getContactSamples()[0];
+    expect(sample.expected[2]).toBe(pose[11]);
+    expect(sample.errorMeters).toBeGreaterThan(1);
+    const upper = bones.leftUpperArm!.getWorldPosition(new Vector3()), middle = bones.leftLowerArm!.getWorldPosition(new Vector3());
+    expect(upper.distanceTo(middle)).toBeCloseTo(.8 * .25, 6);
+    expect(middle.distanceTo(bones.leftHand!.getWorldPosition(new Vector3()))).toBeCloseTo(.8 * .22, 6);
+    pose[7] = NaN;
+    expect(() => shared.applyPose(pose)).toThrow('finite');
+    expect(shared.getContactSamples()[0]).toEqual(sample);
+    shared.dispose();
+  });
+});
 
 describe('VRM normalized-to-raw rest basis and actual tool attachments', () => {
   it.each([.86, 1.12])('fits a diagonal grip from measured %s finger geometry with arbitrary raw rest bases', proportion => {

@@ -11,8 +11,8 @@ Turn drum MIDI from a DAW into a video of a 3D drummer, directly in your browser
 - Upload MIDI, select tracks and channels, and review a piano roll with bars, beats and notes.
 - Automatically compare General MIDI, Logic Drum Kit Designer (GM mode), and Songsterr Downloader mappings on MIDI import, or select one manually, retain source events, and inspect count-in, hi-hat control and unassigned-hit diagnostics.
 - Play, pause, reset and seek with synthesized drums or a local WAV replacement.
-- Choose a reference skeleton, a bundled VRM 1.0 sample from the character dropdown, or your own local VRM or FBX; all use the same measured-body motion solver.
-- Automatically fit the seat and hand-played kit when loading a character; undo or adjust contact points and palm direction manually. Replace drum bodies while keeping shared stands and pedals.
+- Choose the reference skeleton, a bundled VRM 1.0 sample or your own VRM/FBX. **Shared skeleton** keeps the prepared performance and kit when switching models. The loopback development app can also list [private local presets](docs/models.md#private-local-presets).
+- Choose **Fit to character** to recalculate the seat, kit and motion for the model. Undo fitting or adjust contacts and palm direction manually. Replace drum bodies while keeping shared stands and pedals.
 - Choose Studio, Vintage or Electronic procedural kits, or models by Innerscene, Batoski and smoj.
 - Use a white/black workspace, focused settings and a separate Analysis panel, stage/front/top/player views and optional hit feedback. Task results appear in shared toasts; the toolbar bell reopens session history and unresolved notices.
 - Export 1280 × 720 video at 30 fps with the selected audio as MP4 or WebM, depending on browser codecs.

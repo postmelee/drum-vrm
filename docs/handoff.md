@@ -31,8 +31,11 @@ evidence](verification/full-song-performance.md) before changing the planner.
    count-in, groove, fills, crashes and ending with the owner. Keep broader
    FBX/VRM 0.0 validation and expression changes separate until this passes.
 
-Use the native reference kit without a startup search. Imported characters
-use semantic fitting, then bounded repair. Keep the [ergonomics research](research/ergonomics-and-sticking.md),
+Use the native reference kit without a startup search. New sessions default to
+[shared skeleton motion](../specs/architecture/rig-contract.md#shared-skeleton).
+Repeat the [model-switch checks](verification/full-song-performance.md#shared-skeleton-follow-up)
+and review wrist swing and visible shoe clearance. Select **Fit to character**
+before reproducing the historical per-body matrix. Keep the [ergonomics research](research/ergonomics-and-sticking.md),
 [hardware references](research/drum-hardware.md), [v21](verification/shaft-count-in-and-path-followup.md),
 [coupled-path evidence](verification/coupled-hand-path-and-preparation.md),
 [shared fitting](verification/shared-fit-integration.md), [common motion](verification/common-motion-fit.md)

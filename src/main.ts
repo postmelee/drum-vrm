@@ -7,6 +7,9 @@ import { FBXHumanoidRigAdapter } from './fbx-rig';
 import { loadLocalFBX } from './fbx-import';
 import { imageKey, type FBXConfig } from './fbx-config';
 import type { HumanoidRigAdapter } from './rig-humanoid';
+import { SharedHumanoidRigAdapter } from './rig-shared';
+import { NATIVE_REFERENCE_SEAT } from './kit-default';
+import type { LocalCharacterPreset } from './local-character-presets';
 import { reviewCheckpoints } from './review-checkpoints';
 import {msg, raw, bindText, boundText, bindAttribute, bindStaticTranslations, joinMessages, getLocale, setLocale, onLocaleChange} from './i18n';
 import {diagnosticTitle, engineMessage} from './engine-messages';
@@ -33,7 +36,7 @@ import { preparePerformanceInSetup } from './preparation';
 import { DrumAudio } from './audio';
 import { importGuidance } from './import-guidance';
 import { automaticImportSelection, mappingLabel } from './automatic-mapping';
-import { fileReference, missingProjectAssets, parseProject, projectDownload, projectEngineHash, MAX_PROJECT_BYTES, type DrumProject, type ProjectAsset } from './project';
+import { fileReference, missingProjectAssets, parseProject, projectDownload, projectEngineHash, projectMotionMode, MAX_PROJECT_BYTES, type DrumProject, type ProjectAsset, type MotionMode } from './project';
 import { createReviewSnapshot, reviewDiagnostics, reviewOrder, reviewTimes, summarizePoseReview, summarizeProxyReview, type PoseReview } from './performance-review';
 import { suggestWavOffset } from './wav-tempo';
 import { loadLocalWav, alignWavToPlan, type LocalWav, type WavAlignmentInfo } from './wav';
@@ -124,6 +127,8 @@ let activePanel: Panel | null = null;
 let modelBusy = false;
 let characterDownload: AbortController | null = null;
 let committedCharacter = 'native';
+let motionMode: MotionMode = 'shared';
+let localPresets: LocalCharacterPreset[] = [];
 let fitRunning = false;
 let setupRunning = false;
 let idlePoseGeneration = 0;
@@ -246,7 +251,11 @@ get('seat-apply').onclick=()=>{
 get<HTMLSelectElement>('palm-orientation').onchange=()=>void applyCalibration({...scene.getCalibration(),palmOrientation:get<HTMLSelectElement>('palm-orientation').value as HumanoidCalibration['palmOrientation']},scene.getKitLayout(),'calibration-message');
 function refreshFitState() {
   bindText(get('fit-state'), fitState);
-  bindText(get('setup-summary'), msg("Layout: {0}", "배치: {0}", fitState));
+  bindText(get('kit-fit'), motionMode==='shared'?msg('Fit skeleton', '뼈대에 맞춤'):msg('Automatic fit', '자동 맞춤'));
+  const scope=scene.rig instanceof SharedHumanoidRigAdapter
+    ? msg('Clearance and motion diagnostics use the shared skeleton. Contact markers follow the selected model.', '간격과 동작 진단은 공통 스켈레톤 기준입니다. 접촉점은 선택한 모델에서 측정합니다.')
+    : '';
+  bindText(get('setup-summary'), joinMessages([fitState,scope].filter(Boolean)));
   const capability=fitProposal?.capabilities;
   get('fit-capabilities').hidden=!capability;
   const list=get('fit-capability-list');list.replaceChildren();
@@ -366,57 +375,152 @@ function showModelInfo(info: VRMInspection | null, preset?: CharacterPreset) {
     metadata.append(sources);
   }
 }
-async function adoptRig(adapter: HumanoidRigAdapter, initialSeat = adapter.getAutomaticCalibration(fitBaseline)) {
-  const oldKit=scene.getKitLayout(),palmOrientation=scene.getCalibration().palmOrientation;
-  const seat={...initialSeat,palmOrientation};
-  const profile=adapter.setCalibration(seat,fitBaseline);
-  const result=await prepareAutomaticFit(profile,fitBaseline,oldKit,fitInBackground);
-  const finalSeat=result.applied?fittedCalibration(seat,result):{...adapter.getAutomaticCalibration(oldKit),palmOrientation};
-  const finalProfile=adapter.setCalibration(finalSeat,result.kit);
-  const staged=await prepareSetupInBackground(finalProfile,result.kit);
+function motionAdapter(model: HumanoidRigAdapter, mode: MotionMode) {
+  return mode==='shared' && !(model instanceof NativeHumanoidRigAdapter)
+    ? new SharedHumanoidRigAdapter(model) : model;
+}
+
+// The shared path never touches the planner, layout, timeline or audio buffer
+// when only the visible character changes. Validate the live pose before swap.
+async function adoptRig(model: HumanoidRigAdapter, mode: MotionMode = motionMode) {
+  const adapter=motionAdapter(model,mode), previous=scene.rig;
+  const oldKit=scene.getKitLayout(), oldSeat=scene.getCalibration();
+  const time=audio?.currentTime??0;
+  const usesNative=adapter instanceof SharedHumanoidRigAdapter || adapter instanceof NativeHumanoidRigAdapter;
+  const reuse=usesNative && (previous instanceof NativeHumanoidRigAdapter || previous instanceof SharedHumanoidRigAdapter);
+  const idlePose=reuse?scene.getIdlePose():undefined;
+  let staged:Awaited<ReturnType<EngineClient['prepareSetup']>>|undefined;
+  let result:Awaited<ReturnType<typeof prepareAutomaticFit>>|undefined;
+  let seat=oldSeat, kit=oldKit, layoutChanged=false;
   try {
-    scene.setKitLayout(result.kit);
-    scene.setRig(adapter);
-  }catch(error){scene.setKitLayout(oldKit);staged.dispose();throw error;}
-  const next=staged.commit();
-  if(next&&plan){plan=next;scene.setPlan(plan);timeline.setPlan(plan,buffer?.duration);renderDiagnostics();updateFrame(audio?.currentTime??0);}
-  preFitSetup=result.applied?{seat:{...adapter.getAutomaticCalibration(oldKit),palmOrientation},kit:oldKit}:null;
-  invalidateReview();showFitResult(result);invalidateVideo();refreshCalibration();refreshTarget();await refreshIdlePose();
+    if(!reuse) {
+      const palmOrientation=oldSeat.palmOrientation;
+      if(usesNative) {
+        kit=fitBaseline;
+        seat={...NATIVE_REFERENCE_SEAT,palmOrientation};
+      } else {
+        const initial={...adapter.getAutomaticCalibration(fitBaseline),palmOrientation};
+        result=await prepareAutomaticFit(adapter.measureCalibration(initial,fitBaseline),fitBaseline,oldKit,fitInBackground);
+        seat=result.applied?fittedCalibration(initial,result):{...adapter.getAutomaticCalibration(oldKit),palmOrientation};
+        kit=result.kit;
+      }
+      staged=await prepareSetupInBackground(adapter.measureCalibration(seat,kit),kit);
+      layoutChanged=true;
+      scene.setKitLayout(kit);
+      await scene.whenEquipmentReady();
+    }
+    const profile=adapter.setCalibration(seat,kit);
+    if(reuse && JSON.stringify(profile)!==JSON.stringify(previous.getProfile())) {
+      throw new Error(msg('The shared skeleton has changed. Reopen the performance.', '공통 스켈레톤이 변경되었습니다. 연주를 다시 열어 주세요.'));
+    }
+    const pose=plan?(staged?staged.evaluate(time-PRE_ROLL):engine.evaluate(time-PRE_ROLL)):idlePose;
+    if(plan&&!pose)throw new Error(msg('The current pose is unavailable.', '현재 자세를 불러올 수 없습니다.'));
+    scene.setRig(adapter,pose,time-PRE_ROLL);
+  } catch(error) {
+    staged?.dispose();
+    if(adapter instanceof SharedHumanoidRigAdapter)adapter.detachModel();
+    if(layoutChanged)scene.setKitLayout(oldKit);
+    if(previous.root===model.root)previous.setCalibration(oldSeat,oldKit);
+    if(plan)updateFrame(time);else await refreshIdlePose();
+    throw error;
+  }
+  const next=staged?.commit();
+  motionMode=mode;
+  if(next&&plan){plan=next;scene.setPlan(plan);timeline.setPlan(plan,buffer?.duration);renderDiagnostics();updateFrame(time);}
+  if(!reuse) {
+    preFitSetup=result?.applied?{seat:{...adapter.getAutomaticCalibration(oldKit),palmOrientation:oldSeat.palmOrientation},kit:oldKit}:null;
+    if(result)showFitResult(result);
+    else {
+      fitProposal=null;
+      fitState=msg('Shared skeleton layout', '공통 스켈레톤 배치');
+      bindText(get('calibration-message'),'');
+    }
+    refreshCalibration();refreshTarget();
+  }
+  invalidateReview();invalidateVideo();refreshFitState();
+  if(!idlePose)await refreshIdlePose();
 }
 function refreshCharacterPreset() {
   const select=get<HTMLSelectElement>('character-preset');
   select.replaceChildren(uiOption(msg('Default skeleton', '기본 스켈레톤'),'native'),...CHARACTER_PRESETS.map(preset=>uiOption(preset.label,preset.id)));
+  if(localPresets.length) {
+    const group=document.createElement('optgroup');
+    bindAttribute(group,'label',msg('On this computer','이 컴퓨터'));
+    for(const preset of localPresets)group.append(uiOption(msg('{0} · {1}','{0} · {1}',raw(preset.label),preset.format.toUpperCase()),preset.id));
+    select.append(group);
+  }
   if(committedCharacter==='local')select.append(uiOption(msg('Local character', '로컬 캐릭터'),'local'));
   select.value=committedCharacter;
+  get<HTMLSelectElement>('motion-mode').value=motionMode;
 }
 refreshCharacterPreset();
-async function importCharacter(fileOrPreset: File | CharacterPreset) {
-  if (busy || exporting || modelBusy) return;
-
-  return feedback.run('character', msg('Preparing character…', '캐릭터 준비 중…'), msg('Character ready', '캐릭터를 준비했습니다'), panelAction('character'), () => importCharacterWork(fileOrPreset));
+if(import.meta.env.DEV) {
+  void import('./local-character-presets').then(async library=>{
+    localPresets=await library.listLocalCharacterPresets();
+    refreshCharacterPreset();
+  }).catch(()=>notifications.post('character','warning',{title:msg('Could not read local presets','이 컴퓨터의 프리셋을 읽지 못했습니다'),action:panelAction('character')}));
 }
-async function importCharacterWork(fileOrPreset: File | CharacterPreset) {
-  if(busy||exporting||modelBusy){refreshCharacterPreset();return;}
-  audio?.pause(); modelBusy=true;
-  const preset=fileOrPreset instanceof File?undefined:fileOrPreset;
-  characterDownload=preset?new AbortController():null;
-  controls();bindText(get('character-message'), '');
-  let candidate: Awaited<ReturnType<typeof loadLocalVRM>> | null = null;
-  let adapter: VRMHumanoidRigAdapter | null = null;
+get<HTMLSelectElement>('motion-mode').onchange=async event=>{
+  const mode=(event.target as HTMLSelectElement).value as MotionMode;
+  if(busy||exporting||modelBusy||mode===motionMode){refreshCharacterPreset();return;}
+  if(scene.rig instanceof NativeHumanoidRigAdapter){motionMode=mode;refreshFitState();return;}
+  await feedback.run('character',msg('Preparing motion…','동작 준비 중…'),msg('Motion mode changed','동작 적용 방식을 변경했습니다'),panelAction('character'),async()=>{
+    audio?.pause();modelBusy=true;controls();
+    try {
+      await adoptRig(scene.rig instanceof SharedHumanoidRigAdapter?scene.rig.model:scene.rig,mode);
+      bindText(get('character-message'),'');
+    } catch(error){reportError(error,'character-message');}
+    finally {finishCharacterChange();}
+  });
+};
+function finishCharacterChange() {
+  characterDownload=null;modelBusy=false;refreshCharacterPreset();controls();
+  status(plan?msg('Paused','일시정지'):msg('Idle','대기'));
+}
+type CharacterSource = File | CharacterPreset | LocalCharacterPreset;
+async function importCharacter(source:CharacterSource, images:File[]=[]) {
+  if (busy || exporting || modelBusy) {refreshCharacterPreset();return;}
+  return feedback.run('character', msg('Preparing character…', '캐릭터 준비 중…'), msg('Character ready', '캐릭터를 준비했습니다'), panelAction('character'), async()=>{
+    audio?.pause();modelBusy=true;bindText(get('character-message'),'');
+    characterDownload=source instanceof File?null:new AbortController();
+    controls();
+    try {
+      let file:File, config:FBXConfig|undefined;
+      if(source instanceof File)file=source;
+      else if('format' in source) {
+        if(!import.meta.env.DEV)throw new Error('Local presets unavailable');
+        const library=await import('./local-character-presets');
+        ({file,images,config}=await library.loadLocalCharacterPreset(source,characterDownload!.signal));
+      } else file=await loadCharacterPreset(source.id,characterDownload!.signal);
+      characterDownload?.signal.throwIfAborted();characterDownload=null;controls();
+      if(/\.fbx$/i.test(file.name))await loadFBXCharacter(file,images,config);
+      else await loadVRMCharacter(file);
+    } catch(error) {
+      if(characterDownload?.signal.aborted)feedback.cancel();else reportError(error,'character-message');
+    } finally {finishCharacterChange();}
+  });
+}
+function presetForHash(hash:string) {
+  return CHARACTER_PRESETS.find(entry=>entry.sha256===hash)??localPresets.find(entry=>entry.sha256===hash);
+}
+async function loadVRMCharacter(file: File) {
+  const candidate=await loadLocalVRM(file);
+  let reference:ProjectAsset;
+  let adapter:VRMHumanoidRigAdapter|undefined;
   try {
-    const file=preset?await loadCharacterPreset(preset.id,characterDownload!.signal):fileOrPreset as File;
-    characterDownload=null;controls();bindText(get('character-message'), '');
-    candidate=await loadLocalVRM(file);
-    const reference=await fileReference('vrm',file),info=candidate.info;
-    adapter=new VRMHumanoidRigAdapter(candidate.vrm,`vrm1:${reference.sha256}`); await adoptRig(adapter);
-    candidate=null; adapter=null;
-    const matchedPreset=CHARACTER_PRESETS.find(entry=>entry.sha256===reference.sha256);
-    committedCharacter=matchedPreset?.id??'local';
-    currentFBX=undefined;sourceReferences=sourceReferences.filter(ref=>!characterAssetKinds.has(ref.kind));
-    commitProjectFile(reference,file);showModelInfo(info,matchedPreset);
-    bindText(get('character-message'), raw(file.name));setCharacterDisplay('model');
-  } catch(error) { if(adapter)adapter.dispose();else if(candidate)VRMUtils.deepDispose(candidate.vrm.scene); if(characterDownload?.signal.aborted)feedback.cancel();else reportError(error, 'character-message'); }
-  finally{characterDownload=null;modelBusy=false;refreshCharacterPreset();controls();status(plan?msg("Paused", "일시정지"):msg("Idle", "대기"));}
+    reference=await fileReference('vrm',file);
+    adapter=new VRMHumanoidRigAdapter(candidate.vrm,`vrm1:${reference.sha256}`);
+    await adoptRig(adapter);
+  } catch(error) {
+    if(!adapter)VRMUtils.deepDispose(candidate.vrm.scene);
+    else if(adapter.root!==scene.rig.root)adapter.dispose();
+    throw error;
+  }
+  const matched=presetForHash(reference.sha256);
+  committedCharacter=matched?.id??'local';
+  currentFBX=undefined;sourceReferences=sourceReferences.filter(ref=>!characterAssetKinds.has(ref.kind));
+  commitProjectFile(reference,file);showModelInfo(candidate.info,matched&&'creator' in matched?matched:undefined);
+  bindText(get('character-message'),raw(file.name));setCharacterDisplay('model');
 }
 function showFBXInfo(name:string) {
   const host=get('character-info');host.replaceChildren();
@@ -425,27 +529,28 @@ function showFBXInfo(name:string) {
   const appearanceLabel=document.createElement('p');bindText(appearanceLabel,msg('Material: {0}','재질: {0}',materialAppearanceLabel(mode)));host.append(appearanceLabel);
   host.append(createHelp(msg('Model details / terms', '모델 정보 · 이용 조건'), [msg('FBX humanoid. Original model terms apply; toon shaders, physics and embedded animations are not reproduced.', 'FBX 휴머노이드입니다. 모델의 원본 이용 조건이 적용되며, 툰 셰이더·물리·내장 애니메이션은 재현하지 않습니다.')]));
 }
-async function importFBXCharacter(file:File,images:File[]) {
-  if(busy||exporting||modelBusy)return;
-  return feedback.run('character', msg('Preparing character…', '캐릭터 준비 중…'), msg('Character ready', '캐릭터를 준비했습니다'), panelAction('character'), () => importFBXCharacterWork(file,images));
-}
-async function importFBXCharacterWork(file:File,images:File[]) {
-  if(busy||exporting||modelBusy)return;
-  audio?.pause();modelBusy=true;controls();
-  let candidate:Awaited<ReturnType<typeof setupFBX>>=null,adapter:FBXHumanoidRigAdapter|null=null;
+async function loadFBXCharacter(file:File,images:File[],config?:FBXConfig) {
+  const candidate=config?{loaded:await loadLocalFBX(file,images),config}:await setupFBX(file,images);
+  if(!candidate){feedback.cancel();return;}
+  let adapter:FBXHumanoidRigAdapter|undefined;
   try {
-    candidate=await setupFBX(file,images);
-    if(!candidate){bindText(get('character-message'),'');feedback.cancel();return;}
-    const reference=await fileReference('fbx',file),textureReferences=await Promise.all(candidate.loaded.images.map(image=>fileReference('fbxTexture',image)));
+    const reference=await fileReference('fbx',file);
+    const textureReferences=await Promise.all(candidate.loaded.images.map(image=>fileReference('fbxTexture',image)));
     await candidate.loaded.applyTextures(candidate.config);
     adapter=new FBXHumanoidRigAdapter(candidate.loaded.scene,candidate.config,`fbx:${reference.sha256}`,candidate.loaded.release);
     await adoptRig(adapter);
-    rememberFBXSetup(reference.sha256,candidate.config);
-    currentFBX=structuredClone(candidate.config);sourceReferences=sourceReferences.filter(ref=>!characterAssetKinds.has(ref.kind));commitProjectFile(reference,file);
-    textureReferences.forEach((ref,index)=>commitProjectFile(ref,candidate!.loaded.images[index]));
-    candidate=null;adapter=null;committedCharacter='local';showFBXInfo(file.name);bindText(get('character-message'),'');setCharacterDisplay('model');
-  }catch(error){if(adapter)adapter.dispose();else candidate?.loaded.dispose();reportError(error, 'character-message');}
-  finally{modelBusy=false;refreshCharacterPreset();controls();status(plan?msg('Paused','일시정지'):msg('Idle','대기'));}
+    if(!config)rememberFBXSetup(reference.sha256,candidate.config);
+    currentFBX=structuredClone(candidate.config);
+    sourceReferences=sourceReferences.filter(ref=>!characterAssetKinds.has(ref.kind));
+    commitProjectFile(reference,file);
+    textureReferences.forEach((ref,index)=>commitProjectFile(ref,candidate.loaded.images[index]));
+    committedCharacter=presetForHash(reference.sha256)?.id??'local';
+    showFBXInfo(file.name);setCharacterDisplay('model');
+  } catch(error) {
+    if(!adapter)candidate.loaded.dispose();
+    else if(adapter.root!==scene.rig.root)adapter.dispose();
+    throw error;
+  }
 }
 get('character-import').onclick=()=>get<HTMLInputElement>('character-file').click();
 get('character-import-folder').onclick=()=>get<HTMLInputElement>('character-folder').click();
@@ -455,7 +560,7 @@ const selectCharacterFiles = async (event: Event) => {
   const {models,images}=characterFiles(files);
   if(!models.length){bindText(get('character-message'),msg('No VRM or FBX found. Select an extracted character folder.', 'VRM 또는 FBX가 없습니다. 압축을 푼 캐릭터 폴더를 선택하세요.'));return;}
   const file=await chooseCharacterFile(models);if(!file)return;
-  if(/\.fbx$/i.test(file.name))void importFBXCharacter(file,images);else void importCharacter(file);
+  void importCharacter(file,images);
 };
 get<HTMLInputElement>('character-file').onchange=selectCharacterFiles;
 get<HTMLInputElement>('character-folder').onchange=selectCharacterFiles;
@@ -468,7 +573,7 @@ async function resetCharacter() {
 async function resetCharacterWork(){
   if(busy||exporting||modelBusy)return;audio?.pause();modelBusy=true;controls();
   const adapter=new NativeHumanoidRigAdapter();let adopted=false;
-  try{await adoptRig(adapter,adapter.getCalibration());adopted=true;committedCharacter='native';currentFBX=undefined;sourceReferences=sourceReferences.filter(ref=>!characterAssetKinds.has(ref.kind));showModelInfo(null);bindText(get('character-message'), msg("Default skeleton", "기본 스켈레톤"));setCharacterDisplay('skeleton');}
+  try{await adoptRig(adapter);adopted=true;committedCharacter='native';currentFBX=undefined;sourceReferences=sourceReferences.filter(ref=>!characterAssetKinds.has(ref.kind));showModelInfo(null);bindText(get('character-message'), msg("Default skeleton", "기본 스켈레톤"));setCharacterDisplay('skeleton');}
   catch(error){if(!adopted)adapter.dispose();reportError(error, 'character-message');}
   finally{modelBusy=false;refreshCharacterPreset();controls();status(plan?msg("Paused", "일시정지"):msg("Idle", "대기"));}
 }
@@ -476,7 +581,7 @@ get<HTMLSelectElement>('character-preset').onchange=e=>{
   const id=(e.target as HTMLSelectElement).value;
   if(id===committedCharacter)return;
   if(id==='native')void resetCharacter();
-  else {const preset=CHARACTER_PRESETS.find(entry=>entry.id===id);if(preset)void importCharacter(preset);else refreshCharacterPreset();}
+  else {const preset=CHARACTER_PRESETS.find(entry=>entry.id===id)??localPresets.find(entry=>entry.id===id);if(preset)void importCharacter(preset);else refreshCharacterPreset();}
 };
 async function synchronizeEquipmentAppearance(requireCompleteFit=false) {
   await scene.whenEquipmentReady();
@@ -1017,7 +1122,8 @@ get('review-scan').onclick=async()=>{
 get('review-download').onclick=()=>{
   if(!plan||!preparedSelection||busy||exporting||modelBusy)return;
   const report=createReviewSnapshot(plan,scene.getRigProfile(),preparedSelection,{
-    calibration:scene.getCalibration(),fitState,hasUnappliedFitProposal:false,
+    calibration:scene.getCalibration(),fitState,hasUnappliedFitProposal:false,motionMode,
+    displayedRig:(scene.rig instanceof SharedHumanoidRigAdapter?scene.rig.model:scene.rig).describeRig().id,
     audio:{source:wav?'localWav':'synthesized',wavInfo:wav?.info,alignment:wavAlignmentInfo,offsetSeconds:wavOffset},
   },currentReviewMeasurement());
   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
@@ -1034,7 +1140,7 @@ get('project-save').onclick=async()=>{
   const current=plan,selection=structuredClone(preparedSelection),outputTime=audio?.pause()??0;
   busy=true;projectBusy=true;controls();
   try {
-    const project:DrumProject={format:'drum-vrm-project',schemaVersion:1,engineModuleSha256:await projectEngineHash(),plan:current,profile:scene.getRigProfile(),selection,
+    const project:DrumProject={format:'drum-vrm-project',schemaVersion:1,engineModuleSha256:await projectEngineHash(),plan:current,profile:scene.getRigProfile(),selection,motionMode,
       calibration:scene.getCalibration(),kit:scene.getKitLayout(),rig:currentFBX?'fbx':sourceReferences.some(ref=>ref.kind==='vrm')?'vrm':'native',...(currentFBX?{fbx:structuredClone(currentFBX)}:{}),assets:structuredClone(sourceReferences),
       appearance:{preset:committedPreset as KitPresetId,pieces:current.kit.filter(piece=>!['openHat','pedalHat'].includes(piece.id)).map(piece=>({id:piece.id,settings:scene.getPieceVisual(piece.id)}))},
       camera:scene.getViewState(),hitResponse:scene.getHitResponse(),audio:{source:wav?'wav':'synthesized',offsetSeconds:wavOffset,...(wav&&keepWavEnding?{keepEnding:true}:{}),volume:Number(get<HTMLInputElement>('volume').value)},
@@ -1074,12 +1180,15 @@ async function restorePendingProject() {
       try{await loaded.applyTextures(project.fbx!);adapter=new FBXHumanoidRigAdapter(loaded.scene,project.fbx!,`fbx:${ref.sha256}`,loaded.release);}
       catch(error){loaded.dispose();throw error;}
     }else adapter=new NativeHumanoidRigAdapter();
+    const mode=projectMotionMode(project);
+    adapter=motionAdapter(adapter,mode);
     const profile=adapter.setCalibration(project.calibration,project.kit);
     if(JSON.stringify(profile)!==JSON.stringify(project.profile))throw new Error(msg("The saved body measurements differ from the current rig. Prepare a new performance from the original MIDI.", "저장한 체형 측정값과 현재 리그가 다릅니다. 원본 MIDI로 새 연주를 준비해 주세요."));
     const restored=await nextEngine.restorePlan(project.plan,profile,project.kit);
     const pose=nextEngine.evaluate(project.outputTime-PRE_ROLL);
     if(!pose)throw new Error(msg('The saved pose is unavailable.', '저장된 자세를 불러올 수 없습니다.'));
-    adapter.applyPose(pose);
+    if(adapter instanceof SharedHumanoidRigAdapter)adapter.applyAt(pose,restored,project.outputTime-PRE_ROLL);
+    else adapter.applyPose(pose);
     const nextWav=project.audio.source==='wav'?await loadLocalWav(file('wav')!):null;
     const aligned=nextWav?alignWavToPlan(nextWav.buffer,restored,project.audio.offsetSeconds,project.audio.keepEnding):null;
     const nextBuffer=aligned?.buffer??await synthesis.run(restored);
@@ -1109,7 +1218,9 @@ async function restorePendingProject() {
     get<HTMLInputElement>('timeline-zoom').value=String(project.view.timelineZoom);timeline.setZoom(project.view.timelineZoom);
     scene.setViewState(project.camera);for(const button of document.querySelectorAll<HTMLButtonElement>('[data-camera]'))button.setAttribute('aria-pressed',String(button.dataset.camera===project.camera.view));
     const characterPreset=CHARACTER_PRESETS.find(entry=>entry.sha256===project.assets.find(asset=>asset.kind==='vrm')?.sha256);
-    committedCharacter=project.rig==='native'?'native':characterPreset?.id??'local';refreshCharacterPreset();
+    motionMode=mode;
+    const characterHash=project.assets.find(asset=>asset.kind===project.rig)?.sha256;
+    committedCharacter=characterHash?presetForHash(characterHash)?.id??'local':'native';refreshCharacterPreset();
     replaceAudio(nextBuffer,project.outputTime);showWavInfo(aligned?.info);showModelInfo(modelInfo,characterPreset);
     if(project.rig==='fbx')showFBXInfo(project.assets.find(a=>a.kind==='fbx')!.name);
     bindText(get('character-message'), project.rig==='fbx'?msg("Project FBX", "프로젝트 FBX"):project.rig==='vrm'?msg("Project VRM", "프로젝트 VRM"):msg("Default skeleton", "기본 스켈레톤"));
@@ -1189,7 +1300,33 @@ get('export').onclick=async()=>{
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|SELECT|BUTTON|TEXTAREA/.test((e.target as HTMLElement).tagName)){e.preventDefault();get<HTMLButtonElement>('play').click();}});
 const resizeObserver=new ResizeObserver(()=>{if(!exporting){scene.resize();timeline.resize();}});resizeObserver.observe(get('stage-view'));
 let disposed=false;
-function tick(){if(disposed)return;if(!exporting){const time=audio?.currentTime??0;if(plan){updateFrame(time);get<HTMLInputElement>('seek').value=String(time);bindText(get('current-time'), clockText(time));timeline.setTime(time);const playing=audio?.playing??false;if(get('play').dataset.icon!==(playing?'pause':'play')){setButtonIcon(get('play'),playing?'pause':'play');bindAttribute(get('play'), 'aria-label', playing?msg("Pause", "일시정지"):msg("Play", "재생"));}if(!playing&&get('status').classList.contains('playing'))status(time>=(buffer?.duration??outputDuration(plan))-.02?msg("Performance complete", "연주 완료"):msg("Paused", "일시정지"),time>=(buffer?.duration??outputDuration(plan))-.02?'ready':'');}scene.render();}requestAnimationFrame(tick);}tick();
+// Orbit and resize still render while paused. Avoid evaluating an identical
+// performance and walking a potentially large imported skeleton each frame.
+let lastTickTime=NaN, lastTickPanel: Panel|null=null;
+function tick() {
+  if(disposed)return;
+  if(!exporting) {
+    const time=audio?.currentTime??0;
+    if(plan) {
+      if(time!==lastTickTime||activePanel!==lastTickPanel)updateFrame(time);
+      lastTickTime=time;lastTickPanel=activePanel;
+      get<HTMLInputElement>('seek').value=String(time);
+      bindText(get('current-time'),clockText(time));timeline.setTime(time);
+      const playing=audio?.playing??false;
+      if(get('play').dataset.icon!==(playing?'pause':'play')){
+        setButtonIcon(get('play'),playing?'pause':'play');
+        bindAttribute(get('play'),'aria-label',playing?msg('Pause','일시정지'):msg('Play','재생'));
+      }
+      if(!playing&&get('status').classList.contains('playing')){
+        const done=time>=(buffer?.duration??outputDuration(plan))-.02;
+        status(done?msg('Performance complete','연주 완료'):msg('Paused','일시정지'),done?'ready':'');
+      }
+    }
+    scene.render();
+  }
+  requestAnimationFrame(tick);
+}
+tick();
 controls();timeline.resize();setCharacterDisplay('skeleton');
 async function initializeStudio() {
   modelBusy=true;controls();

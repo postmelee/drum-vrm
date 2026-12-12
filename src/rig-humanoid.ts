@@ -10,6 +10,10 @@ import { RIG_POSE_FLOATS, type KitPiece, type Quat, type RigProfile, type Vec3, 
 import { disposeModelSource } from './model-procedural';
 import { measureBodyGeometry } from './body-geometry';
 
+export const NATIVE_RIG_ID = 'humanoid-native-v1';
+const ANKLE_TO_SOLE = .025;
+const TOE_TO_SOLE = .015;
+
 /** The numeric engine retains the explicitly versioned v1 basis. Native VRM
  * bones use +X anatomical left, +Y up, +Z forward and positive scales. */
 export const legacyPositionToNative = (point: ArrayLike<number>): Vec3 => [-point[0], point[1], point[2]];
@@ -34,6 +38,9 @@ export interface RigContactSample {
   shaftMidpoint?: Vec3; shaftDirection?: Vec3;
 }
 export interface HumanoidRigAdapter extends RigAdapter {
+  /** Shared mode can use a toe-aware sole on skeletons without shoe geometry. */
+  readonly sharedSoleDepths?: readonly [number, number];
+  applyPose(pose: Float32Array, sharedSoles?: boolean): void;
   getProfile(): RigProfile;
   getCalibration(): HumanoidCalibration;
   getAutomaticCalibration(kit?: readonly KitPiece[]): HumanoidCalibration;
@@ -85,6 +92,23 @@ interface Chain {
   stick?: THREE.Mesh;
 }
 
+/** Project a requested end joint onto the reachable shell, then solve the
+ * elbow or knee in the plane of the bend pole. Updates end in place. */
+export function solveBentChain(root: THREE.Vector3, end: THREE.Vector3, [a, b]: [number, number], pole: THREE.Vector3): THREE.Vector3 {
+  const direction = end.clone().sub(root);
+  const distance = THREE.MathUtils.clamp(direction.length(), Math.abs(a - b) + 1e-6, a + b - 1e-6);
+  if (direction.length() < 1e-10) direction.set(0, 1, 0); else direction.normalize();
+  end.copy(root).addScaledVector(direction, distance);
+  const along = (a * a - b * b + distance * distance) / (2 * distance);
+  const bend = pole.clone().addScaledVector(direction, -pole.dot(direction));
+  if (bend.lengthSq() < 1e-10) {
+    const values = direction.toArray().map(Math.abs), axis = values.indexOf(Math.min(...values));
+    bend.set(0, 0, 0).setComponent(axis, 1);
+    bend.addScaledVector(direction, -bend.dot(direction));
+  }
+  return root.clone().addScaledVector(direction, along).addScaledVector(bend.normalize(), Math.sqrt(Math.max(0, a * a - along * along)));
+}
+
 /** Derive a bent, reachable rest pose. This is also the initial visual before
  * MIDI preparation; the running renderer consumes Rust's 77-float pose (v3). */
 export function createRestRigPose(profile: RigProfile, kit?: readonly KitPiece[]): Float32Array {
@@ -94,20 +118,9 @@ export function createRestRigPose(profile: RigProfile, kit?: readonly KitPiece[]
     const q = limb < 2 ? new THREE.Quaternion(...profile.contactRotations[limb])
       : pedalToolRotation(kit?.find(piece => piece.id === (limb === 2 ? 'pedalHat' : 'kick')), profile.contactRotations[limb]);
     const offset = new THREE.Vector3(...profile.gripOffsets[limb]).add(new THREE.Vector3(...profile.tipOffsets[limb])).applyQuaternion(q);
-    const tip = new THREE.Vector3(...profile.restTips[limb]), end = tip.clone().sub(offset), direction = end.clone().sub(root);
-    const [a, b] = profile.lengths[limb];
-    const distance = THREE.MathUtils.clamp(direction.length(), Math.abs(a - b) + 1e-6, a + b - 1e-6);
-    if (direction.length() < 1e-10) direction.set(0, 1, 0); else direction.normalize();
-    end.copy(root).addScaledVector(direction, distance); tip.copy(end).add(offset);
-    const along = (a * a - b * b + distance * distance) / (2 * distance);
-    const pole = new THREE.Vector3(...profile.bendPoles[limb]); pole.addScaledVector(direction, -pole.dot(direction));
-    if (pole.lengthSq() < 1e-10) {
-      const values=direction.toArray().map(Math.abs), axis=values.indexOf(Math.min(...values));
-      pole.set(0,0,0).setComponent(axis,1);
-      pole.addScaledVector(direction, -pole.dot(direction));
-    }
-    pole.normalize();
-    const middle = root.clone().addScaledVector(direction, along).addScaledVector(pole, Math.sqrt(Math.max(0, a * a - along * along)));
+    const tip = new THREE.Vector3(...profile.restTips[limb]), end = tip.clone().sub(offset);
+    const middle = solveBentChain(root, end, profile.lengths[limb], new THREE.Vector3(...profile.bendPoles[limb]));
+    tip.copy(end).add(offset);
     pose.set([...root.toArray(), ...middle.toArray(), ...end.toArray(), ...tip.toArray()], limb * 12);
     pose.set(q.toArray(), 57 + limb * 4);
   }
@@ -122,6 +135,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
   readonly root = new THREE.Group();
   readonly humanoid: VRMHumanoid;
   readonly profile: RigProfile;
+  readonly sharedSoleDepths: readonly [number, number];
   readonly skeletonOverlay = new THREE.Group();
   protected readonly source: THREE.Object3D;
   private readonly hooks: AdapterHooks;
@@ -175,7 +189,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
       const footLength = toe ? THREE.MathUtils.clamp(toe.getWorldPosition(new THREE.Vector3()).distanceTo(foot), .07, .25) : .14;
       const relative = upper.clone().sub(restPelvis), reach = (upper.distanceTo(lower) + lower.distanceTo(foot)) * .94;
       const horizontalSq = (target[0] - relative.x) ** 2 + (target[2] - footLength - (.06 + relative.z)) ** 2;
-      if (horizontalSq < reach * reach) seatHeight = Math.min(seatHeight, target[1] + .025 + Math.sqrt(reach * reach - horizontalSq) - relative.y);
+      if (horizontalSq < reach * reach) seatHeight = Math.min(seatHeight, target[1] + ANKLE_TO_SOLE + Math.sqrt(reach * reach - horizontalSq) - relative.y);
     }
     const seat = new THREE.Vector3(0, Math.max(.3, seatHeight), .06), translation = seat.clone().sub(restPelvis);
     this.calibration = { seatHeight: seat.y, seatForward: seat.z, palmOrientation: 'natural' };
@@ -195,7 +209,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
       const side = limb === 0 || limb === 2 ? 'left' : 'right';
       // The shaft crosses the finger curl planes, as in a matched grip. Its
       // centre follows measured finger geometry rather than an avatar preset.
-      let grip: Vec3 = [0, -.025, 0];
+      let grip: Vec3 = [0, -ANKLE_TO_SOLE, 0];
       const toe = !arm ? humanoid.getNormalizedBoneNode(`${side}Toes`) : null;
       const footLength = toe ? THREE.MathUtils.clamp(toe.getWorldPosition(new THREE.Vector3()).distanceTo(points[2]), .07, .25) : .14;
       const tip: Vec3 = arm ? [0, 0, .31] : [0, 0, footLength];
@@ -238,6 +252,14 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     this.profile.bodyGeometry.footBoxes?.forEach((box, side) => {
       grips[side + 2][1] = box.center[1] - box.halfExtents[1] + .003;
     });
+    const soleDepth = (side: 'left' | 'right', limb: 2 | 3) => {
+      const toe = humanoid.getNormalizedBoneNode(`${side}Toes`);
+      if (!toe || this.profile.bodyGeometry?.footBoxes) return -grips[limb][1];
+      const ankle = chainData[limb].nodes[2].getWorldPosition(new THREE.Vector3());
+      const drop = ankle.y - toe.getWorldPosition(new THREE.Vector3()).y;
+      return THREE.MathUtils.clamp(drop + TOE_TO_SOLE, ANKLE_TO_SOLE, .25);
+    };
+    this.sharedSoleDepths = [soleDepth('left', 2), soleDepth('right', 3)];
     this.baseProfile = structuredClone(this.profile);
     // All validation above precedes taking ownership of the source scene.
     this.root.name = id; this.root.add(source, this.skeletonOverlay);
@@ -344,7 +366,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     }
     return { id: this.profile.id, coordinateSystem: '+Y-up/+Z-forward', poseFloats: RIG_POSE_FLOATS, stickLength: .31, targetPositions };
   }
-  applyPose(pose: Float32Array): void {
+  applyPose(pose: Float32Array, sharedSoles = false): void {
     if (![73, RIG_POSE_FLOATS].includes(pose.length) || !pose.every(Number.isFinite)) throw new Error('Humanoid pose requires 73 or 77 finite floats.');
     if (pose.length === 77 && Math.abs(new THREE.Quaternion().fromArray(pose, 73).lengthSq() - 1) > .001) throw new Error('Torso rotation must be a unit quaternion.');
     for (let limb = 0; limb < 4; limb++) { const q = new THREE.Quaternion().fromArray(pose, 57 + limb * 4); if (Math.abs(q.lengthSq() - 1) > .001) throw new Error('Humanoid tool rotation must be a unit quaternion.'); }
@@ -358,6 +380,9 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     }
     for (let limb = 0; limb < 4; limb++) {
       const chain = this.chains[limb], points = [0, 3, 6].map(offset => toVector(pose.subarray(limb * 12 + offset, limb * 12 + offset + 3)));
+      // The marker follows the exact sole used for this pose, even when
+      // returning to fitted playback on the same model.
+      if (limb >= 2) chain.contact.position.y = sharedSoles ? -this.sharedSoleDepths[limb - 2] : this.profile.gripOffsets[limb][1];
       const tool = new THREE.Quaternion(...legacyQuaternionToNative(pose.subarray(57 + limb * 4, 61 + limb * 4))).normalize();
       const hand = tool.clone().multiply(chain.handToTool.clone().invert());
       for (let part = 0; part < 2; part++) {
@@ -569,7 +594,11 @@ export class NativeHumanoidRigAdapter extends NormalizedHumanoidRigAdapter {
       add(`${side}Shoulder`, 'upperChest', [s * .09, .025, 0]); add(`${side}UpperArm`, `${side}Shoulder`, [s * .10, 0, 0]);
       add(`${side}LowerArm`, `${side}UpperArm`, [s * .30, 0, 0]); add(`${side}Hand`, `${side}LowerArm`, [s * .27, 0, 0]);
       add(`${side}UpperLeg`, 'hips', [s * .10, -.07, 0]); add(`${side}LowerLeg`, `${side}UpperLeg`, [0, -.43, 0]);
-      add(`${side}Foot`, `${side}LowerLeg`, [0, -.43, 0]); add(`${side}Toes`, `${side}Foot`, [0, -.035, .16]);
+      add(`${side}Foot`, `${side}LowerLeg`, [0, -.43, 0]);
+      // Preserve the original ankle-to-toe length and profile identity. The
+      // 12 mm overlay sphere now clears the sole plane by another 3 mm.
+      const drop = ANKLE_TO_SOLE - TOE_TO_SOLE;
+      add(`${side}Toes`, `${side}Foot`, [0, -drop, Math.sqrt(.16 ** 2 + .035 ** 2 - drop ** 2)]);
       for (const [f, finger] of ['Index', 'Middle', 'Ring', 'Little'].entries()) {
         const name = `${side}${finger}`;
         add(`${name}Proximal` as VRMHumanBoneName, `${side}Hand`, [s * .065, 0, .025 - f * .017]);
@@ -582,7 +611,7 @@ export class NativeHumanoidRigAdapter extends NormalizedHumanoidRigAdapter {
     source.updateMatrixWorld(true);
     const humanoid = new VRMHumanoid(Object.fromEntries(Object.entries(nodes).map(([name, node]) => [name, { node }])) as unknown as VRMHumanBones);
     source.add(humanoid.normalizedHumanBonesRoot);
-    super(humanoid, source, 'humanoid-native-v1'); this.skeleton = new THREE.Skeleton(Object.values(nodes));
+    super(humanoid, source, NATIVE_RIG_ID); this.skeleton = new THREE.Skeleton(Object.values(nodes));
     this.setCalibration(NATIVE_REFERENCE_SEAT, DEFAULT_KIT);
     this.applyPose(createRestRigPose(this.getProfile(), DEFAULT_KIT));
   }

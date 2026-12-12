@@ -8,7 +8,7 @@ Choose a bundled VRM 1.0 sample or load your own character, inspect its terms an
 
 Open **Character** and choose a sample from the dropdown. Its file downloads only
 when selected; the initial skeleton needs no model download. The app uses the same
-import checks, measured-body solver and automatic fitting as a local VRM. Use
+import checks and selected motion mode as a local VRM. Use
 **Cancel download** to keep the current model while stopping a preset download.
 
 | Preset | Creator and terms | Purpose |
@@ -23,11 +23,25 @@ contact or collision-free motion. Check **Analysis** for fitting and motion warn
 For Seed-san videos, include the required creator credit; choosing a preset does not
 automatically insert credit into exported video. The app does not export avatar files.
 
+## Private local presets
+
+The loopback development app (`npm run dev`) can show an **On this computer** group.
+The optional, ignored `.local/character-library/index.json` is a JSON array of
+`{label, name, sha256, images?, config?}` entries. Use the original VRM/FBX basename,
+a lowercase SHA-256 digest and one unchanged `<sha256>.asset` file in that directory
+per model or image. FBX companions are `{name, sha256}` entries. A validated
+[FBX configuration](../src/fbx-config.ts) can skip manual setup. Restart the dev
+server after changes. Model and image bytes load only on selection. Manual FBX
+preferences are kept separately. Ordinary file import does not add a preset.
+
+Keep the directory private. The development server limits this feature to the
+local computer over HTTP. Other local processes may still read these files.
+The catalog is absent from the production build and Pages. Original terms apply.
+
 ## Compare the same performance across models
 
 Choose **Files / Audio → Demo → Posture study · 12 s → Load**, then switch the
-**Character** preset between AvatarSample_B, Seed-san and Twist. Automatic fitting
-uses the same measured-body rules for each. Open **Analysis → Pose and
+**Character** preset between AvatarSample_B, Seed-san and Twist. Keep **Motion → Shared skeleton** (the default) to reuse the prepared song, kit, audio and playhead. Switching pauses playback. Hands and feet follow the shared targets using the model's measured limbs. If grip, reach or footwear looks wrong, choose **Fit to character** to recalculate the layout and performance. Switching back from a fitted character prepares the skeleton again. Open **Analysis → Pose and
 synchronization review → Review checkpoint** for ready, groove, tom transfer,
 ride, both crashes and ending. Check both front and side views; drag the stage to
 orbit the camera. **Previous / Next hit** selects exact impacts.
@@ -65,8 +79,8 @@ VRM 0.0 imports directly, with facing and legacy thumb names normalized before b
 1. Choose a **Character** preset, or use **Character → Import VRM / FBX…** to select your own `.vrm`. Local files are processed in the browser without uploading them.
 2. Open **Model details / terms** for the name, author, version, required-bone and finger-bone counts and terms. VRM 1.0 optional rights fields show their specification defaults when omitted. VRM 0.0 shows its original usage and redistribution/modification fields; missing values stay unspecified and are never replaced with VRM 1.0 defaults. Metadata links are not opened or fetched automatically.
 3. Load a demo or MIDI and choose **Model**, **Skeleton**, **Model + skeleton** or **Hidden** in the display selector. The adapter measures limb lengths and uses the same semantic-bone solver as the built-in skeleton. Available finger bones receive a grip pose; missing optional fingers do not prevent import.
-4. The app automatically attempts a body-fit layout. Inspect its result and, if needed, [adjust the seat and targets](calibration.md), then compare playback and arbitrary forward/backward seeks. Check the visible grip, attached stick tips, feet and pedals. Contact measurements use tool/foot sockets, not all skin, glove or shoe vertices.
-5. Choose **Default skeleton** in the preset selector to restore the skeleton. Import and reset replan the current MIDI for the selected body without changing original hit times.
+4. Check the selected motion mode and, if needed, [adjust the seat and targets](calibration.md), then compare playback and arbitrary forward/backward seeks. Check the visible grip, attached stick tips, feet and pedals. Contact measurements use tool/foot sockets, not all skin, glove or shoe vertices.
+5. Choose **Default skeleton** in the preset selector to restore the skeleton. A shared-mode reset keeps the performance. Neither mode changes original hit times.
 
 Spring motion is reset for each evaluated pose so seeking and output are repeatable. Dynamic hair/clothing simulation, collision-free seating, precise skin/sole calibration and natural wrists at every target are not established by a successful import. Use a [local project](projects.md) to retain model/calibration choices across sessions; the same model file must be relinked.
 
@@ -82,7 +96,7 @@ VRM 0.0 MToon imports apply the [official shade-texture migration](https://vrm.d
 2. Only unresolved required bones appear first. Use the dropdowns; already assigned bones and candidates incompatible with mapped ancestry are excluded. Matching names appear first; **Show candidates with other names** reveals other eligible bones. A current assignment remains visible so it can be cleared. **Review assigned bones** and **Optional bones / fingers** allow corrections. There is no arbitrary selection between ambiguous aliases.
 3. Selecting a bone marks its position in pink in the 3D preview. Drag to rotate or scroll to zoom. This shows the source rest pose, not a deformation or performance guarantee. If no suitable candidate remains, check the assigned/optional ancestors and descendants and clear incorrect assignments.
 4. Review **Colors and textures**. Unique filename matches suggest base-color images; ties and common shadow/normal/roughness maps are not guessed. Original texture bindings take precedence. Choose another image if necessary, or restore the original material by clearing the selection. **Material appearance** defaults to **File settings (automatic)**, including explicit FBX specular intensity. **Matte lighting** removes highlights and environment reflections; **Texture only (Unlit)** displays base colors without lighting or tone mapping. Choose Unlit to match a flat, texture-only reference. Lit preview modes use different lighting from the performance scene. No mode recreates authoring-tool toon shaders.
-5. **Scale and file details** contains the metre conversion (`0.01` for centimetres, `1` for metres). Use a standing rest pose. **Use character** validates the full mapping and runs automatic fitting without stretching bones. Cancel/failure preserves the active character.
+5. **Scale and file details** contains the metre conversion (`0.01` for centimetres, `1` for metres). Use a standing rest pose. **Use character** validates the full mapping and applies the selected motion mode without stretching bones. Cancel/failure preserves the active character.
 6. Successful imports remember settings for the same FBX bytes in this browser, for up to 10 files. This stores mappings, units, image names and material appearance, not model/image contents; images must be selected again. Storage availability is optional. Save a project and keep original FBX/images for portable, hash-verified reopening.
 
 Images are local: up to 64 selected PNG/JPEG files totaling 50 MiB, each at most 4096 pixels per side, with a combined 64M pixel budget including used embedded images. External resources are never fetched. The [FBX import contract](../specs/architecture/rig-contract.md#fbx-import) owns further parser and scene limits.

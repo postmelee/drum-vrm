@@ -5,6 +5,8 @@ import { inspectFBX, loadLocalFBX, validateFBXCompression, MAX_FBX_BYTES } from 
 import { FBXHumanoidRigAdapter, fbxBones, resolveFBXBones, suggestFBXBones } from '../src/fbx-rig';
 import { validateFBXConfig, FBX_REQUIRED } from '../src/fbx-config';
 import { createRestRigPose } from '../src/rig-humanoid';
+import { SharedHumanoidRigAdapter } from '../src/rig-shared';
+import { DEFAULT_KIT } from '../src/kit-default';
 import { encodeFBX, fbxDocument } from './fixtures/fbx';
 
 describe('bounded local FBX import', () => {
@@ -29,7 +31,13 @@ describe('bounded local FBX import', () => {
       }
       const foot = rig.humanoid.getRawBoneNode('leftFoot')!, toes = rig.humanoid.getRawBoneNode('leftToes')!;
       expect(toes.getWorldPosition(new Vector3()).z).toBeGreaterThan(foot.getWorldPosition(new Vector3()).z);
-      rig.dispose();
+      const shared = new SharedHumanoidRigAdapter(rig);
+      const reference = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      shared.applyPose(createRestRigPose(reference, DEFAULT_KIT));
+      expect(rig.getProfile().lengths).toEqual(profile.lengths);
+      expect(shared.getContactSamples().every(s => s.errorMeters < 1e-6)).toBe(true);
+      expect(toes.getWorldPosition(new Vector3()).y - shared.getContactSamples()[2].actual[1]).toBeGreaterThan(.01499);
+      shared.dispose();
     }
   });
   it('rejects oversized/unsupported/truncated records and cyclic model parenting before loading', () => {

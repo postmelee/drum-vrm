@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hitPieceId, pieceInstrument, type Hit, type Instrument, type PieceId, type KitPiece, type KitGeometry, type PerformancePlan, type RigProfile, type Vec3 } from './types';
 import { createRestRigPose, NativeHumanoidRigAdapter, type HumanoidRigAdapter, type RigContactSample } from './rig-humanoid';
+import { SharedHumanoidRigAdapter } from './rig-shared';
 import { sameKitLayout, validateKitLayout } from './kit-calibration';
 import { applyKitHardwarePreset, type KitHardwarePresetId } from './kit-layout-presets';
 import { canonicalPieceId, disposeModel, disposeModelSource, resolvePieceVisual, type KitPresetId, type PieceVisualOptions, type PieceVisualSettings, type PieceModel } from './model-procedural';
@@ -326,21 +327,33 @@ export class DrumScene {
     for (const visual of this.visuals) { visual.hits = []; visual.contacts = []; visual.responseTrack = createHitResponseTrack([], visual.instrument); }
     this.lastPose = createRestRigPose(this.rig.getProfile(), this.kit); this.rig.applyPose(this.lastPose); this.mechanisms?.setHits([]); this.updateHitResponses();
   }
-  setRig(adapter: HumanoidRigAdapter): void {
+  /** Reuse an idle pose only after the caller has checked profile and kit identity. */
+  getIdlePose(): Float32Array | undefined {
+    return !this.plan ? this.lastPose?.slice() : undefined;
+  }
+  setRig(adapter: HumanoidRigAdapter, initialPose?: Float32Array, songTime=this.songTime): void {
     if (adapter === this.rig) return;
     // Configure the candidate before transferring ownership. A calibration or
     // pose failure must not dispose the currently displayed character.
     adapter.calibrate(this.kit);
-    const readyPose = !this.plan ? createRestRigPose(adapter.getProfile(), this.kit) : null;
-    if (readyPose) adapter.applyPose(readyPose);
+    const readyPose = initialPose ?? (!this.plan ? createRestRigPose(adapter.getProfile(), this.kit) : null);
+    if (readyPose) {
+      if (adapter instanceof SharedHumanoidRigAdapter) adapter.applyAt(readyPose,this.plan,songTime);
+      else adapter.applyPose(readyPose);
+    }
     adapter.root.visible = this.characterVisible && !this.editorMode;
     adapter.setSkeletonVisible(this.skeletonVisible); adapter.setModelVisible(this.modelVisible);
     adapter.setVisualOptions({ bodyColor: this.theme === 'light' ? '#5c626b' : '#c3c9d1' });
     adapter.setFirstPerson?.(!this.editorMode && this.cameraView === 'player');
     const previous = this.rig;
-    this.scene.add(adapter.root); this.rig = adapter;
-    if (readyPose) { this.lastPose = readyPose; this.songTime = -.5; }
-    this.setStickTrace(null); previous.dispose();
+    // Switching motion modes changes the driver of the same live model.
+    // Unload resources only when the displayed character actually changes.
+    if (previous.root !== adapter.root) this.scene.add(adapter.root);
+    this.rig = adapter;
+    if (readyPose) { this.lastPose = readyPose; this.songTime = this.plan ? songTime : -.5; }
+    this.setStickTrace(null);
+    if (previous.root !== adapter.root) previous.dispose();
+    else if (previous instanceof SharedHumanoidRigAdapter) previous.detachModel();
     if (!this.editorMode && this.cameraView === 'player') this.setCamera('player');
   }
   /** Common-engine idle pose; never replace a prepared performance's pose. */
@@ -617,7 +630,9 @@ export class DrumScene {
     this.selected = canonical; this.updateSelection(); this.onPieceSelect?.(canonical);
   }
   applyPose(pose: Float32Array, songTime: number): void {
-    this.rig.applyPose(pose); this.lastPose = pose; this.songTime = songTime; this.updateHitResponses();
+    if (this.rig instanceof SharedHumanoidRigAdapter) this.rig.applyAt(pose,this.plan,songTime);
+    else this.rig.applyPose(pose);
+    this.lastPose = pose; this.songTime = songTime; this.updateHitResponses();
   }
   private updateHitResponses(): void {
     for (const visual of this.visuals) {

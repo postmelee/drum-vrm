@@ -5,7 +5,8 @@ import { Box3, BoxGeometry, Group, Line, Mesh, MeshStandardMaterial, Perspective
 import { cameraPresetState, createLegacyDisplayRoot, legacyPointToDisplay, PrimitiveRigAdapter, DrumScene, DEFAULT_KIT } from '../src/scene';
 import { cloneModel, createPieceModel, disposeModel, disposeModelSource, resolvePieceVisual, type KitPresetId } from '../src/model-procedural';
 import { validateSelfContainedGLB } from '../src/model-import';
-import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
+import { createRestRigPose, NativeHumanoidRigAdapter } from '../src/rig-humanoid';
+import { SharedHumanoidRigAdapter } from '../src/rig-shared';
 import { applyHitResponse, bindHitResponse, createHitResponseTrack } from '../src/hit-response';
 import { pieceInstrument, type KitPiece, type Hit, type Vec3 } from '../src/types';
 import { KitHardwareLayer } from '../src/kit-hardware';
@@ -273,6 +274,35 @@ describe('scene performance lifecycle', () => {
   });
 });
 
+
+describe('switching the active motion driver', () => {
+  it('keeps the previous pose on rejection and reuses the model across modes', () => {
+    const stage=new Group(), scene=Object.create(DrumScene.prototype) as DrumScene;
+    const model=new NativeHumanoidRigAdapter(), shared=new SharedHumanoidRigAdapter(model);
+    const replacement=new NativeHumanoidRigAdapter(), release=vi.spyOn(model,'dispose');
+    const initial=createRestRigPose(model.getProfile(),DEFAULT_KIT);
+    stage.add(model.root);
+    Object.assign(scene,{kit:DEFAULT_KIT,plan:null,scene:stage,rig:model,lastPose:initial,
+      editorMode:false,stickTrace:new Group(),theme:'light',skeletonVisible:true,modelVisible:true,
+      characterVisible:true,cameraView:'stage'});
+    try {
+      expect(()=>scene.setRig(replacement,new Float32Array(1))).toThrow();
+      expect(scene.rig).toBe(model);
+      expect(scene.getIdlePose()).toEqual(initial);
+      scene.setRig(shared,scene.getIdlePose());
+      expect(stage.children).toEqual([model.root]);
+      scene.setRig(model,initial);
+      expect(release).not.toHaveBeenCalled();
+      expect(stage.children).toEqual([model.root]);
+      scene.setRig(replacement,initial);
+      expect(release).toHaveBeenCalledOnce();
+      expect(stage.children).toEqual([replacement.root]);
+    } finally {
+      scene.rig.dispose();
+      if(scene.rig!==replacement)replacement.dispose();
+    }
+  });
+});
 
 describe('project drum appearance restoration',()=>{
   it('keeps the previous score, kit and rig on equipment or rig failures, then adopts a retry', async () => {

@@ -16,6 +16,47 @@ Attach sticks and contact markers to actual raw hands. Reject negative/nonunifor
 skeletal transforms rather than silently stretching a character to reach a target.
 Missing optional fingers reduce grip detail without rejecting a valid body.
 
+## Shared skeleton
+
+New sessions start in `shared` mode. [SharedHumanoidRigAdapter](../../src/rig-shared.ts)
+uses the native planning profile, seat, kit and evaluated poses. The selected VRM
+or mapped FBX remains the sole visible rig. With an unchanged profile and layout,
+a model swap pauses playback and checks the new rig at the paused pose. It skips
+layout fitting, song planning, evaluator restoration and audio synthesis. The
+`fitted` option runs the existing measured-body fit and motion planning. Returning
+from a fitted character prepares the native setup again. [Projects](project-format.md)
+keep both the mode and the actual model reference.
+
+The display adapter measures each imported body once. It adjusts a copy of the
+pose without changing the plan, hit assignments, times or measured bone lengths.
+
+- Advance the displayed pelvis by half the difference in mean arm length plus
+  the difference in shoulder depth relative to the pelvis (native minus model).
+  Clamp the advance to 0–120 mm and the resulting seat depth to 0.50 m.
+- For each side, compute the largest shoulder swing needed to bring hand-played
+  kit centres within 90% of arm plus wrist-to-tip reach, capped at 0.32 rad.
+  Apply it using smoothstep over the native turn from 0 to 0.10 rad.
+- Index opposite-side hand assignments once per plan. For targets outside
+  98.5% of the corresponding extended reach, ease the shoulder toward them
+  over 220 ms before and after the hit. Normalize overlapping weights above
+  one and cap the combined lean at 0.40 rad. This is an absolute-time rendering
+  adjustment. It makes no new musical decisions.
+- Turn the wrist-to-tip vector up to 30° toward the target to keep the wrist
+  within 98.5% of arm reach. Transport the original elbow and knee bend planes,
+  bias elbow direction toward a straight wrist with weight 0.8, and solve each
+  two-segment limb analytically. Keep the original target for error reporting.
+- Preserve measured shoe depth. Without shoe samples, use the ankle-to-toe
+  vertical drop plus 15 mm, clamped to 25–250 mm, or 25 mm without toes.
+  The native ankle centre is 25 mm above the sole plane and the toe centre
+  15 mm above it, with a 12 mm marker radius. Its segment length and pedal
+  socket are unchanged.
+
+These limits are visual heuristics. The planner's posture and clearance checks
+apply to its reference body. Model markers and displayed wrist angles are
+measured on the actual selected rig. Contact can be accurate while a wrist
+exceeds a planned bound or clothing overlaps equipment. Check the rendered
+model and use fitted mode when necessary.
+
 ## Coordinate and tool contract
 
 The numeric engine basis is metres, +Y up, +Z forward, anatomical left at negative X.
@@ -237,7 +278,7 @@ matte/unlit choices remain overrides.
 `public/characters/*-provenance.json` owns each bundled VRM's exact file identity,
 creator, source and distribution terms. The preset selector fetches only the chosen
 same-origin file, verifies its byte size and SHA-256, and passes it through the same
-preflight, adapter and automatic-fit transaction as a local import. Bundled status does not bypass size/resource checks,
+preflight, adapter and selected motion mode as a local import. Bundled status does not bypass size/resource checks,
 alter bone lengths, or select avatar-specific motion rules. The default skeleton
 requires no VRM download; local uploads remain local.
 
@@ -248,6 +289,16 @@ export modified avatar data. A preset is a reproducible input, not a compatibili
 certificate: the Twist bounded-fit limitation and approach-contact warnings remain
 visible. The [model guide](../../docs/models.md#bundled-character-presets) links the
 individual provenance records.
+
+### Private development presets
+
+The optional [local catalog](../../docs/models.md#private-local-presets) uses
+the same import limits and validates per-file digests, companion names and
+FBX configuration. The [Vite middleware](../../scripts/local-character-library.ts)
+requires explicit loopback hosting and matching same-origin HTTP POST requests.
+It serves only registered digests, with no-store responses. Direct file serving
+of the library is denied. This boundary does not authenticate local OS users.
+The production build includes no catalog assets or endpoint.
 
 ## Calibration
 

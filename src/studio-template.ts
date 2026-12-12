@@ -30,11 +30,13 @@ export const studioTemplate = `  <header class="toolbar">
       <div class="inspector-heading"><h2 id="panel-title"></h2><button id="close-panel" aria-label="${msg("Close settings", "설정 닫기")}" title="${msg("Close (Esc)", "닫기 (Esc)")}"></button></div>
       <section id="panel-character" class="panel" hidden>
         <label class="field">${msg("Character", "캐릭터")}<select id="character-preset"><option value="native">${msg("Default skeleton", "기본 스켈레톤")}</option></select></label>
+        <label class="field">${msg('Motion', '동작 적용')}<select id="motion-mode"><option value="shared">${msg('Shared skeleton', '공통 스켈레톤')}</option><option value="fitted">${msg('Fit to character', '캐릭터별 맞춤')}</option></select></label>
         <label class="field">${msg("Display", "표시")}<select id="character-display"><option value="model">${msg("Model", "모델")}</option><option value="skeleton" selected>${msg("Skeleton", "뼈대")}</option><option value="both">${msg("Model + skeleton", "모델 + 뼈대")}</option><option value="hidden">${msg("Hidden", "숨김")}</option></select></label>
         <div hidden><input id="character-visible" type="checkbox" checked/><input id="skeleton-visible" type="checkbox" checked/><input id="model-visible" type="checkbox"/></div>
         <div class="button-row"><button id="character-import">${msg("Import VRM / FBX…", "VRM / FBX 불러오기…")}</button><button id="character-import-folder">${msg("Import folder…", "폴더 불러오기…")}</button><button id="character-cancel" hidden>${msg("Cancel download", "다운로드 취소")}</button></div><input id="character-file" type="file" accept=".vrm,.fbx,.png,.jpg,.jpeg" multiple hidden/><input id="character-folder" type="file" webkitdirectory multiple hidden/>
         <p id="character-message" class="field-status"></p>
         <div id="character-info"></div>
+        <details class="help-section"><summary>${msg('Which motion mode?', '동작 적용 방식 안내')}</summary><p class="hint">${msg('Shared skeleton keeps the performance and kit when you change models. If hands, shoes or clothing overlap too much, Fit to character recalculates the layout and motion.', '공통 스켈레톤은 캐릭터를 바꿔도 연주와 배치를 유지합니다. 손·신발·의상이 많이 겹치면 캐릭터별 맞춤으로 배치와 동작을 다시 계산하세요.')}</p></details>
         <div class="button-row"><button id="kit-fit">${msg("Automatic fit", "자동 맞춤")}</button><button id="kit-fit-restore" disabled>${msg("Undo fit", "맞춤 되돌리기")}</button></div>
         <p id="fit-state" class="field-status">${msg("Default layout", "기본 배치")}</p>
         <p id="calibration-message" class="field-status"></p>

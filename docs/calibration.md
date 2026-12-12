@@ -6,14 +6,14 @@ Fit the performer and kit by adjusting the seat and instrument contacts, then cu
 
 ## Fit a character to the kit
 
-1. Load a supported VRM or humanoid FBX character through **Character**, or use the built-in skeleton. See the [model guide](models.md) for formats and limits. Both use measured bone lengths and the same solver; the app does not select a different animation implementation by avatar name.
-2. New characters first try their measured posture and seat against the unchanged reference kit. Only when that cannot meet the structural, anatomical and stick-contact conditions does fitting try bounded layout or drum-shell changes. A complete candidate is applied and the current MIDI is replanned. Body/clothing overlap is an advisory warning, not an automatic reason to rearrange the kit. Inspect it in **Analysis** and in the rendered view; completion does not guarantee natural motion or skin clearance.
-3. **Automatic fit** repeats fitting; **Undo fit** restores the preceding setup. **Manual adjustment** exposes seat height **30–120 cm**, forward/back **−50–50 cm**, palm direction and default-layout reset. Positive forward moves the seated body toward the kit. **Auto-adjust seat only** changes the seat only. Reopening a saved project restores its recorded setup without automatic fitting.
+1. Load a supported VRM or humanoid FBX character through **Character**, or use the built-in skeleton. See the [model guide](models.md) for formats and limits. The default **Shared skeleton** keeps the same prepared motion when changing models. The displayed limbs use their measured lengths.
+2. Choose **Motion → Fit to character** for model-specific planning. Characters first try their measured posture and seat against the unchanged reference kit. Only when that cannot meet the structural, anatomical and stick-contact conditions does fitting try bounded layout or drum-shell changes. A complete candidate is applied and the current MIDI is replanned. Body/clothing overlap is an advisory warning, not an automatic reason to rearrange the kit. Inspect it in **Analysis** and in the rendered view; completion does not guarantee natural motion or skin clearance.
+3. **Automatic fit** repeats fitting for the character. **Fit skeleton** recalculates for the reference body in shared mode. **Undo fit** restores the preceding setup. **Manual adjustment** exposes seat height **30–120 cm**, forward/back **−50–50 cm**, palm direction and default-layout reset. Positive forward moves the seated body toward the kit. **Auto-adjust seat only** changes the seat only. Reopening a saved project restores its recorded setup without automatic fitting.
 4. Open **Drums**, select a component in the view or selector, and adjust its **X/Y/Z contact position** under **Manual layout / contacts** in centimetres. X is side-to-side (**−200–200 cm**, positive toward the player’s right), Y is height and Z is forward/back (**−50–250 cm**, positive forward). Closed/open hi-hat share the cymbal position. The hi-hat pedal is adjusted separately. Kick's contact is the foot pedal, not the kick drum's front head. Pedal contact height is limited to **4–20 cm** for the current shared hardware; other target heights allow **2–250 cm**. Press **Apply target** to use the edited position.
 5. Inspect both feet at rest, then play the same MIDI and check the sticks at contact. Adjust the seat first while keeping the kit arrangement. Move targets only if necessary; seat position alone may not fit very different arm and leg proportions. The app preserves bone lengths and does not scale the character to make it fit.
 6. Read the updated reach diagnostics. Unreachable hits keep their original audio and timing; the app does not lengthen bones or move notes to hide the problem. An unreachable pedal is reported even when the MIDI contains no pedal note. Revisit arbitrary times to inspect the calibrated pose.
 
-The built-in skeleton starts in the authored reference setup without waiting for a layout search. Imported characters still run the measured fitting steps above.
+The skeleton starts in its reference setup without a layout search. In shared mode, reach and clearance warnings concern that skeleton. Use **Analysis → Pose and synchronization review** to check actual model markers. Slight overlaps may remain at the shoes or clothing.
 
 Changes apply to the current session. Use [project save/open](projects.md) to preserve a setup across reloads; there is no autosave. A local review JSON records settings and measurements for troubleshooting and is separate from a reopenable project. Preparation, character loading and video export may temporarily disable calibration controls to keep the current operation consistent.
 
@@ -36,7 +36,7 @@ assembly on the ride stand; fitting can reject a setup that cannot support that
 connection. Return to Floor tom · three legs to compare the default arrangement.
 
 Loading another MIDI/demo, preparing it again, or seeking retains the accepted
-kit and seat. Character/physical-equipment changes and explicit fitting/manual
+kit and seat. Fitted character changes, physical equipment changes and explicit fitting/manual
 adjustments may change them. Save a project to keep the setup across reloads.
 
 ## Try a demo score

@@ -54,8 +54,8 @@ every note cannot substitute for preserving that arrangement.
 
 In the default kit the shared closed/open hi-hat anchor is 13 cm above the snare anchor. The pedal keeps its separate floor anchor. The source of this arrangement is [`shared/default-kit.json`](../../shared/default-kit.json). The built-in
 skeleton starts at the authored 0.79 m seat height and 0.14 m forward position; opening the app installs
-that setup without running a layout search. This shortcut applies only on startup; selecting the built-in
-rig later follows ordinary fitting. Imported humanoids keep measured bone lengths and obtain their own seat profile.
+that setup without a layout search. Shared-mode changes retain the current seat and kit.
+[Shared attachment](rig-contract.md#shared-skeleton) keeps measured limb lengths and adjusts only the rendering.
 
 The reference is reviewed from fixed top, front, left, right and player views.
 Elevated cymbals may overlap drums in top projection when three-dimensional body,
@@ -264,7 +264,7 @@ arrangement and structural lower-limb failures. Optional `advisoryLayoutViolatio
 envelopes and broad `head-approach:<head>:<obstacle>` warnings, excluding reported hard failures. It never gates
 `complete`; absence in an older response means unreported, not clear. The browser shows these in Analysis,
 not as fit-failure toasts. The browser automatically applies a complete fit when
-importing a character or restoring the built-in rig, and offers persistent undo. Incomplete fitting retains
+importing a character in fitted mode, and offers persistent undo. Incomplete fitting retains
 a usable previous layout and explicit warnings. Repeated imports start from the last explicit layout
 baseline rather than repeatedly shrinking an automatic result. Saved project reopening bypasses fitting and
 restores the recorded setup exactly. Fitting a successful result again leaves the layout unchanged and
@@ -474,7 +474,7 @@ Source meaning remains in [MIDI interpretation](midi-interpretation.md).
 This implements repeatable kinematics, not measured pedal pressure or a complete
 heel-up/down force model. Measured footwear supplies the neutral sole height from its lower vertical percentile
 (without the 3 mm envelope inflation); a model without footwear samples keeps the
-explicit 25 mm ankle-to-sole fallback. Toe reach and bone lengths are unchanged.
+25 mm fallback for fitting. Shared attachment reserves 15 mm below the native toe without changing its length.
 A sole socket is not the full shoe mesh; support and skin clearance still require
 visible inspection.
 

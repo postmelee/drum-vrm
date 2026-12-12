@@ -6,6 +6,19 @@ import { DEFAULT_KIT, DEFAULT_PEDALS } from '../src/kit-default';
 import { pedalToolRotation } from '../src/pedal-frame';
 
 describe('semantic humanoid and hand-local tools', () => {
+  it('keeps the native toe markers clear of both boards without changing the reference sockets', () => {
+    const rig = new NativeHumanoidRigAdapter(), profile = rig.getProfile();
+    rig.applyPose(createRestRigPose(profile, DEFAULT_KIT));
+    for (const [i, side] of (['left', 'right'] as const).entries()) {
+      const toe = rig.humanoid.getRawBoneNode(`${side}Toes`)!.getWorldPosition(new Vector3());
+      const sole = rig.getContactSamples()[i + 2];
+      expect(sole.errorMeters).toBeLessThan(1e-6);
+      expect(toe.y - sole.actual[1]).toBeCloseTo(.015, 6);
+      expect(profile.gripOffsets[i + 2][1]).toBe(-.025);
+      expect(profile.tipOffsets[i + 2][2]).toBe(Math.sqrt(.16 ** 2 + .035 ** 2));
+    }
+    rig.dispose();
+  });
   it('places independently authored shoe soles on yawed pedals without changing leg lengths', () => {
     const source=new NativeHumanoidRigAdapter(), original=source.getProfile();
     source.humanoid.resetNormalizedPose(); source.humanoid.update(); source.root.updateMatrixWorld(true);
@@ -30,6 +43,7 @@ describe('semantic humanoid and hand-local tools', () => {
     kit.find(piece=>piece.id==='pedalHat')!.pedalForward=[-.6,0,.8];
     for(let side=0;side<2;side++){
       expect(measured.gripOffsets[side+2][1]).toBeCloseTo(-shoes[side].depth,6);
+      expect(rig.sharedSoleDepths[side]).toBeCloseTo(shoes[side].depth,6);
       expect(measured.tipOffsets[side+2]).toEqual(original.tipOffsets[side+2]);
     }
     const calibration=rig.getAutomaticCalibration(kit), profile=rig.setCalibration(calibration,kit);

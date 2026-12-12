@@ -4,10 +4,14 @@ import { makeInterpretationDemo } from '../src/demo';
 import { makeSongsterrStudy } from './songsterr-fixture';
 import { WASM_FULL_SCORE_MS, WASM_SHORT_PLAN_MS } from './wasm-integration';
 import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
+import { SharedHumanoidRigAdapter } from '../src/rig-shared';
+import { FBXHumanoidRigAdapter, fbxBones, suggestFBXBones } from '../src/fbx-rig';
+import { loadLocalFBX, type LoadedFBX } from '../src/fbx-import';
+import { encodeFBX, fbxDocument } from './fixtures/fbx';
 import { cameraPresetState } from '../src/scene';
 import { createPieceModel, disposeModel, resolvePieceVisual } from '../src/model-procedural';
 import { measureInstrumentGeometry } from '../src/instrument-body';
-import { fileReference, MAX_PROJECT_BYTES, missingProjectAssets, parseProject, projectDownload, type DrumProject } from '../src/project';
+import { fileReference, MAX_PROJECT_BYTES, missingProjectAssets, parseProject, projectDownload, projectMotionMode, type DrumProject } from '../src/project';
 import { initSync, Performance, plan_midi } from '../src/wasm/drum_engine';
 import type { PerformancePlan } from '../src/types';
 
@@ -107,6 +111,37 @@ describe('versioned local project',()=>{
     const rig=new NativeHumanoidRigAdapter();
     try{expect(JSON.stringify(rig.setCalibration(fixture.calibration,fixture.kit))).toBe(JSON.stringify(fixture.profile));}
     finally{rig.dispose();}
+  });
+  it('remembers the next model choice on the native rig and rejects unknown motion modes',()=>{
+    expect(projectMotionMode(parseProject(JSON.stringify(fixture)))).toBe('shared');
+    for(const motionMode of ['shared','fitted']) {
+      expect(projectMotionMode(parseProject(JSON.stringify({...fixture,motionMode})))).toBe(motionMode);
+    }
+    for(const motionMode of [null,'native',true,0]) {
+      expect(()=>parseProject(JSON.stringify({...fixture,motionMode}))).toThrow();
+    }
+  });
+  it('keeps shared VRM motion on the native plan but still requires the original avatar',async()=>{
+    const model=new File(['model bytes'],'test.vrm');
+    const avatar=await fileReference('vrm',model);
+    const project:DrumProject={...structuredClone(fixture),motionMode:'shared',rig:'vrm',assets:[...fixture.assets,avatar]};
+    const reopened=parseProject(await projectDownload(project).text());
+    expect(projectMotionMode(reopened)).toBe('shared');
+    expect(reopened.profile).toEqual(JSON.parse(JSON.stringify(fixture.profile)));
+    expect(reopened.plan).toEqual(JSON.parse(JSON.stringify(fixture.plan)));
+    const linked=new Map([[fixture.assets[0].sha256,midiFile]]);
+    expect(missingProjectAssets(reopened,linked)).toEqual([avatar]);
+    linked.set(avatar.sha256,model);
+    expect(missingProjectAssets(reopened,linked)).toEqual([]);
+    expect(()=>projectDownload({...project,assets:fixture.assets})).toThrow();
+    expect(()=>projectDownload({...project,motionMode:'fitted'})).toThrow();
+    expect(()=>projectDownload({...project,motionMode:undefined})).toThrow();
+    project.profile.id=`vrm1:${avatar.sha256}`;
+    expect(()=>projectDownload(project)).toThrow();
+    project.motionMode='fitted';
+    expect(projectMotionMode(parseProject(await projectDownload(project).text()))).toBe('fitted');
+    delete project.motionMode;
+    expect(projectMotionMode(parseProject(JSON.stringify(project)))).toBe('fitted');
   });
   it('round-trips settings, full source evidence and a validated plan with identical arbitrary-time poses',()=>{
     const restored=parseProject(JSON.stringify(fixture));
@@ -238,7 +273,53 @@ describe('versioned local project',()=>{
 
 describe('FBX project references',()=>{
   const mapping = () => Object.fromEntries(['hips','spine','head',...['left','right'].flatMap(side=>['UpperArm','LowerArm','Hand','UpperLeg','LowerLeg','Foot'].map(part=>side+part))].map((name,index)=>[name,`0/${index}`]));
-  const fbxProject = ():DrumProject => ({...structuredClone(fixture),rig:'fbx',fbx:{bones:mapping(),metersPerUnit:.01,textures:{'0':'body.png'}},assets:[...fixture.assets,{kind:'fbx',name:'character.fbx',sha256:'b'.repeat(64),bytes:100},{kind:'fbxTexture',name:'Body.PNG',sha256:'c'.repeat(64),bytes:200}]});
+  const fbxProject = ():DrumProject => {
+    const sha256='b'.repeat(64),project=structuredClone(fixture);
+    project.profile.id=`fbx:${sha256}`;
+    return {...project,rig:'fbx',fbx:{bones:mapping(),metersPerUnit:.01,textures:{'0':'body.png'}},
+      assets:[...project.assets,{kind:'fbx',name:'character.fbx',sha256,bytes:100},{kind:'fbxTexture',name:'Body.PNG',sha256:'c'.repeat(64),bytes:200}]};
+  };
+  it('retains shared FBX mappings and textures while preserving fitted legacy playback',async()=>{
+    const project=fbxProject();
+    project.motionMode='shared';
+    project.profile=structuredClone(fixture.profile);
+    const reopened=parseProject(await projectDownload(project).text());
+    expect(projectMotionMode(reopened)).toBe('shared');
+    expect(reopened.fbx).toEqual(project.fbx);
+    expect(reopened.assets).toEqual(project.assets);
+    expect(()=>projectDownload({...project,assets:project.assets.slice(0,2)})).toThrow();
+    project.profile.id=`fbx:${project.assets[1].sha256}`;
+    expect(()=>projectDownload(project)).toThrow();
+    project.motionMode='fitted';
+    expect(projectMotionMode(parseProject(await projectDownload(project).text()))).toBe('fitted');
+    project.profile.id=`fbx:${project.assets[2].sha256}`;
+    expect(()=>projectDownload(project)).toThrow();
+    project.profile.id=`fbx:${project.assets[1].sha256}`;
+    delete project.motionMode;
+    expect(projectMotionMode(parseProject(JSON.stringify(project)))).toBe('fitted');
+  });
+  it('rebuilds shared FBX contact markers after relinking and seeking in reverse',async()=>{
+    const file=new File([encodeFBX(fbxDocument())],'authored.fbx');
+    const asset=await fileReference('fbx',file),original=await loadLocalFBX(file);
+    const project:DrumProject={...structuredClone(fixture),motionMode:'shared',rig:'fbx',assets:[...fixture.assets,asset],
+      fbx:{bones:suggestFBXBones(fbxBones(original.scene)),metersPerUnit:original.metersPerUnit,textures:{}}};
+    const sample=(state:DrumProject,loaded:LoadedFBX,poses:Float32Array[])=>{
+      const model=new FBXHumanoidRigAdapter(loaded.scene,state.fbx!,`fbx:${asset.sha256}`,loaded.release);
+      const rig=new SharedHumanoidRigAdapter(model);
+      try {
+        expect(projectMotionMode(state)).toBe('shared');
+        expect(JSON.stringify(rig.setCalibration(state.calibration,state.kit))).toBe(JSON.stringify(state.profile));
+        return poses.map(pose=>{rig.applyPose(pose);return rig.getContactSamples();});
+      } finally {rig.dispose();}
+    };
+    const before=sample(project,original,fixturePoses);
+    const reopened=parseProject(await projectDownload(project).text());
+    const renamed=new File([file],'renamed.fbx');
+    const linked=await fileReference('fbx',renamed);
+    expect(missingProjectAssets(reopened,new Map([[fixture.assets[0].sha256,midiFile],[linked.sha256,renamed]]))).toEqual([]);
+    const reverse=sample(reopened,await loadLocalFBX(renamed),[...fixturePoses].reverse());
+    expect(reverse.reverse()).toEqual(before);
+  });
   it('round-trips all material modes and accepts older settings without a mode',()=>{
     for(const materialMode of ['original','matte','unlit'] as const){
       const project=fbxProject();project.fbx!.materialMode=materialMode;
