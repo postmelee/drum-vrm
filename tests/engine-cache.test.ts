@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { EngineClient } from '../src/engine';
 import { LocalWorker, workerFixture, WASM_SHORT_PLAN_MS } from './wasm-integration';
 import type { EngineRequest } from '../src/engine-protocol';
 import { makeDemo } from '../src/demo';
 import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
-import { initSync, plan_midi } from '../src/wasm/drum_engine';
+import { initSync, Performance, plan_midi } from '../src/wasm/drum_engine';
 import type { PerformancePlan, Selection } from '../src/types';
 
 let execute:ReturnType<typeof workerFixture>;
@@ -51,6 +51,69 @@ it('reuses a byte-identical planning request and snapshots mutable inputs before
     expect(engine.evaluate(.5)).toBeDefined();
   } finally { engine.dispose();rig.dispose(); }
 },2*WASM_SHORT_PLAN_MS);
+
+it('replays the same demo through audio preflight without reconstructing or freeing the active evaluator',async()=>{
+  const {requests,rig,profile,bytes,selection,kit,engine}=fixture();
+  const restore=vi.spyOn(Performance,'from_prepared_json');
+  try{
+    await engine.setSetup(profile,kit);
+    const first=await engine.plan(bytes,selection,false);
+    const original=await engine.restorePlan(first,profile,kit);
+    const live:Performance=restore.mock.results[0].value;
+    const free=vi.spyOn(live,'free');
+    const pose=engine.evaluate(.5);
+    await engine.inspect(bytes.slice());
+    const warm=await engine.plan(bytes.slice(),{channel:9,tracks:[1]},false);
+    expect(warm).toEqual(original);
+    expect(warm).not.toBe(original);
+    expect(engine.evaluate(.5)).toEqual(pose);
+    const pending=engine.restorePlan(warm,profile,kit);
+    warm.sourceEvents!.length=0;
+    expect(await pending).toEqual(original);
+    expect(await engine.plan(bytes,selection)).toEqual(original);
+    expect(requests).toEqual(['plan','inspect']);
+    expect(restore).toHaveBeenCalledOnce();
+    expect(free).not.toHaveBeenCalled();
+    engine.clearPerformance();
+    expect(free).toHaveBeenCalledOnce();
+    expect(engine.evaluate(.5)).toBeUndefined();
+    await engine.plan(bytes,selection);
+    expect(restore).toHaveBeenCalledTimes(2);
+    expect(requests).toEqual(['plan','inspect','plan']);
+  }finally{restore.mockRestore();engine.dispose();rig.dispose();}
+});
+
+it('keeps playback intact when a borrowed preflight is abandoned, canceled or fails',async()=>{
+  const {rig,profile,bytes,selection,kit,engine}=fixture();
+  const restore=vi.spyOn(Performance,'from_prepared_json');
+  try{
+    await engine.setSetup(profile,kit);
+    for(const action of ['discard','cancel','changed profile','error']){
+      await engine.plan(bytes,selection);
+      const live:Performance=restore.mock.results.at(-1)!.value;
+      const free=vi.spyOn(live,'free');
+      const pose=engine.evaluate(.5);
+      const candidate=await engine.plan(bytes,selection,false);
+      if(action==='discard')engine.discardPreflight(candidate);
+      else if(action==='cancel'){
+        const pending=engine.restorePlan(candidate,profile,kit);
+        engine.cancel();
+        await expect(pending).rejects.toMatchObject({name:'AbortError'});
+      }else if(action==='changed profile'){
+        const invalid=structuredClone(profile);
+        invalid.lengths[0][0]=-1;
+        await expect(engine.restorePlan(candidate,invalid,kit)).rejects.toThrow();
+      }else{
+        vi.spyOn(live,'plan_json').mockReturnValueOnce('{');
+        await expect(engine.restorePlan(candidate,profile,kit)).rejects.toThrow(SyntaxError);
+      }
+      expect(free).not.toHaveBeenCalled();
+      expect(engine.evaluate(.5)).toEqual(pose);
+      engine.clearPerformance();
+      expect(free).toHaveBeenCalledOnce();
+    }
+  }finally{restore.mockRestore();engine.dispose();rig.dispose();}
+});
 
 it('reopens a matching project in the same tab without sharing the live evaluator',async()=>{
   const {requests,rig,profile,bytes,selection,kit,engine}=fixture();
@@ -111,6 +174,7 @@ it('requires full source, profile and requested layout identity for candidate re
   const {requests,rig,profile,bytes,selection,kit,engine}=fixture();
   try{
     await engine.setSetup(profile,kit);
+    await engine.plan(bytes,selection);
     const candidate=await engine.plan(bytes,selection,false);
     const changedSource=structuredClone(candidate);
     const hand=changedSource.hits.find(hit=>hit.limb===0||hit.limb===1)!;

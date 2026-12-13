@@ -618,6 +618,53 @@ fn bounded_orientation_preserves_valid_legacy_arm_witnesses() {
 }
 
 #[test]
+fn skipping_repeated_rolls_preserves_exhaustive_yaw_witnesses() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
+    let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+    let mut skipped = 0;
+    for index in 0..80 {
+        let limb = index % 2;
+        let phase = index as f64 * 0.34;
+        let target = [0.52 * phase.cos(), 1.02 + 0.25 * phase.sin(), 0.57];
+        let pitch = 0.45 * (phase * 0.3).sin();
+        let swivel = 0.8 * (phase * 2.).cos();
+        let frame = &profile.hand_frames.as_ref().unwrap()[limb];
+        let old = solve_legacy(
+            &profile,
+            limb,
+            target,
+            pitch,
+            &legacy_reference(frame),
+            swivel,
+        );
+        let calls = std::cell::Cell::new(0);
+        let accept = |hand: &HandSolution| {
+            calls.set(calls.get() + 1);
+            hand.middle[1] < 1.
+        };
+        let expected =
+            solve_approach_yaw::<false>(&profile, limb, target, pitch, frame, swivel, old, &accept);
+        let total = calls.replace(0);
+        let actual =
+            solve_approach_yaw::<true>(&profile, limb, target, pitch, frame, swivel, old, &accept);
+        skipped += total - calls.get();
+        assert_eq!(
+            actual.rotation.map(f64::to_bits),
+            expected.rotation.map(f64::to_bits)
+        );
+        assert_eq!(
+            actual.middle.map(f64::to_bits),
+            expected.middle.map(f64::to_bits)
+        );
+        assert_eq!(actual.end.map(f64::to_bits), expected.end.map(f64::to_bits));
+        assert_eq!(actual.tip.map(f64::to_bits), expected.tip.map(f64::to_bits));
+        assert_eq!(actual.reachable, expected.reachable);
+    }
+    assert!(skipped > 0);
+}
+
+#[test]
 fn bounded_yaw_preserves_contact_without_the_hand_driven_high_elbow() {
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();

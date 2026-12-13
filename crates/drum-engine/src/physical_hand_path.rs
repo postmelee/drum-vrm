@@ -645,12 +645,23 @@ fn fit_segment(
     active.dedup();
     for _ in 0..REFINEMENT_ROUNDS {
         let current = segment.clone();
-        let residuals = |parameters: &optimizer::Parameters| {
+        let residuals = |parameters: &optimizer::Parameters, violated: Option<&[f64]>| {
             let mut c = current.clone();
             c.parameters = with_wrist(*parameters);
             active
                 .iter()
-                .flat_map(|&i| {
+                .enumerate()
+                .flat_map(|(row, &i)| {
+                    // Five residuals per sample, always in the same order. Zero
+                    // placeholders for inactive rows keep the Jacobian aligned.
+                    if violated.is_some_and(|v| v[5 * row..5 * row + 5].iter().all(|r| *r <= 0.)) {
+                        return [0.; 5];
+                    }
+                    // Every coefficient is multiplied by correction_weight,
+                    // which vanishes at both ends for every phase type.
+                    if i == 0 || i + 1 == samples.len() {
+                        return initial[i];
+                    }
                     candidate_hands(&samples[i], &c, selected)
                         .map_or([1.; 5], |h| constraints(&samples[i], &h, c.limb))
                 })

@@ -255,7 +255,8 @@ pub(crate) fn solve_with_swivel_where(
             return hand;
         }
     }
-    let hand = solve_approach_yaw(profile, limb, target, pitch, reference, swivel, old, accept);
+    let hand =
+        solve_approach_yaw::<true>(profile, limb, target, pitch, reference, swivel, old, accept);
     project_reach_cone(profile, limb, target, reference, swivel, hand, accept).unwrap_or(hand)
 }
 
@@ -679,7 +680,7 @@ fn rank_before(
 
 // Carry the same static contact query and its physical acceptance predicate.
 #[allow(clippy::too_many_arguments)]
-fn solve_approach_yaw(
+fn solve_approach_yaw<const SKIP_REPEATS: bool>(
     profile: &RigProfile,
     limb: usize,
     target: Vec3,
@@ -723,24 +724,33 @@ fn solve_approach_yaw(
         );
         let a = sub(neutral, mul(shaft, dot(neutral, shaft)));
         let mut rotation = base;
+        let mut solved = wrist.solve(target, rotation);
         for _ in 0..ROLL_REFINEMENTS {
-            let hand = wrist.solve(target, rotation);
-            let actual = unit(sub(hand.end, hand.middle));
+            let actual = unit(sub(solved.end, solved.middle));
             let b = sub(actual, mul(shaft, dot(actual, shaft)));
             let roll = bounded_roll(dot(shaft, cross(a, b)), dot(a, b), minimum, maximum);
-            rotation = normalize(multiply(axis_rotation(shaft, roll), base));
+            let next = normalize(multiply(axis_rotation(shaft, roll), base));
+            // An exact fixed point repeats the same wrist and projection.
+            if SKIP_REPEATS && next.map(f64::to_bits) == rotation.map(f64::to_bits) {
+                break;
+            }
+            rotation = next;
+            solved = wrist.solve(target, rotation);
         }
-        let mut hand =
-            RankedHand::new(profile, limb, target, wrist.solve(target, rotation), accept);
+        let mut hand = RankedHand::new(profile, limb, target, solved, accept);
         for roll in [minimum, maximum] {
+            let alternative_rotation = normalize(multiply(axis_rotation(shaft, roll), base));
+            // The refined witness was ranked first. A repeated endpoint
+            // cannot replace it or a strictly better endpoint.
+            if SKIP_REPEATS && alternative_rotation.map(f64::to_bits) == rotation.map(f64::to_bits)
+            {
+                continue;
+            }
             let alternative = RankedHand::new(
                 profile,
                 limb,
                 target,
-                wrist.solve(
-                    target,
-                    normalize(multiply(axis_rotation(shaft, roll), base)),
-                ),
+                wrist.solve(target, alternative_rotation),
                 accept,
             );
             if better_hand(&alternative, &hand, None) {

@@ -13,11 +13,14 @@ const RADIUS: f64 = 0.10;
 const PACKING: f64 = 1e-6;
 // The regular trajectory is always available outside this fixed repair
 // budget. Inspection still covers the full plan, including unresolved clips.
-const MAX_WINDOWS: usize = 96;
-const MAX_CORE_WINDOWS: usize = 12;
+const MAX_WINDOWS: usize = 128;
+const MAX_CORE_WINDOWS: usize = 36;
 const RECOVERY: f64 = 0.265;
 const MAX_ADDED_TURN_RATE: f64 = 7.;
 const MIN_RAMP: f64 = 0.015;
+const PEAK_PAD: f64 = MIN_RAMP + 0.001;
+const SCAN_HZ: f64 = 240.;
+const IMPACT_HZ: f64 = 960.;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Arc {
@@ -149,15 +152,15 @@ impl Motion {
         values
     }
     fn find_arc(&self, times: &[f64], center: f64, obstacle: Obstacle) -> Option<Route> {
-        let a = center - RADIUS;
+        let span = match obstacle {
+            Obstacle::Equipment(_) => RADIUS,
+            _ => RECOVERY,
+        };
+        let a = center - span;
         // When shaft order reverses, returning to the old path immediately
         // moves the crossing into the downstroke. Allow the recovery to finish
         // after the projected sticks have separated, still before the next hit.
-        let b = center
-            + match obstacle {
-                Obstacle::Equipment(_) => RADIUS,
-                _ => RECOVERY,
-            };
+        let b = center + span;
         let mut grid =
             times[times.partition_point(|t| *t < a)..times.partition_point(|t| *t <= b)].to_vec();
         grid.extend(
@@ -194,7 +197,7 @@ impl Motion {
                 start = start.max(last.end);
             }
             let end = ids.get(i).map_or(b, |&id| b.min(self.plan.hits[id].time));
-            if start + MIN_RAMP < collision && collision + MIN_RAMP < end {
+            if start < collision && collision < end {
                 ranges.push((l, start, end));
             }
         }
@@ -202,33 +205,48 @@ impl Motion {
         let mut best_score = f64::INFINITY;
         // Use a longer free swing to separate sticks. Prefer a smaller
         // excursion for a shallow equipment intersection.
-        let ramps: &[(f64, f64, f64)] = match obstacle {
-            Obstacle::Pair => &[
-                (0.10, 0., 0.10),
-                (0.06, 0., 0.06),
-                (0.036, 0., 0.036),
-                (0.10, 0., RECOVERY),
-                (0.10, 0.040, RECOVERY),
-                (0.10, 0.080, RECOVERY),
-            ],
+        let short: &[(f64, f64, f64)] = match obstacle {
             Obstacle::Equipment(_) => &[
                 (0.036, 0., 0.036),
-                (0.032, 0., 0.10),
+                (0.032, 0., RADIUS),
                 (0.06, 0., 0.06),
-                (0.10, 0., 0.10),
+                (RADIUS, 0., RADIUS),
             ],
+            Obstacle::Pair => &[(RADIUS, 0., RADIUS), (0.06, 0., 0.06), (0.036, 0., 0.036)],
             Obstacle::Core(_) => &[
-                (0.10, 0., RECOVERY),
-                (0.10, 0.040, RECOVERY),
-                (0.10, 0.080, RECOVERY),
+                (0.02, 0., 0.02),
+                (0.06, 0., 0.06),
+                (0.036, 0., 0.036),
+                (RADIUS, 0., RADIUS),
             ],
         };
-        for &(lead, delay, tail) in ramps {
+        let long: &[(f64, f64, f64)] = match obstacle {
+            Obstacle::Equipment(_) => &[],
+            _ => &[
+                (RADIUS, 0., RECOVERY),
+                (RADIUS, 0.040, RECOVERY),
+                (RADIUS, 0.080, RECOVERY),
+                (RECOVERY, -0.040, RECOVERY),
+                (RECOVERY, -0.080, RECOVERY),
+                (RECOVERY, 0., RECOVERY),
+                (RECOVERY, -0.020, RADIUS),
+                (RADIUS, 0.020, RECOVERY),
+            ],
+        };
+        for &(lead, delay, tail) in short.iter().chain(long) {
             let peak = collision + delay;
-            for amount in [0.025, 0.05, 0.08, 0.12, 0.18, 0.25, 0.34, 0.42] {
+            for amount in [0.003, 0.01, 0.025, 0.05, 0.08, 0.12, 0.18, 0.25, 0.34, 0.42] {
                 for &(l, start, end) in &ranges {
                     let start = start.max(collision - lead);
                     let end = end.min(collision + tail);
+                    // A scrape can sit a millisecond from an exact impact. Move the
+                    // apex into free space, leaving the contact and zero velocity
+                    // at both endpoints intact. Recheck the rate on the clipped arc.
+                    let (early, late) = (start + PEAK_PAD, end - PEAK_PAD);
+                    if early > late {
+                        continue;
+                    }
+                    let peak = peak.clamp(early, late);
                     let template = Arc {
                         start,
                         peak,
@@ -299,58 +317,86 @@ impl Motion {
         // horizontally while the other shoulder lifts. Both ramps are clipped
         // against their own contacts and validated together, never in sequence.
         let yaw = [0., 1., 0.];
-        for (a, b) in [
-            (0.12, 0.12),
-            (0.18, 0.18),
-            (0.25, 0.18),
-            (0.25, 0.25),
-            (0.30, 0.25),
-            (0.30, 0.30),
-            (0.34, 0.34),
+        // Try the short symmetric return first. A longer swing may need
+        // both hands to lead or trail the closest approach together.
+        for (wide, delay) in [
+            (false, 0.),
+            (true, 0.),
+            (true, -0.02),
+            (true, 0.02),
+            (true, 0.04),
+            (true, -0.04),
         ] {
-            for (axis, second) in [
-                (yaw, None),
-                ([0., 1., 1.], None),
-                ([0., 1., -1.], None),
-                ([1., 0., 1.], None),
-                ([1., 0., -1.], None),
-                ([1., 0., 1.], Some(yaw)),
-                ([1., 0., -1.], Some(yaw)),
+            for (a, b) in [
+                (0.12, 0.12),
+                (0.22, 0.22),
+                (0.25, 0.12),
+                (0.18, 0.18),
+                (0.25, 0.18),
+                (0.25, 0.25),
+                (0.30, 0.25),
+                (0.30, 0.30),
+                (0.34, 0.34),
+                (0.36, 0.36),
+                (0.42, 0.28),
+                (0.42, 0.42),
             ] {
-                for sign in [-1., 1.] {
-                    for swap in [true, false] {
-                        let arcs = [0, 1].map(|l| {
-                            let (start, end) = ranges[l];
-                            let other = (l == 1) ^ swap;
-                            Arc {
-                                start,
-                                peak: collision,
-                                end: end.min(collision + RADIUS),
-                                axis: if other { second.unwrap_or(axis) } else { axis },
-                                angle: if other {
-                                    if second.is_some() {
-                                        b * sign
-                                    } else {
-                                        -b * sign
-                                    }
+                for (axis, second) in [
+                    (yaw, None),
+                    ([1., 0., 0.], None),
+                    ([0., 0., 1.], None),
+                    (yaw, Some([1., 0., 0.])),
+                    ([0., 1., 1.], None),
+                    ([0., 1., -1.], None),
+                    ([1., 0., 1.], None),
+                    ([1., 0., -1.], None),
+                    ([1., 0., 1.], Some(yaw)),
+                    ([1., 0., -1.], Some(yaw)),
+                ] {
+                    for sign in [-1., 1.] {
+                        for swap in [true, false] {
+                            let arcs = [0, 1].map(|l| {
+                                let (start, end) = ranges[l];
+                                let start = if wide {
+                                    start
                                 } else {
-                                    a * sign
-                                },
-                                elbow: other && second.is_some(),
+                                    start.max(collision - RADIUS)
+                                };
+                                let other = (l == 1) ^ swap;
+                                Arc {
+                                    start,
+                                    peak: collision + delay,
+                                    end: if wide {
+                                        end
+                                    } else {
+                                        end.min(collision + RADIUS)
+                                    },
+                                    axis: if other { second.unwrap_or(axis) } else { axis },
+                                    angle: if other {
+                                        if second.is_some() {
+                                            b * sign
+                                        } else {
+                                            -b * sign
+                                        }
+                                    } else {
+                                        a * sign
+                                    },
+                                    elbow: other && second.is_some(),
+                                }
+                            });
+                            if !arcs.iter().all(|arc| arc.allowed()) {
+                                continue;
                             }
-                        });
-                        if !arcs.iter().all(|arc| arc.allowed()) {
-                            continue;
-                        }
-                        let route = arcs.map(Some);
-                        if let Some(cost) =
-                            self.arc_cost(samples, route, Obstacle::Pair, best_score)
-                        {
-                            if cost <= PACKING * PACKING {
-                                return Some(route);
+                            let route = arcs.map(Some);
+                            if let Some(cost) =
+                                self.arc_cost(samples, route, Obstacle::Pair, best_score)
+                            {
+                                if cost <= PACKING * PACKING {
+                                    return Some(route);
+                                }
+                                best_score = cost;
+                                best = Some(route);
                             }
-                            best_score = cost;
-                            best = Some(route);
                         }
                     }
                 }
@@ -380,6 +426,15 @@ impl Motion {
                 if clearance::tool_pair_clearance(&s.profile, &hands[0], &hands[1])
                     < posture::MARGIN
                 {
+                    return None;
+                }
+            }
+        }
+        // Most short detours cannot get a folded forearm out of the core.
+        // Eliminate those cheaply before the full equipment and posture checks.
+        if let Obstacle::Core(l) = obstacle {
+            for s in samples.iter().filter(|s| active(s) && s.before[l][4] < 0.) {
+                if clearance::core_penetration(&s.profile, l, &packed(evaluated(s)[l])) > 0. {
                     return None;
                 }
             }
@@ -433,9 +488,17 @@ impl Motion {
         let mut times = self.inspection_times();
         let end = self.plan.duration + crate::model::TAIL;
         times.extend(
-            (-(crate::model::PRE_ROLL * 120.) as i64..=(end * 120.).floor() as i64)
-                .map(|i| i as f64 / 120.),
+            (-(crate::model::PRE_ROLL * SCAN_HZ) as i64..=(end * SCAN_HZ).floor() as i64)
+                .map(|i| i as f64 / SCAN_HZ),
         );
+        // The attack and release can graze an adjacent head between regular
+        // samples. Densify only around source hand contacts.
+        for hit in &self.plan.hits {
+            if matches!(hit.limb, Some(0 | 1)) {
+                let i = (hit.time * IMPACT_HZ).round() as i64;
+                times.extend((i - 5..=i + 5).map(|j| j as f64 / IMPACT_HZ));
+            }
+        }
         times.sort_by(f64::total_cmp);
         times.dedup();
         let mut windows = Vec::new();
@@ -448,7 +511,7 @@ impl Motion {
             let hands = pose_hands(&self.evaluate_rig(t));
             let pair = clearance::tool_pair_clearance(p, &hands[0], &hands[1]);
             let equipment = [0, 1].map(|l| {
-                equipment_motion::assess_hand(p, l, &hands[l], eq, self.contact_piece_at(l, t))
+                equipment_motion::query_tool(p, l, &hands[l], eq, self.contact_piece_at(l, t))
                     .physical_tool
             });
             let turned = p.turned(body_motion::at(&self.body_turns, t));
@@ -496,6 +559,53 @@ mod tests {
     use crate::motion::{distance, inspection_tests::crossed_swing};
 
     #[test]
+    fn a_shallow_scrape_next_to_a_fixed_join_uses_a_later_peak() {
+        let mut motion = crossed_swing(0.);
+        motion.equipment_path[1].lift[0] = 0.035;
+        let scrape = -0.125;
+        let join = scrape - 1. / IMPACT_HZ;
+        // The previous recovery fixes this join. The next swing grazes the
+        // underside of a support only one dense sample later.
+        motion.clearance_arcs[0].push(Arc {
+            start: join - 0.080,
+            peak: join - 0.040,
+            end: join,
+            axis: [1., 0., 0.],
+            angle: 0.01,
+            elbow: false,
+        });
+        let mut center = pose_hands(&motion.evaluate_rig(scrape))[0].tip;
+        center[1] += 0.001 + 0.006 - 0.000_01;
+        let mut geometry = crate::equipment::kit_geometry(&[]);
+        geometry.bodies.push(crate::equipment::EquipmentBox {
+            piece_id: "support".into(),
+            center,
+            half_extents: [0.001; 3],
+            rotation: None,
+            kind: "body",
+        });
+        motion.equipment = Some(std::sync::Arc::new(
+            equipment_motion::EquipmentContext::new(vec![], geometry),
+        ));
+        let at_join = motion.evaluate_rig(join);
+        let sample = motion.arc_sample(scrape).unwrap();
+        assert!(sample.before[0][0] < -PACKING);
+        let profile = &sample.profile;
+        let wrist = profile.wrist_deviation(0, &sample.hands[0]);
+        motion.prepare_clearance_arcs();
+        let correction = motion.clearance_arcs[0][1];
+        assert!(correction.allowed() && correction.peak - join >= MIN_RAMP);
+        assert_eq!(correction.start, join);
+        assert_eq!(motion.evaluate_rig(join), at_join);
+        let moved = motion.arc_sample(scrape).unwrap();
+        assert!((profile.wrist_deviation(0, &moved.hands[0]) - wrist).abs() < 1e-10);
+        for i in (-192..=0).rev() {
+            let t = i as f64 / IMPACT_HZ;
+            assert!(motion.arc_sample(t).unwrap().before[0][0] >= 0., "{t}");
+        }
+    }
+
+    #[test]
     fn paired_recovery_exchanges_shaft_order_without_losing_the_next_contacts() {
         let mut motion = crossed_swing(0.16);
         let peak = -0.125;
@@ -532,8 +642,32 @@ mod tests {
         }
         assert_eq!(replay, motion.evaluate_rig(peak));
         assert_eq!(contacts(&motion), original);
-        assert!(motion
-            .split_recovery(&samples, peak, [(-0.2, -0.11), limits[1]])
+        // Fifteen milliseconds from the crossing to the next left contact
+        // cannot accommodate a peak at the crossing. Leading it can now
+        // untangle the pair without borrowing time from that next attack.
+        let mut early = crossed_swing(0.16);
+        let tight = [(-0.2, -0.11), limits[1]];
+        let expected = pose_hands(&early.evaluate_rig(tight[0].1))[0].tip;
+        let route = early.split_recovery(&samples, peak, tight).unwrap();
+        for (l, arc) in route.into_iter().enumerate() {
+            let arc = arc.unwrap();
+            assert!(arc.allowed() && arc.peak < peak);
+            assert_eq!((arc.start, arc.end), tight[l]);
+            early.clearance_arcs[l].push(arc);
+        }
+        assert_eq!(pose_hands(&early.evaluate_rig(tight[0].1))[0].tip, expected);
+        for i in -240..=0 {
+            let t = i as f64 / IMPACT_HZ;
+            assert!(
+                early
+                    .pose_tool_pair_clearance(t, &early.evaluate_rig(t))
+                    .unwrap()
+                    >= posture::MARGIN
+            );
+        }
+        // An interval shorter than two minimum ramps has no admissible peak.
+        assert!(early
+            .split_recovery(&samples, peak, [(-0.139, -0.111), limits[1]])
             .is_none());
     }
 
