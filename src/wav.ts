@@ -1,6 +1,7 @@
 import { msg } from './i18n';
 import { readWavTempos, type WavTempo } from './wav-tempo';
-import { FPS, outputFrameCount, PRE_ROLL, SAMPLE_RATE, type PerformancePlan } from './types';
+import { FPS, outputAtSong, songAtOutput, outputFrameCount, SAMPLE_RATE } from './studio-time';
+import type { PerformancePlan } from './types';
 
 export const MAX_WAV_BYTES = 100 * 1024 * 1024;
 export const MAX_WAV_DURATION = 300;
@@ -123,7 +124,7 @@ function align(source: WavPcm, plan: PerformancePlan, offsetSeconds: number, kee
   if (!Number.isFinite(offsetSeconds) || Math.abs(offsetSeconds) > MAX_WAV_OFFSET) fail(msg("WAV offset must be a finite value between −300 and 300 seconds.", "WAV 오프셋은 −300초부터 300초까지의 유한한 값이어야 합니다."));
   if (!Number.isFinite(plan.duration) || plan.duration <= 0 || plan.duration > 300) fail(msg("Invalid MIDI duration for WAV alignment.", "WAV를 정렬할 MIDI 길이가 유효하지 않습니다."));
   const sourceLength = validatePcm(source), samplesPerFrame = SAMPLE_RATE / FPS;
-  const shift = Math.round((PRE_ROLL + offsetSeconds) * SAMPLE_RATE);
+  const shift = Math.round(outputAtSong(offsetSeconds) * SAMPLE_RATE);
   // A start completely outside the original transport is still a
   // no-overlap error. An offset typo must not generate minutes of silence.
   const overlaps = shift < outputFrameCount(plan) * samplesPerFrame && shift + sourceLength > 0;
@@ -136,7 +137,7 @@ function align(source: WavPcm, plan: PerformancePlan, offsetSeconds: number, kee
   return {
     channels, sampleRate: SAMPLE_RATE,
     info: {
-      offsetSeconds, effectiveOffsetSeconds: shift / SAMPLE_RATE - PRE_ROLL,
+      offsetSeconds, effectiveOffsetSeconds: songAtOutput(shift / SAMPLE_RATE),
       sourceDurationSeconds: sourceLength / SAMPLE_RATE, outputDurationSeconds: length / SAMPLE_RATE,
       copiedSeconds: copied / SAMPLE_RATE, trimmedStartSeconds: sourceStart / SAMPLE_RATE,
       trimmedEndSeconds: (sourceLength - sourceStart - copied) / SAMPLE_RATE,

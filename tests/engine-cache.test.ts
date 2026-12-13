@@ -32,6 +32,26 @@ function fixture(){
   return {requests,engine,...inputs()};
 }
 
+it('reuses a byte-identical planning request and snapshots mutable inputs before yielding', async () => {
+  const {requests,rig,profile,bytes,selection,kit,engine}=fixture();
+  try {
+    await engine.setSetup(profile,kit);
+    const copy=bytes.slice(), original=structuredClone(selection);
+    const pending=engine.plan(bytes,selection);
+    bytes[0]=0; selection.channel=null;
+    const first=await pending;
+    const candidate=await engine.plan(copy,{channel:original.channel,tracks:original.tracks},false);
+    expect(candidate).toEqual(first);
+    expect(await engine.restorePlan(candidate,profile,kit)).toEqual(first);
+    expect(requests).toEqual(['plan']);
+    await engine.plan(copy,selection);
+    expect(requests).toEqual(['plan','plan']);
+    await expect(engine.plan(bytes,selection)).rejects.toThrow();
+    expect(requests).toEqual(['plan','plan','plan']);
+    expect(engine.evaluate(.5)).toBeDefined();
+  } finally { engine.dispose();rig.dispose(); }
+},2*WASM_SHORT_PLAN_MS);
+
 it('reopens a matching project in the same tab without sharing the live evaluator',async()=>{
   const {requests,rig,profile,bytes,selection,kit,engine}=fixture();
   try{

@@ -39,9 +39,32 @@ flowchart TB
 | Sound/transport | [synthesis.ts](../../src/synthesis.ts), [wav.ts](../../src/wav.ts), [audio.ts](../../src/audio.ts) | Synthesized or aligned WAV PCM and shared playback/export clock |
 | Encoding | [export.ts](../../src/export.ts) | Actual codec probe, fixed frame times, mux, cancellation and cleanup |
 
+## Studio and instruments
+
+Following the [studio direction](../requirements.md#studio-direction-and-development-principles),
+the [transport](../../src/studio-transport.ts) supplies audio output time and the
+[clock module](../../src/studio-time.ts) converts output seconds and video frame
+indices to song seconds. The [stage](../../src/studio-stage.ts) passes the same
+song time to each track's evaluator and display adapter, then draws once.
+Playback, seeking and export use the same track path. Orbiting a paused scene
+can draw without evaluating a new pose.
+
+There is one connected track today, the drums. MIDI interpretation and expensive
+motion preparation run outside the frame path. The stage interface is independent
+of the drum pose buffer and kit. The current camera transitions serve inspection.
+Authored shots and ensemble tracks are future work.
+
+The latest validated worker result can also serve a repeated demo or
+**Apply settings** request. Compare a private copy of the MIDI bytes and
+the entire selection, profile and layout. Field order is irrelevant, while
+array order matters. Even a hit on this cache installs a separately validated
+WASM candidate. Replacing the file through a fresh import, cancelling or
+closing the tab clears reuse. This does not accelerate a cold start. See
+[project restoration](project-format.md) for its separate identity checks.
+
 ## State changes
 
-Changing the body or calibrated contacts requires rebuilding the body-dependent
+Changing the planning profile or calibrated contacts requires rebuilding the body-dependent
 plan/evaluator while retaining original source events. Seat and target changes must
 not leave a partially applied body/plan pair. Invalidate stale rendered downloads
 when their underlying scene or plan is changed.

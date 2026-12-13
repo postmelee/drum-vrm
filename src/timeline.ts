@@ -1,5 +1,5 @@
 import { msg, translate, bindText, bindAttribute, joinMessages, onLocaleChange } from './i18n';
-import { PRE_ROLL, outputDuration } from './types';
+import { outputAtSong, outputDuration, songAtOutput } from './studio-time';
 import type { Hit, Instrument, PerformancePlan, TimeSignature, EventInterpretation } from './types';
 
 const FONT_STACK = '-apple-system, system-ui, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
@@ -49,14 +49,14 @@ export function songTimeToTick(plan: PerformancePlan, time: number): number {
  * counted once. Missing legacy metadata uses an honest seconds ruler. */
 export function createTimelineGrid(plan: PerformancePlan, fromOutput = 0, toOutput = outputDuration(plan), maxLines = 2000): TimelineGridMark[] {
   const marks: TimelineGridMark[] = [];
-  const from = Math.max(0, fromOutput - PRE_ROLL);
-  const to = Math.min(plan.duration, toOutput - PRE_ROLL);
+  const from = Math.max(0, songAtOutput(fromOutput));
+  const to = Math.min(plan.duration, songAtOutput(toOutput));
   if (to < from) return marks;
   const budget = Math.max(8, Math.floor(maxLines));
   if (!hasMetricTime(plan)) {
     const step = Math.max(1, Math.ceil((to - from) / budget));
     for (let time = Math.ceil(from / step) * step; time <= to; time += step) {
-      marks.push({ outputTime: time + PRE_ROLL, label: `${time}s`, major: true });
+      marks.push({ outputTime: outputAtSong(time), label: `${time}s`, major: true });
     }
     return marks;
   }
@@ -83,7 +83,7 @@ export function createTimelineGrid(plan: PerformancePlan, fromOutput = 0, toOutp
       if (tick > end + 1e-8 || tick > toTick + 1e-8 || (exclusiveEnd && tick >= end - 1e-8)) break;
       const beat = index % signature.numerator + 1;
       const bar = firstBar + Math.floor(index / signature.numerator);
-      marks.push({ outputTime: tickToSongTime(plan, tick) + PRE_ROLL, tick, bar, beat, label: beat === 1 ? String(bar) : `${bar}.${beat}`, major: beat === 1, ...(index === 0 ? { signature: `${signature.numerator}/${signature.denominator}` } : {}) });
+      marks.push({ outputTime: outputAtSong(tickToSongTime(plan, tick)), tick, bar, beat, label: beat === 1 ? String(bar) : `${bar}.${beat}`, major: beat === 1, ...(index === 0 ? { signature: `${signature.numerator}/${signature.denominator}` } : {}) });
     }
     firstBar += Math.ceil((end - signature.tick) / beatTicks / signature.numerator - 1e-8);
   }
@@ -112,7 +112,7 @@ export function createTimelineNotes(plan:PerformancePlan):TimelineNote[] {
   });
 }
 interface NoteRow { note: number; name: string; hits: TimelineNote[]; }
-interface TimelineOptions { onSeek: (outputTime: number) => void; onInspect?: (hit: Hit | null) => void; onSourceInspect?: (sourceEventId: string | null) => void; }
+interface TimelineOptions { overview?: HTMLCanvasElement; onSeek: (outputTime: number) => void; onInspect?: (hit: Hit | null) => void; onSourceInspect?: (sourceEventId: string | null) => void; }
 type Theme = 'light' | 'dark';
 
 const colors = {
@@ -137,6 +137,7 @@ export class DrumTimeline {
   private plan: PerformancePlan | null = null;
   private rows: NoteRow[] = [];
   private theme: Theme = 'light';
+  private overviewDirty = true;
   private zoom = 1;
   private time = 0;
   private selected: TimelineNote | null = null;
@@ -186,11 +187,13 @@ export class DrumTimeline {
     this.scroll.addEventListener('keydown', this.onKey);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(container);
+    if (options.overview) this.observer.observe(options.overview);
     this.setPlan(null);
     this.stopLocaleUpdates = onLocaleChange(() => this.draw());
   }
 
   setPlan(plan: PerformancePlan | null, duration?: number): void {
+    this.overviewDirty = true;
     this.duration = plan ? duration ?? outputDuration(plan) : 0;
     this.plan = plan; this.selected = null; this.time = 0;
     const byNote = new Map<number, NoteRow>();
@@ -213,7 +216,7 @@ export class DrumTimeline {
     const next = Math.max(0, Math.min(this.duration, Number.isFinite(outputTime) ? outputTime : 0));
     const moved = Math.abs(next - this.time) > 0.00001;
     this.time = next;
-    if (moved && this.plan) {
+    if (moved && this.plan && this.width > 0) {
       const x = this.labelWidth + this.time * this.pixelsPerSecond - this.scroll.scrollLeft;
       if (x > this.width - 10 || x < this.labelWidth) {
         this.scroll.scrollLeft = Math.max(0, this.time * this.pixelsPerSecond - (this.width - this.labelWidth) * 0.25);
@@ -224,7 +227,11 @@ export class DrumTimeline {
     this.drawPlayhead();
   }
 
-  setTheme(theme: Theme): void { this.theme = theme; this.draw(); this.drawPlayhead(); }
+  setTheme(theme: Theme): void {
+    this.overviewDirty ||= theme !== this.theme;
+    this.theme = theme;
+    this.drawOverview(); this.draw(); this.drawPlayhead();
+  }
 
   setZoom(scale: number): void {
     const centerTime = (this.scroll.scrollLeft + (this.width - this.labelWidth) / 2) / this.pixelsPerSecond;
@@ -234,7 +241,52 @@ export class DrumTimeline {
     this.draw(); this.drawPlayhead();
   }
 
+  /** Draw the full song once per plan, size or theme change. The overlaid
+   * native range handles seeking, focus and playhead movement during playback. */
+  private drawOverview(): void {
+    const canvas = this.options.overview;
+    if (!canvas?.clientWidth || !canvas.clientHeight) return;
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    const scale = Math.min(3, window.devicePixelRatio || 1);
+    const w = Math.round(width * scale), h = Math.round(height * scale);
+    if (!this.overviewDirty && canvas.width === w && canvas.height === h) return;
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    this.overviewDirty = false;
+    ctx.scale(scale, scale);
+    const palette = colors[this.theme];
+    ctx.fillStyle = palette.line;
+    if (!this.plan || !this.duration) {
+      ctx.fillRect(0, Math.round(height / 2), width, 1);
+      return;
+    }
+    const scaleX = width / this.duration;
+    for (const mark of createTimelineGrid(this.plan, 0, this.duration, width / 12)) {
+      if (mark.major) ctx.fillRect(Math.round(mark.outputTime * scaleX), 0, 1, height);
+    }
+    const rowHeight = height / Math.max(1, this.rows.length);
+    const noteWidth = Math.max(1, Math.min(12, scaleX * .085));
+    const noteHeight = Math.min(6, Math.max(1, rowHeight - 1));
+    this.rows.forEach((row, i) => {
+      const y = Math.round((i + .5) * rowHeight - noteHeight / 2);
+      for (const note of row.hits) {
+        ctx.fillStyle = note.kind === 'unmapped' || note.hit?.limb === null ? '#c79443'
+          : note.kind !== 'strike' ? palette.muted : this.theme === 'dark' ? '#a4ccff' : '#3274c8';
+        ctx.globalAlpha = .45 + .55 * note.velocity / 127;
+        ctx.fillRect(Math.round(outputAtSong(note.time) * scaleX), y, noteWidth, noteHeight);
+      }
+    });
+  }
+
   resize(): void {
+    this.drawOverview();
+    if (!this.scroll.clientWidth) {
+      // The collapsed roll still tracks the current time and selected note.
+      this.width = 0;
+      return;
+    }
     const duration = this.plan ? this.duration : 8;
     // A second measurement accounts for scrollbars introduced by the first pass.
     for (let pass = 0; pass < 2; pass++) {
@@ -249,10 +301,15 @@ export class DrumTimeline {
     this.canvas.width = Math.round(this.width * ratio);
     this.canvas.height = Math.round(this.height * ratio);
     this.canvas.style.width = `${this.width}px`; this.canvas.style.height = `${this.height}px`;
+    const playhead = this.time * this.pixelsPerSecond;
+    if (playhead < this.scroll.scrollLeft || playhead > this.scroll.scrollLeft + this.width - this.labelWidth) {
+      this.scroll.scrollLeft = Math.max(0, playhead - (this.width - this.labelWidth) * .25);
+    }
     this.draw(); this.drawPlayhead();
   }
 
   private draw(): void {
+    if (!this.width) return;
     const context = this.canvas.getContext('2d');
     if (!context) return;
     const c = colors[this.theme];
@@ -271,7 +328,7 @@ export class DrumTimeline {
       if (index % 2) { context.fillStyle = c.stripe; context.fillRect(this.labelWidth, Math.max(this.rulerHeight, y), this.width, this.rowHeight); }
       context.strokeStyle = c.line; context.beginPath(); context.moveTo(this.labelWidth, y + this.rowHeight + .5); context.lineTo(this.width, y + this.rowHeight + .5); context.stroke();
     }
-    const prepEnd = xAt(PRE_ROLL);
+    const prepEnd = xAt(outputAtSong(0));
     if (prepEnd > this.labelWidth) { context.fillStyle = c.prep; context.fillRect(this.labelWidth, this.rulerHeight, prepEnd - this.labelWidth, this.height); }
     context.fillStyle = c.ruler; context.fillRect(0, 0, this.width, this.rulerHeight);
     if (this.plan) {
@@ -296,10 +353,10 @@ export class DrumTimeline {
         const row = this.rows[index];
         const y = this.rulerHeight + index * this.rowHeight - scrollY;
         if (y + this.rowHeight < this.rulerHeight || y > this.height) continue;
-        const first = Math.max(0, lastAtOrBefore(row.hits, from - PRE_ROLL - noteWidth / this.pixelsPerSecond, hit => hit.time));
+        const first = Math.max(0, lastAtOrBefore(row.hits, songAtOutput(from) - noteWidth / this.pixelsPerSecond, hit => hit.time));
         for (let i = first; i < row.hits.length; i++) {
           const hit = row.hits[i];
-          const x = xAt(hit.time + PRE_ROLL);
+          const x = xAt(outputAtSong(hit.time));
           if (x > this.width) break;
           if (x + noteWidth < this.labelWidth) continue;
           const lightness = (this.theme === 'dark' ? 30 : 35) + hit.velocity / 127 * 24;
@@ -337,6 +394,7 @@ export class DrumTimeline {
   }
 
   private drawPlayhead(): void {
+    if (!this.width) return;
     const x = this.labelWidth + this.time * this.pixelsPerSecond - this.scroll.scrollLeft;
     this.playhead.style.display = this.plan && x >= this.labelWidth && x <= this.width ? 'block' : 'none';
     this.playhead.style.left = `${x}px`;
@@ -353,10 +411,10 @@ export class DrumTimeline {
     const row = y >= this.rulerHeight ? this.rows[rowIndex] : undefined;
     let hit: TimelineNote | null = null;
     if (row) {
-      const previous = lastAtOrBefore(row.hits, time - PRE_ROLL, item => item.time);
+      const previous = lastAtOrBefore(row.hits, songAtOutput(time), item => item.time);
       let closest = Infinity;
       for (const candidate of row.hits.slice(Math.max(0, previous - 1), previous + 2)) {
-        const distance = Math.abs((candidate.time + PRE_ROLL - time) * this.pixelsPerSecond);
+        const distance = Math.abs((outputAtSong(candidate.time) - time) * this.pixelsPerSecond);
         if (distance < Math.max(8, this.pixelsPerSecond * .085) && distance < closest) { hit = candidate; closest = distance; }
       }
     }
@@ -366,7 +424,7 @@ export class DrumTimeline {
     this.inspector.style.display = hit ? 'block' : 'none';
     this.options.onInspect?.(hit?.hit??null);
     this.options.onSourceInspect?.(hit?.id??null);
-    this.options.onSeek(hit ? hit.time + PRE_ROLL : time);
+    this.options.onSeek(hit ? outputAtSong(hit.time) : time);
     this.scroll.focus({ preventScroll: true });
     this.draw();
   }

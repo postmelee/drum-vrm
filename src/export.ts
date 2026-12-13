@@ -4,7 +4,8 @@ import {
   Mp4OutputFormat, Output, Quality, WebMOutputFormat,
   canEncodeAudio, canEncodeVideo,
 } from 'mediabunny';
-import { FPS, outputFrameCount, PRE_ROLL, SAMPLE_RATE, type PerformancePlan } from './types';
+import { FPS, outputFrameCount, frameTiming, SAMPLE_RATE } from './studio-time';
+export { frameTiming } from './studio-time';
 
 export const EXPORT_WIDTH = 1280;
 export const EXPORT_HEIGHT = 720;
@@ -25,11 +26,6 @@ const profiles: ExportProfile[] = [
   { id: 'webm-vp9', label: 'WebM · VP9 / Opus', extension: 'webm', mime: 'video/webm', videoCodec: 'vp9', audioCodec: 'opus' },
   { id: 'webm-vp8', label: 'WebM · VP8 / Opus', extension: 'webm', mime: 'video/webm', videoCodec: 'vp8', audioCodec: 'opus' },
 ];
-
-/** The timestamps come from the frame index, never accumulated elapsed render time. */
-export function frameTiming(frame: number): { timestamp: number; songTime: number; duration: number } {
-  return { timestamp: frame / FPS, songTime: frame / FPS - PRE_ROLL, duration: 1 / FPS };
-}
 
 function createOutput(profile: ExportProfile) {
   const target = new BufferTarget();
@@ -195,7 +191,7 @@ export async function probeExport(muted = false, signal?: AbortSignal): Promise<
 export interface ExportOptions {
   canvas: HTMLCanvasElement;
   renderFrame: (songTime: number) => void | Promise<void>;
-  plan: PerformancePlan;
+  plan: { duration: number };
   audio: AudioBuffer;
   keepWavEnding?: boolean;
   profile: ExportProfile;

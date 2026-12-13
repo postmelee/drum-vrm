@@ -1,29 +1,65 @@
 import { helpMarkup } from './ui-help';
 import { msg } from './i18n';
+import { createElement, AudioLines, Camera, ChartNoAxesColumn, ChevronUp, Download, Drum, FolderOpen, Piano, Repeat, RotateCcw, UserRound, Volume2 } from 'lucide';
+
+const glyphs = {
+  logo: AudioLines, source: FolderOpen, character: UserRound, drums: Drum,
+  analysis: ChartNoAxesColumn, export: Download, camera: Camera, volume: Volume2,
+  piano: Piano, expand: ChevronUp, repeat: Repeat, clear: RotateCcw,
+};
+
+/** Keep the labelled controls in place across locale switches and roll toggles. */
+export function mountStudioChrome(root: HTMLElement) {
+  for (const node of root.querySelectorAll<HTMLElement>('[data-glyph]')) {
+    const icon = glyphs[node.dataset.glyph as keyof typeof glyphs];
+    node.prepend(createElement(icon, { width: 17, height: 17, 'stroke-width': 1.8, 'aria-hidden': 'true', focusable: 'false' }));
+  }
+  const toggle = root.querySelector<HTMLButtonElement>('#roll-toggle')!;
+  const roll = root.querySelector<HTMLElement>('#roll-detail')!;
+  toggle.onclick = () => {
+    roll.hidden = !roll.hidden;
+    toggle.setAttribute('aria-expanded', String(!roll.hidden));
+  };
+}
 
 /** Action-first workspace. Detailed diagnostics live in Analysis. */
 export const studioTemplate = `  <header class="toolbar">
-    <h1>Drum VRM</h1>
-    <div class="transport" aria-label="${msg("Playback controls", "재생 제어")}">
+    <div class="project-title"><h1 data-glyph="logo">Drum VRM</h1><span id="stage-file" dir="auto"></span></div>
+    <div class="transport" role="group" aria-label="${msg("Playback controls", "재생 제어")}">
+      <button id="cancel-fit" class="cancel-task" hidden>${msg("Cancel fit", "맞춤 취소")}</button>
+      <button id="cancel-analysis" class="cancel-task" hidden>${msg("Cancel preparation", "준비 취소")}</button>
       <button id="reset" aria-label="${msg("Back to start", "처음으로")}" title="${msg("Back to start", "처음으로")}" disabled></button>
       <button id="play" aria-label="${msg("Play", "재생")}" title="${msg("Play / pause (Space)", "재생 / 일시정지 (Space)")}" disabled></button>
+      <button id="loop" data-glyph="repeat" aria-label="${msg('Repeat', '반복')}" title="${msg('Repeat', '반복')}" aria-pressed="false" aria-controls="loop-range" disabled></button>
       <output class="time-display"><span id="current-time">00:00</span> / <span id="duration">00:00</span></output>
-      <input id="volume" aria-label="${msg("Volume", "음량")}" title="${msg("Volume", "음량")}" type="range" min="0" max="1" step="0.01" value="0.6"/>
+      <label class="volume" data-glyph="volume"><input id="volume" aria-label="${msg("Volume", "음량")}" title="${msg("Volume", "음량")}" type="range" min="0" max="1" step="0.01" value="0.6"/></label>
     </div>
-    <nav class="menus" aria-label="${msg("Settings menus", "설정 메뉴")}">
-      <button data-panel="character" aria-expanded="false" aria-controls="panel-character">${msg("Character", "캐릭터")}</button>
-      <button data-panel="drums" aria-expanded="false" aria-controls="panel-drums">${msg("Drums", "드럼")}</button>
-      <button data-panel="source" aria-expanded="false" aria-controls="panel-source">${msg("Files / Audio", "파일 · 오디오")}</button>
-      <button data-panel="analysis" aria-expanded="false" aria-controls="panel-analysis">${msg("Analysis", "분석")}<span id="analysis-badge" hidden></span></button>
-      <button data-panel="export" aria-expanded="false" aria-controls="panel-export">${msg("Export", "내보내기")}</button>
+    <div class="utilities">
       <button id="notifications-toggle"></button>
       <button id="theme" aria-label="${msg("Switch to dark mode", "다크 모드로 전환")}" title="${msg("Switch theme", "테마 전환")}">${msg("Dark", "다크")}</button>
       <button id="language" aria-label="${msg('Switch to Korean', '영어로 전환')}" title="${msg('Switch to Korean', '영어로 전환')}">${msg('한국어', 'EN')}</button>
-    </nav>
+      <button data-panel="export" data-glyph="export" aria-expanded="false" aria-controls="panel-export">${msg("Export", "내보내기")}</button>
+    </div>
   </header>
   <main class="workspace">
+    <nav class="menus" aria-label="${msg("Settings menus", "설정 메뉴")}">
+      <button data-panel="source" data-glyph="source" aria-expanded="false" aria-controls="panel-source">${msg("Files / Audio", "파일 · 오디오")}</button>
+      <button data-panel="character" data-glyph="character" aria-expanded="false" aria-controls="panel-character">${msg("Character", "캐릭터")}</button>
+      <button data-panel="drums" data-glyph="drums" aria-expanded="false" aria-controls="panel-drums">${msg("Drums", "드럼")}</button>
+      <button data-panel="analysis" data-glyph="analysis" aria-expanded="false" aria-controls="panel-analysis">${msg("Analysis", "분석")}<span id="analysis-badge" hidden></span></button>
+    </nav>
     <section class="studio" aria-label="${msg("3D drum performance", "3D 드럼 연주")}">
-      <div class="stage-bar"><span id="status">${msg("Idle", "대기")}</span><button id="cancel-fit" hidden>${msg("Cancel fit", "맞춤 취소")}</button><div class="view-controls" aria-label="${msg("Camera view", "카메라 시점")}"><button data-camera="stage" aria-pressed="true">${msg("Stage", "연주")}</button><button data-camera="front" aria-pressed="false">${msg("Front", "정면")}</button><button data-camera="top" aria-pressed="false">${msg("Top", "위")}</button><button data-camera="left" aria-pressed="false" title="${msg("Player’s left side", "연주자의 왼쪽 측면")}">${msg("Left side", "왼쪽")}</button><button data-camera="right" aria-pressed="false" title="${msg("Player’s right side", "연주자의 오른쪽 측면")}">${msg("Right side", "오른쪽")}</button><button data-camera="player" aria-pressed="false">${msg("Player", "연주자")}</button></div></div>
+      <div class="stage-bar">
+        <span id="status">${msg("Idle", "대기")}</span>
+        <div class="view-controls" role="group" data-glyph="camera" aria-label="${msg("Camera view", "카메라 시점")}">
+          <button data-camera="stage" aria-pressed="true">${msg("Stage", "연주")}</button>
+          <button data-camera="front" aria-pressed="false">${msg("Front", "정면")}</button>
+          <button data-camera="top" aria-pressed="false">${msg("Top", "위")}</button>
+          <button data-camera="left" aria-pressed="false" title="${msg("Player’s left side", "연주자의 왼쪽 측면")}">${msg("Left side", "왼쪽")}</button>
+          <button data-camera="right" aria-pressed="false" title="${msg("Player’s right side", "연주자의 오른쪽 측면")}">${msg("Right side", "오른쪽")}</button>
+          <button data-camera="player" aria-pressed="false">${msg("Player", "연주자")}</button>
+        </div>
+      </div>
       <div class="stage-view" id="stage-view"><canvas id="stage" aria-label="${msg("Drum kit and performance skeleton", "드럼 세트와 연주 스켈레톤")}"></canvas><div id="stage-empty" class="stage-empty"><button id="start-upload">${msg("Import MIDI", "MIDI 불러오기")}</button><button id="start-demo">${msg("Prepare demo", "데모 재생 준비")}</button></div></div>
     </section>
     <aside id="inspector" class="inspector" hidden>
@@ -37,6 +73,7 @@ export const studioTemplate = `  <header class="toolbar">
         <p id="character-message" class="field-status"></p>
         <div id="character-info"></div>
         <details class="help-section"><summary>${msg('Which motion mode?', '동작 적용 방식 안내')}</summary><p class="hint">${msg('Shared skeleton keeps the performance and kit when you change models. If hands, shoes or clothing overlap too much, Fit to character recalculates the layout and motion.', '공통 스켈레톤은 캐릭터를 바꿔도 연주와 배치를 유지합니다. 손·신발·의상이 많이 겹치면 캐릭터별 맞춤으로 배치와 동작을 다시 계산하세요.')}</p></details>
+        <h3>${msg("Layout", "배치")}</h3>
         <div class="button-row"><button id="kit-fit">${msg("Automatic fit", "자동 맞춤")}</button><button id="kit-fit-restore" disabled>${msg("Undo fit", "맞춤 되돌리기")}</button></div>
         <p id="fit-state" class="field-status">${msg("Default layout", "기본 배치")}</p>
         <p id="calibration-message" class="field-status"></p>
@@ -55,6 +92,7 @@ export const studioTemplate = `  <header class="toolbar">
       <section id="panel-drums" class="panel" hidden>
         <label class="field">${msg("Drum kit", "드럼 세트")}<select id="kit-preset"><option value="studio">${msg("Built-in · Studio", "기본 · Studio")}</option><option value="vintage">${msg("Built-in · Vintage", "기본 · Vintage")}</option><option value="electronic">${msg("Built-in · Electronic", "기본 · Electronic")}</option><option value="library">${msg("Acoustic · Innerscene", "어쿠스틱 · Innerscene")}</option><option value="batoski">${msg("Acoustic · Batoski", "어쿠스틱 · Batoski")}</option><option value="smoj">${msg("Low poly · smoj", "로우 폴리 · smoj")}</option></select></label>
         <label class="field">${msg("Hardware layout", "하드웨어 배치")}<select id="kit-hardware"><option value="floor-legs">${msg("Floor tom · three legs", "플로어 탐 · 세 다리")}</option><option value="suspended-floor">${msg("Suspended floor tom · ride stand", "서스펜션 플로어 탐 · 라이드 스탠드")}</option><option value="custom" disabled>${msg("Custom support", "사용자 지정 받침대")}</option></select></label>
+        <h3>${msg("Kit pieces", "세트 구성")}</h3>
         <label class="field">${msg("Piece", "부품")}<select id="piece"><option value="kick">Kick</option><option value="snare">Snare</option><option value="hihat">Hi-hat</option><option value="tomHigh">High tom</option><option value="tomMid">Mid tom</option><option value="tomLow">Low tom</option><option value="crash">Crash L</option><option value="crashRight">Crash R</option><option value="ride">Ride</option></select></label>
         <details><summary>${msg("Manual layout / contacts", "배치 · 타점 수동 조정")}</summary>
           <label class="field">${msg("Contact target", "조절할 타점")}<select id="target-piece"><option value="kick">${msg("Kick pedal / kick layout", "Kick 페달 · 킥 배치")}</option><option value="snare">Snare</option><option value="hihat">${msg("Hi-hat cymbals", "Hi-hat 심벌")}</option><option value="pedalHat">${msg("Hi-hat pedal", "Hi-hat 페달")}</option><option value="tomHigh">High tom</option><option value="tomMid">Mid tom</option><option value="tomLow">Low tom</option><option value="crash">Crash L</option><option value="crashRight">Crash R</option><option value="ride">Ride</option></select></label>
@@ -65,7 +103,7 @@ export const studioTemplate = `  <header class="toolbar">
           <p id="target-message" class="field-status"></p>
         </details>
         <label class="field">${msg("Built-in model", "기본 모델")}<select id="piece-model"><option value="asset" disabled>${msg("Preset / imported model", "프리셋 / 가져온 모델")}</option><option value="standard">${msg("Standard", "표준")}</option><option value="deep">${msg("Deep shell", "깊은 셸")}</option><option value="compact">${msg("Compact", "컴팩트")}</option></select></label>
-        <button id="piece-reset">${msg("Restore piece preset", "부품을 프리셋으로 복원")}</button><button id="piece-import">${msg("Import GLB for this piece…", "이 부품의 GLB 불러오기…")}</button><input id="model-file" type="file" accept=".glb" hidden/>
+        <div class="button-row"><button id="piece-reset">${msg("Restore piece preset", "부품을 프리셋으로 복원")}</button><button id="piece-import">${msg("Import GLB for this piece…", "이 부품의 GLB 불러오기…")}</button></div><input id="model-file" type="file" accept=".glb" hidden/>
         <p id="model-message" class="field-status"></p>
         <details><summary>${msg("Appearance / hit response", "외형 · 타격 반응")}</summary>
         <label class="field horizontal">${msg("Color", "색상")}<input id="piece-finish" type="color" value="#6b7280"/></label>
@@ -76,7 +114,8 @@ export const studioTemplate = `  <header class="toolbar">
         <details class="help-section"><summary>${msg("Model sources and file guidance", "모델 출처 · 파일 안내")}</summary><p>${msg("Static GLB · Up to 25 MiB", "정적 GLB · 최대 25 MiB")}</p><p>${msg("Use a piece GLB without stands or pedals. Check the surface and contact target after replacing a model.", "받침대·페달이 없는 부품 GLB를 사용하세요. 모델 교체 후 표면과 타점을 확인하세요.")}</p><p>${msg("The three built-in kits use procedural geometry. Innerscene is CC0; Batoski and smoj use CC BY 3.0. Each piece is fitted to its size and contact target.", "기본 3종은 자체 생성 도형입니다. Innerscene은 CC0, Batoski와 smoj는 CC BY 3.0 모델입니다. 부품별로 크기와 타점을 맞춥니다.")}</p><p>${msg("Skinned or rigged GLB, GLTF, FBX, OBJ and BLEND are not directly supported. Convert to a self-contained GLB.", "스킨·뼈대가 있는 GLB와 GLTF·FBX·OBJ·BLEND는 직접 지원하지 않습니다. 외부 파일 참조 없는 GLB로 변환하세요.")}</p><a href="https://github.com/postmelee/drum-vrm/blob/main/docs/research/drum-assets.md" target="_blank" rel="noreferrer">${msg("Model research and licenses", "모델 조사 · 라이선스")}</a></details>
       </section>
       <section id="panel-source" class="panel" hidden>
-        <h3 class="section-first">${msg("Project", "프로젝트")}</h3><div class="button-row"><button id="project-save" disabled>${msg("Save project", "프로젝트 저장")}</button><button id="project-open">${msg("Open project…", "프로젝트 열기…")}</button><button id="project-relink" hidden>${msg("Relink source files…", "원본 파일 연결…")}</button></div><input id="project-file" type="file" accept=".json" hidden/><input id="project-assets" type="file" accept=".mid,.midi,.wav,.vrm,.fbx,.png,.jpg,.jpeg,.glb" multiple hidden/><p id="project-message" class="field-status"></p>${helpMarkup(msg('Project help', '프로젝트 도움말'), [msg('Projects include MIDI notes and performance settings. Keep the matching app version and original WAV, VRM, FBX, texture and GLB files for reopening.', '프로젝트에는 MIDI 노트와 연주 설정이 포함됩니다. 다시 열 때 사용할 같은 버전의 앱과 원본 WAV·VRM·FBX·텍스처·GLB를 함께 보관하세요.'), msg('Files are processed in your browser. Source files are matched by content, not just by name.', '파일은 브라우저 안에서 처리합니다. 원본 파일은 이름뿐 아니라 내용도 일치해야 합니다.')])}<div id="dropzone"><strong id="file-name">${msg("Choose a MIDI file", "MIDI 파일 선택")}</strong><p id="file-detail" class="hint">${msg("Drop here · Up to 10 MiB / 5 minutes", "여기에 드롭 · 최대 10 MiB / 5분")}</p><div class="button-row"><button id="upload">${msg("Import MIDI…", "MIDI 불러오기…")}</button></div><input id="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden/></div>
+        <h3 class="section-first">${msg("Project", "프로젝트")}</h3><div class="button-row"><button id="project-save" disabled>${msg("Save project", "프로젝트 저장")}</button><button id="project-open">${msg("Open project…", "프로젝트 열기…")}</button><button id="project-relink" hidden>${msg("Relink source files…", "원본 파일 연결…")}</button></div><input id="project-file" type="file" accept=".json" hidden/><input id="project-assets" type="file" accept=".mid,.midi,.wav,.vrm,.fbx,.png,.jpg,.jpeg,.glb" multiple hidden/><p id="project-message" class="field-status"></p>${helpMarkup(msg('Project help', '프로젝트 도움말'), [msg('Projects include MIDI notes and performance settings. Keep the matching app version and original WAV, VRM, FBX, texture and GLB files for reopening.', '프로젝트에는 MIDI 노트와 연주 설정이 포함됩니다. 다시 열 때 사용할 같은 버전의 앱과 원본 WAV·VRM·FBX·텍스처·GLB를 함께 보관하세요.'), msg('Files are processed in your browser. Source files are matched by content, not just by name.', '파일은 브라우저 안에서 처리합니다. 원본 파일은 이름뿐 아니라 내용도 일치해야 합니다.')])}
+        <div id="dropzone"><strong id="file-name">${msg("Choose a MIDI file", "MIDI 파일 선택")}</strong><p id="file-detail" class="hint">${msg("Drop here · Up to 10 MiB / 5 minutes", "여기에 드롭 · 최대 10 MiB / 5분")}</p><div class="button-row"><button id="upload">${msg("Import MIDI…", "MIDI 불러오기…")}</button></div><input id="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden/></div>
         <p id="source-summary" class="field-status"></p><button id="source-analysis" data-open-analysis hidden>${msg("View analysis", "분석 보기")}</button>
         <details id="midi-settings"><summary>${msg("MIDI settings", "MIDI 설정")}</summary><div id="selection" hidden><h3>${msg("Tracks", "트랙")}</h3><div id="tracks" class="track-list"></div><label class="field">${msg("MIDI channel", "MIDI 채널")}<select id="channel"><option value="all">${msg("All channels", "전체 채널")}</option></select></label><label class="field">${msg("Drum sound mapping", "드럼 음원 매핑")}<select id="mapping-profile"><option value="gm">General MIDI</option><option value="logicDkdGm">Logic · Drum Kit Designer (GM)</option><option value="songsterrDownloader">Songsterr Downloader (alphaTab 1.8.1)</option></select></label><p id="mapping-provisional" class="field-attention" hidden>${msg("Provisional mapping · choose and apply", "임시 매핑 · 확인 후 적용해 주세요")}</p><p id="mapping-pending" class="field-status"></p><details id="interpretation-options"><summary>${msg("Performance interpretation", "연주 의도 해석")}</summary><label id="count-in-choice" class="check" hidden><input id="count-in-75" type="checkbox"/><span id="count-in-label">${msg("Interpret as count-in", "카운트인으로 해석")}</span></label><div id="hihat-choice" hidden><label class="check"><input id="hihat-policy" type="checkbox"/> ${msg("Link short open / close pairs as a small opening", "짧은 열기·닫기를 작은 개방 동작으로 연결")}</label><label id="hihat-openness-field" class="field" hidden>${msg("Hi-hat opening (%)", "하이햇 열림 (%)")}<input id="hihat-openness" type="number" min="5" max="100" step="1" value="20" disabled/></label><p id="hihat-candidates" class="hint"></p><p class="hint">${msg("Enable only when intended: these may be actual foot hits. Original notes are preserved. The opening value is not a measured cymbal gap or timbre.", "실제 발 타격일 수도 있으므로 의도한 경우에만 선택하세요. 원본 노트는 보존되며, 열림 값은 실제 심벌 간격이나 음색의 측정값이 아닙니다.")}</p></div><p id="interpretation-empty" class="hint">${msg("No additional interpretation candidates in the prepared tracks.", "준비한 트랙에 추가 해석 후보가 없습니다.")}</p><p class="hint">${msg("Note 75 may be a clave in another sound source. Check the source mapping and intended performance. Changes apply after preparing again.", "75번은 다른 음원에서 클라베일 수 있습니다. 원래 음원의 매핑과 연주 의도를 확인하세요. 선택은 다시 준비한 뒤 적용됩니다.")}</p></details><details class="help-section"><summary>${msg("Supported mappings", "지원하는 매핑")}</summary><p class="hint">${msg("New MIDI uploads compare supported mappings automatically. You can override the selected candidate here; corrected GM exports should use General MIDI.", "새 MIDI를 불러오면 지원 매핑을 자동 비교합니다. 여기서 선택된 후보를 직접 바꿀 수 있으며 정상 GM 파일은 General MIDI를 사용하세요.")}</p><p class="hint">${msg("Supports General MIDI, Drum Kit Designer GM mode and the verified Songsterr Downloader drum subset. Its half-open hi-hat, choke and other percussion outputs remain unsupported. GM + ModWheel, V-Drum and device-specific continuous controllers are not supported. Filenames and track names do not identify the authoring app.", "General MIDI, Drum Kit Designer GM 모드와 검증된 Songsterr Downloader 드럼 항목을 지원합니다. 해당 호환 매핑의 반개방 하이햇·초크·기타 타악기는 미지원입니다. GM + ModWheel·V-Drum·장치별 연속 컨트롤러는 지원하지 않습니다. 파일명이나 트랙명으로 제작 프로그램을 확정하지 않습니다.")}</p></details><button id="replan">${msg("Apply settings", "설정 적용")}</button></div></details>
         <h3>${msg("Performance audio", "연주 오디오")}</h3><div class="button-row"><button id="wav-import">${msg("Load WAV…", "WAV 불러오기…")}</button><button id="wav-remove" disabled>${msg("Restore synthesized sound", "합성음으로 복원")}</button></div><input id="wav-file" type="file" accept=".wav,audio/wav" hidden/>
@@ -85,15 +124,14 @@ export const studioTemplate = `  <header class="toolbar">
         <label class="check"><input id="wav-ending" type="checkbox"/>${msg("Keep WAV ending after MIDI", "MIDI 뒤의 WAV 여운 포함")}</label>
         <button id="wav-apply">${msg("Apply audio settings", "오디오 설정 적용")}</button>
         <p id="wav-info" class="field-status">${msg("Synthesized drum audio", "합성 드럼 오디오")}</p>${helpMarkup(msg('Audio help', '오디오 도움말'), [msg('Loading a WAV replaces synthesized audio. Positive offsets start the WAV later; the preparation time is added automatically.', 'WAV를 불러오면 합성음을 대체합니다. 시작 위치가 양수이면 WAV가 늦게 시작하며 준비 시간은 자동으로 더해집니다.'), msg('PCM / float WAV · mono or stereo · up to 100 MiB / 5 minutes. Matching tempo markers can suggest a start position. Apply it after checking. Keep the ending to extend playback and video up to the five-minute limit.', 'PCM / float WAV · 모노·스테레오 · 최대 100 MiB / 5분. 템포 표시가 맞으면 시작 위치를 제안합니다. 확인 후 적용하세요. 여운을 포함하면 최대 5분 범위에서 재생과 영상이 함께 늘어납니다.')])}
-        <button id="cancel-analysis" hidden>${msg("Cancel preparation", "준비 취소")}</button>
         <details><summary>${msg("Demo", "데모")}</summary><label class="field">${msg("Demo selection", "데모 선택")}<select id="demo-select"></select></label><button id="demo-load">${msg("Load", "불러오기")}</button><p class="hint"><a id="demo-notice" target="_blank" rel="noreferrer">${msg("Demo source and terms", "데모 출처 · 이용 조건")}</a></p></details>
       </section>
       <section id="panel-analysis" class="panel" hidden>
+        <p id="analysis-summary">${msg("Load a MIDI file to view the analysis.", "MIDI를 불러오면 분석 결과를 확인할 수 있습니다.")}</p>
         <details id="operation-details"><summary>${msg("Task details", "작업 상세")}</summary><p id="operation-detail" tabindex="-1"></p></details>
         <details><summary>${msg("Mapping comparison", "매핑 비교")}</summary><p id="automatic-mapping" hidden></p><table id="mapping-table" hidden><thead><tr><th scope="col">${msg("Mapping", "매핑")}</th><th scope="col">${msg("Supported notes", "지원 음표")}</th></tr></thead><tbody id="mapping-comparison"></tbody></table><p id="mapping-evidence"></p></details><details><summary>${msg("Audio alignment", "오디오 정렬")}</summary><p id="audio-details"></p></details>
         <p id="fit-details" class="hint"></p>
         <details id="fit-capabilities" hidden><summary>${msg("Layout and hand-pair checks", "배치 · 양손 조합 검사")}</summary><p id="fit-capability-summary" class="hint"></p><ul id="fit-capability-list"></ul></details>
-        <p id="analysis-summary">${msg("Load a MIDI file to view the analysis.", "MIDI를 불러오면 분석 결과를 확인할 수 있습니다.")}</p>
         <button id="analysis-source">${msg("Open MIDI settings", "MIDI 설정 열기")}</button>
         <h3>${msg("Performance information", "연주 정보")} <span id="plan-label">—</span></h3><dl class="metrics"><div><dt>${msg("Song duration", "곡 길이")}</dt><dd id="metric-duration">—</dd></div><div><dt>${msg("Hits", "타격")}</dt><dd id="metric-hits">—</dd></div><div><dt>${msg("Tempo segments", "템포 구간")}</dt><dd id="metric-tempos">—</dd></div></dl>
         <details><summary>${msg("Interpretation and layout", "해석 · 배치 정보")}</summary><p id="interpretation-summary"></p><p id="setup-summary"></p></details><details id="performance-review"><summary>${msg("Pose and synchronization review", "자세 · 동기화 검수")}</summary><label class="field">${msg("Song time (seconds)", "곡 시각 (초)")}<input id="review-time" type="number" min="-0.5" max="300" step="0.001" value="0"/></label><div class="button-row"><button id="review-jump">${msg("Go", "이동")}</button><button id="review-previous">${msg("Previous hit", "이전 타격")}</button><button id="review-next">${msg("Next hit", "다음 타격")}</button></div><div class="button-row"><select id="review-checkpoint" aria-label="${msg("Review checkpoint", "검수 시점")}"><option value="">${msg("Review checkpoint…", "검수 시점…")}</option></select><button id="review-current">${msg("Inspect pose", "현재 자세 검사")}</button><button id="review-trace">${msg("Current stick paths", "현재 스틱 궤적")}</button><button id="review-trace-hide">${msg("Hide paths", "궤적 숨기기")}</button><button id="review-scan">${msg("Review song", "곡 검수")}</button><button id="review-download">${msg("Save review JSON", "검수 JSON 저장")}</button></div><p id="review-status" class="field-status"></p><p id="review-measurement" class="hint"></p><p id="review-posture" class="hint"></p><p id="review-impact" class="hint"></p></details><details id="diagnostics" hidden><summary id="diagnostic-summary"></summary><ul id="diagnostic-list"></ul></details>
@@ -102,7 +140,7 @@ export const studioTemplate = `  <header class="toolbar">
         ${helpMarkup(msg('Analysis help', '분석 도움말'), [msg('Expand a diagnostic for its full explanation and a jump to its time. Unassigned motion keeps the original sound and hit time.', '분석 항목을 펼치면 전체 설명과 해당 시각 이동 버튼이 나옵니다. 동작 미배정 타격도 원래 소리와 타격 시각은 유지합니다.'), msg('Song review compares playback and seek poses at 30 fps and near hits. Proxy and foot-marker checks do not guarantee skin, shoe or clothing clearance.', '곡 검수는 30fps와 타격 전후의 재생·탐색 자세를 비교합니다. 근사 형상과 발 기준점 검사로 피부·신발·의상 충돌까지 보장하지는 않습니다.'), msg('Review JSON includes layout, body measurements and numeric results, without original MIDI notes or uploaded assets. It is not sent to a server.', '검수 JSON에는 배치·체형·수치 결과가 포함되며 원본 MIDI 노트와 업로드 파일은 제외합니다. 서버로 전송하지 않습니다.')])}
       </section>
       <section id="panel-export" class="panel" hidden>
-        <p>1280 × 720 · 30 fps</p><label class="check"><input type="checkbox" id="mute-export"/> ${msg("Export without audio", "오디오 없이 내보내기")}</label>
+        <div class="format"><strong>1280 × 720</strong><span>30 fps</span></div><label class="check"><input type="checkbox" id="mute-export"/> ${msg("Export without audio", "오디오 없이 내보내기")}</label>
         <button id="export" disabled>${msg("Export video", "영상 추출")}</button><div id="export-progress" hidden><progress id="progress" max="1" value="0"></progress><div class="progress-label"><span id="progress-text">${msg("Checking encoders…", "인코더 확인 중…")}</span><button id="cancel-export">${msg("Cancel", "취소")}</button></div></div>
         <a id="download" class="download-link" hidden>${msg("Download video", "완성된 영상 다운로드")}</a><p id="export-note" class="hint"></p>
         <label class="field horizontal">${msg("Video background", "영상 배경")}<input id="background" type="color" value="#ffffff"/></label>
@@ -111,5 +149,22 @@ export const studioTemplate = `  <header class="toolbar">
       </section>
     </aside>
   </main>
-  <section class="editor" aria-label="${msg("MIDI preview", "MIDI 미리보기")}"><div class="editor-toolbar"><strong>Piano Roll</strong><span class="hint">${msg("Preview", "미리보기")}</span><input id="seek" aria-label="${msg("Playback position", "재생 위치")}" type="range" min="0" max="1" step="0.001" value="0" disabled/><label>${msg("Zoom", "확대")} <input id="timeline-zoom" aria-label="${msg("MIDI zoom", "MIDI 확대")}" type="range" min="1" max="16" step="0.25" value="1"/></label></div><div id="timeline"></div></section>
+  <section class="editor" aria-label="${msg("MIDI preview", "MIDI 미리보기")}">
+    <div class="editor-toolbar">
+      <button id="roll-toggle" data-glyph="piano" aria-expanded="false" aria-controls="roll-detail">${msg('Piano roll', '피아노 롤')}<span data-glyph="expand"></span></button>
+      <div class="overview">
+        <canvas id="timeline-overview" aria-hidden="true"></canvas>
+        <input id="seek" aria-label="${msg("Playback position", "재생 위치")}" type="range" min="0" max="1" step="0.001" value="0" disabled/>
+      </div>
+      <label class="roll-zoom">${msg("Zoom", "확대")} <input id="timeline-zoom" aria-label="${msg("MIDI zoom", "MIDI 확대")}" type="range" min="1" max="16" step="0.25" value="1"/></label>
+      <div id="loop-range" role="group" aria-label="${msg('Repeat range', '반복 구간')}" hidden>
+        <button id="loop-start" title="${msg('Set start at playhead', '현재 위치를 시작점으로')}">${msg('Set start', '시작 설정')} <span id="loop-start-time">00:00.000</span></button>
+        <button id="loop-end" title="${msg('Set end at playhead', '현재 위치를 끝점으로')}">${msg('Set end', '끝 설정')} <span id="loop-end-time">00:00.000</span></button>
+        <button id="loop-clear" data-glyph="clear" aria-label="${msg('Reset to full song', '한 곡 전체로 초기화')}" title="${msg('Reset to full song', '한 곡 전체로 초기화')}"></button>
+      </div>
+    </div>
+    <div id="roll-detail" hidden>
+      <div id="timeline"></div>
+    </div>
+  </section>
 `;

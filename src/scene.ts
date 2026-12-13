@@ -1,3 +1,4 @@
+import { PRE_ROLL } from './studio-time';
 import { msg, raw } from './i18n';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -271,7 +272,7 @@ export class DrumScene {
   private cameraView: CameraView = 'stage';
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private hitResponse: HitResponseSettings = { enabled: !this.reducedMotion.matches, strength: .65 };
-  private songTime = -.5;
+  private songTime = -PRE_ROLL;
   private savedCamera: CameraState | null = null;
   private transition: CameraTransition | null = null;
   private pointerStart: { id: number; x: number; y: number; dragged: boolean } | null = null;
@@ -323,7 +324,7 @@ export class DrumScene {
   }
   clearPlan(): void {
     this.setStickTrace(null);
-    this.plan = null; this.songTime = -.5;
+    this.plan = null; this.songTime = -PRE_ROLL;
     for (const visual of this.visuals) { visual.hits = []; visual.contacts = []; visual.responseTrack = createHitResponseTrack([], visual.instrument); }
     this.lastPose = createRestRigPose(this.rig.getProfile(), this.kit); this.rig.applyPose(this.lastPose); this.mechanisms?.setHits([]); this.updateHitResponses();
   }
@@ -350,7 +351,7 @@ export class DrumScene {
     // Unload resources only when the displayed character actually changes.
     if (previous.root !== adapter.root) this.scene.add(adapter.root);
     this.rig = adapter;
-    if (readyPose) { this.lastPose = readyPose; this.songTime = this.plan ? songTime : -.5; }
+    if (readyPose) { this.lastPose = readyPose; this.songTime = this.plan ? songTime : -PRE_ROLL; }
     this.setStickTrace(null);
     if (previous.root !== adapter.root) previous.dispose();
     else if (previous instanceof SharedHumanoidRigAdapter) previous.detachModel();
@@ -360,7 +361,7 @@ export class DrumScene {
   applyReadyPose(pose: Float32Array): void {
     if(this.plan)return;
     if(pose.length!==77||!pose.every(Number.isFinite))throw new Error(msg("Invalid ready-pose data.", "기본 자세 데이터가 잘못되었습니다."));
-    this.rig.applyPose(pose);this.lastPose=pose;this.songTime=-.5;this.updateHitResponses();
+    this.rig.applyPose(pose);this.lastPose=pose;this.songTime=-PRE_ROLL;this.updateHitResponses();
   }
   getRigProfile(): RigProfile { return this.rig.getProfile(); }
   getKitLayout(): KitPiece[] { return structuredClone(this.kit) as KitPiece[]; }

@@ -10,8 +10,19 @@ import type { EngineRequest, PreparedResponse } from './engine-protocol';
 interface PreparedCache {
   keys: string[];
   prepared: string;
+  // One immutable MIDI snapshot, only for plans built from original bytes.
+  request?: { bytes: Uint8Array; settings: string; midiHash: string };
   // Owns one validated, inactive WASM instance until commit or abandonment.
   preflight?: { candidate: Performance; plan: PerformancePlan };
+}
+
+// Demo defaults and the settings panel can assemble the same fields in
+// different orders. Preserve array order and all nested values in the key.
+function planningSettings(selection: Selection, profile: RigProfile | null, layout: KitPiece[] | null) {
+  return JSON.stringify([selection, profile, layout], (_, value) =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+      : value);
 }
 
 export class EngineClient {
@@ -33,7 +44,7 @@ export class EngineClient {
   forkForProject(): EngineClient {
     const next = new EngineClient(this.createWorker);
     if (this.cache && !this.cache.preflight && this.performance) {
-      next.cache = { keys: [...this.cache.keys], prepared: this.cache.prepared };
+      next.cache = { keys: [...this.cache.keys], prepared: this.cache.prepared, request: this.cache.request };
     }
     return next;
   }
@@ -144,8 +155,17 @@ export class EngineClient {
   async setSetup(profile:RigProfile,layout:readonly KitPiece[]|null){return (await this.prepareSetup(profile,layout)).commit();}
   async plan(bytes:Uint8Array,selection:Selection,commit=true) {
     const generation=this.begin(),profile=this.profile?structuredClone(this.profile):null,layout=this.layout?structuredClone(this.layout):null;
+    const settings=planningSettings(selection,profile,layout);
+    const previous=this.cache?.request;
+    // The caller can mutate a file buffer or selection after yielding. Never
+    // compare by object identity or use only the MIDI hash as a cache key.
+    const reuse=previous && previous.settings===settings && previous.bytes.length===bytes.length
+      && previous.bytes.every((value,index)=>bytes[index]===value);
+    const snapshot=reuse?previous.bytes:Uint8Array.from(bytes);
+    const cached=reuse?this.cache?.prepared:undefined;
     this.clearCache();
-    const response=await this.request<PreparedResponse>({kind:'plan',bytes,selection:structuredClone(selection),profile,layout},generation);
+    const response=cached && previous ? {prepared:cached,plan:{midiHash:previous.midiHash}}
+      : await this.request<PreparedResponse>({kind:'plan',bytes:snapshot,selection:structuredClone(selection),profile,layout},generation);
     this.assertCurrent(generation);await this.initialize();this.assertCurrent(generation);
     let candidate:Performance|null=null;
     try{
@@ -157,7 +177,7 @@ export class EngineClient {
       // Keep the captured request layout: Rust's resulting kit may add fields.
       const keys=[this.key(plan,profile)];
       if(layout)keys.push(this.key(applyKitLayout(plan,layout),profile));
-      this.cache={keys,prepared:response.prepared};
+      this.cache={keys,prepared:response.prepared,request:{bytes:snapshot,settings,midiHash:plan.midiHash??''}};
       if(commit){this.sourcePlan=structuredClone(plan);this.performance?.free();this.performance=candidate;}
       else this.cache.preflight={candidate,plan};
       return plan;

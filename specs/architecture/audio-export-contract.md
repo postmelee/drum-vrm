@@ -10,7 +10,7 @@ The default output frame count is `ceil((0.5 + sourceDuration + 0.25) * 30)`; a 
 source therefore produces 923 frames. Apply the same shift to synthesized audio
 and to the song-time placement of imported WAV audio.
 
-[src/types.ts](../../src/types.ts) owns browser timing constants, mirrored in the
+[studio-time.ts](../../src/studio-time.ts) owns browser timing constants, mirrored in the
 [Rust model](../../crates/drum-engine/src/model.rs). A future timing change must update
 preview, synthesis, export and boundary tests together; expressive movement must not
 silently extend or clip these windows.
@@ -27,6 +27,17 @@ An open-hi-hat voice is truncated at the next closed-hat/pedal hit or explicit c
 control while retaining its original onset. This is approximate choke behavior,
 not velocity-layer or partial-open sample playback. The
 [MIDI interpretation contract](midi-interpretation.md) owns control meaning.
+
+### Preview loop
+
+The [transport](../../src/studio-transport.ts) repeats a half-open interval in
+output seconds. The initial range covers the entire audio buffer. Minimum
+length is one video frame. Paused inspection may seek anywhere. Starting
+playback outside the interval returns to its start. Web Audio repeats the
+samples while the displayed position wraps against the same audible clock.
+Toggling repeat preserves the range for that buffer. Replacing the buffer
+resets it. Loop state is transient and leaves the project, plan and full
+export duration unchanged.
 
 ## Local WAV replacement
 
