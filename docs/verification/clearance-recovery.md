@@ -201,3 +201,95 @@ Local checks passed 350 release Rust tests, 385 Vitest cases across 47 files
 and 14 Node tests, plus formatting, Clippy with warnings denied, type checking,
 WASM and web builds and the bilingual documentation check. No deployment
 or private asset distribution was performed.
+
+## v32 follow-up
+
+Local development candidate based on `618fb24`, 2026-12-13 KST. This rerun
+includes the new rack hardware, preparation optimizations and
+[clearance search](../../specs/architecture/engine-contract.md).
+Hardware close passes and inward elbows can trigger additional 960 Hz
+checks. A contact separates the approach and release for both tool and torso
+checks. Every detected extra tick stays in the validation grid when nearby
+triggers share a window. Fast recoveries can coast between two
+smooth changes of speed, keeping the same 7 rad/s limit on the correction.
+
+The private Rust harness above reused the MIDI bytes, selection and fitted
+numeric profiles. It ran the same tests on fresh plans and their restored
+poses. The v31 and v32 dense sweeps each used their own engine and prepared
+data. Counts below are time samples with more than 1 µm penetration, v31 → v32.
+They do not measure costume mesh overlap.
+
+| Score and profile, 960 Hz | Stick pair | Stick vs equipment | Ordinary torso |
+| --- | ---: | ---: | ---: |
+| Full song, Native | 23 → 0 | 11 → 0 | 39 → 8 |
+| Full song, AvatarSample B | 55 → 55 | 1 → 0 | 51 → 6 |
+| Full song, Seed-san | 4 → 0 | 53 → 34 | 208 → 0 |
+| Full song, Twist | 158 → 68 | 7 → 0 | 278 → 271 |
+| 12 short scores | 0 → 0 | 214 → 5 | 13 → 4 |
+
+All 26,668 short-score regular and focused samples passed the three physical
+checks. Of 200,652 dense short-score samples, the remaining equipment scrape
+occurred in Native Interpretation at 0.9948–0.9990 s (−0.457 mm). The four
+torso samples were on Seed-san at 3.4969 s in Interpretation and 7.8281,
+15.8281 and 23.8281 s in Studio. Native Studio cleared all 195 prior equipment
+samples. Posture and advisory proxy issues remain separate.
+
+### Native subframe review
+
+All 25,016 regular and focused comparisons passed the three physical checks.
+The 960 Hz replay of 186,026 poses cleared the crossings at 31.044 and
+36.211 s, the 53.1135 s snare approach and the 143.129 s torso return.
+Two three-sample torso runs remained at 152.786–152.789 and
+175.404–175.406 s. Single samples at 10.6094 and 183.8698 s were under
+0.015 mm deep.
+
+A separate **3,840 Hz sweep** checked 744,100 Native poses per version.
+It found additional short intersections between the 960 Hz samples.
+Stick-pair failures fell from 82 to 1, equipment from 71 to 38, and
+torso from 176 to 52. The last stick pair sample was −0.275 mm at
+184.070052 s. The 143.129 s torso return still had three failing samples,
+down from seven, with a minimum gap of −9.43 mm.
+
+The −6 mm equipment minimum at 92.988020833 s illustrates a contact
+boundary in the [equipment check](../../crates/drum-engine/src/equipment_motion.rs).
+The packed right tip was 0.279 µm below the snare plane, outside the 0.1 µm
+approach allowance. The fallback uses the 6 mm shaft radius against a box.
+At the exact hit 18 µs later the tip was within 0.025 µm of the plane.
+A −6 mm query therefore does not measure 6 mm of tip displacement.
+The next equipment case to review is the −0.571 mm scrape at 147.7336 s.
+The torso samples at 143.1294, 152.7885 and 175.4065 s involve the right
+upper arm.
+
+### Posture and cost
+
+The Native palm count fell from 199 to 176. Twenty-five cleared samples
+already had anatomical failures. Two previously corrected left palm
+violations at 40.205707 and 40.211414 s returned, taking the combined
+posture count from 868 to 870. The broader equipment proxy rose from 109
+to 111 samples. At 120 Hz the wrist deviation P95 held at 31.83° and
+the left wrist peak stayed near 56.65° at 153.233 s. Peak right hand
+speed rose from 15.03 to 15.18 m/s at 87.267 s. The dense gains do not
+establish smoother wrist motion.
+
+| Full song | Stick pair | Stick vs equipment | Torso | Posture | Equipment proxy | Plan (s) | Restore (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native | 2 → 0 | 0 → 0 | 22 → 0 | 868 → 870 | 109 → 111 | 263 → 158 | 6.40 → 5.39 |
+| AvatarSample B | 7 → 7 | 0 → 0 | 7 → 0 | 1,153 → 1,153 | 485 → 487 | 438 → 296 | 3.87 → 4.43 |
+| Seed-san | 0 → 0 | 17 → 16 | 92 → 0 | 5,743 → 5,709 | 1,423 → 1,420 | 396 → 281 | 5.65 → 4.92 |
+| Twist | 18 → 8 | 0 → 0 | 37 → 37 | 2,925 → 2,947 | 315 → 328 | 419 → 293 | 5.64 → 6.33 |
+
+These are engine inspection counts and individual native wall times,
+excluding fitting. The first v32 run overlapped Native with the three
+fitted profiles. A 160-window budget ran out near 136.54 s on Twist.
+The final 256-window budget covered 240 tool windows there. Retaining
+all extra validation times cleared two more Twist equipment samples at
+960 Hz. Seed-san’s worst equipment gap changed from −1.246216 to
+−1.246439 mm in this last refinement.
+
+The final correction pass reproduced the same arcs and dense results for
+the 12 short plans and the Native and B full songs. Their times above come
+from the first v32 run. The two changed full songs were freshly planned
+together after the refinement. Varying concurrent load limits timing
+comparisons. All 16 plans retained all 16,800 source events, 8,192 hits,
+10,076 contacts and stored numeric motion tracks from v31. The regular and
+focused grids covered 126,733 finite and exactly repeatable poses.
