@@ -28,6 +28,7 @@
 
 | 범위 | 근거 |
 | --- | --- |
+| 공통 시간축·간소화한 스튜디오·스틱 복귀 | [스튜디오와 동작 검증](verification/studio-motion.md) |
 | 상세 탐 홀더·심벌 스탠드·여러 시점의 배치 | [하드웨어 검사](verification/detailed-hardware.md) |
 | 자동 맞춤·측정 체형 간격·시간 기반 양팔 협응 | [체형 간격 검증](verification/body-clearance-measurements.md) |
 | 공개 브라우저 배포 | [Pages 배포 근거](verification/pages-browser-performance.md) |
