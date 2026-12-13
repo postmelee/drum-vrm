@@ -269,6 +269,16 @@ pub fn body_penalty(clearance: f64) -> f64 {
 pub fn tool_pair_clearance(profile: &RigProfile, left: &HandSolution, right: &HandSolution) -> f64 {
     tool_pair_clearance_with_trim(profile, left, right, [0.; 2])
 }
+pub(crate) fn tool_pair_meets_margin(
+    profile: &RigProfile,
+    left: &HandSolution,
+    right: &HandSolution,
+) -> bool {
+    tool_pair::meets_margin(
+        crate::equipment_motion::stick_segment(profile, 0, left),
+        crate::equipment_motion::stick_segment(profile, 1, right),
+    )
+}
 pub(crate) fn tool_pair_clearance_with_trim(
     profile: &RigProfile,
     left: &HandSolution,

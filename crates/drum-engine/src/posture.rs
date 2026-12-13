@@ -331,12 +331,13 @@ fn pair_search(
                 .take(if refine { 28 } else { 0 }),
             ) {
                 let assessment = equipment.map(|ctx| {
-                    crate::equipment_motion::assess_hand(
+                    crate::equipment_motion::assess_hand_to_limit(
                         profile,
                         limb,
                         &hand,
                         ctx,
                         intended_ids[limb],
+                        MARGIN,
                     )
                 });
                 if assessment.is_some_and(|value| value.tool < MARGIN) {

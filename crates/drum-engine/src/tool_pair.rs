@@ -105,6 +105,21 @@ fn bound(a: Band, b: Band, depth: usize) -> f64 {
             .fold(f64::INFINITY, f64::min)
     }
 }
+/// For a pass/fail check, the first failing band settles the result.
+/// Visit the shafts first, using the same bounds as the full minimum.
+pub(super) fn meets_margin(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> bool {
+    let max_radius = crate::stick_geometry::profile().terminal.last().unwrap()[1];
+    if axis_distance(a.0, a.1, b.0, b.1) - 2. * max_radius >= crate::posture::MARGIN + 1e-9 {
+        return true;
+    }
+    let right = bands(b, 0.);
+    bands(a, 0.).into_iter().rev().all(|l| {
+        right
+            .iter()
+            .rev()
+            .all(|&r| bound(l, r, 0) >= crate::posture::MARGIN)
+    })
+}
 /// `trim` excludes only a named terminal length; callers own whether that
 /// exclusion is an explicit intentional contact. Untrimmed queries cover butt,
 /// full shaft, taper and terminal on both tools.
@@ -124,6 +139,22 @@ pub(super) fn clearance(a: (Vec3, Vec3), b: (Vec3, Vec3), trim: [f64; 2]) -> f64
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shaft_first_check_matches_full_taper_at_the_margin() {
+        let a = ([0., 0., 0.], [0.41, 0., 0.]);
+        for tip in [0., 0.001, 0.008, 0.025, 0.07, 0.2, 0.41] {
+            for gap in [0., 0.002, 0.008, 0.013999, 0.014, 0.014001, 0.08] {
+                let x = a.1[0] - tip;
+                let b = ([x, gap, -0.38], [x, gap, 0.03]);
+                let expected = clearance(a, b, [0.; 2]) >= crate::posture::MARGIN;
+                assert_eq!(meets_margin(a, b), expected);
+                assert_eq!(
+                    meets_margin(b, a),
+                    clearance(b, a, [0.; 2]) >= crate::posture::MARGIN
+                );
+            }
+        }
+    }
     #[test]
     fn terminal_scale_does_not_turn_a_crossing_into_endpoint_separation() {
         assert!(

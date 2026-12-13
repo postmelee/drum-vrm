@@ -225,15 +225,11 @@ impl Motion {
                 });
                 continue;
             }
-            let limits = |h: &HandSolution| {
-                super::forearm_roll::hand_limits(
-                    &p,
-                    1,
-                    h,
-                    self.equipment.as_deref(),
-                    self.contact_piece_at(1, t),
-                )
+            let piece = self.contact_piece_at(1, t);
+            let geometry = |h: &HandSolution| {
+                super::forearm_roll::geometry_limits(&p, 1, h, self.equipment.as_deref(), piece, 0.)
             };
+            let pose = |h: &HandSolution| super::forearm_roll::pose_limits(&p, 1, h);
             // Equipment contact exemptions depend on which side of the
             // surface the tip occupies. Inspect the actual f32 replay pose.
             let rendered_tool = |h: &HandSolution| {
@@ -246,29 +242,26 @@ impl Motion {
                     ..*h
                 };
                 self.equipment.as_deref().map_or(f64::INFINITY, |kit| {
-                    crate::equipment_motion::query_tool(
-                        &routed,
-                        1,
-                        &rendered,
-                        kit,
-                        self.contact_piece_at(1, t),
+                    crate::equipment_motion::physical_tool_to_limit(
+                        &routed, 1, &rendered, kit, piece, 0.,
                     )
-                    .physical_tool
                 })
             };
             let physical = rendered_tool(&right).min(0.);
-            let orig = limits(&right);
+            let orig = geometry(&right);
+            let posture = pose(&right);
             let paired = super::forearm_roll::pair_limits(&p, &[left, right]);
+            // Reject an invalid wrist or palm before measuring both the
+            // rounded tool and the full-precision arm against the entire kit.
+            let passes = |(x, y): (f64, f64)| x >= y.min(0.) - 1e-8;
             let ok = |h: &HandSolution| {
-                rendered_tool(h) >= physical - 1e-9
-                    && limits(h)
-                        .iter()
-                        .zip(orig)
-                        .all(|(x, y)| *x >= y.min(0.) - 1e-8)
+                pose(h).into_iter().zip(posture).all(passes)
+                    && rendered_tool(h) >= physical - 1e-9
+                    && geometry(h).into_iter().zip(orig).all(passes)
                     && super::forearm_roll::pair_limits(&p, &[left, *h])
-                        .iter()
+                        .into_iter()
                         .zip(paired)
-                        .all(|(x, y)| *x >= y.min(0.) - 1e-8)
+                        .all(passes)
             };
             let flex = p.wrist_deviation(1, &right);
             let mut candidates = Vec::new();
@@ -283,6 +276,7 @@ impl Motion {
                 candidates.push((id, h, benefit));
             };
             let anchor = if crossed { p.roots[1] } else { right.middle };
+            let original_cost = p.hand_grip_preference_cost(1, right.rotation);
             for i in -38..=38 {
                 if i == 0 {
                     continue;
@@ -295,8 +289,7 @@ impl Motion {
                 let gain = if crossed {
                     (right.middle[1] - h.middle[1]) * 20.
                 } else {
-                    p.hand_grip_preference_cost(1, right.rotation)
-                        - p.hand_grip_preference_cost(1, h.rotation)
+                    original_cost - p.hand_grip_preference_cost(1, h.rotation)
                         + p.inward_palm_gain(1, right.rotation, h.rotation)
                 };
                 add_candidate(ordinal, h, gain);

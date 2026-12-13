@@ -25,6 +25,7 @@ const PEAK_PAD: f64 = MIN_RAMP + 0.001;
 const SHORT_CORE: f64 = 0.020;
 const UPPER_EDGE: f64 = 0.000_050;
 const SCAN_HZ: f64 = 240.;
+const EQUIPMENT_EDGE: f64 = 0.003;
 const IMPACT_HZ: f64 = 960.;
 const DETAIL_HZ: f64 = 3840.;
 const PAIR_RADIUS: f64 = 0.030;
@@ -239,12 +240,14 @@ impl Motion {
     fn arc_limits(&self, time: f64, p: &RigProfile, l: usize, hand: HandSolution) -> [f64; 7] {
         // Clearance is measured in the render buffer, while angular constraints
         // must use the unrounded solve just like the engine's final inspection.
-        let mut values = forearm_roll::hand_limits(
+        // Sorting witnesses by gap also needs the positive range.
+        let mut values = forearm_roll::hand_limits_to(
             p,
             l,
             &packed(hand),
             self.equipment.as_deref(),
             self.contact_piece_at(l, time),
+            f64::INFINITY,
         );
         values[5] = -posture::anatomical_violation(p, l, hand.tip, &hand).sqrt();
         values[6] = -p.hand_orientation_policy_deficit(l, hand.rotation);
@@ -856,9 +859,7 @@ impl Motion {
         if pair {
             for s in samples.iter().filter(|s| active(s)) {
                 let hands = evaluated(s).map(packed);
-                if clearance::tool_pair_clearance(&s.profile, &hands[0], &hands[1])
-                    < posture::MARGIN
-                {
+                if !clearance::tool_pair_meets_margin(&s.profile, &hands[0], &hands[1]) {
                     return None;
                 }
             }
@@ -920,6 +921,35 @@ impl Motion {
         }
         Some(cost)
     }
+
+    // Use the renderer's hand solve and f32 conversion without assembling
+    // feet, head and the rest of the pose. A local subdivision may need
+    // just one hand. Keep the full evaluator's fallback and time clamping.
+    fn scan_hands(
+        &self,
+        time: f64,
+        profile: &RigProfile,
+        needed: [bool; 2],
+    ) -> [Option<HandSolution>; 2] {
+        if !(-crate::model::PRE_ROLL..=crate::model::MAX_DURATION + 10.).contains(&time) {
+            let hands = pose_hands(&self.evaluate_rig(time));
+            return [0, 1].map(|l| needed[l].then_some(hands[l]));
+        }
+        let controls = hand_coordination::at_with_orientations(
+            &self.hand_swivels,
+            &self.hand_orientations,
+            time,
+        );
+        [0, 1].map(|l| {
+            needed[l].then(|| {
+                let (tip, pitch) = self.stroke_at(l, time);
+                self.hand_solution_at(time, l, profile, &controls, tip, pitch)
+                    .map(packed)
+                    .unwrap_or_else(|| pose_hands(&self.evaluate_rig(time))[l])
+            })
+        })
+    }
+
     pub(super) fn prepare_clearance_arcs(&mut self) {
         let Some(p) = self.profile.as_ref().filter(|p| p.hand_frames.is_some()) else {
             return;
@@ -953,13 +983,19 @@ impl Motion {
             if self.count_in.is_active(t) {
                 continue;
             }
-            let hands = pose_hands(&self.evaluate_rig(t));
+            let turned = p.turned(body_motion::at(&self.body_turns, t));
+            let hands = self.scan_hands(t, &turned, [true; 2]).map(Option::unwrap);
             let pair = clearance::tool_pair_clearance(p, &hands[0], &hands[1]);
             let equipment = [0, 1].map(|l| {
-                equipment_motion::query_tool(p, l, &hands[l], eq, self.contact_piece_at(l, t))
-                    .physical_tool
+                equipment_motion::physical_tool_to_limit(
+                    p,
+                    l,
+                    &hands[l],
+                    eq,
+                    self.contact_piece_at(l, t),
+                    EQUIPMENT_EDGE,
+                )
             });
-            let turned = p.turned(body_motion::at(&self.body_turns, t));
             // Only subdivide near a torso boundary or a close pass
             // by hardware. Keep the ordinary windows first so a paired
             // detour can also clear a neighboring scrape.
@@ -967,8 +1003,9 @@ impl Motion {
             if t == tick as f64 / SCAN_HZ && extra.len() < MAX_EXTRA_SAMPLES {
                 let right = clearance::body_axes(&turned)[0];
                 let edge = [0, 1].map(|l| near_core(&turned, l, &hands[l], right));
-                let near = equipment.map(|v| v < 0.003);
-                if edge.into_iter().chain(near).any(|v| v) {
+                let near = equipment.map(|v| v < EQUIPMENT_EDGE);
+                let needed = [0, 1].map(|l| edge[l] || near[l]);
+                if needed.into_iter().any(|v| v) {
                     // One 240 Hz cell centered on this sample, excluding the
                     // midpoint already covered by the previous cell.
                     for i in -7..=8 {
@@ -978,24 +1015,25 @@ impl Motion {
                         {
                             continue;
                         }
-                        let pose = pose_hands(&self.evaluate_rig(time));
                         let profile = p.turned(body_motion::at(&self.body_turns, time));
-                        for l in 0..2 {
-                            if edge[l]
-                                && clearance::core_penetration(&profile, l, &pose[l]) > PACKING
+                        let pose = self.scan_hands(time, &profile, needed);
+                        for (l, hand) in pose.into_iter().enumerate() {
+                            let Some(hand) = hand else {
+                                continue;
+                            };
+                            if edge[l] && clearance::core_penetration(&profile, l, &hand) > PACKING
                             {
                                 extra.push((time, Obstacle::Core(l)));
                             }
                             if near[l]
-                                && equipment_motion::query_tool(
+                                && equipment_motion::physical_tool_to_limit(
                                     p,
                                     l,
-                                    &pose[l],
+                                    &hand,
                                     eq,
                                     self.contact_piece_at(l, time),
-                                )
-                                .physical_tool
-                                    < -PACKING
+                                    0.,
+                                ) < -PACKING
                             {
                                 extra.push((time, Obstacle::Equipment(l)));
                             }
@@ -1080,6 +1118,30 @@ mod tests {
         distance,
         inspection_tests::{crossed_swing, two_strokes},
     };
+
+    #[test]
+    fn selective_hand_scan_matches_rendered_points_and_rotations() {
+        let mut motion = crossed_swing(0.16);
+        motion.prepare_clearance_arcs();
+        let profile = motion.profile.as_ref().unwrap();
+        for tick in [-1921, -1920, -639, -481, -480, -479, -305, 0, 1] {
+            let time = tick as f64 / DETAIL_HZ;
+            let turned = profile.turned(body_motion::at(&motion.body_turns, time));
+            let rendered = pose_hands(&motion.evaluate_rig(time));
+            for needed in [[true, false], [false, true], [true, true]] {
+                let scanned = motion.scan_hands(time, &turned, needed);
+                for l in 0..2 {
+                    assert_eq!(scanned[l].is_some(), needed[l]);
+                    if let Some(hand) = scanned[l] {
+                        assert_eq!(hand.middle, rendered[l].middle);
+                        assert_eq!(hand.end, rendered[l].end);
+                        assert_eq!(hand.tip, rendered[l].tip);
+                        assert_eq!(hand.rotation, rendered[l].rotation);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn an_inward_upper_arm_can_graze_the_socket_with_the_elbow_well_clear() {

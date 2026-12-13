@@ -241,12 +241,13 @@ fn equipment_clearance(
             body: f64::INFINITY,
         },
         |ctx| {
-            crate::equipment_motion::assess_hand(
+            crate::equipment_motion::assess_hand_to_limit(
                 &input.profile,
                 limb,
                 hand,
                 ctx,
                 input.intended_pieces[limb].as_deref(),
+                crate::posture::MARGIN,
             )
         },
     )
@@ -383,30 +384,40 @@ fn pose_cost(input: &HandCoordinationInput, control: SwivelSample) -> f64 {
 /// Candidates are shared with static calibration, never tied to an avatar name.
 pub(crate) fn unconstrained_cost(profile: &RigProfile, tips: [Vec3; 2], pitches: [f64; 2]) -> f64 {
     let hands: [Vec<_>; 2] = std::array::from_fn(|limb| {
+        let mut yaws = crate::rig::YawFrames::default();
         crate::posture::SWIVELS
             .iter()
             .filter_map(|&a| {
                 profile
-                    .solve_hand_with_swivel(limb, tips[limb], pitches[limb], a)
+                    .solve_hand_with_swivel_where(
+                        limb,
+                        tips[limb],
+                        pitches[limb],
+                        a,
+                        false,
+                        Some(&mut yaws),
+                        &|_| (true, None),
+                    )
                     .filter(|h| h.reachable)
                     .map(|h| {
                         let c =
                             clearance::body_penalty(clearance::hand_clearance(profile, limb, &h))
                                 + core_cost(profile, limb, &h);
-                        (h, c)
+                        let posture = posture_cost(profile, limb, tips[limb], &h);
+                        (h, c, posture)
                     })
             })
             .collect()
     });
     let mut best: f64 = 1e9;
-    for (left, lc) in &hands[0] {
-        for (right, rc) in &hands[1] {
+    for (left, lc, lp) in &hands[0] {
+        for (right, rc, rp) in &hands[1] {
             best = best.min(
                 pair_cost_for_pose(profile, left, right, [f64::INFINITY; 2], false, false)
                     + lc
                     + rc
-                    + posture_cost(profile, 0, tips[0], left)
-                    + posture_cost(profile, 1, tips[1], right),
+                    + lp
+                    + rp,
             );
             if best == 0.0 {
                 return best;

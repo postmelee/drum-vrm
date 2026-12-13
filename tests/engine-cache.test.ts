@@ -57,13 +57,19 @@ it('replays the same demo through audio preflight without reconstructing or free
   const restore=vi.spyOn(Performance,'from_prepared_json');
   try{
     await engine.setSetup(profile,kit);
-    const first=await engine.plan(bytes,selection,false);
+    const preview=vi.fn((draft:PerformancePlan)=>{
+      expect(restore).not.toHaveBeenCalled();
+    });
+    const first=await engine.plan(bytes,selection,false,preview);
+    expect(preview).toHaveBeenCalledOnce();
+    expect(preview.mock.calls[0][0]).toEqual(first);
     const original=await engine.restorePlan(first,profile,kit);
     const live:Performance=restore.mock.results[0].value;
     const free=vi.spyOn(live,'free');
     const pose=engine.evaluate(.5);
     await engine.inspect(bytes.slice());
-    const warm=await engine.plan(bytes.slice(),{channel:9,tracks:[1]},false);
+    const warm=await engine.plan(bytes.slice(),{channel:9,tracks:[1]},false,preview);
+    expect(preview).toHaveBeenCalledOnce();
     expect(warm).toEqual(original);
     expect(warm).not.toBe(original);
     expect(engine.evaluate(.5)).toEqual(pose);

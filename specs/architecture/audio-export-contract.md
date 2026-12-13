@@ -19,8 +19,11 @@ silently extend or clip these windows.
 
 [synthesis.ts](../../src/synthesis.ts) generates deterministic 48 kHz stereo PCM from
 supported hits; this is not reproduction of a user's DAW samples or WAV mix.
-The synthesis worker prepares audio off the UI thread. Unassigned supported hits
-remain audible. Web Audio provides the running playback clock, with paused/seeking
+For fresh MIDI without a WAV, the synthesis worker can start from the planning
+worker's draft while the main thread validates the evaluator. Reuse the buffer only
+if the full plan matches the validated copy. Discard a rejected draft without
+canceling a newer request. Commit motion and audio together after both succeed.
+Unassigned supported hits remain audible. Web Audio provides the running playback clock, with paused/seeking
 states evaluated from the same absolute timeline.
 
 An open-hi-hat voice is truncated at the next closed-hat/pedal hit or explicit close

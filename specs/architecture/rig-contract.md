@@ -36,22 +36,23 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
 - For each side, compute the largest shoulder swing needed to bring hand-played
   kit centres within 90% of arm plus wrist-to-tip reach, capped at 0.32 rad.
   Apply it using smoothstep over the native turn from 0 to 0.16 rad.
-- Index opposite-side hand assignments once per plan. For targets outside
-  98.5% of the corresponding extended reach, ease the shoulder toward them
-  over 220 ms before and after the hit. Normalize overlapping weights above
-  one and cap the combined lean at 0.40 rad. This is an absolute-time rendering
-  adjustment. It makes no new musical decisions.
+- Index opposite-side hand hits once. Ease the shoulder toward targets beyond 98.5% of extended reach
+  within 220 ms on either side. After a single natural-grip crossing with a later hand hit, lean back
+  up to 0.22 rad, easing from zero at impact to peak at 145 ms and back to zero at 320 ms. Multiply
+  smoothsteps for shoulder-relative width (0.75–1.15 arm lengths), height (−0.30–0.12) and time to
+  the next hand hit (320–500 ms, ignoring pedals). Normalize by the sum of reach weights above one.
+  Cap the combined lean at 0.40 rad. All adjustments use absolute time.
 - Before reaching, a natural grip with mesh estimates can move the wrist
   forward by rotating the tool about its tip. The desired shoulder-relative
   depth is torso half-depth plus forearm radius and 30 mm, capped at 200 mm.
   With lateral lever x toward the other side (metres, floored at zero), clamp
-  the depth deficit times x / (0.01 + x²) to 0–0.36 rad about normalized
-  up minus 0.2 times torso forward. Multiply by smoothstep weights for
-  cross-body reach (0.50–1.02 arm lengths), tip height above shoulder
-  (inverse, −0.16–0.40 arm lengths), tip gap (180–360 mm) and the larger of two crossing weights.
-  With rise = other tip Y minus own Y and lead = other Z minus own Z + 0.2 × rise,
-  use wrist height above the other wrist (−150 to −25 mm) times inverse lead (130–300 mm)
-  or, for the lower hand, rise (160–340 mm) times lead (260–400 mm).
+  the depth deficit times x / (0.01 + x²) to 0–0.36 rad. Weight by smoothsteps for cross-body reach
+  (0.50–1.02 arm lengths), tip height above shoulder (inverse, −0.16–0.40 arm lengths), tip gap
+  (180–360 mm) and the strongest crossing weight. In mm, rise is other tip Y minus own Y, lead is
+  other tip Z minus own Z + 0.2 × rise, and h is own wrist Y minus other wrist Y. Compare h (−150 to −25)
+  times inverse lead (130–300), rise (160–340) times lead (260–400), and rise (80–160) times lead
+  (310–390) times rise + h (0–110). Use the normalized axis up + k × torso forward, where k is −0.2
+  plus 0.4 times lead (280–300) times inverse rise (160–260) to keep the lower shaft below the other butt.
   Add 0.3 outward and up to 0.3 forward to the straight-wrist bias below,
   fading forward over 0.44–0.98 arm lengths of wrist depth. Cap the combined
   bias length at 0.85. This local adjustment does not replan the score.
@@ -62,7 +63,7 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
   (12–45%), both from the shoulder, and original tip separation (30–50 cm). This weight reserves up to
   18 points and raises the turn cap from 30° to 0.66 rad. For a folded wrist, reserve up to 30 points
   using the negative cosine between shoulder-to-wrist and wrist-to-tip (0.18–0.65), inverse shoulder-to-tip
-  distance (80–100% of arm length) and the same separation weight. Transport the elbow and knee bend planes,
+  distance (80–130% of arm length) and the same separation weight. Transport the elbow and knee bend planes,
   bias elbow direction toward a straight wrist with weight 0.8, and solve each
   two-segment limb analytically. Keep the original target for error reporting.
 - For a natural grip, take one analytic roll step about the resulting stick

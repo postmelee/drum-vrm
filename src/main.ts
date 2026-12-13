@@ -789,12 +789,19 @@ async function prepare(generation: number,restoreTime=0) {
 }
 async function prepareSelection(data: Uint8Array, selection: DrumProject['selection'], generation: number, restoreTime=0) {
   message(msg("Preparing strikes and limb motion…", "타격과 손발 동작을 준비하고 있습니다…"));
-  const prepared=await preparePerformanceInSetup({setup:{profile:scene.getRigProfile(),kit:scene.getKitLayout()},candidate:()=>engine.plan(data,selection,false),
+  let preview: ReturnType<SynthesisClient['prefetch']> | undefined;
+  const prepared=await preparePerformanceInSetup({setup:{profile:scene.getRigProfile(),kit:scene.getKitLayout()},
+    candidate:()=>engine.plan(data,selection,false,draft=>{
+      if(!wav && generation===loadGeneration){
+        preview=synthesis.prefetch(draft);
+        return preview.started;
+      }
+    }),
     audio:async candidate=>{message(wav?msg("Aligning WAV to the performance…", "WAV를 연주 시간에 맞추고 있습니다…"):msg("Preparing synthesized drum audio…", "합성 드럼 오디오를 준비하고 있습니다…"));
       const aligned=wav?alignWavToPlan(wav.buffer,candidate,wavOffset,keepWavEnding):null;
-      return {buffer:aligned?.buffer??await synthesis.run(candidate),alignment:aligned?.info};},
+      return {buffer:aligned?.buffer??await (preview?.forPlan(candidate)??synthesis.run(candidate)),alignment:aligned?.info};},
     commit:(candidate,profile,kit)=>engine.restorePlan(candidate,profile,kit),current:()=>generation===loadGeneration,
-    discard:candidate=>engine.discardPreflight(candidate)});
+    discard:candidate=>engine.discardPreflight(candidate)}).finally(()=>preview?.dispose());
   if(!prepared)return false;
   bindText(get('mapping-pending'), '');
   plan = prepared.plan;preparedSelection=selection;arrangement=arrangementOf(plan);

@@ -161,7 +161,7 @@ export class EngineClient {
     };
   }
   async setSetup(profile:RigProfile,layout:readonly KitPiece[]|null){return (await this.prepareSetup(profile,layout)).commit();}
-  async plan(bytes:Uint8Array,selection:Selection,commit=true) {
+  async plan(bytes:Uint8Array,selection:Selection,commit=true,onWorkerPlan?:(draft:PerformancePlan)=>Promise<void>|void) {
     const generation=this.begin(),profile=this.profile?structuredClone(this.profile):null,layout=this.layout?structuredClone(this.layout):null;
     const settings=planningSettings(selection,profile,layout);
     const previous=this.cache?.request;
@@ -188,7 +188,16 @@ export class EngineClient {
     this.assertCurrent(generation);await this.initialize();this.assertCurrent(generation);
     let candidate:Performance|null=null;
     try{
-      candidate=Performance.from_prepared_json(response.prepared,response.plan.midiHash??'',profile?JSON.stringify(profile):'');
+      const midiHash=response.plan.midiHash??'';
+      // Allow speculative work on the worker's copy while WASM validates
+      // the transfer. Only the canonical evaluator plan can be committed.
+      if(onWorkerPlan && 'hits' in response.plan){
+        // Synchronous evaluator installation can otherwise block the
+        // browser from starting another worker until validation finishes.
+        await onWorkerPlan(response.plan);
+        this.assertCurrent(generation);
+      }
+      candidate=Performance.from_prepared_json(response.prepared,midiHash,profile?JSON.stringify(profile):'');
       const plan=JSON.parse(candidate.plan_json()) as PerformancePlan;
       // restorePlan resets derived targets to the requested kit anchors before
       // replanning. That exact input is another representation of this already

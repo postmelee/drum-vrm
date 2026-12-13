@@ -203,10 +203,10 @@ an identical query; it cannot change candidate order or physical bounds. Prepara
 and prepared restoration release these transient witnesses before returning. Nothing
 from this cache enters the saved plan or prepared transfer.
 
-For acceptance and nonnegative clearance penalties, equipment queries may
-cap the tool score at the required 2 mm margin. The same geometric lower
-bounds still preserve every smaller distance, including penetrations. Signed
-distance reports and the optimizer's residuals use the full query.
+Equipment queries may cap distances at the relevant threshold for penetration (0 mm),
+feasibility and penalties (2 mm) or extra tool samples (3 mm). Geometric lower bounds
+preserve smaller distances. Reports, optimizer residuals and positive-gap ordering
+use the full query. Extra hand samples use the same packed solve as full replay.
 
 [prepared.rs](../../crates/drum-engine/src/prepared.rs) owns internal transfer format
 11, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,
@@ -417,12 +417,12 @@ not apply a separate, framewise clipped outward shoulder-radius expansion: it ca
 create sharp tip/elbow motion at grazing obstacle boundaries. Common arm/core and
 whole-tool planning assess the resulting route without moving source contacts.
 
-For profiles with `torsoPivot`, planning precomputes a 12 Hz facing curve with yaw
-bounded to ±0.24 radians. Candidate yaw balances both hand targets, torso/forearm
-proxy clearance and change from the previous planned sample. Absolute-time smooth
-interpolation selects yaw; both arms are solved again from the turned shoulders to
-the original world targets. Pelvis and leg roots remain fixed. This precomputed
-curve does not depend on playback order or frame rate. Every assigned hand impact
+With `torsoPivot`, the planner computes a 12 Hz facing curve bounded to ±0.24 radians.
+Yaw balances hand targets, torso/forearm clearance and change from the previous sample.
+Both passes share hand costs only at the same sample and bit-identical yaw. Facing cost bounds
+the total from below, so search may skip angles that cannot win, retaining original tie order.
+Smooth absolute-time interpolation turns the shoulders. Both arms solve again to the original
+world targets with fixed pelvis and leg roots, independent of playback order or frame rate. Every assigned hand impact
 is checked using interpolated yaw; losing reach attenuates adjacent knots with
 rate-bound propagation, with zero yaw as the bounded-repair fallback. The [calibration contract](calibration.md) defines
 the shared target-oriented shaft/wrist solve and bounded torso planning.

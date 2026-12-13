@@ -434,12 +434,18 @@ impl RigProfile {
         swivel: f64,
         preserve_arm: bool,
         yaws: Option<&mut YawFrames>,
-        accept: &dyn Fn(&HandSolution) -> bool,
+        accept: &dyn Fn(&HandSolution) -> (bool, Option<f64>),
     ) -> Option<HandSolution> {
         let frame = self.hand_frames.as_ref()?.get(limb)?;
         if preserve_arm {
             hand_solver::solve_preserving_arm_with_swivel_where(
-                self, limb, tip, pitch, frame, swivel, accept,
+                self,
+                limb,
+                tip,
+                pitch,
+                frame,
+                swivel,
+                &|h| accept(h).0,
             )
         } else {
             Some(hand_solver::solve_with_swivel_where(

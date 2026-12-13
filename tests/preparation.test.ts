@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { preparePerformance } from '../src/preparation';
+import { SynthesisClient } from '../src/synthesis';
 import type { PerformancePlan } from '../src/types';
 
 const plan = (duration: number): PerformancePlan => ({
@@ -22,6 +23,68 @@ function session() {
   });
   return { previous, active, replacement, commit };
 }
+
+describe('synthesis during evaluator validation', () => {
+  it('starts validation on worker startup and waits for the matching PCM before playback', async () => {
+    let send!: (data: unknown) => void;
+    const copyToChannel = vi.fn(), terminate = vi.fn();
+    vi.stubGlobal('Worker', class {
+      onmessage!: (event: { data: unknown }) => void;
+      postMessage() { send = data => this.onmessage({ data }); }
+      terminate = terminate;
+    });
+    vi.stubGlobal('AudioBuffer', class { copyToChannel = copyToChannel; });
+    try {
+      const preview = new SynthesisClient().prefetch(plan(12));
+      send('started');
+      await preview.started;
+      expect(terminate).not.toHaveBeenCalled();
+      expect(copyToChannel).not.toHaveBeenCalled();
+      const channels = [new Float32Array([1]), new Float32Array([0])];
+      send({ok: true, pcm: { channels, sampleRate: 48000 }});
+      await expect(preview.forPlan(plan(12))).resolves.toBeInstanceOf(AudioBuffer);
+      expect(copyToChannel.mock.calls).toEqual([[channels[0], 0], [channels[1], 1]]);
+      preview.dispose();
+      expect(terminate).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('matches the entire draft and disposes only its own worker', async () => {
+    const stopped = vi.fn();
+    vi.stubGlobal('Worker', class {
+      postMessage() {}
+      terminate = stopped;
+    });
+    try {
+      const client = new SynthesisClient();
+      const draft = plan(12);
+      const early = client.prefetch(draft);
+      const result = early.forPlan(structuredClone(draft));
+      expect(result).toBeInstanceOf(Promise);
+      draft.duration++;
+      expect(early.forPlan(draft)).toBeUndefined();
+      const next = client.prefetch(draft);
+      await early.started;
+      await expect(result).rejects.toMatchObject({name: 'AbortError'});
+      early.dispose();
+      expect(stopped).toHaveBeenCalledOnce();
+      next.dispose();
+      await next.started;
+      await expect(next.forPlan(draft)).rejects.toMatchObject({name: 'AbortError'});
+      expect(stopped).toHaveBeenCalledTimes(2);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('propagates a matching synthesis error even if the worker fails before validation', async () => {
+    const client = new SynthesisClient();
+    const error = new Error('synthesis failed');
+    vi.spyOn(client, 'run').mockRejectedValueOnce(error);
+    const preview = client.prefetch(plan(12));
+    await preview.started;
+    await expect(preview.forPlan(plan(12))).rejects.toBe(error);
+    preview.dispose();
+  });
+});
 
 describe('performance preparation transaction', () => {
   it('keeps the existing plan, audio and clock when source directives are invalid', async () => {

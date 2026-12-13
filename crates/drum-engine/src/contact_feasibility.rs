@@ -46,7 +46,7 @@ fn impact_rank(
             .solve(profile, limb, hit.target, pitch, step as f64 * 0.05, false)
         })
         .map(|hand| {
-            let tool_clearance = crate::equipment_motion::tool_clearance(
+            let tool_clearance = crate::equipment_motion::tool_clearance_to_margin(
                 profile,
                 limb,
                 &hand,
@@ -158,7 +158,7 @@ fn at_pitch_search_with_core(
     let valid = |hand: &HandSolution| {
         (!require_core || crate::clearance::core_penetration(profile, limb, hand) == 0.)
             && equipment.is_none_or(|ctx| {
-                crate::equipment_motion::tool_clearance(profile, limb, hand, ctx, piece)
+                crate::equipment_motion::tool_clearance_to_margin(profile, limb, hand, ctx, piece)
                     >= posture::MARGIN
             })
     };

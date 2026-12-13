@@ -8,19 +8,47 @@ pub const STEP: f64 = 1.0 / 12.0;
 /// reverse pass supplies the other side of that transition; averaging the two
 /// bounded tracks preserves their yaw and neighboring-step limits.
 pub fn plan(profile: &RigProfile, samples: &[([Vec3; 2], [f64; 2])]) -> Vec<f64> {
+    // Each pass uses the same profile, targets and pitches at this
+    // sample. Share only exact yaw matches. The previous-angle penalty and
+    // original search order remain specific to the traversal direction.
+    let mut forward = Vec::with_capacity(samples.len());
     let mut previous = 0.;
     let mut result: Vec<_> = samples
         .iter()
         .map(|&(tips, pitches)| {
-            previous = candidate(profile, tips, pitches, previous);
+            // Skipped entries must never satisfy a lookup, including a +0 yaw.
+            // All candidate angles are finite, so a NaN bit pattern is vacant.
+            let mut costs = [(u64::MAX, 0.); 13];
+            previous = candidate(profile, tips, previous, |index, yaw| {
+                let c = crate::hand_coordination::unconstrained_cost(
+                    &profile.turned(yaw),
+                    tips,
+                    pitches,
+                );
+                costs[index] = (yaw.to_bits(), c);
+                c
+            });
+            forward.push(costs);
             previous
         })
         .collect();
     let Some(mut next) = result.last().copied() else {
         return result;
     };
-    for (&(tips, pitches), yaw) in samples.iter().zip(&mut result).rev() {
-        next = candidate(profile, tips, pitches, next);
+    for ((&(tips, pitches), yaw), costs) in samples.iter().zip(&mut result).zip(&forward).rev() {
+        next = candidate(profile, tips, next, |_, yaw| {
+            costs
+                .iter()
+                .find(|(key, _)| *key == yaw.to_bits())
+                .map(|(_, c)| *c)
+                .unwrap_or_else(|| {
+                    crate::hand_coordination::unconstrained_cost(
+                        &profile.turned(yaw),
+                        tips,
+                        pitches,
+                    )
+                })
+        });
         *yaw = (*yaw + next) * 0.5;
     }
     // A backward plan has no neutral predecessor. Restore the existing initial
@@ -32,7 +60,12 @@ pub fn plan(profile: &RigProfile, samples: &[([Vec3; 2], [f64; 2])]) -> Vec<f64>
     result
 }
 
-pub fn candidate(profile: &RigProfile, tips: [Vec3; 2], pitches: [f64; 2], previous: f64) -> f64 {
+fn candidate(
+    profile: &RigProfile,
+    tips: [Vec3; 2],
+    previous: f64,
+    mut hands: impl FnMut(usize, f64) -> f64,
+) -> f64 {
     if profile.torso_pivot.is_none() {
         return 0.0;
     }
@@ -42,25 +75,35 @@ pub fn candidate(profile: &RigProfile, tips: [Vec3; 2], pitches: [f64; 2], previ
         .atan2(((tips[0][2] + tips[1][2]) * 0.5 - forward).max(0.15))
         * 0.3)
         .clamp(-0.24, 0.24);
-    let mut best = (f64::INFINITY, previous);
-    for step in -6..=6 {
-        let yaw = (previous + step as f64 * 0.01).clamp(-0.24, 0.24);
-        let p = profile.turned(yaw);
-        let mut cost = (yaw - desired).powi(2) * 0.8 + (yaw - previous).powi(2) * 3.0;
-        if p.hand_frames.is_some() {
-            cost += crate::hand_coordination::unconstrained_cost(&p, tips, pitches);
+    // Every arm, posture and collision penalty is nonnegative. The
+    // facing-only term bounds the full score. Preserve the original step
+    // order for exact ties, even when visiting promising angles first.
+    let mut bounds: [_; 13] = std::array::from_fn(|i| {
+        let yaw = (previous + (i as i32 - 6) as f64 * 0.01).clamp(-0.24, 0.24);
+        let cost = (yaw - desired).powi(2) * 0.8 + (yaw - previous).powi(2) * 3.0;
+        (cost, i, yaw)
+    });
+    bounds.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut best = (f64::INFINITY, usize::MAX, previous);
+    for (mut cost, index, yaw) in bounds {
+        if (cost, index) >= (best.0, best.1) {
+            break;
+        }
+        if profile.hand_frames.is_some() {
+            cost += hands(index, yaw);
         } else {
+            let p = profile.turned(yaw);
             for (limb, tip) in tips.iter().enumerate() {
                 if !p.reachable(limb, *tip) {
                     cost += 1e9;
                 }
             }
         }
-        if cost < best.0 {
-            best = (cost, yaw);
+        if (cost, index) < (best.0, best.1) {
+            best = (cost, index, yaw);
         }
     }
-    best.1
+    best.2
 }
 pub fn at(samples: &[f64], time: f64) -> f64 {
     if samples.is_empty() {
@@ -203,6 +246,66 @@ mod tests {
     }
 
     #[test]
+    fn facing_bound_skips_costly_candidates_but_preserves_first_equal_step() {
+        let profile = native_reference();
+        let center = (profile.roots[0][0] + profile.roots[1][0]) * 0.5;
+        let tips = [[center, 1., 0.62]; 2];
+        let mut visited = Vec::new();
+        let best = candidate(&profile, tips, 0., |index, _| {
+            visited.push(index);
+            0.
+        });
+        assert_eq!(best, 0.);
+        assert_eq!(visited, [6]);
+
+        // Neutral is tested first but the earlier step at -0.01 has the
+        // same final score. It must still win the original strict-< search.
+        let delta = 0.01_f64.powi(2);
+        let best = candidate(&profile, tips, 0., |index, _| {
+            if index == 6 {
+                delta * 0.8 + delta * 3.
+            } else {
+                0.
+            }
+        });
+        assert_eq!(best, -0.01);
+    }
+
+    #[test]
+    fn reverse_pass_reuses_only_identical_yaw_at_the_same_sample() {
+        let profile = native_reference();
+        let phrase: Vec<_> = (0..18)
+            .map(|i| {
+                let side = if i < 9 { -1. } else { 1. };
+                let tips = [[0.34 * side, 0.92, 0.68], [0.40 * side, 1.12, 0.60]];
+                (tips, [i as f64 * 0.01, 0.])
+            })
+            .collect();
+        let mut previous = 0.;
+        let mut expected = Vec::new();
+        for &(tips, pitches) in &phrase {
+            previous = candidate(&profile, tips, previous, |_, yaw| {
+                crate::hand_coordination::unconstrained_cost(&profile.turned(yaw), tips, pitches)
+            });
+            expected.push(previous);
+        }
+        for (&(tips, pitches), yaw) in phrase.iter().zip(&mut expected).rev() {
+            previous = candidate(&profile, tips, previous, |_, yaw| {
+                crate::hand_coordination::unconstrained_cost(&profile.turned(yaw), tips, pitches)
+            });
+            *yaw = (*yaw + previous) * 0.5;
+        }
+        let mut prev = 0.;
+        for yaw in &mut expected {
+            *yaw = yaw.clamp(prev - 0.06, prev + 0.06);
+            prev = *yaw;
+        }
+        for (a, b) in plan(&profile, &phrase).into_iter().zip(expected) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+    }
+
+    #[test]
     fn facing_anticipates_the_next_phrase_with_the_existing_turn_bounds() {
         let profile = native_reference();
         let centered = ([[-0.12, 0.95, 0.68], [0.12, 0.95, 0.68]], [0.; 2]);
@@ -256,7 +359,9 @@ mod tests {
                 _ => {}
             }
             let lengths = profile.lengths;
-            let yaw = candidate(&profile, tips, [0.; 2], 0.);
+            let yaw = candidate(&profile, tips, 0., |_, yaw| {
+                crate::hand_coordination::unconstrained_cost(&profile.turned(yaw), tips, [0.; 2])
+            });
             assert!(yaw.abs() <= 0.06 + 1e-12);
             let turned = profile.turned(yaw);
             assert_eq!(turned.lengths, lengths);

@@ -13,13 +13,43 @@ pub(super) fn hand_limits(
     equipment: Option<&equipment_motion::EquipmentContext>,
     piece: Option<&str>,
 ) -> [f64; 7] {
-    let tool = equipment.map(|ctx| equipment_motion::assess_hand(profile, limb, hand, ctx, piece));
+    // Fold, transfer and rebound only compare deficits against zero.
+    hand_limits_to(profile, limb, hand, equipment, piece, 0.)
+}
+pub(super) fn hand_limits_to(
+    profile: &RigProfile,
+    limb: usize,
+    hand: &HandSolution,
+    equipment: Option<&equipment_motion::EquipmentContext>,
+    piece: Option<&str>,
+    equipment_limit: f64,
+) -> [f64; 7] {
+    let [physical, body, shaft, skin, core] =
+        geometry_limits(profile, limb, hand, equipment, piece, equipment_limit);
+    let [anatomy, palm] = pose_limits(profile, limb, hand);
+    [physical, body, shaft, skin, core, anatomy, palm]
+}
+pub(super) fn geometry_limits(
+    profile: &RigProfile,
+    limb: usize,
+    hand: &HandSolution,
+    equipment: Option<&equipment_motion::EquipmentContext>,
+    piece: Option<&str>,
+    equipment_limit: f64,
+) -> [f64; 5] {
+    let tool = equipment.map(|ctx| {
+        equipment_motion::assess_hand_to_limit(profile, limb, hand, ctx, piece, equipment_limit)
+    });
     [
         tool.map_or(1., |c| c.physical_tool),
         tool.map_or(1., |c| c.body),
         tool.map_or(1., |c| c.tool),
         clearance::hand_clearance(profile, limb, hand),
         clearance::upper_body_core(profile, limb, hand).minimum(),
+    ]
+}
+pub(super) fn pose_limits(profile: &RigProfile, limb: usize, hand: &HandSolution) -> [f64; 2] {
+    [
         -posture::anatomical_violation(profile, limb, hand.tip, hand).sqrt(),
         -profile.hand_orientation_policy_deficit(limb, hand.rotation),
     ]

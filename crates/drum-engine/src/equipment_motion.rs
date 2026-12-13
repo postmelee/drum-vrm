@@ -228,7 +228,8 @@ impl HandEnvironment<'_> {
             preserve_arm,
             yaws,
             &|hand| {
-                core.penetration(hand) == 0.
+                let penetration = core.penetration(hand);
+                let accepted = penetration == 0.
                     && self.equipment.is_none_or(|equipment| {
                         tool_clearance_to_margin(
                             profile,
@@ -237,7 +238,8 @@ impl HandEnvironment<'_> {
                             equipment,
                             self.intended_piece,
                         ) >= crate::posture::MARGIN
-                    })
+                    });
+                (accepted, Some(penetration))
             },
         )
     }
@@ -508,8 +510,20 @@ pub fn assess_hand(
     ctx: &EquipmentContext,
     intended_piece: Option<&str>,
 ) -> HandClearance {
-    let mut result = query_tool(profile, limb, hand, ctx, intended_piece);
-    result.body = body_clearance(profile, limb, hand, ctx);
+    assess_hand_to_limit(profile, limb, hand, ctx, intended_piece, f64::INFINITY)
+}
+/// Preserve each signed minimum up to the greatest distance the caller
+/// scores. Inspection and sorting by positive clearance use the full range.
+pub(crate) fn assess_hand_to_limit(
+    profile: &RigProfile,
+    limb: usize,
+    hand: &HandSolution,
+    ctx: &EquipmentContext,
+    intended_piece: Option<&str>,
+    limit: f64,
+) -> HandClearance {
+    let mut result = query_tool_inner::<true>(profile, limb, hand, ctx, intended_piece, limit);
+    result.body = body_clearance(profile, limb, hand, ctx, limit);
     result
 }
 /// The full tapered shaft, including the butt, against all drum hardware.
@@ -543,6 +557,7 @@ fn body_clearance(
     limb: usize,
     hand: &HandSolution,
     ctx: &EquipmentContext,
+    mut minimum: f64,
 ) -> f64 {
     let radii = clearance::arm_radii(profile, limb);
     let (hs, he, hr) = clearance::hand_volume(profile, limb, hand);
@@ -551,7 +566,6 @@ fn body_clearance(
         (hand.middle, hand.end, radii[1]),
         (hs, he, hr),
     ];
-    let mut minimum = f64::INFINITY;
     for body in ctx.geometry.bodies.iter().chain(&ctx.geometry.pedals) {
         for &(a, b, r) in &arm {
             if !separated(a, b, r, body, minimum) {
@@ -569,6 +583,20 @@ pub(crate) fn query_tool(
     intended_piece: Option<&str>,
 ) -> HandClearance {
     query_tool_inner::<true>(profile, limb, hand, ctx, intended_piece, f64::INFINITY)
+}
+
+/// Exact min(physical clearance, limit) for proximity and penetration
+/// checks. Every skipped box or support has a physical lower bound at
+/// least as large as the capped minimum, even on an intended approach.
+pub(crate) fn physical_tool_to_limit(
+    profile: &RigProfile,
+    limb: usize,
+    hand: &HandSolution,
+    ctx: &EquipmentContext,
+    intended_piece: Option<&str>,
+    limit: f64,
+) -> f64 {
+    query_tool_inner::<true>(profile, limb, hand, ctx, intended_piece, limit).physical_tool
 }
 
 // Equivalent to min(tool_clearance(...), MARGIN). Use only for acceptance
@@ -712,8 +740,8 @@ fn query_tool_inner<const PRUNE: bool>(
         physical_minimum = physical_minimum.min(physical);
         minimum = minimum.min(physical);
     }
-    // An unbounded query retains the exact feasibility and physical minima
-    // with one support pass. A capped query uses only the first result.
+    // Both minima share the same optional cap. The feasibility value
+    // includes nonnegative contact bonuses and bounds the physical one.
     let tool = support_minimum([(butt, tip, shaft_radius)], &ctx.geometry.supports, minimum);
     HandClearance {
         tool,
@@ -872,7 +900,7 @@ fn correction_search<const PRUNE: bool>(
                 if PRUNE && hard_cost >= best.0 {
                     return (penalty == 0., false);
                 }
-                let body = body_clearance(profile, limb, &hand, ctx)
+                let body = body_clearance(profile, limb, &hand, ctx, crate::posture::MARGIN)
                     .min(clearance::hand_clearance(profile, limb, &hand));
                 let cost = hard_cost + clearance::body_penalty(body);
                 if cost < best.0 {
@@ -1314,6 +1342,15 @@ mod tests {
                     let a = query_tool(&p, 1, &hand, &ctx, intended);
                     let b = query_tool_inner::<false>(&p, 1, &hand, &ctx, intended, f64::INFINITY);
                     assert_eq!([a.tool, a.physical_tool], [b.tool, b.physical_tool]);
+                    for limit in [0., posture::MARGIN, 0.003] {
+                        let capped = assess_hand_to_limit(&p, 1, &hand, &ctx, intended, limit);
+                        assert_eq!(capped.tool, b.tool.min(limit));
+                        assert_eq!(capped.physical_tool, b.physical_tool.min(limit));
+                        assert_eq!(
+                            physical_tool_to_limit(&p, 1, &hand, &ctx, intended, limit),
+                            b.physical_tool.min(limit)
+                        );
+                    }
                     assert_eq!(
                         tool_clearance_to_margin(&p, 1, &hand, &ctx, intended),
                         b.tool.min(posture::MARGIN)
@@ -1331,10 +1368,10 @@ mod tests {
                         expected = expected.min(equipment::segment_box_clearance(a, b, r, body));
                     }
                 }
-                assert_eq!(
-                    body_clearance(&p, 1, &hand, &ctx),
-                    support_minimum(arm, &ctx.geometry.supports, expected)
-                );
+                let full = support_minimum(arm, &ctx.geometry.supports, expected);
+                for limit in [0., posture::MARGIN, f64::INFINITY] {
+                    assert_eq!(body_clearance(&p, 1, &hand, &ctx, limit), full.min(limit));
+                }
             }
         }
     }

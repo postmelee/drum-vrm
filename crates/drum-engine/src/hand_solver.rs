@@ -171,6 +171,15 @@ impl RollArc {
         if interior.to_bits() == minimum.to_bits() || interior.to_bits() == maximum.to_bits() {
             return endpoint.0;
         }
+        // For a well-resolved interior maximum, either endpoint loses by
+        // at least 1-cos(0.001), over 4e-7 of the projected magnitude.
+        // Retain the full comparison for ties and near-degenerate directions.
+        if interior - minimum > 0.001
+            && maximum - interior > 0.001
+            && sine.abs().max(cosine.abs()) > 1e-10
+        {
+            return interior;
+        }
         if better(
             (interior, score([interior.cos(), interior.sin()])),
             endpoint,
@@ -274,7 +283,7 @@ pub fn solve_with_swivel(
         pitch,
         reference,
         swivel,
-        &|_| true,
+        &|_| (true, None),
         None,
     )
 }
@@ -282,6 +291,8 @@ pub fn solve_with_swivel(
 /// Select the same bounded candidates using the caller's physical constraint.
 /// A kinematically valid arm-preserving hand must not hide another approach
 /// when its actual shaft is obstructed by the equipment.
+/// If acceptance already measured core penetration for the same hand, carry
+/// that exact depth into ranking. Other predicates leave it lazy.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn solve_with_swivel_where(
     profile: &RigProfile,
@@ -290,12 +301,13 @@ pub(crate) fn solve_with_swivel_where(
     pitch: f64,
     reference: &HandControlFrame,
     swivel: f64,
-    accept: &dyn Fn(&HandSolution) -> bool,
+    assess: &dyn Fn(&HandSolution) -> (bool, Option<f64>),
     yaws: Option<&mut YawFrames>,
 ) -> HandSolution {
     if reference.palm_roll_range.is_none() {
         return solve_legacy(profile, limb, target, pitch, reference, swivel);
     }
+    let accept = &|hand: &HandSolution| assess(hand).0;
     let old_reference = legacy_reference(reference);
     let old = solve_legacy(profile, limb, target, pitch, &old_reference, swivel);
     if let Some(hand) =
@@ -311,7 +323,7 @@ pub(crate) fn solve_with_swivel_where(
         }
     }
     let hand = solve_approach_yaw::<true>(
-        profile, limb, target, pitch, reference, swivel, old, accept, yaws,
+        profile, limb, target, pitch, reference, swivel, old, assess, yaws,
     );
     project_reach_cone(profile, limb, target, reference, swivel, hand, accept).unwrap_or(hand)
 }
@@ -693,19 +705,19 @@ impl RankedHand {
     fn new(
         query: &crate::posture::AnatomicalQuery<'_>,
         hand: HandSolution,
-        accept: &dyn Fn(&HandSolution) -> bool,
+        assess: &dyn Fn(&HandSolution) -> (bool, Option<f64>),
     ) -> Self {
         let anatomy = query.violation(&hand);
+        let (accepted, measured_core) =
+            if hand.reachable && crate::posture::anatomical_violation_valid(anatomy) {
+                assess(&hand)
+            } else {
+                (false, None)
+            };
         Self {
-            prefix: (
-                !hand.reachable
-                    || !crate::posture::anatomical_violation_valid(anatomy)
-                    || !accept(&hand),
-                !hand.reachable,
-                anatomy,
-            ),
+            prefix: (!accepted, !hand.reachable, anatomy),
             hand,
-            core: std::cell::Cell::new(None),
+            core: std::cell::Cell::new(measured_core),
             style: std::cell::Cell::new(None),
         }
     }
@@ -780,7 +792,7 @@ fn solve_approach_yaw<const PRUNE: bool>(
     reference: &HandControlFrame,
     swivel: f64,
     old: HandSolution,
-    accept: &dyn Fn(&HandSolution) -> bool,
+    accept: &dyn Fn(&HandSolution) -> (bool, Option<f64>),
     mut yaws: Option<&mut YawFrames>,
 ) -> HandSolution {
     let [minimum, maximum] = reference.palm_roll_range.unwrap();

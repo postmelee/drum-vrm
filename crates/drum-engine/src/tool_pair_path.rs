@@ -84,7 +84,7 @@ fn measure_hand(input: &Input, path: &[PathSample], limb: usize) -> HandMeasurem
         // A bounded wrist solve can select a different shaft heading for each
         // elbow candidate. Keep the actual tool witness with its posture, rather
         // than stopping at the first clear arm and measuring its shaft later.
-        let clear = equipment_motion::tool_clearance(
+        let clear = equipment_motion::tool_clearance_to_margin(
             &input.profile,
             limb,
             &hand,

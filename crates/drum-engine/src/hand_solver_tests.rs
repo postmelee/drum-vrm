@@ -243,7 +243,9 @@ fn roll_half_plane_shortcut_preserves_exhaustive_ties_and_branch_cuts() {
             check(angle.sin(), angle.cos());
         }
         for angle in [minimum, maximum] {
-            for delta in [-1e-8, -1e-15, 0., 1e-15, 1e-8] {
+            for delta in [
+                -0.0011, -0.001, -1e-8, -1e-15, 0., 1e-15, 1e-8, 0.001, 0.0011,
+            ] {
                 check((angle + delta).sin(), (angle + delta).cos());
             }
         }
@@ -705,14 +707,16 @@ fn skipping_repeated_rolls_preserves_exhaustive_yaw_witnesses() {
         let calls = std::cell::Cell::new(0);
         let accept = |hand: &HandSolution| {
             calls.set(calls.get() + 1);
-            hand.middle[1] < 1.
+            (hand.middle[1] < 1., None)
         };
         let expected = solve_approach_yaw::<false>(
             &profile, limb, target, pitch, frame, swivel, old, &accept, None,
         );
         let total = calls.replace(0);
+        let core = crate::clearance::CoreQuery::new(&profile, limb);
+        let assess = |hand: &HandSolution| (accept(hand).0, Some(core.penetration(hand)));
         let actual = solve_approach_yaw::<true>(
-            &profile, limb, target, pitch, frame, swivel, old, &accept, None,
+            &profile, limb, target, pitch, frame, swivel, old, &assess, None,
         );
         skipped += total - calls.get();
         assert_eq!(
