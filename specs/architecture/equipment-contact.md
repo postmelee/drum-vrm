@@ -132,7 +132,9 @@ contact normal. This keeps the mounting spindle aligned with the bell hole.
 engineering bounds. [equipment_hardware.rs](../../crates/drum-engine/src/equipment_hardware.rs) routes
 the supports. [hardware-parts.ts](../../src/hardware-parts.ts) uses each `role` to draw details within
 the routed capsule. Batching fixed parts per instrument and material avoids a draw call per screw.
-The kick beater moves separately.
+The kick beater moves separately. The kick-mounted `tomSocket` flares at the shell.
+The `tomYoke` has upper and lower jaws with two inboard wing bolts. The jaws meet the
+`tomBall` cups above and below the horizontal rods, leaving the ball equators exposed.
 
 Orthogonal, equal-radius `tomArm` runs sharing an endpoint on one piece each draw a 45° arc inside
 their own capsule. The bend radius equals the capsule radius and the rod radius is 90% of it.

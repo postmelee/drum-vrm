@@ -94,13 +94,36 @@ describe('shared numeric hardware rendering', () => {
     }
   });
 
+  it('leaves an opening on both sides of the post and exposes each ball between the jaws', () => {
+    const geometry = solveKitGeometry(measuredKit());
+    const chrome = new THREE.MeshBasicMaterial(), dark = new THREE.MeshBasicMaterial();
+    const holder = new THREE.Group();
+    for (const segment of geometry.supports.filter(part => part.role === 'tomYoke' || part.role === 'tomBall')) {
+      holder.add(createHardwarePart(segment, { chrome, dark, rubber: dark }, geometry));
+    }
+    holder.updateMatrixWorld(true);
+    const yoke = geometry.supports.find(part => part.role === 'tomYoke')!;
+    const axis = new THREE.Line3(new THREE.Vector3(...yoke.start), new THREE.Vector3(...yoke.end));
+    const surface = (fraction: number, offset: number) => {
+      const origin = axis.at(fraction, new THREE.Vector3()).add(new THREE.Vector3(0, offset, .1));
+      const ray = new THREE.Raycaster(origin, new THREE.Vector3(0, 0, -1));
+      return (ray.intersectObject(holder)[0]?.object as THREE.Mesh | undefined)?.material;
+    };
+    for (const fraction of [0, 1 / 3, 2 / 3, 1]) {
+      expect(surface(fraction, 0)).toBe(fraction === 0 || fraction === 1 ? dark : undefined);
+      for (const side of [-1, 1]) expect(surface(fraction, side * yoke.radius / 2)).toBe(chrome);
+    }
+    disposeModel(holder);
+  });
+
   it('joins each bent arm around a full ring and keeps the fitted details within their individual capsules', () => {
     const material = new THREE.MeshBasicMaterial();
     for (const preset of ['studio', 'vintage', 'electronic'] as const) {
       const geometry = solveKitGeometry(measuredKit(preset));
       const arms = new Map<string, THREE.Vector3[][]>();
       for (const segment of geometry.supports) {
-        if (!['tomArm', 'tomBall', 'tomClamp', 'suspensionBracket', 'floorLeg', 'tripodLeg', 'tripodBrace'].includes(segment.role ?? '')) continue;
+        if (!['tomSocket', 'tomPost', 'tomYoke', 'tomArm', 'tomBall', 'tomClamp', 'suspensionBracket',
+          'floorLeg', 'tripodLeg', 'tripodBrace'].includes(segment.role ?? '')) continue;
         const part = createHardwarePart(segment, { chrome: material, dark: material, rubber: material }, geometry);
         part.updateMatrixWorld(true);
         const axis = new THREE.Line3(new THREE.Vector3(...segment.start), new THREE.Vector3(...segment.end));

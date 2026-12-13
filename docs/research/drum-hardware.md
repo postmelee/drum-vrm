@@ -38,6 +38,14 @@ suspension cradle. Rods must not pass through a head or shell to reach it. The
 shared post is one assembly, even when both toms refer to it. Its socket positions,
 rod endpoints and receiver axes must agree after tilt and layout fitting.
 
+The H01 product and parts list were checked again on 2026-12-13. The T silhouette is
+consistent with a double holder. A solid transverse tube with fasteners directly
+over the ball centres obscured the adjustment in our model. The renderer now
+shows a pair of jaws and two inboard wing bolts, leaving room for the rods
+between the cups. The jaw profiles, 90 mm ball spacing and rod lengths are
+project choices. The manufacturer lists a post diameter, locking hardware and
+ball rods without dimensioning that entire assembly.
+
 A boom stand has three distinct adjustments: telescoping height, boom direction
 and extension, and cymbal tilt. It is not a continuous bent tube. Render a clamp at
 the mast/boom pivot, a straight boom passing through it with a rear tail, and an

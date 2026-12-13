@@ -6,6 +6,11 @@ type Support = KitGeometry['supports'][number];
 export interface HardwareMaterials { chrome: THREE.Material; dark: THREE.Material; rubber: THREE.Material; }
 const up = new THREE.Vector3(0, 1, 0);
 
+/** A turned profile described by (radius, height) pairs in capsule-radius units. */
+function turned(r: number, profile: [number, number][]) {
+  return new THREE.LatheGeometry(profile.map(([radius, height]) => new THREE.Vector2(r * radius, r * height)), 16);
+}
+
 /** One 45° arc per straight run. Maximizing squared distance to the run
  * around each circular section gives bar² + bend² × tan²(angle / 2).
  * At 45° this is still below r², including vertices outside the bend plane. */
@@ -106,7 +111,38 @@ export function createHardwarePart(segment: Support, materials: HardwareMaterial
       materials.chrome, seat.clone().addScaledVector(radial, r * .64));
     for (const sign of [-1, 1]) add(new THREE.BoxGeometry(.27 * r, Math.max(length, .001), .68 * r),
       materials.chrome, new THREE.Vector3(sign * .32 * r, 0, 0));
-  } else if (role === 'tomBall' || role === 'mountBall') {
+  } else if (role === 'tomSocket' && length >= r) {
+    // Flared seat on the bass shell, with a lock above the receiver.
+    tube(.69 * r, bodyLength);
+    tube(.96 * r, .25 * r, -.24 * bodyLength, materials.dark);
+    add(new THREE.CylinderGeometry(.70 * r, .94 * r, .54 * r, 16).translate(0, -.13 * bodyLength, 0));
+    tube(.81 * r, .46 * r, .38 * bodyLength);
+    tube(.75 * r, .12 * r, .475 * bodyLength, materials.dark);
+    for (const sign of [-1, 1]) add(new THREE.CylinderGeometry(.16 * r, .16 * r, .24 * r, 6)
+      .rotateZ(Math.PI / 2).translate(sign * .85 * r, .38 * bodyLength, 0));
+  } else if (role === 'tomYoke' && length >= r) {
+    // The routed yoke runs along +X, so local -X points up. Split the
+    // bridge around the L-rods and clamp each socket inboard of its ball.
+    add(turned(r, [[0, -.80], [.58, -.80], [.72, -.66], [.72, -.42],
+      [.65, -.34], [.65, .42], [.74, .56], [.64, .74], [0, .74]]).rotateZ(Math.PI / 2));
+    add(new THREE.CylinderGeometry(.31 * r, .34 * r, .15 * r, 6).rotateZ(Math.PI / 2).translate(-.81 * r, 0, 0));
+    for (const sign of [-1, 1]) {
+      add(new THREE.CylinderGeometry(1, 1, .8 * bodyLength, 12)
+        .scale(.16 * r, 1, .69 * r).translate(sign * .51 * r, 0, 0));
+      const y = sign * .23 * length;
+      add(new THREE.CylinderGeometry(.18 * r, .18 * r, 1.6 * r, 10).rotateZ(Math.PI / 2).translate(0, y, 0));
+      add(new THREE.CylinderGeometry(.28 * r, .28 * r, .22 * r, 6).rotateZ(Math.PI / 2).translate(.73 * r, y, 0));
+      add(new THREE.CylinderGeometry(.26 * r, .23 * r, .30 * r, 12).rotateZ(Math.PI / 2).translate(-.78 * r, y, 0));
+      const wing = Math.min(.65 * r, length * .15);
+      for (const side of [-1, 1]) add(new THREE.BoxGeometry(.19 * r, wing, .19 * r)
+        .rotateZ(side * .28).translate(-.80 * r, y + side * wing * .62, 0));
+    }
+  } else if (role === 'tomBall') {
+    sphere(r * .70, materials.dark);
+    for (const angle of [0, Math.PI]) add(turned(r, [
+      [0, .24], [.78, .24], [.83, .28], [.83, .39], [.76, .46], [.45, .66], [.32, .71], [0, .71],
+    ]).rotateX(angle));
+  } else if (role === 'mountBall') {
     // Keep the equator clear for the horizontal arm and lock from above.
     sphere(r * .76, materials.dark);
     for (const sign of [-1, 1]) tube(r * .79, r * .17, sign * r * .38);
@@ -119,7 +155,7 @@ export function createHardwarePart(segment: Support, materials: HardwareMaterial
     // Side discs make a tilter's axle visible; no rendered joint is larger
     // than the conservative sphere used by fitting and stick inspection.
     for (const sign of [-1, 1]) add(new THREE.CylinderGeometry(r * .55, r * .55, r * .12, 16), materials.chrome, new THREE.Vector3(sign * r * .67, 0, 0), new THREE.Euler(0, 0, Math.PI / 2));
-  } else if (['collar', 'memoryLock', 'tomSocket', 'standClamp'].includes(role)) {
+  } else if (['collar', 'memoryLock', 'standClamp'].includes(role)) {
     clamp();
   } else if (role === 'rubberFoot' || role === 'basketGrip') {
     // The collision capsule is tangent to the floor. A smaller decorative
@@ -147,9 +183,6 @@ export function createHardwarePart(segment: Support, materials: HardwareMaterial
     tube(r * .92, Math.min(.006, bodyLength * .2), -bodyLength * .26, materials.rubber);
     tube(r * .88, Math.min(.006, bodyLength * .2), bodyLength * .24, materials.rubber);
     tube(r * .60, Math.min(.004, bodyLength * .15), bodyLength * .40);
-  } else if (role === 'tomYoke') {
-    tube(r * .86, bodyLength);
-    tube(r * .96, Math.min(.014, bodyLength * .25));
   } else {
     if (length < 1e-8) sphere(r);
     else tube(r * .96, length);
