@@ -2,7 +2,7 @@ use super::*;
 use crate::equipment_motion::{EquipmentContext, PathSample};
 use std::sync::Arc;
 
-fn two_strokes() -> Motion {
+pub(super) fn two_strokes() -> Motion {
     let track = [
         0, 0x99, 38, 100, 0x83, 0x60, 0x99, 38, 100, 0x83, 0x60, 0xff, 0x2f, 0,
     ];

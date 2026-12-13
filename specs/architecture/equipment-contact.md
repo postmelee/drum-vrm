@@ -87,9 +87,11 @@ The broad head-access capsule extends 0.12 m along the head normal, with radius
 `head-approach:<head>:<obstacle>` advisory, not a veto of a valid angled stick path.
 Complete contact/whole-stick and required-pair certificates remain mandatory.
 
-One kick-mounted holder combines a shell socket, telescopic post, locking collar, yoke and two ball joints.
-Each rack tom's L-rod runs horizontally then rises into an external clamp bracketed to the shell.
-Arm length and rise are bounded. A standalone rack tom can use a stand without a kick.
+One kick-mounted mast carries a receiver centred between the facing shell bounds, with up to 140 mm
+of lateral offset from the mast. Its parallel posts sit 40 mm apart and rise 55–300 mm to level balls.
+Each ball feeds one straight 36–380 mm arm outward to the shell clamp. The clamp can shift up or down
+by 35% of the shell box's local half-height to keep the arm level. A lone tom uses one post on the
+receiver. A standalone rack tom can use a stand without a kick. Blocked mounts remain unresolved.
 Floor-tom brackets connect three legs to the shell. The snare basket has a neck and tilter above its tripod.
 Stand candidates use offsets up to 0.30 m and bounded tripod rotations. Failed routes remain unresolved.
 Fewer collisions cannot certify stability.
@@ -133,8 +135,8 @@ engineering bounds. [equipment_hardware.rs](../../crates/drum-engine/src/equipme
 the supports. [hardware-parts.ts](../../src/hardware-parts.ts) uses each `role` to draw details within
 the routed capsule. Batching fixed parts per instrument and material avoids a draw call per screw.
 The kick beater moves separately. The kick-mounted `tomSocket` flares at the shell.
-The `tomYoke` has upper and lower jaws with two inboard wing bolts. The jaws meet the
-`tomBall` cups above and below the horizontal rods, leaving the ball equators exposed.
+The `tomMast` meets the `tomYoke` block. Each `tomPost` runs from a block sleeve to its `tomBall`.
+Procedural shell caps sit 4 mm below the playing plane to prevent competing faces on snare and tom heads.
 
 Orthogonal, equal-radius `tomArm` runs sharing an endpoint on one piece each draw a 45° arc inside
 their own capsule. The bend radius equals the capsule radius and the rod radius is 90% of it.

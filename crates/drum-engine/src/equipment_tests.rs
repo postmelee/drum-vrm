@@ -242,19 +242,21 @@ fn semantic_tom_supports_and_booms_replace_universal_tripods() {
     let g = kit_geometry(&kit);
     for id in ["tomHigh", "tomMid"] {
         let rods: Vec<_> = g.supports.iter().filter(|rod| rod.piece_id == id).collect();
-        assert_eq!(rods.iter().filter(|rod| rod.role == "tomArm").count(), 2);
         let arms: Vec<_> = rods.iter().filter(|rod| rod.role == "tomArm").collect();
-        assert_eq!(
-            arms[0].start[1], arms[0].end[1],
-            "L-arm first section is horizontal"
-        );
-        assert_eq!(arms[1].start[0], arms[1].end[0]);
-        assert_eq!(arms[1].start[2], arms[1].end[2]);
-        assert!(
-            arms[1].end[1] > arms[1].start[1],
-            "L-arm enters receiver vertically"
-        );
-        assert!(distance(arms[0].start, arms[0].end) <= hardware::MAX_TOM_ARM);
+        assert_eq!(arms.len(), 1);
+        let arm = arms[0];
+        assert_eq!(arm.start[1], arm.end[1]);
+        let outward = if id == "tomHigh" { -1.0 } else { 1.0 };
+        assert!((arm.end[0] - arm.start[0]) * outward > 0.);
+        assert!(distance(arm.start, arm.end) <= hardware::MAX_TOM_ARM);
+        assert!(g
+            .supports
+            .iter()
+            .any(|rod| rod.role == "tomBall" && rod.start == arm.start));
+        assert!(g
+            .supports
+            .iter()
+            .any(|rod| rod.role == "tomPost" && rod.end == arm.start));
         assert!(rods.iter().any(|rod| rod.role == "suspensionBracket"));
         assert!(rods
             .iter()
@@ -330,7 +332,7 @@ fn shared_rack_holder_branches_clear_the_other_shell_at_unequal_heights() {
             .iter()
             .filter(|rod| rod.role == "tomPost")
             .count(),
-        1
+        2
     );
     assert_eq!(
         g.supports

@@ -95,8 +95,8 @@ function cylinder(root: THREE.Object3D, radius: number, height: number, material
 function shellLug(depth: number) {
   const shoulder = depth * .35;
   const profile = [
-    [.003, -depth / 2], [.003, -shoulder - .001], [.009, -shoulder], [.0085, -shoulder * .7],
-    [.0065, -shoulder * .6], [.0065, shoulder * .6], [.0085, shoulder * .7], [.009, shoulder],
+    [.003, -depth / 2], [.003, -shoulder - .001], [.009, -shoulder],
+    [.0065, -shoulder * .6], [.0065, shoulder * .6], [.009, shoulder],
     [.003, shoulder + .001], [.003, depth / 2 - .003],
   ];
   return new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 10);
@@ -197,11 +197,6 @@ export function createPieceModel(piece: KitPiece, visual: PieceVisualSettings, p
         // 2 mm resting rim gap, independent of the top cymbal's opening travel.
         bottom.rotation.x = Math.PI; bottom.position.y = -.090;
       }
-      const etched = mat(0x88713f, .68, .46);
-      for (const fraction of [.36, .52, .68, .84]) {
-        const line = mesh(cymbal, new THREE.TorusGeometry(radius * fraction, .0006, 4, 64), etched);
-        line.rotation.x = Math.PI / 2; line.position.y = -.022 - (fraction - .24) / .76 * .022;
-      }
     }
     cylinder(cymbal, .015, .015, dark).position.y = electronic ? .022 : .011;
     ring.geometry.dispose(); ring.geometry = new THREE.RingGeometry(radius * .24, radius * .31, 40);
@@ -209,7 +204,9 @@ export function createPieceModel(piece: KitPiece, visual: PieceVisualSettings, p
   }
   const depth = electronic ? .04 : (instrument === 'snare' ? .13 : instrument === 'tomLow' ? .29 : .22) * modelDepth;
   const drum = new THREE.Group(); drum.userData.hitResponseRole = 'shell'; drum.position.set(x, y - depth / 2, z); root.add(drum);
-  cylinder(drum, radius, depth, shell);
+  // Recess the shell cap into the head. Coincident top faces z-fight in
+  // grazing views. Keep both the playing plane and the bottom rim fixed.
+  cylinder(drum, radius, depth - .004, shell).position.y = -.002;
   const surface = cylinder(drum, radius - .007, .008, head); surface.position.y = depth / 2 - .004; surface.name = 'contactSurface';
   for (const side of [1, -1]) {
     const rim = mesh(drum, new THREE.TorusGeometry(radius, electronic ? .009 : .007, 8, 64), electronic ? dark : metal);

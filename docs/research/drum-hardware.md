@@ -16,35 +16,29 @@ engineering choices. Sources and exploded diagrams were inspected on 2026-10-27.
 | H05 | Steve La Cerra, Yamaha, [The Modern Drum Set, Part 3: Toms](https://hub.yamaha.com/drums/studio/part-3-toms/), 2020-02-20 | Shell-mounted floor legs and stand/rack mounting are distinct hardware arrangements. Common floor diameters include 14, 16 and 18 inches; diameter and depth vary independently. A different support arrangement does not by itself establish better player clearance. |
 | H06 | Steve La Cerra, Yamaha, [The Modern Drum Set, Part 4: Foot Pedals](https://hub.yamaha.com/drums/stage/the-modern-drum-set-part-4-foot-pedals/), 2020-03-24; Yamaha [basic position](https://www.yamaha.com/en/musical_instrument_guide/drums/play/) | A conventional hi-hat links its footboard to the pull rod; rotating legs help nearby pedal placement. Left foot operates the hi-hat, right foot the kick. Pedal pitch, placement on the floor, and tripod rotation are different adjustments. Neither source prescribes one universal floor yaw angle. |
 | H07 | TAMA [Single Tom Adapter: MC69 / MTH900AS](https://www.tama.com/eu/products/detail/single_tom_adapter.html) | MC69 clamps to a 15.9–28.6 mm diameter pipe and uses an Omni-ball angle joint. MTH900AS combines a ball joint and L-shaped rod to attach a single tom to a stand. The page does not publish rod length, floor-tom mass capacity or a safe extension for a shared cymbal/tom load. |
-
-These examples establish common mechanical relationships, not one mandatory kit
-design. TAMA's L-rod receiver family is a coherent reference for this procedural
-kit. Other manufacturers use different rod/receiver axes; combining their visible
-parts without matching those axes would produce an implausible hybrid.
+| H08 | Yamaha [Tom Holders and Clamps](https://usa.yamaha.com/musical-instruments/drums/products/hardware/tom-holders/), checked 2026-12-13 | TH945B pairs a three-hole receiver with two CL945 clamps. CL945B uses a short vertical pipe and a ball mount carrying a short rod for a YESS receiver. Long-pipe and long-rod alternatives exist. |
 
 ## Structural interpretation
 
-A rack tom should not be held by a diagonal line terminating at the centre of its
-bottom head. For the chosen mounting family, the load path is:
+The reviewed front views show two parallel uprights, balls above the uprights
+and short arms pointing out to the inner sides of the rack toms. H08 provides
+the matching mechanical family. H01 demonstrates a different double holder
+with L-rods. Reproducing that arrangement at our offset kick position left
+long, asymmetric hooks between the supports and the shells.
 
 ```text
-bass-drum bracket → vertical post → twin socket yoke
-                                   ├→ ball → L-rod → external tom receiver
-                                   └→ ball → L-rod → external tom receiver
+bass-drum socket → mast → shared receiver
+                          ├→ upright → ball → straight arm → shell clamp
+                          └→ upright → ball → straight arm → shell clamp
 ```
 
-The receiver belongs outside the shell, connected to a visible bracket or
-suspension cradle. Rods must not pass through a head or shell to reach it. The
-shared post is one assembly, even when both toms refer to it. Its socket positions,
-rod endpoints and receiver axes must agree after tilt and layout fitting.
-
-The H01 product and parts list were checked again on 2026-12-13. The T silhouette is
-consistent with a double holder. A solid transverse tube with fasteners directly
-over the ball centres obscured the adjustment in our model. The renderer now
-shows a pair of jaws and two inboard wing bolts, leaving room for the rods
-between the cups. The jaw profiles, 90 mm ball spacing and rod lengths are
-project choices. The manufacturer lists a post diameter, locking hardware and
-ball rods without dimensioning that entire assembly.
+The two post positions follow the facing shell edges, with the mast offset
+on the crown of the bass drum. The common ball height tracks the mean shell
+height. Each short arm ends at an external receiver attached to its own shell.
+The geometry solver checks each arm against its own shell and the surrounding
+equipment. The reference photos do not establish the exact hardware model.
+These dimensions and the simplified block are our choices. No product mesh
+or photograph is included in the application.
 
 A boom stand has three distinct adjustments: telescoping height, boom direction
 and extension, and cymbal tilt. It is not a continuous bent tube. Render a clamp at
@@ -85,15 +79,16 @@ The following are project design decisions, not manufacturer specifications:
   untested protrusion outside that envelope.
 - Use the published tube/rod diameters as scale references. Published tube
   component lengths require overlap at each telescoping joint. Exposed lengths,
-  insertion margins, joint size, L-rod reach and bracket dimensions need bounded
+  insertion margins, joint size, rod reach and bracket dimensions need bounded
   project defaults; the reviewed MTH600 source does not specify rod lengths.
 - Orient one boom-stand foot toward the boom as H03 recommends. Limit extension
   and report unsupported arrangements; this rule alone is not a centre-of-mass or
   structural-load calculation. A decorative counterweight is not a substitute.
 - The generated boom permits up to 450 mm from pivot to tilter plus a 100 mm
   rear tail. This is our compact routing bound, not H02's published total rod
-  length or an exact product replica. The 300 mm tripod radius, 380 mm tom-arm
-  reach and 300 mm insertion rise are also engineering bounds.
+  length or an exact product replica. The 300 mm tripod radius, 36–380 mm rack arm,
+  40 mm post spacing and 55–300 mm post rise are also engineering bounds.
+  The default post rise is 115 mm when the gap clears the receiver.
 - A snare basket uses a separate compact base with 225 mm radius rather than
   inheriting the wider boom-stand footprint. H04 recommends compact snare bases
   but does not establish this numerical radius. Its initial rear-facing leg leaves
