@@ -83,11 +83,12 @@ function crossReach(body: RigProfile, plan: PerformancePlan, time: number) {
   return weight ? sum.divideScalar(Math.max(weight, 1)) : undefined;
 }
 
-/** Turn the wrist-to-tip vector toward the shoulder-to-tip ray just enough
- * for the wrist to enter the arm's reach sphere. The minimum swing keeps the
- * source roll. A 30° cap leaves real misses visible on extreme proportions. */
-function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion, reach: number) {
-  const axis = reachSwing(target, offset, .985 * reach, Math.PI / 6);
+/** Keep a little elbow bend as the wrist rises past the shoulder. Compute
+ * height from the uncorrected wrist so this stays a single analytic swing
+ * about the tip, with the same roll and 30° cap even on a high rebound. */
+function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion, reach: number, natural: boolean) {
+  const lift = natural ? MathUtils.smoothstep((target.y - offset.y) / reach, 0, .54) : 0;
+  const axis = reachSwing(target, offset, (.985 - .10 * lift) * reach, Math.PI / 6);
   const angle = axis.length();
   if (!angle) return;
   const swing = new Quaternion().setFromAxisAngle(axis.normalize(), angle);
@@ -191,10 +192,11 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     const tool = new Quaternion().fromArray(pose, q);
     const offset = new Vector3(...body.gripOffsets[limb]).add(new Vector3(...body.tipOffsets[limb])).applyQuaternion(tool);
     const lengths = body.lengths[limb];
-    if (limb < 2) accommodateGrip(target.clone().sub(root), offset, tool, lengths[0] + lengths[1]);
+    const frame = limb < 2 ? body.handFrames?.[limb] : undefined;
+    if (limb < 2) accommodateGrip(target.clone().sub(root), offset, tool, lengths[0] + lengths[1],
+      frame?.palmReference === 'shaftHeading');
     const end = target.sub(offset);
     const pole = bendPole(pose, limb, end.clone().sub(root), source);
-    const frame = limb < 2 ? body.handFrames?.[limb] : undefined;
     const forward = frame && new Vector3(...frame.forearm).applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert()).applyQuaternion(tool);
     if (forward) pole.normalize().addScaledVector(forward, -.8);
     const middle = solveBentChain(root, end, lengths, pole);

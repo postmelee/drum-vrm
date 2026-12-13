@@ -41,8 +41,11 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
   over 220 ms before and after the hit. Normalize overlapping weights above
   one and cap the combined lean at 0.40 rad. This is an absolute-time rendering
   adjustment. It makes no new musical decisions.
-- Turn the wrist-to-tip vector up to 30° toward the target to keep the wrist
-  within 98.5% of arm reach. Transport the original elbow and knee bend planes,
+- Turn the wrist-to-tip vector up to 30° toward the target, aiming for a
+  shoulder-to-wrist distance within 98.5% of arm length. With a natural grip,
+  ease that limit down to 88.5% as the uncorrected wrist rises from shoulder
+  level to 54% of arm length above it. This leaves room to bend the elbow on
+  high rebounds without another solve. Transport the original elbow and knee bend planes,
   bias elbow direction toward a straight wrist with weight 0.8, and solve each
   two-segment limb analytically. Keep the original target for error reporting.
 - For a natural grip, take one analytic roll step about the resulting stick
@@ -386,7 +389,7 @@ strikes while segment lengths, wrist flexion, grip and source contacts stay
 fixed. [The engine contract](engine-contract.md) defines the inspection grid,
 correction limits and residual diagnostics.
 
-Planner v31 / internal prepared format 11 stores one unit quaternion per selected
+Planner v32 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

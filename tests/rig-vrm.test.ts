@@ -60,6 +60,32 @@ function matrices(rig: VRMHumanoidRigAdapter): number[] {
 }
 
 describe('shared performance on an imported visual model', () => {
+  it('leaves room for the elbow on a high rebound without moving the tip or changing a fixed palm', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'high-rebound');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const rebound = (palmOrientation: 'natural' | 'down') => {
+        const profile = shared.setCalibration({ ...shared.getCalibration(), palmOrientation }, DEFAULT_KIT);
+        const body = model.getProfile(), [a, b] = body.lengths[0];
+        const pose = createRestRigPose(profile, DEFAULT_KIT);
+        const offset = new Vector3(...body.gripOffsets[0]).add(new Vector3(...body.tipOffsets[0]));
+        const wrist = new Vector3(-.75, .60, .05).multiplyScalar(a + b).add(new Vector3(...body.roots[0]));
+        new Quaternion().toArray(pose, 57);
+        wrist.add(offset).toArray(pose, 9);
+        const copy = pose.slice();
+        shared.applyPose(pose);
+        const sample = shared.getContactSamples()[0];
+        expect(pose).toEqual(copy);
+        expect(sample.errorMeters).toBeLessThan(1e-6);
+        return sample;
+      };
+      const natural = rebound('natural'), fixed = rebound('down');
+      expect(natural.elbowInteriorDegrees!).toBeLessThan(fixed.elbowInteriorDegrees! - 5);
+      expect(fixed.shaftDirection![2]).toBeCloseTo(1, 6);
+      expect(rebound('natural')).toEqual(natural);
+    } finally { shared.dispose(); }
+  });
+
   it('relaxes the natural grip on a short arm while preserving the shaft, tip and measured lengths', () => {
     const { vrm, bones } = generatedVRM(.86, true);
     const model = new VRMHumanoidRigAdapter(vrm, 'short-natural-grip');

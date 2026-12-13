@@ -48,9 +48,12 @@ it at an absolute time, then applies it through a display adapter. A drummer's
 limbs, kit and `PerformancePlan` belong to the drum engine. Introduce shared
 abstractions when a second use demonstrates the need.
 
-Prioritize credible playing and preparation cost. Keep decorative hardware
-inside the checked collision geometry. Changes to supports or contacts require
-new physical checks. Reuse the shared skeleton when changing appearance.
+Prioritize accurate playing and fast preparation. Keep real kit proportions,
+mounting directions, striking surfaces and pedal travel. Use simple meshes
+and omit fine detail when it adds weight without clarifying how the kit works.
+Keep decorations inside the checked collision geometry. Changes to supports
+or contacts require new physical checks. Reuse the shared skeleton when
+changing appearance.
 
 **Make the common action simple.** Leave the performance, playback and position
 in view. Show detailed editing when requested. Keep one clear control for each
