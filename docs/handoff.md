@@ -6,8 +6,8 @@
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
-[v32 performance](verification/full-performance-v32.md) and
-[dense replay](verification/clearance-recovery.md#v32-follow-up)
+[v33 performance and crash comparison](verification/full-performance-v33.md#left-crash-follow-up)
+and [dense replay](verification/clearance-recovery.md#v33-follow-up)
 before changing the planner. Follow the [studio direction and development
 principles](../specs/requirements.md#studio-direction-and-development-principles).
 Keep the common song clock and stage independent of drum poses. Make frequent
@@ -23,15 +23,14 @@ instruments and DAW integration follow this milestone.
 2. [#18](https://github.com/postmelee/drum-vrm/issues/18) and
    [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
    physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
-   Start with the [native subframe review](verification/clearance-recovery.md#native-subframe-review).
-   Check the shaft gap at 184.070052 s, the snare tolerance at 92.988021 s
-   and the right upper arm near 143.129, 152.789 and 175.407 s. Preserve
-   the 960 Hz recoveries near 31.044, 36.211 and 53.1135 s. Recheck the left
-   palm at 40.206 s and the shared wrist between hits at 153.225 s.
-   Retest the fitted B right palm at 132.092 s, its return at 178.225 s,
-   the native left arm and fitted tom hardware around 41.692 s. Recheck
-   Studio Groove's lead-in, the Seed-san tom return at 7.875–8.250 s and
-   Posture Study's right palm through impact and rebound at 2–4 s.
+   Inspect the left wrist near 107.415 s at 960 Hz and the preferred rig's
+   right elbow at 64.000 s. Check the fitted B and Twist stick crossings at
+   178.228 and 28.994 s, the Seed-san equipment scrape at 121.864 s and
+   its Studio returns. Revisit the rebound offset at 191.496 s on alternate
+   layouts. Preserve the reference 3,840 Hz results, the right-hand
+   hi-hat to left-crash transitions at 23.520, 26.115 and 28.709 s and
+   the left-hand exit from the floor-tom fill at 20.926 s. Recheck both
+   count-in boundaries and the Interpretation return around 7.918 s.
    Preserve wrist snap, the 13 cm reference hat height, the fitted kit,
    source timing and bone lengths. Keep body and costume estimates separate
    from required tool, core, contact and posture checks. Profile initial planning

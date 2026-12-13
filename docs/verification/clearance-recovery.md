@@ -293,3 +293,86 @@ together after the refinement. Varying concurrent load limits timing
 comparisons. All 16 plans retained all 16,800 source events, 8,192 hits,
 10,076 contacts and stored numeric motion tracks from v31. The regular and
 focused grids covered 126,733 finite and exactly repeatable poses.
+
+## v33 follow-up
+
+These measurements keep the previous kit to isolate the planner change.
+The [subsequent crash review](full-performance-v33.md#left-crash-follow-up)
+covers the revised default anchor and the final count-in and torso recovery.
+
+Local candidate based on `8253e59`, 2026-12-13 KST. The same native
+harness, four MIDI selections, kits and numeric profiles ran with the
+new elbow transition, preparation optimizations and
+[clearance search](../../specs/architecture/engine-contract.md).
+The search checks small regions at 3,840 Hz. When a rotation between
+contacts fails, an elbow swivel can clear the torso with a fixed wrist.
+A shoulder-to-tip pivot can clear hardware while changing the shaft
+direction. Both preserve the stick tip through the strike. The 7 rad/s
+limit on added rotation and the collision thresholds are unchanged.
+
+All 16 freshly planned and restored performances retained the 16,800
+source events, 8,192 hits and 10,076 contacts from v32, including the
+original timing, velocities and limb assignments. Only grip and rebound
+choices changed among stored motion tracks. All 126,732 regular and
+focused forward poses were finite and matched restored reverse evaluation
+exactly. All 26,668 short-score poses on these grids passed the three
+physical checks.
+
+### Dense replay
+
+Counts are samples with more than 1 µm of penetration, v32 → v33.
+Each full performance contributed 186,026 samples at 960 Hz. The 12
+short performances contributed 200,652 samples together.
+
+| Score and profile, 960 Hz | Stick pair | Stick vs equipment | Ordinary torso |
+| --- | ---: | ---: | ---: |
+| Full song, Native | 0 → 0 | 0 → 0 | 8 → 0 |
+| Full song, AvatarSample B | 55 → 55 | 0 → 0 | 6 → 6 |
+| Full song, Seed-san | 0 → 0 | 34 → 28 | 0 → 0 |
+| Full song, Twist | 68 → 68 | 0 → 0 | 271 → 6 |
+| 12 short scores | 0 → 0 | 5 → 5 | 4 → 3 |
+
+The **3,840 Hz Native replay** covered 744,100 poses. Stick-pair failures
+fell from 1 to 0, equipment from 38 to 0 and torso from 52 to 3. The
+184.070052 s crossing, 92.988021 s snare approach, 147.7336 s scrape and
+143.129, 152.789 and 175.407 s torso returns all cleared. Three isolated
+left forearm samples at 185.505990, 185.511198 and 185.527604 s still
+entered the torso by up to 0.136 mm. A sampled pass cannot certify
+continuous motion or clothing clearance.
+
+The deepest fitted-profile stick crossings were on AvatarSample B at
+178.228125 s (−11.916 mm) and Twist at 28.993750 s (−11.937 mm).
+Seed-san had fewer equipment failures but its worst gap deteriorated
+from −1.246 to −3.560 mm at 121.863542 s in v33. Review the approach
+to the 121.866155 s strike before broadening the correction search.
+Native Interpretation retained the 0.9948–0.9990 s scrape. Seed-san
+Studio retained three torso samples at 7.8281, 15.8281 and 23.8281 s.
+
+### Inspection and repeatability
+
+Counts below use the engine inspection times. Wall times in seconds
+exclude fitting. All four profiles ran concurrently, with other local
+work in progress. Restore includes reconstructing the corrections.
+
+| Full song | Stick pair | Stick vs equipment | Torso | Posture | Equipment proxy | Plan (s) | Restore (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native | 0 → 0 | 0 → 0 | 0 → 0 | 870 → 863 | 111 → 111 | 159 | 12.50 |
+| AvatarSample B | 7 → 7 | 0 → 0 | 0 → 0 | 1,153 → 1,147 | 487 → 489 | 238 | 5.92 |
+| Seed-san | 0 → 0 | 16 → 12 | 0 → 0 | 5,709 → 5,748 | 1,420 → 1,408 | 225 | 5.95 |
+| Twist | 8 → 8 | 0 → 0 | 37 → 0 | 2,947 → 2,936 | 328 → 333 | 236 | 10.32 |
+
+Native had 736 arm and 183 palm violations, some at the same times.
+At 120 Hz the wrist deviation P95 changed from 31.83° to 31.81° and
+the peak remained 56.65° at 153.233 s. Wrist deviation rate P95 rose
+from 316 to 324°/s. Peak hand speed changed from 15.18 to 15.16 m/s.
+Smaller torso overlap does not establish more natural wrist motion.
+
+The first pass stopped adding local subdivisions after 1,568 extra
+violations. Native Studio needed 1,829. Raising that budget to 3,136
+cleared four 960 Hz torso samples at 29.65–29.91 s. A fresh plan
+reproduced the same serialized bytes and passed restored replay with
+the enlarged budget. The other short scores used at most 138 entries.
+The four full songs used 813, 393, 566 and 918 in table order. These
+15 runs never reached the earlier bound. A regression with one sustained
+contact and a late scrape fails at the earlier budget and passes at the
+final one.
