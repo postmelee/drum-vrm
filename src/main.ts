@@ -1,6 +1,7 @@
 import { createHelp } from './ui-help';
 import { materialAppearanceLabel } from './material-appearance';
 import { characterFiles, chooseCharacterFile } from './character-files';
+import { copyVRMDefault, InvalidCharacterDefault, readCharacterDefault, startupCharacter, writeCharacterDefault, type CharacterDefault } from './character-default';
 import { rememberFBXSetup } from './fbx-preferences';
 import { setupFBX } from './fbx-setup';
 import { FBXHumanoidRigAdapter } from './fbx-rig';
@@ -136,6 +137,8 @@ let characterDownload: AbortController | null = null;
 let committedCharacter = 'native';
 let motionMode: MotionMode = 'shared';
 let localPresets: LocalCharacterPreset[] = [];
+let savedCharacter: CharacterDefault | undefined;
+let unreadableDefault = false;
 let fitRunning = false;
 let setupRunning = false;
 let idlePoseGeneration = 0;
@@ -457,17 +460,51 @@ function refreshCharacterPreset() {
     for(const preset of localPresets)group.append(uiOption(msg('{0} · {1}','{0} · {1}',raw(preset.label),preset.format.toUpperCase()),preset.id));
     select.append(group);
   }
-  if(committedCharacter==='local')select.append(uiOption(msg('Local character', '로컬 캐릭터'),'local'));
-  select.value=committedCharacter;
+  const vrm=sourceReferences.find(ref=>ref.kind==='vrm');
+  const savedFile=savedCharacter?.kind==='vrm'?savedCharacter:undefined;
+  const selectedSaved=!!savedFile && savedFile.sha256===vrm?.sha256;
+  if(savedFile&&!presetForHash(savedFile.sha256)) {
+    select.append(uiOption(msg('Saved VRM','저장된 VRM'),'saved'));
+  }
+  if(committedCharacter==='local'&&!selectedSaved)select.append(uiOption(msg('Local character', '로컬 캐릭터'),'local'));
+  select.value=committedCharacter==='local'&&selectedSaved?'saved':committedCharacter;
   get<HTMLSelectElement>('motion-mode').value=motionMode;
+  const save=get('character-default'), forget=get('character-forget');
+  const isPreset=committedCharacter!=='native'&&committedCharacter!=='local';
+  const canSave=isPreset?(!currentFBX||localPresets.some(p=>p.id===committedCharacter&&p.config))
+    :!!vrm||committedCharacter==='native'&&localPresets.some(p=>p.preferred);
+  save.hidden=!canSave||selectedSaved||(savedCharacter?.kind==='preset'&&savedCharacter.id===committedCharacter)
+    ||(savedCharacter?.kind==='native'&&committedCharacter==='native');
+  bindText(save,committedCharacter==='local'?msg('Save VRM in browser as default','VRM을 브라우저에 기본값으로 저장')
+    :msg('Set as browser default','브라우저 기본값으로 설정'));
+  forget.hidden=!savedCharacter&&!unreadableDefault;
+  get('character-defaults').hidden=save.hidden&&forget.hidden;
 }
 refreshCharacterPreset();
-if(import.meta.env.DEV) {
-  void import('./local-character-presets').then(async library=>{
-    localPresets=await library.listLocalCharacterPresets();
-    refreshCharacterPreset();
-  }).catch(()=>notifications.post('character','warning',{title:msg('Could not read local presets','이 컴퓨터의 프리셋을 읽지 못했습니다'),action:panelAction('character')}));
+async function setCharacterDefault(clear: boolean) {
+  if(busy||exporting||modelBusy)return;
+  modelBusy=true;controls();
+  try {
+    let next:CharacterDefault|undefined;
+    if(!clear) {
+      if(committedCharacter==='native')next={kind:'native'};
+      else if(committedCharacter!=='local')next={kind:'preset',id:committedCharacter};
+      else {
+        const ref=sourceReferences.find(ref=>ref.kind==='vrm');
+        if(!ref)return;
+        next=await copyVRMDefault(projectFiles.get(ref.sha256)!,ref.sha256);
+      }
+    }
+    await writeCharacterDefault(next);
+    savedCharacter=next;unreadableDefault=false;
+    notifications.post('character','success',{title:clear?msg('Browser default cleared','브라우저 기본값을 삭제했습니다')
+      :msg('Browser default saved','브라우저 기본값을 저장했습니다')});
+  } catch {
+    notifications.post('character','error',{title:msg('Check browser storage and try again','브라우저 저장 공간을 확인한 후 다시 시도하세요')});
+  } finally {modelBusy=false;refreshCharacterPreset();controls();}
 }
+get('character-default').onclick=()=>setCharacterDefault(false);
+get('character-forget').onclick=()=>setCharacterDefault(true);
 get<HTMLSelectElement>('motion-mode').onchange=async event=>{
   const mode=(event.target as HTMLSelectElement).value as MotionMode;
   if(busy||exporting||modelBusy||mode===motionMode){refreshCharacterPreset();return;}
@@ -486,6 +523,18 @@ function finishCharacterChange() {
   status(plan?msg('Paused','일시정지'):msg('Idle','대기'));
 }
 type CharacterSource = File | CharacterPreset | LocalCharacterPreset;
+async function loadCharacterSource(source:CharacterSource, images:File[]=[], signal=characterDownload?.signal) {
+  let file:File, config:FBXConfig|undefined;
+  if(source instanceof File)file=source;
+  else if('format' in source) {
+    if(!import.meta.env.DEV)throw new Error('Local presets unavailable');
+    const library=await import('./local-character-presets');
+    ({file,images,config}=await library.loadLocalCharacterPreset(source,signal));
+  } else file=await loadCharacterPreset(source.id,signal);
+  signal?.throwIfAborted();characterDownload=null;controls();
+  if(/\.fbx$/i.test(file.name))await loadFBXCharacter(file,images,config);
+  else await loadVRMCharacter(file);
+}
 async function importCharacter(source:CharacterSource, images:File[]=[]) {
   if (busy || exporting || modelBusy) {refreshCharacterPreset();return;}
   return feedback.run('character', msg('Preparing character…', '캐릭터 준비 중…'), msg('Character ready', '캐릭터를 준비했습니다'), panelAction('character'), async()=>{
@@ -493,16 +542,7 @@ async function importCharacter(source:CharacterSource, images:File[]=[]) {
     characterDownload=source instanceof File?null:new AbortController();
     controls();
     try {
-      let file:File, config:FBXConfig|undefined;
-      if(source instanceof File)file=source;
-      else if('format' in source) {
-        if(!import.meta.env.DEV)throw new Error('Local presets unavailable');
-        const library=await import('./local-character-presets');
-        ({file,images,config}=await library.loadLocalCharacterPreset(source,characterDownload!.signal));
-      } else file=await loadCharacterPreset(source.id,characterDownload!.signal);
-      characterDownload?.signal.throwIfAborted();characterDownload=null;controls();
-      if(/\.fbx$/i.test(file.name))await loadFBXCharacter(file,images,config);
-      else await loadVRMCharacter(file);
+      await loadCharacterSource(source,images);
     } catch(error) {
       if(characterDownload?.signal.aborted)feedback.cancel();else reportError(error,'character-message');
     } finally {finishCharacterChange();}
@@ -589,6 +629,7 @@ get<HTMLSelectElement>('character-preset').onchange=e=>{
   const id=(e.target as HTMLSelectElement).value;
   if(id===committedCharacter)return;
   if(id==='native')void resetCharacter();
+  else if(id==='saved'&&savedCharacter?.kind==='vrm')void importCharacter(savedCharacter.file);
   else {const preset=CHARACTER_PRESETS.find(entry=>entry.id===id)??localPresets.find(entry=>entry.id===id);if(preset)void importCharacter(preset);else refreshCharacterPreset();}
 };
 async function synchronizeEquipmentAppearance(requireCompleteFit=false) {
@@ -1373,11 +1414,26 @@ tick();
 controls();timeline.resize();setCharacterDisplay('skeleton');
 async function initializeStudio() {
   modelBusy=true;controls();
+  const local=import.meta.env.DEV?import('./local-character-presets').then(library=>library.listLocalCharacterPresets(AbortSignal.timeout(5000))):Promise.resolve([]);
+  const defaults=Promise.allSettled([local,readCharacterDefault()] as const);
   try{
     await scene.whenEquipmentReady();
     await engine.setSetup(scene.getRigProfile(),scene.getKitLayout());
     await refreshIdlePose();
     refreshCalibration();refreshFitState();
+    const [catalog,choice]=await defaults;
+    if(catalog.status==='fulfilled')localPresets=catalog.value;
+    if(choice.status==='fulfilled')savedCharacter=choice.value;
+    else unreadableDefault=choice.reason instanceof InvalidCharacterDefault;
+    try {
+      if(unreadableDefault)throw new InvalidCharacterDefault();
+      const source=startupCharacter(savedCharacter,localPresets,CHARACTER_PRESETS);
+      if(source)await loadCharacterSource(source,[],AbortSignal.timeout(20000));
+      if(catalog.status==='rejected')notifications.post('character','warning',{title:msg('Could not read local presets','이 컴퓨터의 프리셋을 읽지 못했습니다'),action:panelAction('character')});
+    } catch {
+      notifications.post('character','warning',{title:msg('Choose another default character','다른 기본 캐릭터를 선택하세요'),action:panelAction('character')});
+    }
+    refreshCharacterPreset();
   }
   catch(error){message(uiError(error),true);return;}
   finally{modelBusy=false;controls();}

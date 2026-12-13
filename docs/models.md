@@ -23,15 +23,30 @@ contact or collision-free motion. Check **Analysis** for fitting and motion warn
 For Seed-san videos, include the required creator credit; choosing a preset does not
 automatically insert credit into exported video. The app does not export avatar files.
 
+## Browser default
+
+In **Character**, import a VRM and choose **Save VRM in browser as default**.
+This saves one copy in this browser on this site. The model stays on the device.
+On a shared computer, other users of the same browser profile can see it.
+For a bundled sample, **Set as browser default** saves its ID only.
+**Clear browser default** deletes the saved choice and any saved copy, keeping
+the current session open. Clearing site data can also remove the default.
+
+New sessions use the shared skeleton. A saved choice takes priority over the
+development catalog. With neither set, the app opens on the skeleton. Opening
+a project uses its own character. Standalone FBX imports still require their
+original files.
+
 ## Private local presets
 
 The loopback development app (`npm run dev`) can show an **On this computer** group.
 The optional, ignored `.local/character-library/index.json` is a JSON array of
-`{label, name, sha256, images?, config?}` entries. Use the original VRM/FBX basename,
+`{label, name, sha256, images?, config?, preferred?}` entries. Use the original VRM/FBX basename,
 a lowercase SHA-256 digest and one unchanged `<sha256>.asset` file in that directory
 per model or image. FBX companions are `{name, sha256}` entries. A validated
 [FBX configuration](../src/fbx-config.ts) can skip manual setup. Restart the dev
-server after changes. Model and image bytes load only on selection. Manual FBX
+server after changes. Set `"preferred": true` on one VRM or fully configured
+FBX to select it automatically. Only selected models and images load. Manual FBX
 preferences are kept separately. Ordinary file import does not add a preset.
 
 Keep the directory private. The development server limits this feature to the

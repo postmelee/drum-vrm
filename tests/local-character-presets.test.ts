@@ -7,6 +7,8 @@ import { allowLocalCharacterRequest } from '../scripts/local-character-library';
 import { FBX_REQUIRED } from '../src/fbx-config';
 import { MAX_FBX_BYTES, MAX_FBX_TEXTURE_BYTES } from '../src/fbx-import';
 import { MAX_VRM_BYTES } from '../src/vrm-import';
+import { copyVRMDefault, startupCharacter, validateDefault } from '../src/character-default';
+import { CHARACTER_PRESETS } from '../src/character-presets';
 import { LOCAL_ASSET_LIMIT, listLocalCharacterPresets, loadLocalCharacterPreset, parseLocalPreset } from '../src/local-character-presets';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
@@ -14,6 +16,40 @@ const model = { name: 'test.fbx', label: 'My model', sha256: hash('model') };
 const image = { name: 'Color.png', sha256: hash('image') };
 const config = { bones: Object.fromEntries(FBX_REQUIRED.map((name, i) => [name, String(i)])), metersPerUnit: .01, textures: { 0: 'color.png' } };
 const response = (text: string, length = text.length) => new Response(text, { headers: { 'Content-Length': String(length) } });
+
+describe('startup character', () => {
+  const preferred = parseLocalPreset({ ...model, name: 'basic.vrm', preferred: true });
+  const other = parseLocalPreset({ ...model, sha256: hash('other'), config, images: [image] });
+  it('uses the unique preference independently of order and never starts an FBX setup dialog', () => {
+    expect(startupCharacter(undefined, [other], CHARACTER_PRESETS)).toBeUndefined();
+    expect(startupCharacter(undefined, [other, preferred], CHARACTER_PRESETS)).toBe(preferred);
+    expect(startupCharacter(undefined, [preferred, other], CHARACTER_PRESETS)).toBe(preferred);
+    expect(() => startupCharacter(undefined, [preferred, {...other, preferred:true}], [])).toThrow();
+    expect(() => parseLocalPreset({ ...model, preferred: true })).toThrow();
+    expect(() => parseLocalPreset({ ...preferred, preferred: 'yes' })).toThrow();
+    expect(() => startupCharacter({kind:'preset', id:preferred.id}, [parseLocalPreset(model)], [])).toThrow();
+  });
+  it('respects browser overrides and rejects stale preset IDs without trying a URL or another model', () => {
+    const list = [preferred, other];
+    expect(startupCharacter({kind:'native'}, list, CHARACTER_PRESETS)).toBeUndefined();
+    for (const entry of [other, CHARACTER_PRESETS[0]]) {
+      expect(startupCharacter({kind:'preset', id:entry.id}, list, CHARACTER_PRESETS)).toBe(entry);
+    }
+    expect(() => startupCharacter({kind:'preset', id:'https://example.org/model.vrm'}, list, [])).toThrow();
+  });
+  it('verifies a browser VRM copy and refuses corrupt or substituted data before import', async () => {
+    const file = new File(['model'], 'avatar.vrm');
+    const saved = await copyVRMDefault(file, model.sha256);
+    const copy = startupCharacter(saved, [preferred], []);
+    expect(copy).toBeInstanceOf(File);
+    expect(copy).not.toBe(file);
+    expect(await (copy as File).text()).toBe('model');
+    for (const value of [{...saved, sha256:hash('other')}, {...saved, file:new File(['model'], 'x.fbx')},
+      {...saved, file:'not a file'}, {kind:'preset'}, null]) {
+      await expect(validateDefault(value)).rejects.toThrow();
+    }
+  });
+});
 
 describe('dev-only local characters', () => {
   afterEach(() => vi.unstubAllGlobals());

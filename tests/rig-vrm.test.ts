@@ -60,6 +60,38 @@ function matrices(rig: VRMHumanoidRigAdapter): number[] {
 }
 
 describe('shared performance on an imported visual model', () => {
+  it('relaxes the natural grip on a short arm while preserving the shaft, tip and measured lengths', () => {
+    const { vrm, bones } = generatedVRM(.86, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'short-natural-grip');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const rest = createRestRigPose(profile, DEFAULT_KIT), pose = rest.slice();
+      // The source elbow plane on its own gives a 39.7° wrist at this angle.
+      const tool = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), .25)
+        .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -.30));
+      tool.toArray(pose, 57);
+      pose.set([-.3, .86, .7], 9);
+      const original = pose.slice();
+      shared.applyPose(pose);
+      const actual = shared.getContactSamples()[0];
+      expect(actual.wristSwingDegrees).toBeLessThan(30);
+      expect(actual.elbowInteriorDegrees).toBeGreaterThan(72);
+      expect(actual.upperArmElevationDegrees).toBeLessThan(71);
+      expect(actual.errorMeters).toBeLessThan(1e-6);
+      const axis = new Vector3(0, 0, 1).applyQuaternion(tool);
+      axis.x *= -1;
+      expect(axis.distanceTo(new Vector3(...actual.shaftDirection!))).toBeLessThan(1e-6);
+      const elbow = bones.leftLowerArm!.getWorldPosition(new Vector3());
+      expect(elbow.distanceTo(bones.leftUpperArm!.getWorldPosition(new Vector3()))).toBeCloseTo(.86 * .25, 6);
+      expect(elbow.distanceTo(bones.leftHand!.getWorldPosition(new Vector3()))).toBeCloseTo(.86 * .22, 6);
+      shared.applyPose(rest);
+      shared.applyPose(pose);
+      expect(shared.getContactSamples()[0]).toEqual(actual);
+      expect(pose).toEqual(original);
+    } finally { shared.dispose(); }
+  });
+
   it('uses a bounded, seek-independent lean only around an assigned cross-body reach', () => {
     const { vrm }=generatedVRM(.8,true);
     const model=new VRMHumanoidRigAdapter(vrm,'short-arms');
@@ -84,6 +116,29 @@ describe('shared performance on an imported visual model', () => {
       expect(sample(2)).toBe(impact);
       expect(sample(2,{...plan,hits:[{...plan.hits[0],limb:null}]})).toBe(before);
       expect(plan).toEqual(copy);
+    } finally { shared.dispose(); }
+  });
+
+  it('eases shoulder tilt through a turn without snapping to full lean at a small yaw', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.65, true).vrm, 'short-reach');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const pose = createRestRigPose(profile, DEFAULT_KIT);
+      const torso = new Quaternion();
+      model.applyPose = applied => { torso.fromArray(applied, 73).normalize(); };
+      const tilt = (yaw: number) => {
+        const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw);
+        turn.toArray(pose, 73);
+        shared.applyPose(pose);
+        return torso.angleTo(turn);
+      };
+      const half = tilt(.08), full = tilt(.16);
+      expect(full).toBeGreaterThan(.01);
+      expect(half).toBeCloseTo(full / 2, 5);
+      expect(tilt(.22)).toBeCloseTo(full, 5);
+      expect(tilt(0)).toBeCloseTo(0, 6);
+      expect(tilt(.08)).toBe(half);
     } finally { shared.dispose(); }
   });
 

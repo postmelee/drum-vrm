@@ -35,7 +35,7 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
   Clamp the advance to 0–120 mm and the resulting seat depth to 0.50 m.
 - For each side, compute the largest shoulder swing needed to bring hand-played
   kit centres within 90% of arm plus wrist-to-tip reach, capped at 0.32 rad.
-  Apply it using smoothstep over the native turn from 0 to 0.10 rad.
+  Apply it using smoothstep over the native turn from 0 to 0.16 rad.
 - Index opposite-side hand assignments once per plan. For targets outside
   98.5% of the corresponding extended reach, ease the shoulder toward them
   over 220 ms before and after the hit. Normalize overlapping weights above
@@ -45,6 +45,15 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
   within 98.5% of arm reach. Transport the original elbow and knee bend planes,
   bias elbow direction toward a straight wrist with weight 0.8, and solve each
   two-segment limb analytically. Keep the original target for error reporting.
+- For a natural grip, take one analytic roll step about the resulting stick
+  axis. Use the signed change in hand/forearm alignment, easing in over
+  0.30–0.98 rad of wrist swing. Limit the step to 0.68 rad and the available
+  palm roll. Fade near a vertical shaft, a weak alignment gradient or full
+  extension. Dampen further folding of a short reach and bound the resulting
+  wrist distance to 99% of arm length. Transport the bend plane and allow up
+  to 0.22 rad of elbow swivel to reduce upward drift. The step preserves the
+  tip, shaft direction and measured lengths. It skips saturated arms and
+  explicit palm settings and uses no pose search or previous frame.
 - Preserve measured shoe depth. Without shoe samples, use the ankle-to-toe
   vertical drop plus 15 mm, clamped to 25–250 mm, or 25 mm without toes.
   The native ankle centre is 25 mm above the sole plane and the toe centre
@@ -300,6 +309,23 @@ It serves only registered digests, with no-store responses. Direct file serving
 of the library is denied. This boundary does not authenticate local OS users.
 The production build includes no catalog assets or endpoint.
 
+### Startup choice
+
+[Character defaults](../../src/character-default.ts) are independent of
+motion plans. Browser storage holds one opt-in choice in IndexedDB for the
+origin. A skeleton or catalog ID needs no saved file. An explicitly saved
+standalone VRM includes its bytes and SHA-256. Reopening checks the digest,
+size and normal VRM import rules. A standalone FBX cannot be saved here.
+An FBX catalog choice requires validated companion configuration. Startup
+allows five seconds for the local catalog request and twenty seconds for
+the selected model and companion transfers. Manual imports remain available.
+
+The saved choice takes priority over a single `preferred: true` development
+entry. An absent choice and catalog, an ambiguous catalog preference or a
+failed import leaves the native skeleton usable. Selecting another character
+or restoring a project leaves the preference untouched. Clearing it releases
+the stored copy and preserves the live rig. The startup rig uses shared motion.
+
 ## Calibration
 
 [kit-calibration.ts](../../src/kit-calibration.ts) validates contact layouts;
@@ -360,7 +386,7 @@ strikes while segment lengths, wrist flexion, grip and source contacts stay
 fixed. [The engine contract](engine-contract.md) defines the inspection grid,
 correction limits and residual diagnostics.
 
-Planner v30 / internal prepared format 11 stores one unit quaternion per selected
+Planner v31 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

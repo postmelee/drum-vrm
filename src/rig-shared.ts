@@ -107,6 +107,57 @@ function bendPole(pose: Float32Array, limb: number, direction: Vector3, source: 
   return bend.applyQuaternion(new Quaternion().setFromUnitVectors(axis, direction.normalize()));
 }
 
+/** Roll a natural grip around the fixed shaft. The signed derivative of
+ * hand/forearm alignment is shaft · (hand × forearm). Use one bounded step,
+ * then transport the elbow along the new shoulder-to-wrist direction. */
+function relaxGrip(body: RigProfile, limb: number, root: Vector3, middle: Vector3, end: Vector3,
+  offset: Vector3, tool: Quaternion, forward: Vector3) {
+  const frame = body.handFrames?.[limb];
+  if (frame?.palmReference !== 'shaftHeading' || !frame.palmRollRange) return;
+  const [a, b] = body.lengths[limb], reach = a + b;
+  const arm = end.clone().sub(root), distance = arm.length();
+  if (distance >= .99 * reach || distance <= Math.abs(a - b) + 1e-6) return;
+  const forearm = end.clone().sub(middle).normalize();
+  const weight = MathUtils.smoothstep(forward.angleTo(forearm), .30, .98);
+  if (!weight) return;
+  const shaft = new Vector3(...body.tipOffsets[limb]).applyQuaternion(tool).normalize();
+  const side = new Vector3(shaft.z, 0, -shaft.x).multiplyScalar(frame.desiredPalm[0]);
+  const palm = new Vector3(...frame.palm).applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert()).applyQuaternion(tool);
+  const current = Math.atan2(shaft.dot(side.clone().cross(palm)), side.dot(palm));
+  const [low, high] = frame.palmRollRange;
+  const slope = shaft.dot(forward.clone().cross(forearm));
+  // Fade out at a vertical shaft, an ambiguous roll or a saturated reach.
+  const confidence = MathUtils.smoothstep(side.length(), .06, .24)
+    * MathUtils.smoothstep(Math.abs(slope), .08, .18)
+    * (1 - MathUtils.smoothstep(distance / reach, .985, .99));
+  const step = MathUtils.clamp(2 * slope, -.68, .68) * weight * confidence;
+  let roll = MathUtils.clamp(step, Math.min(0, low - current), Math.max(0, high - current));
+  // Avoid folding an already short arm. A conservative bound on the increase
+  // in squared reach follows from 1 - cos(x) <= x²/2 and |sin(x)| <= |x|.
+  const tangent = shaft.clone().cross(offset), opening = -arm.dot(tangent);
+  roll *= Math.max(MathUtils.smoothstep(distance / reach, .60, .76),
+    MathUtils.smoothstep(opening * roll / (reach * reach), -.003, .004));
+  const radial = tangent.cross(shaft);
+  const growth = Math.max(0, arm.clone().add(offset).dot(radial)) * roll * roll + Math.max(0, 2 * opening * roll);
+  if (growth > 0) roll *= Math.min(1, ((.99 * reach) ** 2 - distance ** 2) / growth);
+  if (!roll) return;
+  const swing = new Quaternion().setFromAxisAngle(shaft, roll);
+  const wrist = end.clone().add(offset).sub(offset.applyQuaternion(swing));
+  if (wrist.distanceTo(root) <= Math.abs(a - b) + 1e-6) return;
+  tool.premultiply(swing);
+  end.copy(wrist);
+  const axis = end.clone().sub(root).normalize();
+  const pole = middle.clone().sub(root).applyQuaternion(new Quaternion().setFromUnitVectors(arm.normalize(), axis));
+  const elbow = solveBentChain(root, end, [a, b], pole).sub(root);
+  // Dampen upward drift using the vertical component of elbow motion per
+  // radian of swivel. The denominator stays finite at a vertical arm.
+  const lift = axis.clone().cross(elbow).y / a;
+  const elevation = Math.acos(MathUtils.clamp((root.y - middle.y) / a, -1, 1));
+  const rise = (root.y + elbow.y - middle.y) / a + .10 * Math.abs(roll) * MathUtils.smoothstep(elevation, .78, 1.39);
+  const swivel = -lift * Math.max(0, rise) / (.06 + lift * lift);
+  middle.copy(elbow.applyAxisAngle(axis, MathUtils.clamp(swivel, -.22, .22))).add(root);
+}
+
 /** Adapt the presentation only. Target fields are copied verbatim even if
  * the chain saturates, so attached-marker inspection reports the residual. */
 function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, leans: Vector3[], cross?: Vector3) {
@@ -116,7 +167,9 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   if (pose.length === 77) {
     const facing = new Vector3(0, 0, 1).applyQuaternion(torso);
     const yaw = Math.atan2(facing.x, facing.z), lean = leans[yaw < 0 ? 0 : 1];
-    const turn = lean.clone().multiplyScalar(MathUtils.smoothstep(Math.abs(yaw), 0, .1));
+    // Spread the added tilt over a wider turn. A short torso should not
+    // throw the shoulders to full extension on a small change in facing.
+    const turn = lean.clone().multiplyScalar(MathUtils.smoothstep(Math.abs(yaw), 0, .16));
     if (cross) turn.add(cross);
     const angle = Math.min(.4, turn.length());
     if (angle > 0) torso.premultiply(new Quaternion().setFromAxisAngle(turn.normalize(), angle));
@@ -142,13 +195,10 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     const end = target.sub(offset);
     const pole = bendPole(pose, limb, end.clone().sub(root), source);
     const frame = limb < 2 ? body.handFrames?.[limb] : undefined;
-    if (frame) {
-      // Bias the elbow toward a straight wrist. A weight below 1 keeps the
-      // source bend direction dominant even for opposing forearm axes.
-      const forward = new Vector3(...frame.forearm).applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert()).applyQuaternion(tool);
-      pole.normalize().addScaledVector(forward, -.8);
-    }
+    const forward = frame && new Vector3(...frame.forearm).applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert()).applyQuaternion(tool);
+    if (forward) pole.normalize().addScaledVector(forward, -.8);
     const middle = solveBentChain(root, end, lengths, pole);
+    if (forward) relaxGrip(body, limb, root, middle, end, offset, tool, forward);
     root.toArray(result, i); middle.toArray(result, i + 3); end.toArray(result, i + 6);
     tool.toArray(result, q);
   }

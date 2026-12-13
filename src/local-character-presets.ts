@@ -6,6 +6,7 @@ export interface LocalCharacterPreset extends LocalAsset {
   id: string;
   label: string;
   format: 'vrm' | 'fbx';
+  preferred?: true;
   images: LocalAsset[];
   config?: FBXConfig;
 }
@@ -27,15 +28,17 @@ function asset(value: unknown, extension: RegExp): LocalAsset {
 }
 export function parseLocalPreset(value: unknown): LocalCharacterPreset {
   const model = asset(value, /\.(vrm|fbx)$/i);
-  const { label, images = [], config } = value as Partial<LocalCharacterPreset>;
+  const { label, images = [], config, preferred } = value as Partial<LocalCharacterPreset>;
   const format = /\.vrm$/i.test(model.name) ? 'vrm' : 'fbx';
+  if (preferred !== undefined && (preferred !== true || (format === 'fbx' && !config))) return invalid();
   if (typeof label !== 'string' || !label.trim() || label.length > 128 || /[\x00-\x1f]/.test(label)
     || !Array.isArray(images) || images.length > 64 || (format === 'vrm' && (images.length || config !== undefined))) return invalid();
   const companions = images.map(value => asset(value, /\.(png|jpe?g)$/i));
   const names = new Set(companions.map(image => imageKey(image.name)));
   const mapping = config === undefined ? undefined : validateFBXConfig(config);
   if (names.size !== companions.length || (mapping && Object.values(mapping.textures).some(name => !names.has(name)))) return invalid();
-  return { ...model, id: `private-${model.sha256}`, label: label.trim(), format, images: companions, config: mapping };
+  return { ...model, id: `private-${model.sha256}`, label: label.trim(), format, images: companions, config: mapping,
+    ...(preferred ? { preferred } : {}) };
 }
 
 function request(suffix: string, signal?: AbortSignal) {
@@ -44,9 +47,9 @@ function request(suffix: string, signal?: AbortSignal) {
     headers: { 'X-Drum-Local': '1' }, signal,
   });
 }
-export async function listLocalCharacterPresets(): Promise<LocalCharacterPreset[]> {
+export async function listLocalCharacterPresets(signal?: AbortSignal): Promise<LocalCharacterPreset[]> {
   if (!import.meta.env.DEV) return [];
-  const response = await request('');
+  const response = await request('', signal);
   if (response.status === 404 || response.status === 403) return [];
   if (!response.ok) return invalid();
   const data: unknown = await response.json();
