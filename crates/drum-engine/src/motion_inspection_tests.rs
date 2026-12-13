@@ -445,12 +445,10 @@ fn clearance_arc_repairs_an_obstructed_pre_roll_and_preserves_the_endpoint() {
     assert_eq!(motion.evaluate_rig(peak), apex);
 }
 
-#[test]
-fn clearance_arc_separates_crossed_shafts_during_a_free_swing() {
+pub(super) fn crossed_swing(end_lift: f64) -> Motion {
     let peak = -0.125;
     let (mut motion, mut profile) = upward_palm_replay(peak);
-    // Each tip reaches across the centre line. Only the left one rises,
-    // grazing the right shaft between otherwise well-separated poses.
+    // Each tip reaches across the centre line. Only the left one rises.
     profile.rest_tips[0] = [0.055, 0.96, 0.65];
     profile.rest_tips[1] = [-0.055, 1.04, 0.65];
     motion.profile = Some(profile.clone());
@@ -458,7 +456,7 @@ fn clearance_arc_separates_crossed_shafts_during_a_free_swing() {
         vec![],
         crate::equipment::kit_geometry(&[]),
     )));
-    motion.equipment_path = [(-0.25, 0.), (peak, 0.08), (0., 0.)]
+    motion.equipment_path = [(-0.25, 0.), (peak, 0.08), (0., end_lift)]
         .map(|(time, height)| PathSample {
             time,
             lift: [height, 0.],
@@ -471,6 +469,13 @@ fn clearance_arc_separates_crossed_shafts_during_a_free_swing() {
         let (tip, pitch) = motion.stroke_at(l, peak);
         profile.encode_hand_orientation(l, tip, -pitch, 0., rotation)
     });
+    motion
+}
+
+#[test]
+fn clearance_arc_separates_crossed_shafts_during_a_free_swing() {
+    let peak = -0.125;
+    let mut motion = crossed_swing(0.);
     let gap = |m: &Motion, t| m.pose_tool_pair_clearance(t, &m.evaluate_rig(t)).unwrap();
     assert!(gap(&motion, peak) < -0.005);
     motion.inspect_equipment_path();

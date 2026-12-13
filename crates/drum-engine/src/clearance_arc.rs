@@ -13,7 +13,9 @@ const RADIUS: f64 = 0.10;
 const PACKING: f64 = 1e-6;
 // The regular trajectory is always available outside this fixed repair
 // budget. Inspection still covers the full plan, including unresolved clips.
-const MAX_WINDOWS: usize = 48;
+const MAX_WINDOWS: usize = 96;
+const MAX_CORE_WINDOWS: usize = 12;
+const RECOVERY: f64 = 0.265;
 const MAX_ADDED_TURN_RATE: f64 = 7.;
 const MIN_RAMP: f64 = 0.015;
 
@@ -26,9 +28,19 @@ pub(super) struct Arc {
     angle: f64,
     elbow: bool,
 }
+type Route = [Option<Arc>; 2];
+
 impl Arc {
+    fn allowed(self) -> bool {
+        // Maximum derivative of cubic smoothstep is 1.5.
+        let ramp = (self.peak - self.start).min(self.end - self.peak);
+        ramp > MIN_RAMP && self.angle.abs() * 1.5 <= MAX_ADDED_TURN_RATE * ramp
+    }
+    fn active(self, time: f64) -> bool {
+        time > self.start && time < self.end
+    }
     fn at(self, time: f64, root: Vec3, hand: HandSolution) -> HandSolution {
-        if time <= self.start || time >= self.end {
+        if !self.active(time) {
             return hand;
         }
         let u = if time < self.peak {
@@ -60,6 +72,23 @@ struct Sample {
     hands: [HandSolution; 2],
     before: [[f64; 7]; 2],
     pair: [f64; 4],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Obstacle {
+    Equipment(usize),
+    Pair,
+    Core(usize),
+}
+
+impl Obstacle {
+    fn gap(self, s: &Sample) -> f64 {
+        match self {
+            Self::Equipment(l) => s.before[l][0],
+            Self::Pair => s.pair[3],
+            Self::Core(l) => s.before[l][4],
+        }
+    }
 }
 
 impl Motion {
@@ -119,15 +148,16 @@ impl Motion {
         values[6] = -p.hand_orientation_policy_deficit(l, hand.rotation);
         values
     }
-    fn find_arc(
-        &self,
-        times: &[f64],
-        center: f64,
-        limbs: &[usize],
-        pair: bool,
-    ) -> Option<(usize, Arc)> {
+    fn find_arc(&self, times: &[f64], center: f64, obstacle: Obstacle) -> Option<Route> {
         let a = center - RADIUS;
-        let b = center + RADIUS;
+        // When shaft order reverses, returning to the old path immediately
+        // moves the crossing into the downstroke. Allow the recovery to finish
+        // after the projected sticks have separated, still before the next hit.
+        let b = center
+            + match obstacle {
+                Obstacle::Equipment(_) => RADIUS,
+                _ => RECOVERY,
+            };
         let mut grid =
             times[times.partition_point(|t| *t < a)..times.partition_point(|t| *t <= b)].to_vec();
         grid.extend(
@@ -142,22 +172,20 @@ impl Motion {
             .into_iter()
             .map(|t| self.arc_sample(t))
             .collect::<Option<Vec<_>>>()?;
-        let clearance = |s: &Sample| {
-            if pair {
-                s.pair[3]
-            } else {
-                s.before[limbs[0]][0]
-            }
-        };
-        samples.sort_by(|s, t| clearance(s).total_cmp(&clearance(t)));
-        let peak = samples.first()?.time;
-        if clearance(&samples[0]) >= -PACKING {
+        samples.sort_by(|s, t| obstacle.gap(s).total_cmp(&obstacle.gap(t)));
+        let first = samples.iter().find(|s| (s.time - center).abs() <= RADIUS)?;
+        let collision = first.time;
+        if obstacle.gap(first) >= -PACKING {
             return None;
         }
+        let limbs: &[usize] = match obstacle {
+            Obstacle::Equipment(ref l) | Obstacle::Core(ref l) => std::slice::from_ref(l),
+            Obstacle::Pair => &[0, 1],
+        };
         let mut ranges = Vec::new();
         for &l in limbs {
             let ids = &self.limbs[l];
-            let i = ids.partition_point(|&i| self.plan.hits[i].time < peak);
+            let i = ids.partition_point(|&i| self.plan.hits[i].time < collision);
             let mut start = a;
             if i > 0 {
                 start = start.max(self.plan.hits[ids[i - 1]].time);
@@ -166,7 +194,7 @@ impl Motion {
                 start = start.max(last.end);
             }
             let end = ids.get(i).map_or(b, |&id| b.min(self.plan.hits[id].time));
-            if start + MIN_RAMP < peak && peak + MIN_RAMP < end {
+            if start + MIN_RAMP < collision && collision + MIN_RAMP < end {
                 ranges.push((l, start, end));
             }
         }
@@ -174,18 +202,42 @@ impl Motion {
         let mut best_score = f64::INFINITY;
         // Use a longer free swing to separate sticks. Prefer a smaller
         // excursion for a shallow equipment intersection.
-        let ramps: &[(f64, f64)] = if pair {
-            &[(1., 1.), (0.60, 0.60), (0.36, 0.36)]
-        } else {
-            &[(0.36, 0.36), (0.32, 1.), (0.60, 0.60), (1., 1.)]
+        let ramps: &[(f64, f64, f64)] = match obstacle {
+            Obstacle::Pair => &[
+                (0.10, 0., 0.10),
+                (0.06, 0., 0.06),
+                (0.036, 0., 0.036),
+                (0.10, 0., RECOVERY),
+                (0.10, 0.040, RECOVERY),
+                (0.10, 0.080, RECOVERY),
+            ],
+            Obstacle::Equipment(_) => &[
+                (0.036, 0., 0.036),
+                (0.032, 0., 0.10),
+                (0.06, 0., 0.06),
+                (0.10, 0., 0.10),
+            ],
+            Obstacle::Core(_) => &[
+                (0.10, 0., RECOVERY),
+                (0.10, 0.040, RECOVERY),
+                (0.10, 0.080, RECOVERY),
+            ],
         };
-        for &(lead, tail) in ramps {
+        for &(lead, delay, tail) in ramps {
+            let peak = collision + delay;
             for amount in [0.025, 0.05, 0.08, 0.12, 0.18, 0.25, 0.34, 0.42] {
                 for &(l, start, end) in &ranges {
-                    let start = start.max(peak - RADIUS * lead);
-                    let end = end.min(peak + RADIUS * tail);
-                    // Maximum derivative of cubic smoothstep is 1.5.
-                    if amount * 1.5 > MAX_ADDED_TURN_RATE * (peak - start).min(end - peak) {
+                    let start = start.max(collision - lead);
+                    let end = end.min(collision + tail);
+                    let template = Arc {
+                        start,
+                        peak,
+                        end,
+                        angle: amount,
+                        axis: [0.; 3],
+                        elbow: false,
+                    };
+                    if !template.allowed() {
                         continue;
                     }
                     for elbow in [false, true] {
@@ -205,24 +257,100 @@ impl Motion {
                             [1., -1., -1.],
                         ] {
                             for angle in [-amount, amount] {
-                                let arc = Arc {
-                                    start,
-                                    peak,
-                                    end,
+                                let mut route = [None; 2];
+                                route[l] = Some(Arc {
                                     axis,
                                     angle,
                                     elbow,
-                                };
+                                    ..template
+                                });
                                 if let Some(cost) =
-                                    self.arc_cost(&samples, l, arc, pair, best_score)
+                                    self.arc_cost(&samples, route, obstacle, best_score)
                                 {
                                     if cost <= PACKING * PACKING {
-                                        return Some((l, arc));
+                                        return Some(route);
                                     }
                                     best_score = cost;
-                                    best = Some((l, arc));
+                                    best = Some(route);
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+        if best.is_none() && obstacle == Obstacle::Pair {
+            if let [(0, a, b), (1, c, d)] = ranges.as_slice() {
+                return self.split_recovery(&samples, collision, [(*a, *b), (*c, *d)]);
+            }
+        }
+        best
+    }
+    fn split_recovery(
+        &self,
+        samples: &[Sample],
+        collision: f64,
+        ranges: [(f64, f64); 2],
+    ) -> Option<Route> {
+        let mut best = None;
+        let mut best_score = f64::INFINITY;
+        // A reversal may have no single-arm solution before the next attack.
+        // Split the detour across the two shoulders, or let one elbow swing
+        // horizontally while the other shoulder lifts. Both ramps are clipped
+        // against their own contacts and validated together, never in sequence.
+        let yaw = [0., 1., 0.];
+        for (a, b) in [
+            (0.12, 0.12),
+            (0.18, 0.18),
+            (0.25, 0.18),
+            (0.25, 0.25),
+            (0.30, 0.25),
+            (0.30, 0.30),
+            (0.34, 0.34),
+        ] {
+            for (axis, second) in [
+                (yaw, None),
+                ([0., 1., 1.], None),
+                ([0., 1., -1.], None),
+                ([1., 0., 1.], None),
+                ([1., 0., -1.], None),
+                ([1., 0., 1.], Some(yaw)),
+                ([1., 0., -1.], Some(yaw)),
+            ] {
+                for sign in [-1., 1.] {
+                    for swap in [true, false] {
+                        let arcs = [0, 1].map(|l| {
+                            let (start, end) = ranges[l];
+                            let other = (l == 1) ^ swap;
+                            Arc {
+                                start,
+                                peak: collision,
+                                end: end.min(collision + RADIUS),
+                                axis: if other { second.unwrap_or(axis) } else { axis },
+                                angle: if other {
+                                    if second.is_some() {
+                                        b * sign
+                                    } else {
+                                        -b * sign
+                                    }
+                                } else {
+                                    a * sign
+                                },
+                                elbow: other && second.is_some(),
+                            }
+                        });
+                        if !arcs.iter().all(|arc| arc.allowed()) {
+                            continue;
+                        }
+                        let route = arcs.map(Some);
+                        if let Some(cost) =
+                            self.arc_cost(samples, route, Obstacle::Pair, best_score)
+                        {
+                            if cost <= PACKING * PACKING {
+                                return Some(route);
+                            }
+                            best_score = cost;
+                            best = Some(route);
                         }
                     }
                 }
@@ -233,19 +361,22 @@ impl Motion {
     fn arc_cost(
         &self,
         samples: &[Sample],
-        l: usize,
-        arc: Arc,
-        pair: bool,
+        route: Route,
+        obstacle: Obstacle,
         max_cost: f64,
     ) -> Option<f64> {
+        let pair = obstacle == Obstacle::Pair;
+        let active = |s: &Sample| route.iter().flatten().any(|arc| arc.active(s.time));
+        let evaluated = |s: &Sample| {
+            [0, 1].map(|l| {
+                route[l].map_or(s.hands[l], |arc| {
+                    arc.at(s.time, s.profile.roots[l], s.hands[l])
+                })
+            })
+        };
         if pair {
-            for s in samples {
-                if s.time <= arc.start || s.time >= arc.end {
-                    continue;
-                }
-                let hand = arc.at(s.time, s.profile.roots[l], s.hands[l]);
-                let mut hands = s.hands.map(packed);
-                hands[l] = packed(hand);
+            for s in samples.iter().filter(|s| active(s)) {
+                let hands = evaluated(s).map(packed);
                 if clearance::tool_pair_clearance(&s.profile, &hands[0], &hands[1])
                     < posture::MARGIN
                 {
@@ -254,13 +385,9 @@ impl Motion {
             }
         }
         let mut cost = 0.;
-        for s in samples {
-            if s.time <= arc.start || s.time >= arc.end {
-                continue;
-            }
-            let hand = arc.at(s.time, s.profile.roots[l], s.hands[l]);
-            let mut hands = s.hands.map(packed);
-            hands[l] = packed(hand);
+        for s in samples.iter().filter(|s| active(s)) {
+            let moved = evaluated(s);
+            let hands = moved.map(packed);
             if !pair
                 && clearance::tool_pair_clearance(&s.profile, &hands[0], &hands[1])
                     < s.pair[3].min(posture::MARGIN) - 1e-10
@@ -268,24 +395,27 @@ impl Motion {
                 return None;
             }
             let gaps = clearance::pair_clearance(&s.profile, &hands[0], &hands[1]);
-            let limits = self.arc_limits(s.time, &s.profile, l, hand);
-            let before = s.before[l];
-            if !pair && limits[0] < 0. {
-                return None;
+            let penalty = |next: f64, old: f64| (old.min(0.) - next).max(0.).powi(2);
+            // Arm and costume envelopes are advisory. Rank feasible routes
+            // by additional overlap, counting the pair once even if both move.
+            for (next, old) in [gaps.arms, gaps.cross, gaps.sticks].into_iter().zip(s.pair) {
+                cost += penalty(next, old);
             }
-            if [0, 2, 4, 5, 6]
-                .into_iter()
-                .any(|i| limits[i] < before[i].min(0.) - 1e-11)
-            {
-                return None;
-            }
-            // Arm and costume envelopes are advisory. Prefer no new overlap
-            // at any sample and rank other physically safe detours by depth.
-            for (next, old) in [limits[1], limits[3], gaps.arms, gaps.cross, gaps.sticks]
-                .into_iter()
-                .zip([before[1], before[3], s.pair[0], s.pair[1], s.pair[2]])
-            {
-                cost += (old.min(0.) - next).max(0.).powi(2);
+            for l in 0..2 {
+                if !route[l].is_some_and(|arc| arc.active(s.time)) {
+                    continue;
+                }
+                let limits = self.arc_limits(s.time, &s.profile, l, moved[l]);
+                let before = s.before[l];
+                if matches!(obstacle, Obstacle::Equipment(_)) && limits[0] < 0.
+                    || matches!(obstacle, Obstacle::Core(_)) && limits[4] < 0.
+                    || [0, 2, 4, 5, 6]
+                        .into_iter()
+                        .any(|i| limits[i] < before[i].min(0.) - 1e-11)
+                {
+                    return None;
+                }
+                cost += penalty(limits[1], before[1]) + penalty(limits[3], before[3]);
             }
             if cost >= max_cost {
                 return None;
@@ -309,7 +439,8 @@ impl Motion {
         times.sort_by(f64::total_cmp);
         times.dedup();
         let mut windows = Vec::new();
-        let mut last = [f64::NEG_INFINITY; 3];
+        let mut last = [f64::NEG_INFINITY; 5];
+        let mut core_count = 0;
         for &t in &times {
             if self.count_in.is_active(t) {
                 continue;
@@ -320,35 +451,139 @@ impl Motion {
                 equipment_motion::assess_hand(p, l, &hands[l], eq, self.contact_piece_at(l, t))
                     .physical_tool
             });
-            for (kind, bad) in [
-                equipment[0] < -PACKING,
-                equipment[1] < -PACKING,
-                pair < posture::MARGIN,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if bad && t > last[kind] + RADIUS {
-                    if windows.len() == MAX_WINDOWS {
-                        break;
-                    }
-                    windows.push((t, kind));
+            let turned = p.turned(body_motion::at(&self.body_turns, t));
+            let mut offer = |kind: usize, obstacle: Obstacle, bad: bool| {
+                let core = matches!(obstacle, Obstacle::Core(_));
+                let budget = if core {
+                    core_count < MAX_CORE_WINDOWS
+                } else {
+                    windows.len() - core_count < MAX_WINDOWS
+                };
+                if bad && budget && t > last[kind] + RADIUS {
+                    windows.push((t, obstacle));
                     last[kind] = t;
+                    core_count += usize::from(core);
                 }
+            };
+            for (l, gap) in equipment.into_iter().enumerate() {
+                offer(l, Obstacle::Equipment(l), gap < -PACKING);
             }
-            if windows.len() >= MAX_WINDOWS {
+            offer(2, Obstacle::Pair, pair < posture::MARGIN);
+            for (l, hand) in hands.iter().enumerate() {
+                offer(
+                    l + 3,
+                    Obstacle::Core(l),
+                    clearance::core_penetration(&turned, l, hand) > PACKING,
+                );
+            }
+            if windows.len() >= MAX_WINDOWS + MAX_CORE_WINDOWS {
                 break;
             }
         }
-        for (t, kind) in windows {
-            let limbs: &[usize] = match kind {
-                0 => &[0],
-                1 => &[1],
-                _ => &[0, 1],
-            };
-            if let Some((l, arc)) = self.find_arc(&times, t, limbs, kind == 2) {
-                self.clearance_arcs[l].push(arc);
+        for (t, obstacle) in windows {
+            if let Some(route) = self.find_arc(&times, t, obstacle) {
+                for (track, arc) in self.clearance_arcs.iter_mut().zip(route) {
+                    track.extend(arc);
+                }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::motion::{distance, inspection_tests::crossed_swing};
+
+    #[test]
+    fn paired_recovery_exchanges_shaft_order_without_losing_the_next_contacts() {
+        let mut motion = crossed_swing(0.16);
+        let peak = -0.125;
+        let limits = [(-0.20, -0.035), (-0.21, -0.048)];
+        let samples: Vec<_> = (-120..=0)
+            .map(|i| motion.arc_sample(i as f64 / 480.).unwrap())
+            .collect();
+        assert!(samples[60].pair[3] < -0.005);
+        let route = motion.split_recovery(&samples, peak, limits).unwrap();
+        let profile = motion.profile.as_ref().unwrap().clone();
+        let contacts = |m: &Motion| {
+            [0, 1].map(|l| {
+                let (start, end) = limits[l];
+                [start, end].map(|t| pose_hands(&m.evaluate_rig(t))[l].tip)
+            })
+        };
+        let original = contacts(&motion);
+        for (l, arc) in route.into_iter().enumerate() {
+            let arc = arc.unwrap();
+            assert!(arc.allowed());
+            assert_eq!((arc.start, arc.end), limits[l]);
+            motion.clearance_arcs[l].push(arc);
+        }
+        let replay = motion.evaluate_rig(peak);
+        for i in (-240..=0).rev() {
+            let t = i as f64 / 960.;
+            let pose = motion.evaluate_rig(t);
+            assert!(motion.pose_tool_pair_clearance(t, &pose).unwrap() >= posture::MARGIN);
+            for (l, h) in pose_hands(&pose).into_iter().enumerate() {
+                let [upper, lower] = profile.lengths[l];
+                assert!((distance(h.middle, profile.roots[l]) - upper).abs() < PACKING);
+                assert!((distance(h.middle, h.end) - lower).abs() < PACKING);
+            }
+        }
+        assert_eq!(replay, motion.evaluate_rig(peak));
+        assert_eq!(contacts(&motion), original);
+        assert!(motion
+            .split_recovery(&samples, peak, [(-0.2, -0.11), limits[1]])
+            .is_none());
+    }
+
+    #[test]
+    fn torso_correction_must_fully_clear_the_butt_of_the_stick() {
+        let motion = crossed_swing(0.);
+        let mut sample = motion.arc_sample(-0.125).unwrap();
+        // The forearm folds inward. The wrist and tip are outside the torso
+        // while the shaft behind the grip cuts into the ordinary body.
+        let p = &sample.profile;
+        let x = 0.25 - (p.lengths[1][1].powi(2) - 0.185_f64.powi(2)).sqrt();
+        let y = p.roots[1][1] - (p.lengths[1][0].powi(2) - 0.05_f64.powi(2)).sqrt();
+        let hand = HandSolution {
+            middle: [0.25, y, 0.1],
+            end: [x, y, 0.285],
+            tip: [x, y, 0.625],
+            rotation: [0., 0., 0., 1.],
+            reachable: true,
+        };
+        sample.hands = [
+            HandSolution {
+                middle: [-0.2, 1., 0.1],
+                end: [-0.2, 1., 0.37],
+                tip: [-0.2, 1., 0.71],
+                ..hand
+            },
+            hand,
+        ];
+        sample.before = [0, 1].map(|l| motion.arc_limits(sample.time, p, l, sample.hands[l]));
+        sample.pair = forearm_roll::pair_limits(p, &sample.hands.map(packed));
+        let core = clearance::upper_body_core(p, 1, &hand);
+        assert!(core.hand > 0. && core.tool < -0.001, "{core:?}");
+        let cost = |angle| {
+            let arc = Arc {
+                start: -0.225,
+                peak: sample.time,
+                end: -0.025,
+                axis: [0., 1., 0.],
+                angle,
+                elbow: false,
+            };
+            assert!(arc.allowed());
+            motion.arc_cost(
+                std::slice::from_ref(&sample),
+                [None, Some(arc)],
+                Obstacle::Core(1),
+                f64::INFINITY,
+            )
+        };
+        assert!(cost(0.025).is_none());
+        assert!(cost(0.34).is_some());
     }
 }
