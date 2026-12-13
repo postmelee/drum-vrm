@@ -634,6 +634,23 @@ impl CountInTrack {
         diagnostic.time = Some(time);
         self.diagnostics.push(diagnostic);
     }
+    /// Clip a clearance search to the free time surrounding its trigger.
+    /// The cue boundaries themselves have zero cue weight.
+    pub(crate) fn free_interval(&self, time: f64, span: f64) -> Option<(f64, f64)> {
+        let i = self.phrases.partition_point(|p| p.end <= time);
+        let mut start = time - span;
+        let mut end = time + span;
+        if i > 0 {
+            start = start.max(self.phrases[i - 1].end);
+        }
+        if let Some(next) = self.phrases.get(i) {
+            if time > next.start {
+                return None;
+            }
+            end = end.min(next.start);
+        }
+        Some((start, end))
+    }
     pub fn is_active(&self, time: f64) -> bool {
         if !time.is_finite() {
             return false;
@@ -826,6 +843,19 @@ mod tests {
         }
         plan
     }
+    #[test]
+    fn clearance_windows_can_use_the_free_side_of_a_cue() {
+        let track = CountInTrack::prepare(&plan(), &profile());
+        let phrase = track.phrases.first().unwrap();
+        let (start, end) = (phrase.start, phrase.end);
+        assert_eq!(track.free_interval((start + end) / 2., 0.1), None);
+        assert_eq!(track.free_interval(start, 0.1), Some((start - 0.1, start)));
+        assert_eq!(track.free_interval(end, 0.1), Some((end, end + 0.1)));
+        let t = end + 0.025;
+        assert_eq!(track.free_interval(t, 0.1), Some((end, t + 0.1)));
+        assert_eq!(track.free_interval(t, 0.01), Some((t - 0.01, t + 0.01)));
+    }
+
     #[test]
     fn shaft_centers_touch_tangentially_without_any_collision_exemption() {
         let p = profile();

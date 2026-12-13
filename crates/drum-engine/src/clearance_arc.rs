@@ -22,6 +22,7 @@ const RECOVERY: f64 = 0.265;
 const MAX_ADDED_TURN_RATE: f64 = 7.;
 const MIN_RAMP: f64 = 0.015;
 const PEAK_PAD: f64 = MIN_RAMP + 0.001;
+const SHORT_CORE: f64 = 0.020;
 const SCAN_HZ: f64 = 240.;
 const IMPACT_HZ: f64 = 960.;
 const DETAIL_HZ: f64 = 3840.;
@@ -209,11 +210,10 @@ impl Motion {
             Obstacle::Equipment(_) => RADIUS,
             _ => RECOVERY,
         };
-        let a = center - span;
         // When shaft order reverses, returning to the old path immediately
         // moves the crossing into the downstroke. Allow the recovery to finish
         // after the projected sticks have separated, still before the next hit.
-        let b = center + span;
+        let (a, b) = self.count_in.free_interval(center, span)?;
         let mut grid =
             times[times.partition_point(|t| *t < a)..times.partition_point(|t| *t <= b)].to_vec();
         grid.extend(
@@ -226,11 +226,10 @@ impl Motion {
         // The deepest part of a crossing can pass between impact ticks.
         let pivot = (center * DETAIL_HZ).round() as i64;
         grid.extend((pivot - 48..=pivot + 48).map(|i| i as f64 / DETAIL_HZ));
+        // The extra ticks on either side may reach into a neighboring cue.
+        grid.retain(|&t| t >= a && t <= b);
         grid.sort_by(f64::total_cmp);
         grid.dedup();
-        if grid.iter().any(|&t| self.count_in.is_active(t)) {
-            return None;
-        }
         let mut samples = grid
             .into_iter()
             .map(|t| self.arc_sample(t))
@@ -277,6 +276,25 @@ impl Motion {
         }
         let mut best = None;
         let mut best_score = f64::INFINITY;
+        // A second torso scrape at the edge of the first turn can leave
+        // too little time for another ramp. Try the existing 36 ms span
+        // first in that case, without borrowing time across a strike.
+        let mut core = [
+            (SHORT_CORE, 0., SHORT_CORE),
+            (0.017, 0., 0.017),
+            (0.06, 0., 0.06),
+            (0.036, 0., 0.036),
+            (RADIUS, 0., RADIUS),
+        ];
+        if matches!(obstacle, Obstacle::Core(_))
+            && samples.iter().any(|s| {
+                obstacle.gap(s) < -PACKING
+                    && ((s.time - collision).abs() - SHORT_CORE).abs() <= 0.003
+                    && self.same_stroke(obstacle, collision, s.time)
+            })
+        {
+            core[..4].rotate_right(1);
+        }
         // Use a longer free swing to separate sticks. Prefer a smaller
         // excursion for a shallow equipment intersection.
         let short: &[(f64, f64, f64)] = match obstacle {
@@ -287,13 +305,7 @@ impl Motion {
                 (RADIUS, 0., RADIUS),
             ],
             Obstacle::Pair => &[(RADIUS, 0., RADIUS), (0.06, 0., 0.06), (0.036, 0., 0.036)],
-            Obstacle::Core(_) => &[
-                (0.02, 0., 0.02),
-                (0.017, 0., 0.017),
-                (0.06, 0., 0.06),
-                (0.036, 0., 0.036),
-                (RADIUS, 0., RADIUS),
-            ],
+            Obstacle::Core(_) => &core,
         };
         let long: &[(f64, f64, f64)] = match obstacle {
             Obstacle::Equipment(_) => &[],

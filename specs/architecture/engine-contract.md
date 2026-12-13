@@ -259,6 +259,13 @@ less than 10 ms apart can share a search
 only within one stroke of the affected hand. Every detected time stays in
 the validation grid even if no separate search starts there.
 
+Each search window stops at the nearest count-in boundaries. Its dense
+ticks and corrections stay outside the active cue. A nearby cue leaves
+the free side available for the approach or return. If another torso
+penetration on the same stroke lies 17–23 ms from the deepest sample,
+the search tries 36 ms ramps before the usual 20 ms ramps to avoid a
+gap between short corrections. Contact and rotation limits still apply.
+
 The search reserves 320 windows for equipment penetration beyond 1 µm
 or stick separation under 6 mm, plus 72 for torso penetration beyond 1 µm.
 Each window adds a 480 Hz grid and checks 48 ticks on either side of the
