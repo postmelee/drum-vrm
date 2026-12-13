@@ -98,9 +98,9 @@
     "instrument": "crash",
     "label": "Crash Left",
     "position": [
-      -0.55,
-      1.16,
-      0.7300000000000001
+      -0.49,
+      1.17,
+      0.70
     ],
     "radius": 0.2032
   },

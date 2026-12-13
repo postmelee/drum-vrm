@@ -154,21 +154,22 @@ Measured body offsets determine the corresponding hi-hat
 contact anchor. A mismatch above 3 mm remains unresolved; no long lateral linkage
 or implicit remote hi-hat conceals it. Common fitting keeps this relationship.
 
-Native appearance defaults tilt the snare 4°, rack toms 25°, ride 10°, left crash
-12° and right crash 15° toward the player; floor tom and hi-hat remain level. Seed anchors place the right crash at Y = 1.30 m, left crash at Z = 0.73 m, and high/mid toms at Y = 1.105/1.075 m; rack height is retained while its tilt changes. The linked hi-hat/open-hat/pedal and left crash advance 8 cm together along +Z; hi-hat anchor Z is 0.43 m and pedal Z is 0.4466294836 m. These are editable
-engineering defaults, not prescribed technique angles. The appearance limit is
-±30°. Body measurement includes the actual tilt, and project files retain it;
-older projects without a tilt field retain 0°. Same-assembly self-collision beyond
-the constructed joints, load/weight stability and complete moving-part swept
-volumes remain separate verification work. Top-view overlap between an elevated
-cymbal and a drum is not automatically invalid; bodies, supports and actual whole-stick
-paths must remain clear. The broad normal-axis head-access corridor is advisory.
+Native defaults tilt the snare 4°, rack toms 25°, ride 10°, left crash 12° and right crash 15° toward the player.
+The floor tom and hi-hat stay level. Right crash Y is 1.30 m. High and mid tom Y stay at 1.105 and 1.075 m when tilted.
+Linked closed and open hi-hat Z is 0.43 m and pedal Z is 0.4466294836 m.
 
-Appearance replacement preserves the identity of the instrument and its source
-events. Because a replacement can change bounds, a new geometry/layout transaction
-must be inspected; an old fit result is not evidence for a new mesh. Deliberate fit
-may adjust bodies and rebuild supports together. Merely shrinking the visible mesh
-without updating the planning descriptor cannot resolve a planning collision.
+The left crash starts at (−0.49, 1.17, 0.70) m. The reference rig can continue from the hi-hat with its
+right hand while the left stays over the snare. [Sticking](engine-contract.md) still accounts for fills,
+simultaneous hits, manual choices and reach. Defaults are editable. Saved layouts retain their own anchors.
+Body measurements and project files include tilt within ±30°. Older projects without a tilt field retain 0°.
+
+Top-view overlap is acceptable when bodies, supports and whole-stick paths stay clear. The broad head-access
+corridor along the surface normal is advisory. Self-collision beyond the constructed joints, load stability
+and swept volumes of moving parts need separate verification.
+
+Replacing a mesh preserves the instrument and source events. Recheck its geometry and layout because bounds
+can change. Fitting can move bodies and rebuild supports together. Resizing the visible mesh alone leaves
+planning collisions unchanged.
 
 ## Deterministic pedal and cymbal mechanisms
 

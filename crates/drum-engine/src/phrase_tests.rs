@@ -438,6 +438,50 @@ fn reachable_crashes(plan: &mut PerformancePlan) {
 }
 
 #[test]
+fn studio_crash_continues_the_crossed_hat_hand_but_releases_after_a_floor_fill() {
+    // The compact sticking fixtures bypass the equipment and torso checks
+    // that can reverse the groove role on a measured Studio kit.
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/native-natural-grip30.json")).unwrap();
+    let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+    for hat in [42, 46] {
+        let (mut plan, _) = reference_native_phrase(&[
+            (0, hat, 85),
+            (240, 38, 92),
+            (0, hat, 85),
+            (240, hat, 82),
+            (240, 49, 116),
+            (0, 36, 105),
+            (480, hat, 80),
+            (0, 38, 88),
+            (240, 43, 105),
+            (120, 49, 118),
+            (480, hat, 86),
+        ]);
+        let floor = plan.hits[8].source_event_id.clone();
+        plan.hand_overrides.insert(floor, 1);
+        let before = plan.hits.clone();
+        crate::motion::assign_measured_contacts_for_test(&mut plan, &profile);
+        for (old, hit) in before.iter().zip(&plan.hits) {
+            assert_eq!(hit.time_us, old.time_us);
+            assert_eq!(hit.source_event_id, old.source_event_id);
+            assert_eq!(hit.piece_id, old.piece_id);
+            let expected = match hit.note {
+                36 => 3,
+                38 => 0,
+                49 if hit.id == 9 => 0,
+                _ => 1,
+            };
+            assert_eq!(hit.limb, Some(expected), "hit {}", hit.id);
+        }
+        plan.hand_overrides
+            .insert(plan.hits[4].source_event_id.clone(), 0);
+        crate::motion::assign_measured_contacts_for_test(&mut plan, &profile);
+        assert_eq!(plan.hits[4].limb, Some(0));
+    }
+}
+
+#[test]
 fn crash_replacing_a_hat_beat_keeps_the_groove_hand() {
     let mut source = authored_sequence(&[
         (0, 42, 75),
