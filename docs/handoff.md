@@ -5,8 +5,8 @@
 **Finish one full performance of Transparent Girl 1, including the last sound.**
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
-plus kick ending and explicit omission of the extra snare. Check the [studio and
-motion evidence](verification/studio-motion.md) and [v29 baseline](verification/full-song-performance.md)
+plus kick ending and explicit omission of the extra snare. Check the [v31 replay](verification/clearance-recovery.md)
+and [v30 studio evidence](verification/studio-motion.md)
 before changing the planner. Follow the [studio direction and development
 principles](../specs/requirements.md#studio-direction-and-development-principles).
 Keep the common song clock and stage independent of drum poses. Make frequent
@@ -22,10 +22,12 @@ instruments and DAW integration follow this milestone.
 2. [#18](https://github.com/postmelee/drum-vrm/issues/18) and
    [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
    physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
-   Preserve the v30 recovery at 19.297 s and the native pair at 15.458 s.
-   Start with the [dense native replay](verification/studio-motion.md#dense-native-replay).
-   Check 90.232–90.254 and 100.726–100.747 s stick crossings, the equipment
-   minimum at 52.934 s and the sustained torso interval at 142.565–142.633 s.
+   Start with the [dense native replay](verification/clearance-recovery.md#native-residuals-in-midi-seconds).
+   Review the outgoing shafts at 31.044 and 36.211 s, the equipment scrape
+   at 53.1135 s and torso return at 143.1292 s. Preserve the recoveries at
+   15.458, 19.297, 90.24, 100.74 and 142.56 s. Check the upper-arm and
+   wrist peaks after the right crashes at 75 and 153 s with the preferred
+   private character in shared mode before the wider regression pass.
    Retest the fitted B right palm at 132.092 s, its return at 178.225 s,
    the native left arm and fitted tom hardware around 41.692 s. Recheck
    Studio Groove's lead-in, the Seed-san tom return at 7.875–8.250 s and
