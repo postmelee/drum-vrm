@@ -112,7 +112,9 @@ fn frame(direction: Vec3, normal: Vec3) -> Quat {
 }
 /// Deterministic shortest swing, with a calibrated antipodal fallback.
 fn shortest_arc(from: Vec3, to: Vec3, reference: Vec3) -> Quat {
-    let from = unit(from);
+    shortest_arc_from_unit(unit(from), to, reference)
+}
+fn shortest_arc_from_unit(from: Vec3, to: Vec3, reference: Vec3) -> Quat {
     let to = unit(to);
     let cosine = dot(from, to);
     if cosine < -1.0 + 1e-9 {
@@ -223,12 +225,22 @@ pub fn solve_with_swivel(
     reference: &HandControlFrame,
     swivel: f64,
 ) -> HandSolution {
-    solve_with_swivel_where(profile, limb, target, pitch, reference, swivel, &|_| true)
+    solve_with_swivel_where(
+        profile,
+        limb,
+        target,
+        pitch,
+        reference,
+        swivel,
+        &|_| true,
+        None,
+    )
 }
 
 /// Select the same bounded candidates using the caller's physical constraint.
 /// A kinematically valid arm-preserving hand must not hide another approach
 /// when its actual shaft is obstructed by the equipment.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn solve_with_swivel_where(
     profile: &RigProfile,
     limb: usize,
@@ -237,6 +249,7 @@ pub(crate) fn solve_with_swivel_where(
     reference: &HandControlFrame,
     swivel: f64,
     accept: &dyn Fn(&HandSolution) -> bool,
+    yaws: Option<&mut YawFrames>,
 ) -> HandSolution {
     if reference.palm_roll_range.is_none() {
         return solve_legacy(profile, limb, target, pitch, reference, swivel);
@@ -255,8 +268,9 @@ pub(crate) fn solve_with_swivel_where(
             return hand;
         }
     }
-    let hand =
-        solve_approach_yaw::<true>(profile, limb, target, pitch, reference, swivel, old, accept);
+    let hand = solve_approach_yaw::<true>(
+        profile, limb, target, pitch, reference, swivel, old, accept, yaws,
+    );
     project_reach_cone(profile, limb, target, reference, swivel, hand, accept).unwrap_or(hand)
 }
 
@@ -678,6 +692,17 @@ fn rank_before(
     a < b
 }
 
+// The initial shaft and projected neutral forearm depend on the exact
+// profile, limb, target, pitch and yaw, independently of elbow swivel.
+// One bounded table lives beside the current static query family.
+#[derive(Default)]
+pub(crate) struct YawFrames(std::collections::HashMap<u64, (Quat, Vec3, Vec3)>);
+impl YawFrames {
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
 // Carry the same static contact query and its physical acceptance predicate.
 #[allow(clippy::too_many_arguments)]
 fn solve_approach_yaw<const SKIP_REPEATS: bool>(
@@ -689,6 +714,7 @@ fn solve_approach_yaw<const SKIP_REPEATS: bool>(
     swivel: f64,
     old: HandSolution,
     accept: &dyn Fn(&HandSolution) -> bool,
+    mut yaws: Option<&mut YawFrames>,
 ) -> HandSolution {
     let [minimum, maximum] = reference.palm_roll_range.unwrap();
     let wrist = WristContext::new(profile, limb, swivel);
@@ -708,7 +734,7 @@ fn solve_approach_yaw<const SKIP_REPEATS: bool>(
             },
         )
     };
-    let evaluate = |yaw: f64| {
+    let frame = |yaw: f64| {
         let heading = add(
             profile.roots[limb],
             rotate(
@@ -723,6 +749,17 @@ fn solve_approach_yaw<const SKIP_REPEATS: bool>(
             reference.forearm,
         );
         let a = sub(neutral, mul(shaft, dot(neutral, shaft)));
+        (base, shaft, a)
+    };
+    let mut evaluate = |yaw: f64| {
+        let (base, shaft, a) = if let Some(cache) = yaws.as_mut() {
+            if cache.0.len() >= 64 {
+                cache.clear();
+            }
+            *cache.0.entry(yaw.to_bits()).or_insert_with(|| frame(yaw))
+        } else {
+            frame(yaw)
+        };
         let mut rotation = base;
         let mut solved = wrist.solve(target, rotation);
         for _ in 0..ROLL_REFINEMENTS {
@@ -1222,7 +1259,7 @@ impl<'a> WristContext<'a> {
             lower,
             inner: (upper - lower).abs(),
             outer: upper + lower,
-            forward: [-right[2], 0., right[0]],
+            forward: unit([-right[2], 0., right[0]]),
             transverse: unit(add(mul(right, outward * 0.45), [0., -1., 0.])),
             swivel: (swivel * 0.5).sin_cos(),
         }
@@ -1240,14 +1277,18 @@ impl<'a> WristContext<'a> {
             transverse,
             swivel: (s, c),
         } = *self;
-        let wrist = sub(target, profile.offset(limb, rotation));
+        let offset = profile.offset(limb, rotation);
+        let wrist = sub(target, offset);
         let desired_distance = distance(root, wrist);
         let axis = unit(sub(wrist, root));
         let reachable = desired_distance >= inner + 1e-5 && desired_distance <= outer - 1e-4;
         let length = desired_distance.clamp(inner + 1e-6, outer - 1e-6);
         let end = add(root, mul(axis, length));
         // Palm pronation does not move the anatomical elbow reference plane.
-        let pole = rotate(shortest_arc(forward, axis, transverse), transverse);
+        let pole = rotate(
+            shortest_arc_from_unit(forward, axis, transverse),
+            transverse,
+        );
         let bend = rotate([axis[0] * s, axis[1] * s, axis[2] * s, c], pole);
         let along = (upper * upper - lower * lower + length * length) / (2. * length);
         let radius = (upper * upper - along * along).max(0.).sqrt();
@@ -1255,7 +1296,7 @@ impl<'a> WristContext<'a> {
         HandSolution {
             middle,
             end,
-            tip: add(end, profile.offset(limb, rotation)),
+            tip: add(end, offset),
             rotation,
             reachable,
         }

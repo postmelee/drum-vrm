@@ -81,15 +81,27 @@ struct HandQueryKey {
 #[derive(Default)]
 struct HandMemo {
     profiles: HashMap<crate::rig::NumericProfileKey, usize>,
+    recent: Option<(crate::rig::NumericProfileKey, usize)>,
+    family: Option<HandQueryKey>,
+    yaws: crate::rig::YawFrames,
     entries: HashMap<HandQueryKey, Option<HandSolution>>,
 }
 impl HandMemo {
+    fn profile_id(&self, profile: &crate::rig::NumericProfileKey) -> Option<usize> {
+        // A run of swivels usually shares one profile. Compare all bits before
+        // falling back to hashing the entire profile for the general case.
+        self.recent
+            .as_ref()
+            .filter(|(last, _)| last == profile)
+            .map(|(_, index)| *index)
+            .or_else(|| self.profiles.get(profile).copied())
+    }
     fn get(
         &self,
         profile: &crate::rig::NumericProfileKey,
         mut key: HandQueryKey,
     ) -> Option<Option<HandSolution>> {
-        key.profile = *self.profiles.get(profile)?;
+        key.profile = self.profile_id(profile)?;
         self.entries.get(&key).copied()
     }
     fn insert(
@@ -103,9 +115,17 @@ impl HandMemo {
         if self.entries.len() >= MAX_HAND_QUERIES || self.profiles.len() >= MAX_HAND_PROFILES {
             self.entries.clear();
             self.profiles.clear();
+            self.recent = None;
+            self.family = None;
+            self.yaws.clear();
         }
-        let index = self.profiles.len();
-        key.profile = *self.profiles.entry(profile).or_insert(index);
+        if let Some((_, index)) = self.recent.as_ref().filter(|(last, _)| last == &profile) {
+            key.profile = *index;
+        } else {
+            let index = self.profiles.len();
+            key.profile = *self.profiles.entry(profile.clone()).or_insert(index);
+            self.recent = Some((profile, key.profile));
+        }
         self.entries.insert(key, value);
     }
 }
@@ -128,7 +148,7 @@ impl HandEnvironment<'_> {
         preserve_arm: bool,
     ) -> Option<HandSolution> {
         let Some(ctx) = self.equipment else {
-            return self.solve_uncached(profile, limb, tip, pitch, swivel, preserve_arm);
+            return self.solve_uncached(profile, limb, tip, pitch, swivel, preserve_arm, None);
         };
         // Unknown identities are not silently aliased to an unrelated target.
         let piece = match self.intended_piece {
@@ -136,7 +156,15 @@ impl HandEnvironment<'_> {
             Some(id) => match ctx.piece_indices.get(id) {
                 Some(&index) => index,
                 None => {
-                    return self.solve_uncached(profile, limb, tip, pitch, swivel, preserve_arm)
+                    return self.solve_uncached(
+                        profile,
+                        limb,
+                        tip,
+                        pitch,
+                        swivel,
+                        preserve_arm,
+                        None,
+                    )
                 }
             },
         };
@@ -150,21 +178,34 @@ impl HandEnvironment<'_> {
             preserve_arm,
             piece,
         };
-        if let Some(result) = ctx
-            .hand_cache
-            .lock()
-            .expect("hand query cache")
-            .get(&profile_key, key)
-        {
+        let mut memo = ctx.hand_cache.lock().expect("hand query cache");
+        if let Some(result) = memo.get(&profile_key, key) {
             return result;
         }
-        let result = self.solve_uncached(profile, limb, tip, pitch, swivel, preserve_arm);
-        ctx.hand_cache
-            .lock()
-            .expect("hand query cache")
-            .insert(profile_key, key, result);
+        // The interned profile index is valid only until the next eviction.
+        // The first query for a new profile reserves its next index here.
+        let family = HandQueryKey {
+            profile: memo.profile_id(&profile_key).unwrap_or(memo.profiles.len()),
+            swivel: 0,
+            ..key
+        };
+        if memo.family != Some(family) {
+            memo.yaws.clear();
+            memo.family = Some(family);
+        }
+        let result = self.solve_uncached(
+            profile,
+            limb,
+            tip,
+            pitch,
+            swivel,
+            preserve_arm,
+            Some(&mut memo.yaws),
+        );
+        memo.insert(profile_key, key, result);
         result
     }
+    #[allow(clippy::too_many_arguments)]
     fn solve_uncached(
         self,
         profile: &RigProfile,
@@ -173,18 +214,27 @@ impl HandEnvironment<'_> {
         pitch: f64,
         swivel: f64,
         preserve_arm: bool,
+        yaws: Option<&mut crate::rig::YawFrames>,
     ) -> Option<HandSolution> {
         if limb >= 2 {
             return None;
         }
         let core = clearance::CoreQuery::new(profile, limb);
-        profile.solve_hand_with_swivel_where(limb, tip, pitch, swivel, preserve_arm, &|hand| {
-            core.penetration(hand) == 0.
-                && self.equipment.is_none_or(|equipment| {
-                    tool_clearance(profile, limb, hand, equipment, self.intended_piece)
-                        >= crate::posture::MARGIN
-                })
-        })
+        profile.solve_hand_with_swivel_where(
+            limb,
+            tip,
+            pitch,
+            swivel,
+            preserve_arm,
+            yaws,
+            &|hand| {
+                core.penetration(hand) == 0.
+                    && self.equipment.is_none_or(|equipment| {
+                        tool_clearance(profile, limb, hand, equipment, self.intended_piece)
+                            >= crate::posture::MARGIN
+                    })
+            },
+        )
     }
 }
 fn intended_body<'a>(ctx: &'a EquipmentContext, intended_piece: Option<&str>) -> Option<&'a str> {
@@ -879,11 +929,16 @@ mod tests {
                     };
                     for preserve in [false, true] {
                         for target in [[0., 0.9, 0.5], [0., 2.0, 2.0]] {
-                            let expected = env.solve_uncached(&p, 0, target, -0.15, 0.05, preserve);
-                            let first = env.solve(&p, 0, target, -0.15, 0.05, preserve);
-                            let repeated = env.solve(&p, 0, target, -0.15, 0.05, preserve);
-                            assert!(equal(expected, first) && equal(expected, repeated));
-                            count += 1;
+                            // A new swivel may reuse the shaft frame, but it
+                            // must solve the arm and test acceptance again.
+                            for swivel in [0.05, -0.4, 0., -0., 0.4, 0.8] {
+                                let expected = env
+                                    .solve_uncached(&p, 0, target, -0.15, swivel, preserve, None);
+                                let first = env.solve(&p, 0, target, -0.15, swivel, preserve);
+                                let repeated = env.solve(&p, 0, target, -0.15, swivel, preserve);
+                                assert!(equal(expected, first) && equal(expected, repeated));
+                                count += 1;
+                            }
                         }
                     }
                 }
@@ -901,12 +956,14 @@ mod tests {
         };
         assert!(equal(
             missing.solve(&profile, 0, [0., 1., 0.5], 0., 0., false),
-            missing.solve_uncached(&profile, 0, [0., 1., 0.5], 0., 0., false)
+            missing.solve_uncached(&profile, 0, [0., 1., 0.5], 0., 0., false, None)
         ));
         assert_eq!(ctx.hand_cache.lock().unwrap().entries.len(), before);
         ctx.clear_hand_cache();
         assert!(ctx.hand_cache.lock().unwrap().entries.is_empty());
         assert!(ctx.hand_cache.lock().unwrap().profiles.is_empty());
+        assert!(ctx.hand_cache.lock().unwrap().family.is_none());
+        assert!(ctx.hand_cache.lock().unwrap().recent.is_none());
     }
 
     #[test]

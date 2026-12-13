@@ -46,6 +46,42 @@ fn segment(limb: usize, start: f64, end: f64, source: bool) -> Segment {
     }
 }
 #[test]
+fn collocation_reuses_only_fixed_terms_and_preserves_the_other_hand() {
+    let controls = controls();
+    let selected = [segment(1, 0.15, 0.85, false)];
+    for source in [true, false] {
+        let mut phase = segment(0, 0., 1., source);
+        for time in [0., 0.01, 0.19, 0.57, 0.75, 1.] {
+            let s = sample(time, &controls, &[], &input);
+            let basis = phase.basis(&s.input.profile, time).unwrap();
+            let fixed = selected_hands(&s, &selected).unwrap();
+            for k in 0..8 {
+                phase.parameters[k] += 1e-5;
+                let expected = candidate_hands(&s, &phase, &selected).unwrap();
+                let mut probed = fixed;
+                probed[0] = basis.solve(&s.input.profile, &phase, s.targets[0]).unwrap();
+                let rows = constraints(&s, &expected, 0);
+                assert_eq!(
+                    rows.map(f64::to_bits),
+                    constraints(&s, &probed, 0).map(f64::to_bits)
+                );
+                let masked = probe_constraints(&s, &probed, 0, false);
+                assert_eq!(masked[0], 0.);
+                assert_eq!(masked[1..], rows[1..]);
+                assert_eq!(
+                    probed[0].rotation.map(f64::to_bits),
+                    expected[0].rotation.map(f64::to_bits)
+                );
+                assert_eq!(
+                    probed[1].rotation.map(f64::to_bits),
+                    expected[1].rotation.map(f64::to_bits)
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn independent_overlapping_tracks_replay_exact_tip_and_fixed_bones() {
     let controls = controls();
     let segments = vec![segment(0, 0., 1., true), segment(1, 0.25, 0.75, true)];

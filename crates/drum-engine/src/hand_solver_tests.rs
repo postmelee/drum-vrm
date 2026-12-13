@@ -643,11 +643,13 @@ fn skipping_repeated_rolls_preserves_exhaustive_yaw_witnesses() {
             calls.set(calls.get() + 1);
             hand.middle[1] < 1.
         };
-        let expected =
-            solve_approach_yaw::<false>(&profile, limb, target, pitch, frame, swivel, old, &accept);
+        let expected = solve_approach_yaw::<false>(
+            &profile, limb, target, pitch, frame, swivel, old, &accept, None,
+        );
         let total = calls.replace(0);
-        let actual =
-            solve_approach_yaw::<true>(&profile, limb, target, pitch, frame, swivel, old, &accept);
+        let actual = solve_approach_yaw::<true>(
+            &profile, limb, target, pitch, frame, swivel, old, &accept, None,
+        );
         skipped += total - calls.get();
         assert_eq!(
             actual.rotation.map(f64::to_bits),

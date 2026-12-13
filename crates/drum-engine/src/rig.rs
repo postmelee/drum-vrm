@@ -120,6 +120,7 @@ pub struct RigProfile {
 
 #[path = "rig_query_key.rs"]
 mod query_key;
+pub(crate) use hand_solver::YawFrames;
 pub(crate) use query_key::NumericProfileKey;
 
 pub fn rotate(q: Quat, v: Vec3) -> Vec3 {
@@ -424,6 +425,7 @@ impl RigProfile {
     /// Evaluate physical constraints before the static solver discards its
     /// bounded alternatives. A full search still returns its diagnostic pose
     /// when no candidate is accepted; the caller's existing hard gate remains.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn solve_hand_with_swivel_where(
         &self,
         limb: usize,
@@ -431,6 +433,7 @@ impl RigProfile {
         pitch: f64,
         swivel: f64,
         preserve_arm: bool,
+        yaws: Option<&mut YawFrames>,
         accept: &dyn Fn(&HandSolution) -> bool,
     ) -> Option<HandSolution> {
         let frame = self.hand_frames.as_ref()?.get(limb)?;
@@ -440,7 +443,7 @@ impl RigProfile {
             )
         } else {
             Some(hand_solver::solve_with_swivel_where(
-                self, limb, tip, pitch, frame, swivel, accept,
+                self, limb, tip, pitch, frame, swivel, accept, yaws,
             ))
         }
     }

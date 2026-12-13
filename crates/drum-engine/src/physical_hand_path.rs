@@ -170,6 +170,18 @@ fn key_at(
         }),
     })
 }
+// For a fixed phase and sample, only the eight correction coefficients
+// vary between probes. Keep the measured interpolation in its original frame.
+#[derive(Clone, Copy)]
+struct CurveBasis {
+    weight: f64,
+    skew: f64,
+    basis: Vec3,
+    other: Vec3,
+    lower: Vec3,
+    plane: f64,
+    prior: Quat,
+}
 impl Segment {
     fn at(
         &self,
@@ -178,11 +190,13 @@ impl Segment {
         _ordinary_swivel: f64,
         tip: Vec3,
     ) -> Option<HandSolution> {
+        self.basis(profile, time)?.solve(profile, self, tip)
+    }
+    fn basis(&self, profile: &RigProfile, time: f64) -> Option<CurveBasis> {
         let u = ((time - self.start) / (self.end - self.start)).clamp(0., 1.);
         let dt = self.end - self.start;
         let weight = correction_weight(u, self.from.source, self.to.source);
         let skew = 2. * u - 1.;
-        let p = self.parameters;
         let frame = profile.hand_frames.as_ref()?.get(self.limb)?;
         let neutral = rotate(inverse(profile.contact_rotations[self.limb]), frame.forearm);
         let palm = rotate(inverse(profile.contact_rotations[self.limb]), frame.palm);
@@ -196,16 +210,6 @@ impl Segment {
             u,
             dt,
         ));
-        let lower = rotate(
-            rotation(mul(
-                add(
-                    mul(basis, p[4] + p[6] * skew),
-                    mul(other, p[5] + p[7] * skew),
-                ),
-                weight,
-            )),
-            lower,
-        );
         let target_plane = self.from.plane + wrap(self.to.plane - self.from.plane);
         let plane = hermite(
             [self.from.plane],
@@ -215,7 +219,6 @@ impl Segment {
             u,
             dt,
         )[0];
-        let plane = plane + (p[0] + p[1] * skew) * weight;
         let sign = if self
             .from
             .rotation
@@ -237,9 +240,43 @@ impl Segment {
             u,
             dt,
         ))?;
+        Some(CurveBasis {
+            weight,
+            skew,
+            basis,
+            other,
+            lower,
+            plane,
+            prior,
+        })
+    }
+}
+impl CurveBasis {
+    fn solve(self, profile: &RigProfile, segment: &Segment, tip: Vec3) -> Option<HandSolution> {
+        let Self {
+            weight,
+            skew,
+            basis,
+            other,
+            lower,
+            plane,
+            prior,
+        } = self;
+        let p = segment.parameters;
+        let lower = rotate(
+            rotation(mul(
+                add(
+                    mul(basis, p[4] + p[6] * skew),
+                    mul(other, p[5] + p[7] * skew),
+                ),
+                weight,
+            )),
+            lower,
+        );
+        let plane = plane + (p[0] + p[1] * skew) * weight;
         math::solve(
             profile,
-            self.limb,
+            segment.limb,
             tip,
             lower,
             plane,
@@ -313,6 +350,14 @@ fn evaluated(s: &Sample, selected: &[Segment]) -> [HandSolution; 2] {
     })
 }
 fn constraints(s: &Sample, hands: &[HandSolution; 2], limb: usize) -> [f64; 5] {
+    probe_constraints(s, hands, limb, true)
+}
+fn probe_constraints(
+    s: &Sample,
+    hands: &[HandSolution; 2],
+    limb: usize,
+    measure_tool: bool,
+) -> [f64; 5] {
     let p = &s.input.profile;
     let h = &hands[limb];
     let margin = if s.input.close_tool_approach {
@@ -321,16 +366,20 @@ fn constraints(s: &Sample, hands: &[HandSolution; 2], limb: usize) -> [f64; 5] {
         posture::MARGIN
     };
     [
-        s.input.equipment.as_ref().map_or(-1., |ctx| {
-            10. * (posture::MARGIN
-                - equipment_motion::tool_clearance(
-                    p,
-                    limb,
-                    h,
-                    ctx,
-                    s.input.intended_pieces[limb].as_deref(),
-                ))
-        }),
+        if !measure_tool {
+            0.
+        } else {
+            s.input.equipment.as_ref().map_or(-1., |ctx| {
+                10. * (posture::MARGIN
+                    - equipment_motion::tool_clearance(
+                        p,
+                        limb,
+                        h,
+                        ctx,
+                        s.input.intended_pieces[limb].as_deref(),
+                    ))
+            })
+        },
         10. * (margin - clearance::tool_pair_clearance(p, &hands[0], &hands[1])),
         10. * clearance::core_penetration(p, limb, h),
         posture::anatomical_violation(p, limb, h.tip, h).sqrt(),
@@ -342,6 +391,16 @@ fn candidate_hands(
     segment: &Segment,
     selected: &[Segment],
 ) -> Option<[HandSolution; 2]> {
+    let mut h = selected_hands(s, selected)?;
+    h[segment.limb] = segment.at(
+        &s.input.profile,
+        s.input.time,
+        s.angles[segment.limb],
+        s.targets[segment.limb],
+    )?;
+    Some(h)
+}
+fn selected_hands(s: &Sample, selected: &[Segment]) -> Option<[HandSolution; 2]> {
     let mut h = s.hands;
     for (limb, hand) in h.iter_mut().enumerate() {
         if let Some(active) = active_segment(selected, limb, s.input.time) {
@@ -353,12 +412,6 @@ fn candidate_hands(
             )?;
         }
     }
-    h[segment.limb] = segment.at(
-        &s.input.profile,
-        s.input.time,
-        s.angles[segment.limb],
-        s.targets[segment.limb],
-    )?;
     Some(h)
 }
 fn physical_valid(s: &Sample, hands: &[HandSolution; 2], limb: usize) -> bool {
@@ -377,11 +430,21 @@ fn motion_cost(
     segment: &Segment,
     selected: &[Segment],
 ) -> f64 {
+    motion_cost_with(samples, active, segment, |_, s| {
+        candidate_hands(s, segment, selected)
+    })
+}
+fn motion_cost_with(
+    samples: &[Sample],
+    active: &[usize],
+    segment: &Segment,
+    hands: impl Fn(usize, &Sample) -> Option<[HandSolution; 2]>,
+) -> f64 {
     let mut total = 0.;
     let mut previous = None;
-    for &index in active {
+    for (row, &index) in active.iter().enumerate() {
         let s = &samples[index];
-        let Some(h) = candidate_hands(s, segment, selected) else {
+        let Some(h) = hands(row, s) else {
             return f64::INFINITY;
         };
         if let Some((prior, profile, time)) = previous {
@@ -645,6 +708,23 @@ fn fit_segment(
     active.dedup();
     for _ in 0..REFINEMENT_ROUNDS {
         let current = segment.clone();
+        // Both hands must have valid selected tracks before replacing one.
+        // Cache only the bounded collocation set, never the dense song lattice.
+        let fixed: Vec<_> = active
+            .iter()
+            .map(|&i| {
+                let s = &samples[i];
+                Some((
+                    selected_hands(s, selected)?,
+                    current.basis(&s.input.profile, s.input.time)?,
+                ))
+            })
+            .collect();
+        let probe = |row: usize, s: &Sample, c: &Segment| {
+            let (mut hands, basis) = fixed[row]?;
+            hands[c.limb] = basis.solve(&s.input.profile, c, s.targets[c.limb])?;
+            Some(hands)
+        };
         let residuals = |parameters: &optimizer::Parameters, violated: Option<&[f64]>| {
             let mut c = current.clone();
             c.parameters = with_wrist(*parameters);
@@ -662,15 +742,20 @@ fn fit_segment(
                     if i == 0 || i + 1 == samples.len() {
                         return initial[i];
                     }
-                    candidate_hands(&samples[i], &c, selected)
-                        .map_or([1.; 5], |h| constraints(&samples[i], &h, c.limb))
+                    let s = &samples[i];
+                    // The tool distance is the most expensive residual. Its
+                    // finite difference is unused while this row is satisfied,
+                    // even when another constraint at the same sample fails.
+                    let measure_tool = violated.is_none_or(|v| v[5 * row] > 0.);
+                    probe(row, s, &c)
+                        .map_or([1.; 5], |h| probe_constraints(s, &h, c.limb, measure_tool))
                 })
                 .collect()
         };
         let cost = |parameters: &optimizer::Parameters| {
             let mut c = current.clone();
             c.parameters = with_wrist(*parameters);
-            motion_cost(samples, &active, &c, selected)
+            motion_cost_with(samples, &active, &c, |row, s| probe(row, s, &c))
         };
         segment.parameters = if preserve_forearm {
             with_wrist(optimizer::optimize_plane_twist(
