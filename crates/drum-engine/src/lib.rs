@@ -41,16 +41,21 @@ pub fn build_plan(bytes: &[u8], selection: &Selection) -> Result<PerformancePlan
 
 /// Pure Rust boundary shared by native regression tests and the WASM exports.
 pub fn load_motion(plan_json: &str, profile_json: Option<&str>) -> Result<Motion, String> {
+    let plan = read_plan(plan_json)?;
+    match profile_json {
+        Some(json) => Motion::with_profile(plan, RigProfile::from_json(json)?),
+        None => Motion::new(plan),
+    }
+}
+
+fn read_plan(plan_json: &str) -> Result<PerformancePlan, String> {
     if plan_json.len() > 128 * 1024 * 1024 {
         return Err("연주 계획 크기가 한계를 초과합니다.".into());
     }
     let mut plan: PerformancePlan =
         serde_json::from_str(plan_json).map_err(|e| format!("연주 계획 형식 오류: {e}"))?;
     interpretation::normalize_legacy(&mut plan);
-    match profile_json {
-        Some(json) => Motion::with_profile(plan, RigProfile::from_json(json)?),
-        None => Motion::new(plan),
-    }
+    Ok(plan)
 }
 
 #[wasm_bindgen]
@@ -109,6 +114,39 @@ pub struct Performance {
 
 #[wasm_bindgen]
 impl Performance {
+    /// Only the planning workers split a long performance. Both candidates
+    /// still use the same Rust solver, ranking and prepared transfer.
+    pub fn compares_grips(profile_json: &str) -> bool {
+        RigProfile::from_json(profile_json).is_ok_and(|p| p.conservative_grip().is_some())
+    }
+
+    pub fn from_grip_candidate(
+        plan_json: &str,
+        profile_json: &str,
+        conservative: bool,
+    ) -> Result<Performance, JsValue> {
+        let result = (|| {
+            let plan = read_plan(plan_json)?;
+            Motion::grip_candidate(plan, RigProfile::from_json(profile_json)?, conservative)
+        })();
+        result
+            .map(|motion| Self { motion })
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    pub fn grip_comparison(&self) -> String {
+        serde_json::to_string(&self.motion.grip_comparison()).expect("validated grip comparison")
+    }
+
+    pub fn prefers_open_grip(&self, comparison: Option<String>) -> Result<bool, JsValue> {
+        let other = comparison
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(self.motion.prefers_open_grip(other.as_ref()))
+    }
+
     #[wasm_bindgen(constructor)]
     pub fn new(bytes: &[u8], selection_json: &str) -> Result<Performance, JsValue> {
         let result = (|| {

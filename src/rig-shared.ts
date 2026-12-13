@@ -102,6 +102,48 @@ function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion,
   offset.applyQuaternion(swing);
 }
 
+/** A small model sits closer to the kit. On a low cross-body stroke the
+ * original stick heading can then put its wrist behind the chest surface.
+ * Turn about the fixed tip and give the elbow a lateral and forward bias.
+ * Read both hands from the source pose, including when seeking backwards. */
+function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Quaternion,
+  target: Vector3, offset: Vector3, tool: Quaternion, gap: number) {
+  const geometry = body.bodyGeometry;
+  if (geometry?.source !== 'mesh-estimate') return;
+  const side = limb ? 1 : -1, i = limb * 12, other = (1 - limb) * 12;
+  const right = new Vector3(1, 0, 0).applyQuaternion(torso);
+  right.y = 0;
+  right.normalize();
+  const front = new Vector3(-right.z, 0, right.x);
+  const [a, b] = body.lengths[limb], reach = a + b;
+  const across = -side * target.dot(right) / reach;
+  const depth = target.dot(front) - offset.dot(front);
+  const margin = Math.min(.20, geometry.torso.halfExtents[2] + geometry.armRadii[limb][1] + .03);
+  // The opposite tip can rise much faster than its wrist on a rebound.
+  // Fade over its forward travel in the kit, with a small allowance for
+  // height, so a vertical snap alone won't jerk this hand backwards.
+  const lead = pose[other + 11] - pose[i + 11] + .2 * (pose[other + 10] - pose[i + 10]);
+  const weight = MathUtils.smoothstep(across, .5, 1.02)
+    * (1 - MathUtils.smoothstep(target.y / reach, -.16, .4))
+    * MathUtils.smoothstep(gap, .18, .36)
+    * MathUtils.smoothstep(pose[i + 7] - pose[other + 7], -.15, -.025)
+    * (1 - MathUtils.smoothstep(lead, .13, .30));
+  // The lateral lever is the derivative of forward wrist travel under yaw.
+  // Damping keeps the correction finite for a nearly forward-pointing shaft.
+  const lever = Math.max(0, -side * offset.dot(right));
+  const angle = -side * weight * MathUtils.clamp((margin - depth) * lever / (.01 + lever * lever), 0, .36);
+  if (angle) {
+    // Incline the yaw axis slightly so the crossing wrist also lifts over
+    // the lower hand. This rotates the entire grip without changing the tip.
+    const axis = new Vector3(0, 1, 0).addScaledVector(front, -.2).normalize();
+    const swing = new Quaternion().setFromAxisAngle(axis, angle);
+    tool.premultiply(swing);
+    offset.applyQuaternion(swing);
+  }
+  const near = 1 - MathUtils.smoothstep((target.dot(front) - offset.dot(front)) / reach, .44, .98);
+  return right.multiplyScalar(side * .3).addScaledVector(front, .3 * near);
+}
+
 /** Transport the native elbow/knee bend instead of choosing a new plane from
  * the avatar's rest pose. The answer has no preceding-frame dependency. */
 function bendPole(pose: Float32Array, limb: number, direction: Vector3, source: RigProfile) {
@@ -203,12 +245,21 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     const offset = new Vector3(...body.gripOffsets[limb]).add(new Vector3(...body.tipOffsets[limb])).applyQuaternion(tool);
     const lengths = body.lengths[limb];
     const frame = limb < 2 ? body.handFrames?.[limb] : undefined;
-    if (limb < 2) accommodateGrip(target.clone().sub(root), offset, tool, lengths[0] + lengths[1],
-      frame?.palmReference === 'shaftHeading', spread);
+    let bias: Vector3 | undefined;
+    if (limb < 2) {
+      const delta = target.clone().sub(root), natural = frame?.palmReference === 'shaftHeading';
+      if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, gap);
+      accommodateGrip(delta, offset, tool, lengths[0] + lengths[1], natural, spread);
+    }
     const end = target.sub(offset);
     const pole = bendPole(pose, limb, end.clone().sub(root), source);
     const forward = frame && new Vector3(...frame.forearm).applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert()).applyQuaternion(tool);
-    if (forward) pole.normalize().addScaledVector(forward, -.8);
+    if (forward) {
+      // Keep the combined bias shorter than the unit bend pole so the
+      // projected plane cannot reverse as the two directions oppose.
+      if (bias) pole.normalize().add(bias.addScaledVector(forward, -.8).clampLength(0, .85));
+      else pole.normalize().addScaledVector(forward, -.8);
+    }
     const middle = solveBentChain(root, end, lengths, pole);
     if (forward) relaxGrip(body, limb, root, middle, end, offset, tool, forward);
     root.toArray(result, i); middle.toArray(result, i + 3); end.toArray(result, i + 6);

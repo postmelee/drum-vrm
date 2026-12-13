@@ -131,31 +131,55 @@ const ROLL_REFINEMENTS: usize = 4;
 const YAW_REFINEMENTS: usize = 12;
 const MAX_APPROACH_YAW: f64 = std::f64::consts::FRAC_PI_4;
 
-/// Maximize forearm agreement over an arc, including both ends: clamping the
-/// unrestricted atan2 result alone is wrong across the periodic branch cut.
-fn bounded_roll(sine: f64, cosine: f64, minimum: f64, maximum: f64) -> f64 {
-    use std::f64::consts::FRAC_PI_2;
-    let score = |angle: f64| cosine * angle.cos() + sine * angle.sin();
-    let compare = |a: &f64, b: &f64| {
-        score(*a)
-            .total_cmp(&score(*b))
-            .then_with(|| b.abs().total_cmp(&a.abs()))
-    };
-    // If the desired direction is outside a containing half-plane, the
-    // clamped angle duplicates an endpoint. Both ends still compete in order.
-    // Leave signed zeros and near-axis directions to the full calculation.
-    let reserve = 1e-10;
-    if (minimum >= 0. && sine < -reserve)
-        || (maximum <= 0. && sine > reserve)
-        || (minimum >= -FRAC_PI_2 && maximum <= FRAC_PI_2 && cosine < -reserve)
-    {
-        return [minimum, maximum].into_iter().max_by(compare).unwrap();
+/// All yaw witnesses and wrist refinements share these two endpoint directions.
+struct RollArc {
+    angles: [f64; 2],
+    directions: [[f64; 2]; 2],
+}
+impl RollArc {
+    fn new(angles: [f64; 2]) -> Self {
+        Self {
+            angles,
+            directions: angles.map(|angle| [angle.cos(), angle.sin()]),
+        }
     }
-    let interior = sine.atan2(cosine).clamp(minimum, maximum);
-    [interior, minimum, maximum]
-        .into_iter()
-        .max_by(compare)
-        .unwrap()
+    /// Maximize forearm agreement over the arc, including both ends: clamping
+    /// the unrestricted atan2 result alone is wrong across the branch cut.
+    fn best(&self, sine: f64, cosine: f64) -> f64 {
+        use std::f64::consts::FRAC_PI_2;
+        let [minimum, maximum] = self.angles;
+        let score = |[x, y]: [f64; 2]| cosine * x + sine * y;
+        let better = |a: (f64, f64), b: (f64, f64)| {
+            a.1.total_cmp(&b.1)
+                .then_with(|| b.0.abs().total_cmp(&a.0.abs()))
+                .is_gt()
+        };
+        let low = (minimum, score(self.directions[0]));
+        let high = (maximum, score(self.directions[1]));
+        // The last tied witness wins in [interior, minimum, maximum] order.
+        let endpoint = if better(low, high) { low } else { high };
+        // Outside a containing half-plane the clamped angle repeats an end.
+        // Leave signed zeros and near-axis directions to the full calculation.
+        let reserve = 1e-10;
+        if (minimum >= 0. && sine < -reserve)
+            || (maximum <= 0. && sine > reserve)
+            || (minimum >= -FRAC_PI_2 && maximum <= FRAC_PI_2 && cosine < -reserve)
+        {
+            return endpoint.0;
+        }
+        let interior = sine.atan2(cosine).clamp(minimum, maximum);
+        if interior.to_bits() == minimum.to_bits() || interior.to_bits() == maximum.to_bits() {
+            return endpoint.0;
+        }
+        if better(
+            (interior, score([interior.cos(), interior.sin()])),
+            endpoint,
+        ) {
+            interior
+        } else {
+            endpoint.0
+        }
+    }
 }
 
 fn approach_rotation(
@@ -737,6 +761,7 @@ fn solve_approach_yaw<const PRUNE: bool>(
     mut yaws: Option<&mut YawFrames>,
 ) -> HandSolution {
     let [minimum, maximum] = reference.palm_roll_range.unwrap();
+    let rolls = RollArc::new([minimum, maximum]);
     let wrist = WristContext::new(profile, limb, swivel);
     let core = crate::clearance::CoreQuery::new(profile, limb);
     let better_hand = |a: &RankedHand, b: &RankedHand, yaw: Option<[f64; 2]>| {
@@ -796,7 +821,7 @@ fn solve_approach_yaw<const PRUNE: bool>(
         for _ in 0..ROLL_REFINEMENTS {
             let actual = unit(sub(solved.end, solved.middle));
             let b = sub(actual, mul(shaft, dot(actual, shaft)));
-            let roll = bounded_roll(dot(shaft, cross(a, b)), dot(a, b), minimum, maximum);
+            let roll = rolls.best(dot(shaft, cross(a, b)), dot(a, b));
             let endpoint = if roll.to_bits() == minimum.to_bits() {
                 Some(&data.limits[0])
             } else if roll.to_bits() == maximum.to_bits() {
@@ -911,7 +936,7 @@ pub(super) fn inward_forearm(
 /// The two wrist-flex solutions exchange which is nearer at the ±π wrap.
 /// The unmodified elbow is already between them there. Ease the added
 /// swivel to zero while both roots still straddle that bend plane.
-fn grip_swivel(phase: f64, half: f64, low: f64, high: f64) -> f64 {
+fn grip_swivel(phase: f64, half: f64, projection: f64, low: f64, high: f64) -> f64 {
     use std::f64::consts::PI;
     let wrap = |r: f64| r.sin().atan2(r.cos());
     let nearest = [wrap(phase - half), wrap(phase + half)]
@@ -920,7 +945,10 @@ fn grip_swivel(phase: f64, half: f64, low: f64, high: f64) -> f64 {
         .unwrap()
         .clamp(low, high);
     let distance = PI - phase.abs();
-    let radius = (PI - half).min(0.12);
+    // A small projected lever makes atan2 turn quickly even for a slow
+    // wrist. Widen the transition continuously as the lever vanishes.
+    let u = ((0.12 - projection) / 0.08).clamp(0., 1.);
+    let radius = (PI - half).min(0.12 + (0.85 - 0.12) * u * u * (3. - 2. * u));
     if distance < radius {
         let t = distance / radius;
         nearest * (t * t * (3. - 2. * t))
@@ -1008,7 +1036,8 @@ pub(super) fn approached_grip(
         .min(crate::posture::MAX_WRIST_SWING);
     let required = dot(sub(end, center), direction) - profile.lengths[limb][1] * flex.cos();
     let phase = b.atan2(a);
-    let half = (required / a.hypot(b).max(1e-12)).clamp(-1., 1.).acos();
+    let lever = a.hypot(b);
+    let half = (required / lever.max(1e-12)).clamp(-1., 1.).acos();
     // Across the torso, let the elbow carry part of the pronation. Limit
     // variation about that plane so wrist rebound does not pump the elbow.
     let neutral_plane = (roll * crossing).clamp(-diagonal.min(0.5), diagonal.min(0.5));
@@ -1016,6 +1045,7 @@ pub(super) fn approached_grip(
     let swivel = grip_swivel(
         phase,
         half,
+        lever / profile.lengths[limb][1],
         weight * (neutral_plane - freedom).max(-0.5),
         weight * (neutral_plane + freedom).min(0.5),
     );

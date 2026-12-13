@@ -31,6 +31,10 @@ export function diagnosticTitle(code: string): string {
  * engine exposes structured diagnostic arguments at this boundary. */
 export const ENGINE_MESSAGE_TEMPLATES: readonly (readonly [string, string])[] = [
   [
+    'This grip has no alternative to compare.',
+    '비교 가능한 그립이 없습니다.'
+  ],
+  [
     'The conservative path cannot be restored from the requested grip.',
     '요청한 그립으로부터 보수적인 경로를 복원할 수 없습니다.'
   ],

@@ -45,12 +45,16 @@ fn segment(limb: usize, start: f64, end: f64, source: bool) -> Segment {
         parameters: [0.03, -0.01, 0.02, 0.01, 0.01, -0.01, 0.02, 0.],
     }
 }
-#[test]
-fn short_circuit_acceptance_matches_all_measured_residuals() {
+fn reference_equipment() -> std::sync::Arc<equipment_motion::EquipmentContext> {
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
     let kit: Vec<crate::model::KitPiece> = serde_json::from_value(fixture["kit"].clone()).unwrap();
-    let equipment = equipment_motion::EquipmentContext::for_kit(&kit).unwrap();
+    equipment_motion::EquipmentContext::for_kit(&kit).unwrap()
+}
+
+#[test]
+fn short_circuit_acceptance_matches_all_measured_residuals() {
+    let equipment = reference_equipment();
     let controls = controls();
     for time in [0., 0.22, 0.6, 1.] {
         let mut s = sample(time, &controls, &[], &input);
@@ -76,13 +80,29 @@ fn short_circuit_acceptance_matches_all_measured_residuals() {
 }
 
 #[test]
+fn restart_keeps_last_worst_witness_and_distinguishes_unsolved_rows() {
+    let clear = Some([-10.; 5]);
+    let violation = Some([1.; 5]);
+    let larger = Some([-10., 3., 0., 0., 0.]);
+    assert_eq!(worst_sample(&[]), None);
+    assert_eq!(worst_sample(&[violation, clear, violation]), Some(2));
+    assert_eq!(worst_sample(&[larger, violation, clear]), Some(0));
+    assert_eq!(worst_sample(&[None, larger, None, violation]), Some(2));
+}
+
+#[test]
 fn collocation_reuses_only_fixed_terms_and_preserves_the_other_hand() {
+    let equipment = reference_equipment();
     let controls = controls();
     let selected = [segment(1, 0.15, 0.85, false)];
     for source in [true, false] {
         let mut phase = segment(0, 0., 1., source);
         for time in [0., 0.01, 0.19, 0.57, 0.75, 1.] {
-            let s = sample(time, &controls, &[], &input);
+            let mut s = sample(time, &controls, &[], &input);
+            if source {
+                s.input.equipment = Some(equipment.clone());
+                s.input.intended_pieces[0] = Some("snare".to_owned());
+            }
             let basis = phase.basis(&s.input.profile, time).unwrap();
             let fixed = selected_hands(&s, &selected).unwrap();
             for k in 0..8 {
@@ -95,9 +115,14 @@ fn collocation_reuses_only_fixed_terms_and_preserves_the_other_hand() {
                     rows.map(f64::to_bits),
                     constraints(&s, &probed, 0).map(f64::to_bits)
                 );
-                let masked = probe_constraints(&s, &probed, 0, false);
-                assert_eq!(masked[0], 0.);
-                assert_eq!(masked[1..], rows[1..]);
+                for bits in 0..32 {
+                    let active = std::array::from_fn(|i| bits & (1 << i) != 0);
+                    let masked = probe_constraints(&s, &probed, 0, active);
+                    for i in 0..5 {
+                        let expected = if active[i] { rows[i] } else { 0. };
+                        assert_eq!(masked[i].to_bits(), expected.to_bits());
+                    }
+                }
                 assert_eq!(
                     probed[0].rotation.map(f64::to_bits),
                     expected[0].rotation.map(f64::to_bits)

@@ -24,7 +24,7 @@ mod sticking;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v33";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v34";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -618,6 +618,33 @@ fn validate_plan(plan: &PerformancePlan) -> Result<(), String> {
     Ok(())
 }
 
+/// Keep the intended contact discrete, but give the grip both surfaces
+/// while the free hand travels between them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct StrokeSurface<'a> {
+    from: Option<&'a str>,
+    to: Option<&'a str>,
+    phase: f64,
+}
+
+impl<'a> StrokeSurface<'a> {
+    fn at(piece: Option<&'a str>) -> Self {
+        Self {
+            from: piece,
+            to: piece,
+            phase: 0.,
+        }
+    }
+
+    fn piece(self) -> Option<&'a str> {
+        if self.phase < 0.5 {
+            self.from
+        } else {
+            self.to
+        }
+    }
+}
+
 pub struct Motion {
     pub plan: PerformancePlan,
     limbs: [Vec<usize>; 4],
@@ -638,6 +665,14 @@ pub struct Motion {
     equipment_path: Vec<crate::equipment_motion::PathSample>,
     count_in: crate::count_in::CountInTrack,
     ready_poses: ready_pose::ReadyPoses,
+}
+
+/// Transient comparison data from a sibling worker. It contains no poses.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct GripComparison {
+    assigned: Vec<bool>,
+    missing: Vec<(String, Option<usize>, Option<f64>)>,
+    failures: std::collections::BTreeMap<String, (usize, f64)>,
 }
 
 type PreparedTracks = (
@@ -666,13 +701,8 @@ impl Motion {
             return Self::plan_for_grip(plan, profile, None);
         };
         let open = Self::plan_for_grip(plan.clone(), profile.clone(), None);
-        if let Ok(candidate) = &open {
-            if candidate.path_failures.is_empty()
-                && candidate.has_all_grip_contacts()
-                && candidate.check_hand_controls().is_ok()
-            {
-                return open;
-            }
+        if open.as_ref().is_ok_and(|m| m.prefers_open_grip(None)) {
+            return open;
         }
         let fallback = match Self::plan_for_grip(plan, conservative, Some(profile)) {
             Ok(motion) => motion,
@@ -683,64 +713,80 @@ impl Motion {
             }
         };
         if let Ok(candidate) = open {
-            // A previously difficult song may still benefit. Compare both the
-            // number and depth of each sampled failure, without parsing messages.
-            let safe = candidate
-                .path_failures
-                .iter()
-                .all(|(kind, &(count, depth))| {
-                    let (n, d) = fallback
-                        .path_failures
-                        .get(kind)
-                        .copied()
-                        .unwrap_or_default();
-                    count <= n && depth <= d + 1e-6
-                });
-            if safe
-                && candidate.keeps_grip_contacts(&fallback)
-                && candidate.check_hand_controls().is_ok()
-            {
+            if candidate.prefers_open_grip(Some(&fallback.grip_comparison())) {
                 return Ok(candidate);
             }
         }
         Ok(fallback)
     }
 
-    fn has_all_grip_contacts(&self) -> bool {
-        self.plan.hits.iter().all(|h| h.limb.is_some())
-            && !self.plan.diagnostics.iter().any(|d| {
-                matches!(
-                    d.code.as_str(),
-                    "COUNT_IN_GESTURE_UNAVAILABLE"
-                        | "CONTACT_PITCH_LIMIT"
-                        | "HAND_OVERRIDE_INFEASIBLE"
-                )
-            })
+    pub(crate) fn grip_candidate(
+        plan: PerformancePlan,
+        profile: RigProfile,
+        conservative: bool,
+    ) -> Result<Self, String> {
+        profile.validate()?;
+        validate_plan(&plan)?;
+        if conservative {
+            let closed = profile
+                .conservative_grip()
+                .ok_or("비교 가능한 그립이 없습니다.")?;
+            Self::plan_for_grip(plan, closed, Some(profile))
+        } else {
+            Self::plan_for_grip(plan, profile, None)
+        }
     }
 
-    fn keeps_grip_contacts(&self, other: &Self) -> bool {
-        self.plan
-            .hits
-            .iter()
-            .zip(&other.plan.hits)
-            .all(|(a, b)| b.limb.is_none() || a.limb.is_some())
+    fn contact_failures(&self) -> impl Iterator<Item = &Diagnostic> {
+        self.plan.diagnostics.iter().filter(|d| {
+            matches!(
+                d.code.as_str(),
+                "COUNT_IN_GESTURE_UNAVAILABLE" | "CONTACT_PITCH_LIMIT" | "HAND_OVERRIDE_INFEASIBLE"
+            )
+        })
+    }
+
+    pub(crate) fn grip_comparison(&self) -> GripComparison {
+        GripComparison {
+            assigned: self.plan.hits.iter().map(|h| h.limb.is_some()).collect(),
+            missing: self
+                .contact_failures()
+                .map(|d| (d.code.clone(), d.hit_id, d.time))
+                .collect(),
+            failures: self
+                .path_failures
+                .iter()
+                .map(|(&k, &v)| (k.to_owned(), v))
+                .collect(),
+        }
+    }
+
+    /// Both sequential planning and the browser workers compare per-class
+    /// depth and count, source coverage and palm controls in exactly this order.
+    pub(crate) fn prefers_open_grip(&self, other: Option<&GripComparison>) -> bool {
+        let Some(other) = other else {
+            return self.path_failures.is_empty()
+                && self.plan.hits.iter().all(|h| h.limb.is_some())
+                && self.contact_failures().next().is_none()
+                && self.check_hand_controls().is_ok();
+        };
+        self.path_failures.iter().all(|(&kind, &(count, depth))| {
+            let (n, d) = other.failures.get(kind).copied().unwrap_or_default();
+            count <= n && depth <= d + 1e-6
+        }) && self.plan.hits.len() == other.assigned.len()
             && self
                 .plan
-                .diagnostics
+                .hits
                 .iter()
-                .filter(|d| {
-                    matches!(
-                        d.code.as_str(),
-                        "COUNT_IN_GESTURE_UNAVAILABLE"
-                            | "CONTACT_PITCH_LIMIT"
-                            | "HAND_OVERRIDE_INFEASIBLE"
-                    )
-                })
-                .all(|d| {
-                    other.plan.diagnostics.iter().any(|old| {
-                        old.code == d.code && old.hit_id == d.hit_id && old.time == d.time
-                    })
-                })
+                .zip(&other.assigned)
+                .all(|(hit, &assigned)| !assigned || hit.limb.is_some())
+            && self.contact_failures().all(|d| {
+                other
+                    .missing
+                    .iter()
+                    .any(|(code, id, time)| *code == d.code && *id == d.hit_id && *time == d.time)
+            })
+            && self.check_hand_controls().is_ok()
     }
 
     fn plan_for_grip(
@@ -1663,7 +1709,7 @@ impl Motion {
         if self.count_in.is_active(time) {
             None
         } else {
-            self.raw_stroke_with_piece(limb, time).2
+            self.raw_stroke_with_piece(limb, time).2.piece()
         }
     }
     fn raw_stroke_at(&self, limb: usize, time: f64) -> (Vec3, f64) {
@@ -1812,7 +1858,7 @@ impl Motion {
                 .collect()
         })
     }
-    fn raw_stroke_with_piece(&self, limb: usize, time: f64) -> (Vec3, f64, Option<&str>) {
+    fn raw_stroke_with_piece(&self, limb: usize, time: f64) -> (Vec3, f64, StrokeSurface<'_>) {
         let hits = &self.limbs[limb];
         let at = hits.partition_point(|id| self.plan.hits[*id].time <= time);
         let previous = at.checked_sub(1).map(|i| &self.plan.hits[hits[i]]);
@@ -1869,7 +1915,7 @@ impl Motion {
         let (preparation, recovery) = self.stroke_windows(limb, rest, previous, next);
         match (previous, next) {
             (Some(prev), _) if (time - prev.time).abs() < 1e-9 => {
-                (prev.target, 0.0, Some(prev.piece_id.as_str()))
+                (prev.target, 0.0, StrokeSurface::at(Some(&prev.piece_id)))
             }
             (Some(prev), Some(next)) if next.time - prev.time <= recovery + preparation + 0.02 => {
                 let phase = (time - prev.time) / (next.time - prev.time);
@@ -1910,11 +1956,11 @@ impl Motion {
                 (
                     tip,
                     envelope * stroke_pitch(next.velocity, next.time - prev.time),
-                    Some(if phase < 0.5 {
-                        prev.piece_id.as_str()
-                    } else {
-                        next.piece_id.as_str()
-                    }),
+                    StrokeSurface {
+                        from: Some(&prev.piece_id),
+                        to: Some(&next.piece_id),
+                        phase,
+                    },
                 )
             }
             (_, Some(next)) if next.time - time <= preparation => {
@@ -1931,10 +1977,10 @@ impl Motion {
                         preparation,
                     ),
                     (PI * phase).sin() * stroke_pitch(next.velocity, preparation),
-                    if phase < 0.5 {
-                        rest_piece
-                    } else {
-                        Some(next.piece_id.as_str())
+                    StrokeSurface {
+                        from: rest_piece,
+                        to: Some(&next.piece_id),
+                        phase,
                     },
                 )
             }
@@ -1950,14 +1996,14 @@ impl Motion {
                         recovery,
                     ),
                     (PI * phase).sin() * stroke_pitch(prev.velocity, recovery) * 0.35,
-                    if phase < 0.5 {
-                        Some(prev.piece_id.as_str())
-                    } else {
-                        rest_piece
+                    StrokeSurface {
+                        from: Some(&prev.piece_id),
+                        to: rest_piece,
+                        phase,
                     },
                 )
             }
-            _ => (rest, 0.0, rest_piece),
+            _ => (rest, 0.0, StrokeSurface::at(rest_piece)),
         }
     }
 

@@ -350,13 +350,13 @@ fn evaluated(s: &Sample, selected: &[Segment]) -> [HandSolution; 2] {
     })
 }
 fn constraints(s: &Sample, hands: &[HandSolution; 2], limb: usize) -> [f64; 5] {
-    probe_constraints(s, hands, limb, true)
+    probe_constraints(s, hands, limb, [true; 5])
 }
 fn probe_constraints(
     s: &Sample,
     hands: &[HandSolution; 2],
     limb: usize,
-    measure_tool: bool,
+    measure: [bool; 5],
 ) -> [f64; 5] {
     let p = &s.input.profile;
     let h = &hands[limb];
@@ -366,7 +366,7 @@ fn probe_constraints(
         posture::MARGIN
     };
     [
-        if !measure_tool {
+        if !measure[0] {
             0.
         } else {
             s.input.equipment.as_ref().map_or(-1., |ctx| {
@@ -380,10 +380,26 @@ fn probe_constraints(
                     ))
             })
         },
-        10. * (margin - clearance::tool_pair_clearance(p, &hands[0], &hands[1])),
-        10. * clearance::core_penetration(p, limb, h),
-        posture::anatomical_violation(p, limb, h.tip, h).sqrt(),
-        p.hand_orientation_policy_deficit(limb, h.rotation),
+        if measure[1] {
+            10. * (margin - clearance::tool_pair_clearance(p, &hands[0], &hands[1]))
+        } else {
+            0.
+        },
+        if measure[2] {
+            10. * clearance::core_penetration(p, limb, h)
+        } else {
+            0.
+        },
+        if measure[3] {
+            posture::anatomical_violation(p, limb, h.tip, h).sqrt()
+        } else {
+            0.
+        },
+        if measure[4] {
+            p.hand_orientation_policy_deficit(limb, h.rotation)
+        } else {
+            0.
+        },
     ]
 }
 fn candidate_hands(
@@ -616,8 +632,9 @@ fn optimize_segment(
                         return Some(rebound);
                     }
                     if !already_valid {
+                        let initial = initial_constraints(&rebound, samples, selected);
                         if let Some(fitted) =
-                            fit_segment(rebound.clone(), samples, selected, None, true)
+                            fit_segment(rebound.clone(), samples, selected, &initial, None, true)
                         {
                             return Some(fitted);
                         }
@@ -644,26 +661,20 @@ fn optimize_segment(
     // A certified restart is shared by both nested search spaces. The simpler
     // search keeps measured wrist flex and adjusts only the arm plane and rigid
     // tool lever. Full wrist-flex freedom is used only when that cannot pass.
-    let worst = samples
-        .iter()
-        .enumerate()
-        .max_by(|(_, a), (_, b)| {
-            let cost = |s: &Sample| {
-                candidate_hands(s, &segment, selected).map_or(f64::INFINITY, |h| {
-                    constraints(s, &h, segment.limb)
-                        .into_iter()
-                        .map(|x| x.max(0.).powi(2))
-                        .sum::<f64>()
-                })
-            };
-            cost(a).total_cmp(&cost(b))
-        })?
-        .0;
+    // Both unseeded fits and the restart ranking use the same dense witnesses.
+    // Changed parameters (rebound or certified seed) always get a fresh pass.
+    let initial = initial_constraints(&segment, samples, selected);
+    let worst = worst_sample(&initial)?;
     let mut restart = None;
     for preserve_forearm in [true, false] {
-        if let Some(fitted) =
-            fit_segment(segment.clone(), samples, selected, None, preserve_forearm)
-        {
+        if let Some(fitted) = fit_segment(
+            segment.clone(),
+            samples,
+            selected,
+            &initial,
+            None,
+            preserve_forearm,
+        ) {
             return improves(&fitted).then_some(fitted);
         }
         let parameters =
@@ -674,19 +685,52 @@ fn optimize_segment(
             if preserve_forearm {
                 seeded.parameters[4..].fill(0.);
             }
-            if let Some(fitted) =
-                fit_segment(seeded, samples, selected, Some(worst), preserve_forearm)
-            {
+            let seeded_initial = initial_constraints(&seeded, samples, selected);
+            if let Some(fitted) = fit_segment(
+                seeded,
+                samples,
+                selected,
+                &seeded_initial,
+                Some(worst),
+                preserve_forearm,
+            ) {
                 return improves(&fitted).then_some(fitted);
             }
         }
     }
     None
 }
+fn initial_constraints(
+    segment: &Segment,
+    samples: &[Sample],
+    selected: &[Segment],
+) -> Vec<Option<[f64; 5]>> {
+    samples
+        .iter()
+        .map(|s| candidate_hands(s, segment, selected).map(|h| constraints(s, &h, segment.limb)))
+        .collect()
+}
+
+// Missing witnesses have infinite restart cost but finite optimizer residuals.
+// Keep the last maximum when multiple samples tie, including unsolved poses.
+fn worst_sample(initial: &[Option<[f64; 5]>]) -> Option<usize> {
+    initial
+        .iter()
+        .map(|row| {
+            row.map_or(f64::INFINITY, |r| {
+                r.into_iter().map(|x| x.max(0.).powi(2)).sum::<f64>()
+            })
+        })
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
 fn fit_segment(
     mut segment: Segment,
     samples: &[Sample],
     selected: &[Segment],
+    initial: &[Option<[f64; 5]>],
     required: Option<usize>,
     preserve_forearm: bool,
 ) -> Option<Segment> {
@@ -704,18 +748,10 @@ fn fit_segment(
     // Retain the feasible seed's actual witness and the known initial extrema.
     // A uniform sparse grid alone can erase its obstacle-side choice before a
     // later dense check has a chance to add the omitted constraint.
-    let initial: Vec<_> = samples
-        .iter()
-        .map(|s| {
-            candidate_hands(s, &segment, selected)
-                .map_or([1.; 5], |h| constraints(s, &h, segment.limb))
-        })
-        .collect();
+    let residual = |i: usize| initial[i].unwrap_or([1.; 5]);
     for kind in 0..5 {
-        if let Some((i, _)) = initial
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1[kind].total_cmp(&b.1[kind]))
+        if let Some(i) =
+            (0..initial.len()).max_by(|&a, &b| residual(a)[kind].total_cmp(&residual(b)[kind]))
         {
             active.push(i);
         }
@@ -748,23 +784,21 @@ fn fit_segment(
                 .iter()
                 .enumerate()
                 .flat_map(|(row, &i)| {
-                    // Five residuals per sample, always in the same order. Zero
-                    // placeholders for inactive rows keep the Jacobian aligned.
-                    if violated.is_some_and(|v| v[5 * row..5 * row + 5].iter().all(|r| *r <= 0.)) {
+                    // Feasibility derivatives use only violated entries. Preserve
+                    // row order, and measure all five for trials and projection.
+                    let measure = violated.map_or([true; 5], |v| {
+                        std::array::from_fn(|kind| v[5 * row + kind] > 0.)
+                    });
+                    if !measure.iter().any(|&m| m) {
                         return [0.; 5];
                     }
                     // Every coefficient is multiplied by correction_weight,
                     // which vanishes at both ends for every phase type.
                     if i == 0 || i + 1 == samples.len() {
-                        return initial[i];
+                        return residual(i);
                     }
                     let s = &samples[i];
-                    // The tool distance is the most expensive residual. Its
-                    // finite difference is unused while this row is satisfied,
-                    // even when another constraint at the same sample fails.
-                    let measure_tool = violated.is_none_or(|v| v[5 * row] > 0.);
-                    probe(row, s, &c)
-                        .map_or([1.; 5], |h| probe_constraints(s, &h, c.limb, measure_tool))
+                    probe(row, s, &c).map_or([1.; 5], |h| probe_constraints(s, &h, c.limb, measure))
                 })
                 .collect()
         };

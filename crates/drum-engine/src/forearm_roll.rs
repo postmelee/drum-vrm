@@ -48,9 +48,25 @@ impl Motion {
         limb: usize,
         tip: crate::model::Vec3,
     ) -> crate::model::Vec3 {
-        self.contact_piece_at(limb, time)
-            .and_then(|id| self.plan.kit.iter().find(|p| p.id == id))
-            .map_or([0., 1., 0.], |p| crate::contact::normal_at(p, tip))
+        if self.count_in.is_active(time) {
+            return [0., 1., 0.];
+        }
+        let surface = self.raw_stroke_with_piece(limb, time).2;
+        let normal = |piece: Option<&str>| {
+            piece
+                .and_then(|id| self.plan.kit.iter().find(|p| p.id == id))
+                .map_or([0., 1., 0.], |p| crate::contact::normal_at(p, tip))
+        };
+        // Switching the tangent plane at the midpoint can move the wrist
+        // centimetres in one sample even though the tip is continuous.
+        if surface.from == surface.to || !(0.4..0.6).contains(&surface.phase) {
+            return normal(surface.piece());
+        }
+        super::normalized(super::lerp(
+            normal(surface.from),
+            normal(surface.to),
+            super::smooth(0.5 + (surface.phase - 0.5) * 5.),
+        ))
     }
     pub(super) fn forearm_controls(&self, time: f64, limb: usize) -> (f64, f64) {
         let track = &self.forearm_roll;

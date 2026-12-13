@@ -21,6 +21,72 @@ pub(super) fn two_strokes() -> Motion {
 }
 
 #[test]
+fn grip_turns_between_planes_without_changing_the_intended_surface() {
+    let mut m = two_strokes();
+    m.limbs = [vec![0, 1], vec![], vec![], vec![]];
+    for h in &mut m.plan.hits {
+        h.limb = Some(0);
+    }
+    let target = m.plan.kit.iter_mut().find(|p| p.id == "crash").unwrap();
+    target.geometry = Some(crate::equipment::PieceGeometry {
+        version: 1,
+        source: "mesh-bounds".into(),
+        reference_radius: target.radius,
+        body: crate::equipment::LocalBox {
+            center: [0.; 3],
+            half_extents: [0.2, 0.01, 0.2],
+            rotation: None,
+        },
+        surface: crate::equipment::Surface {
+            center: [0.; 3],
+            normal: [0., 0.8, -0.6],
+            radius: target.radius,
+            radial_profile: None,
+            motion: None,
+        },
+    });
+    m.plan.hits[1].piece_id = target.id.clone();
+    m.plan.hits[1].target = target.position;
+    m.plan.hits[1].instrument = Instrument::Crash;
+    m.plan.hits[1].time = 0.32;
+    let at = |t| m.forearm_normal(t, 0, m.raw_stroke_at(0, t).0);
+    assert_eq!(at(0.), [0., 1., 0.]);
+    assert_eq!(at(0.32), [0., 0.8, -0.6]);
+    assert_eq!(m.contact_piece_at(0, 0.15999), Some("snare"));
+    assert_eq!(m.contact_piece_at(0, 0.16), Some("crash"));
+    assert!(distance(at(0.15999), at(0.16001)) < 0.001);
+    assert!((distance(at(0.16), [0.; 3]) - 1.).abs() < 1e-12);
+    assert_eq!(at(0.095), at(0.));
+    assert_eq!(at(0.225), at(0.32));
+}
+
+#[test]
+fn grip_comparison_preserves_source_coverage_and_failure_depth_after_transfer() {
+    let mut open = two_strokes();
+    let mut other = two_strokes();
+    other.path_failures.insert("equipment", (2, 0.001));
+    let encoded = serde_json::to_string(&other.grip_comparison()).unwrap();
+    let score = serde_json::from_str(&encoded).unwrap();
+    assert!(open.prefers_open_grip(None));
+    open.path_failures.insert("equipment", (1, 0.0010005));
+    assert!(!open.prefers_open_grip(None));
+    assert!(open.prefers_open_grip(Some(&score)));
+    for (count, depth) in [(3, 0.0001), (1, 0.001002)] {
+        open.path_failures.insert("equipment", (count, depth));
+        assert!(!open.prefers_open_grip(Some(&score)));
+    }
+    open.path_failures.clear();
+    open.plan.hits[0].limb = None;
+    assert!(!open.prefers_open_grip(Some(&score)));
+    other.plan.hits[0].limb = None;
+    assert!(open.prefers_open_grip(Some(&other.grip_comparison())));
+    open.plan
+        .diagnostics
+        .push(Diagnostic::new("CONTACT_PITCH_LIMIT", String::new()));
+    assert!(!open.prefers_open_grip(Some(&other.grip_comparison())));
+}
+
+#[test]
 fn provisional_pitch_warning_requires_a_final_actual_source_failure() {
     let mut motion = two_strokes();
     let fixture: serde_json::Value =

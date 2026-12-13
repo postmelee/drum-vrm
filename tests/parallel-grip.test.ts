@@ -1,0 +1,87 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import { canSplitGrips, planInWorker, type GripInput } from '../src/parallel-grip';
+import type { EngineRequest } from '../src/engine-protocol';
+import type { PerformancePlan, RigProfile } from '../src/types';
+
+const wasm = vi.hoisted(() => ({
+  compares_grips: vi.fn(() => true),
+  from_grip_candidate: vi.fn(),
+  from_json_with_profile: vi.fn(),
+}));
+vi.mock('../src/wasm/drum_engine', () => ({ Performance: wasm }));
+
+const hardware = { hardwareConcurrency: 4 };
+const request: EngineRequest = {
+  kind: 'prepare',
+  plan: { hits: Array.from({length: 520}, () => ({})) } as PerformancePlan,
+  profile: {id: 'shared'} as RigProfile,
+};
+const open = {
+  plan_json: () => '{}', prepared_json: () => 'open',
+  prefers_open_grip: vi.fn((_other?: string) => false), free: vi.fn(),
+};
+const serial = { ...open, prepared_json: () => 'serial', free: vi.fn() };
+beforeEach(() => {
+  vi.clearAllMocks();
+  wasm.from_grip_candidate.mockReturnValue(open);
+  wasm.from_json_with_profile.mockReturnValue(serial);
+});
+
+function child() {
+  return {
+    onmessage: null as Worker['onmessage'],
+    onmessageerror: null as Worker['onmessageerror'],
+    postMessage: vi.fn((_data: GripInput) => {}),
+    terminate: vi.fn(),
+    send(data: unknown) { this.onmessage?.call(this as unknown as Worker, {data} as MessageEvent); },
+  };
+}
+
+it('bounds speculative work by device and score size', () => {
+  expect(canSplitGrips(512, 4, 4)).toBe(true);
+  expect(canSplitGrips(4096, 4)).toBe(true);
+  for (const [hits, cores, memory] of [[511, 8], [4097, 8], [1720, 2], [1720, 8, 2]]) {
+    expect(canSplitGrips(hits, cores, memory)).toBe(false);
+  }
+});
+
+it('waits for the second WASM instance before blocking the parent and delegates ranking to Rust', async () => {
+  const c = child();
+  const task = planInWorker(request, () => c as unknown as Worker, hardware);
+  expect(c.postMessage).toHaveBeenCalledOnce();
+  expect(wasm.from_grip_candidate).not.toHaveBeenCalled();
+  c.send('ready');
+  await Promise.resolve();
+  const [{plan, profile}] = c.postMessage.mock.calls[0];
+  expect(wasm.from_grip_candidate).toHaveBeenCalledWith(plan, profile, false);
+  c.send({comparison: 'score', response: 'closed'});
+  expect(await task).toBe('closed');
+  expect(open.prefers_open_grip).toHaveBeenLastCalledWith('score');
+  expect(open.free).toHaveBeenCalledOnce();
+  expect(c.terminate).toHaveBeenCalledOnce();
+});
+
+it('releases a speculative worker immediately when the open path qualifies', async () => {
+  const c = child();
+  open.prefers_open_grip.mockReturnValueOnce(true);
+  const task = planInWorker(request, () => c as unknown as Worker, hardware);
+  c.send('ready');
+  expect(JSON.parse(await task).prepared).toBe('open');
+  expect(c.terminate).toHaveBeenCalledOnce();
+  expect(open.free).toHaveBeenCalledOnce();
+});
+
+it('keeps the serial planner for unsupported profiles and disabled nested workers', async () => {
+  const blocked = vi.fn(() => { throw new Error('disabled'); });
+  wasm.compares_grips.mockReturnValueOnce(false);
+  expect(JSON.parse(await planInWorker(request, blocked, hardware)).prepared).toBe('serial');
+  expect(blocked).not.toHaveBeenCalled();
+  expect(JSON.parse(await planInWorker(request, blocked, hardware)).prepared).toBe('serial');
+  const c = child();
+  const task = planInWorker(request, () => c as unknown as Worker, hardware);
+  c.send(null);
+  expect(JSON.parse(await task).prepared).toBe('serial');
+  expect(wasm.from_grip_candidate).not.toHaveBeenCalled();
+  expect(c.terminate).toHaveBeenCalledOnce();
+  expect(serial.free).toHaveBeenCalledTimes(3);
+});

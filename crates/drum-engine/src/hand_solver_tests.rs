@@ -4,13 +4,18 @@ use super::*;
 fn grip_swivel_meets_at_the_same_bend_plane_on_both_sides_of_pi() {
     use std::f64::consts::PI;
     for sign in [-1., 1.] {
-        let at = |d: f64, half: f64| grip_swivel(sign * (PI - d), half, -0.5, 0.5);
+        let at = |d: f64, half: f64| grip_swivel(sign * (PI - d), half, 0.2, -0.5, 0.5);
         assert_eq!(at(0., 2.67), 0.);
         assert!(at(1e-5, 2.67).abs() < 2e-8);
         assert!((at(0.20, 2.67) - sign * (PI - 0.20 - 2.67)).abs() < 1e-12);
         // The blend ends sooner if either solution passes the neutral elbow.
         assert!((at(0.04, PI - 0.02) + sign * 0.02).abs() < 1e-12);
         assert!(at(0., PI).abs() < 1e-12);
+        let weak = |d: f64, projection| grip_swivel(sign * (PI - d), 1.92, projection, -0.5, 0.5);
+        assert!(weak(0.12, 0.03).abs() < 0.03);
+        assert!(weak(0.12, 0.08).abs() > weak(0.12, 0.03).abs());
+        assert_eq!(weak(0.12, 0.12), at(0.12, 1.92));
+        assert_eq!(weak(0.9, 0.03), at(0.9, 1.92));
     }
 }
 
@@ -216,7 +221,10 @@ fn roll_half_plane_shortcut_preserves_exhaustive_ties_and_branch_cuts() {
         [-0.15, 0.15],
         [-PI, 0.],
         [-0., 0.],
+        [-0.05, 1.9],
+        [-2.1, 0.73],
     ] {
+        let arc = RollArc::new([minimum, maximum]);
         let check = |sine: f64, cosine: f64| {
             let angle = sine.atan2(cosine).clamp(minimum, maximum);
             let score = |angle: f64| cosine * angle.cos() + sine * angle.sin();
@@ -228,14 +236,16 @@ fn roll_half_plane_shortcut_preserves_exhaustive_ties_and_branch_cuts() {
                         .then_with(|| b.abs().total_cmp(&a.abs()))
                 })
                 .unwrap();
-            assert_eq!(
-                bounded_roll(sine, cosine, minimum, maximum).to_bits(),
-                exhaustive.to_bits()
-            );
+            assert_eq!(arc.best(sine, cosine).to_bits(), exhaustive.to_bits());
         };
         for i in -720..=720 {
             let angle = (i as f64 * 0.25).to_radians();
             check(angle.sin(), angle.cos());
+        }
+        for angle in [minimum, maximum] {
+            for delta in [-1e-8, -1e-15, 0., 1e-15, 1e-8] {
+                check((angle + delta).sin(), (angle + delta).cos());
+            }
         }
         for tiny in [0., -0., 1e-12, -1e-12, 1e-10, -1e-10] {
             for value in [0., -0., 1., -1.] {
@@ -250,11 +260,11 @@ fn roll_half_plane_shortcut_preserves_exhaustive_ties_and_branch_cuts() {
 fn bounded_roll_checks_the_periodic_arc_endpoints() {
     let angle = 170_f64.to_radians();
     assert_eq!(
-        bounded_roll(angle.sin(), angle.cos(), -std::f64::consts::FRAC_PI_2, 0.),
+        RollArc::new([-std::f64::consts::FRAC_PI_2, 0.]).best(angle.sin(), angle.cos()),
         -std::f64::consts::FRAC_PI_2
     );
     assert_eq!(
-        bounded_roll(-angle.sin(), angle.cos(), 0., std::f64::consts::FRAC_PI_2),
+        RollArc::new([0., std::f64::consts::FRAC_PI_2]).best(-angle.sin(), angle.cos()),
         std::f64::consts::FRAC_PI_2
     );
 }

@@ -60,6 +60,52 @@ function matrices(rig: VRMHumanoidRigAdapter): number[] {
 }
 
 describe('shared performance on an imported visual model', () => {
+  it.each([0, 1])('keeps the crossing wrist in front of a measured torso on side %i', limb => {
+    const { vrm, bones } = generatedVRM(.86, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'crossing');
+    const calibrate = model.setCalibration.bind(model);
+    // Add a synthetic garment envelope to the bone-only fixture.
+    model.setCalibration = (seat, kit) => {
+      const body = calibrate(seat, kit), geometry = body.bodyGeometry!;
+      geometry.source = 'mesh-estimate';
+      geometry.torso.halfExtents[2] = .11;
+      geometry.armRadii[limb][1] = .065;
+      return body;
+    };
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const body = model.getProfile(), root = new Vector3(...body.roots[limb]);
+      const side = limb ? 1 : -1, i = 12 * limb, other = 12 * (1 - limb);
+      const hand = limb ? bones.rightHand! : bones.leftHand!;
+      const elbow = limb ? bones.rightLowerArm! : bones.leftLowerArm!;
+      const tip = root.clone().add(new Vector3(-side * .48, -.13, .22));
+      const angle = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -side * 1.08);
+      const sample = (rise: number, spacing = .4, advance = 0) => {
+        const pose = createRestRigPose(profile, DEFAULT_KIT);
+        angle.toArray(pose, 57 + limb * 4);
+        tip.toArray(pose, i + 9);
+        tip.clone().add(new Vector3(side * spacing, rise, advance)).toArray(pose, other + 9);
+        pose[other + 7] = pose[i + 7] + rise;
+        const original = pose.slice();
+        shared.applyPose(pose);
+        const actual = shared.getContactSamples()[limb];
+        expect(actual.errorMeters).toBeLessThan(1e-6);
+        expect(pose).toEqual(original);
+        const wrist = hand.getWorldPosition(new Vector3());
+        expect(elbow.getWorldPosition(new Vector3()).distanceTo(wrist)).toBeCloseTo(body.lengths[limb][1], 6);
+        return { depth: wrist.z - root.z, height: wrist.y, shaft: actual.shaftDirection! };
+      };
+      const upper = sample(-.12), lower = sample(.16);
+      expect(upper.depth).toBeGreaterThan(lower.depth + .07);
+      expect(upper.height).toBeGreaterThan(lower.height);
+      expect(lower.shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
+      expect(sample(-.12, .06).shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
+      expect(sample(-.12, .4, .34).shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
+      expect(sample(-.12)).toEqual(upper);
+    } finally { shared.dispose(); }
+  });
+
   it('reserves a bend on a lateral return only while the two tips have room', () => {
     const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'lateral-return');
     const shared = new SharedHumanoidRigAdapter(model);
