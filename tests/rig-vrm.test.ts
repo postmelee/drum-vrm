@@ -60,6 +60,33 @@ function matrices(rig: VRMHumanoidRigAdapter): number[] {
 }
 
 describe('shared performance on an imported visual model', () => {
+  it('reserves a bend on a lateral return only while the two tips have room', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'lateral-return');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const body = model.getProfile(), [a, b] = body.lengths[0];
+      const tip = new Vector3(-.90, -.15, .05).multiplyScalar(a + b)
+        .add(new Vector3(...body.roots[0])).add(new Vector3(...body.gripOffsets[0]))
+        .add(new Vector3(...body.tipOffsets[0]));
+      const sample = (separation: number) => {
+        const pose = createRestRigPose(profile, DEFAULT_KIT);
+        new Quaternion().toArray(pose, 57);
+        tip.toArray(pose, 9);
+        tip.clone().add(new Vector3(separation, 0, 0)).toArray(pose, 21);
+        shared.applyPose(pose);
+        const left = shared.getContactSamples()[0];
+        expect(left.errorMeters).toBeLessThan(1e-6);
+        return left;
+      };
+      const close = sample(.24), wide = sample(.55);
+      expect(close.shaftDirection![2]).toBeCloseTo(1, 6);
+      expect(wide.elbowInteriorDegrees!).toBeLessThan(close.elbowInteriorDegrees! - 5);
+      expect(sample(.4).elbowInteriorDegrees!).toBeGreaterThan(wide.elbowInteriorDegrees!);
+      expect(sample(.24)).toEqual(close);
+    } finally { shared.dispose(); }
+  });
+
   it('leaves room for the elbow on a high rebound without moving the tip or changing a fixed palm', () => {
     const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'high-rebound');
     const shared = new SharedHumanoidRigAdapter(model);

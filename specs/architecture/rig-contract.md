@@ -44,8 +44,12 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
 - Turn the wrist-to-tip vector up to 30° toward the target, aiming for a
   shoulder-to-wrist distance within 98.5% of arm length. With a natural grip,
   ease that limit down to 88.5% as the uncorrected wrist rises from shoulder
-  level to 54% of arm length above it. This leaves room to bend the elbow on
-  high rebounds without another solve. Transport the original elbow and knee bend planes,
+  level to 54% of arm length above it. Also reserve up to 18 percentage points
+  for a lateral return. The weight increases with absolute sideways wrist
+  offset over 45–82% of arm length and decreases as the wrist moves forward
+  over 12–45%, both relative to the shoulder. Scale it by the original tip
+  separation, from zero at 30 cm to full at 50 cm. Use smoothstep for each
+  weight and the larger of the two reserves. Transport the elbow and knee bend planes,
   bias elbow direction toward a straight wrist with weight 0.8, and solve each
   two-segment limb analytically. Keep the original target for error reporting.
 - For a natural grip, take one analytic roll step about the resulting stick
@@ -376,6 +380,11 @@ Reach and shared anatomical constraints outrank comfort preferences. Within feas
 static candidates, natural grip softly prefers 30° roll toward palm-up and limits the upward palm elevation to 60°; this is not a
 global-optimum guarantee. The independent actual wrist-swing limit stays 0.60 rad. Shared anatomical acceptance uses a numeric norm tolerance of `1e−10`, above optimizer roundoff but far below a visible angle; the squared violation remains measurable and no joint bound changes. The shared grip does not guarantee thumb-up at every hit or a clear whole performance; high contacts can still require pronation.
 During playback the natural grip rolls toward an inward palm, with slight pronation proportional to cross-body reach. The forearm rotation preserves the routed tip and the authored finger grip. The fixed-length arm seeks the original stroke’s wrist flexion around the new neutral bend, with bounded elbow swivel. Equipment, torso, paired limbs and anatomical checks limit the roll along the sampled path. Paired count-in contacts retain their authored grip.
+When the two possible elbow angles exchange which is nearer at ±π, ease
+the added swivel toward zero. The smoothstep width is the smaller of
+0.12 rad and π minus the half-angle between the two solutions on the
+elbow circle. Skip the blend for zero width. This preserves the wrist
+and tool while the choice of bend passes through the original plane.
 After fixing both grips, a right-hand crossover can shed extra elbow lift introduced by grip roll. The soft ceiling uses the higher of the routed elbow and the elevation of the upper arm at 42° from vertically down. Swivel around the shoulder–wrist axis preserves the hand and stick trajectories. The existing joint and clearance checks bound the correction.
 
 Choosing the conservative contact route preserves the requested natural grip for subsequent motion. Preparation compares crossing-hand approach angles on representative strikes and rebounds. Between different surfaces a right-hand return can also use a forward arc joining the two contact poses. Candidate arcs retain source times, the rigid tool socket and segment lengths; they must pass sampled comparisons for joint limits, body, equipment and the other hand. Clearance can still limit inward roll.
@@ -384,12 +393,14 @@ For repeated cross-body strokes on a conservative contact route, preparation als
 
 After these passes, either arm can turn about the shoulder or elbow to clear
 a stick or the ordinary torso core. Both arms can move together when one
-cannot separate the sticks alone. The tip can move between
-strikes while segment lengths, wrist flexion, grip and source contacts stay
-fixed. [The engine contract](engine-contract.md) defines the inspection grid,
+cannot separate the sticks alone. The tip can move between strikes.
+A recovery across a strike keeps the tip path fixed. It can swivel an elbow
+at fixed wrist and tool, or pivot the chain about the shoulder-to-tip axis
+at fixed wrist bend. All preserve segment lengths, grip and source contacts.
+[The engine contract](engine-contract.md) defines the inspection grid,
 correction limits and residual diagnostics.
 
-Planner v32 / internal prepared format 11 stores one unit quaternion per selected
+Planner v33 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

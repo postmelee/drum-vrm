@@ -86,9 +86,15 @@ function crossReach(body: RigProfile, plan: PerformancePlan, time: number) {
 /** Keep a little elbow bend as the wrist rises past the shoulder. Compute
  * height from the uncorrected wrist so this stays a single analytic swing
  * about the tip, with the same roll and 30° cap even on a high rebound. */
-function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion, reach: number, natural: boolean) {
+function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion, reach: number,
+  natural: boolean, spread: number) {
   const lift = natural ? MathUtils.smoothstep((target.y - offset.y) / reach, 0, .54) : 0;
-  const axis = reachSwing(target, offset, (.985 - .10 * lift) * reach, Math.PI / 6);
+  // A wrist far out to the side and near the shoulder's depth can leave
+  // the forearm pointing across the grip during an otherwise easy return.
+  const lateral = natural ? MathUtils.smoothstep(Math.abs(target.x - offset.x) / reach, .45, .82)
+    * (1 - MathUtils.smoothstep((target.z - offset.z) / reach, .12, .45)) : 0;
+  const reserve = Math.max(.10 * lift, .18 * lateral * spread);
+  const axis = reachSwing(target, offset, (.985 - reserve) * reach, Math.PI / 6);
   const angle = axis.length();
   if (!angle) return;
   const swing = new Quaternion().setFromAxisAngle(axis.normalize(), angle);
@@ -180,6 +186,10 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   for (const [i, key] of (['pelvis', 'chest', 'head'] as const).entries()) {
     for (let j = 0; j < 3; j++) result[48 + i * 3 + j] += body[key][j] - source[key][j];
   }
+  // Leave the planned shaft approach alone when the tips come together.
+  // Both arms use the same unmodified pose, independent of evaluation order.
+  const gap = new Vector3().fromArray(pose, 9).distanceTo(new Vector3().fromArray(pose, 21));
+  const spread = MathUtils.smoothstep(gap, .30, .50);
   for (let limb = 0; limb < 4; limb++) {
     const i = limb * 12, q = 57 + limb * 4;
     const root = new Vector3(...body.roots[limb]);
@@ -194,7 +204,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     const lengths = body.lengths[limb];
     const frame = limb < 2 ? body.handFrames?.[limb] : undefined;
     if (limb < 2) accommodateGrip(target.clone().sub(root), offset, tool, lengths[0] + lengths[1],
-      frame?.palmReference === 'shaftHeading');
+      frame?.palmReference === 'shaftHeading', spread);
     const end = target.sub(offset);
     const pole = bendPole(pose, limb, end.clone().sub(root), source);
     const forward = frame && new Vector3(...frame.forearm).applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert()).applyQuaternion(tool);
