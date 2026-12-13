@@ -27,6 +27,38 @@ profiles must also retain the three shorter regression scores. Assignment,
 marker accuracy, interval clearance and the owner's visual review are separate
 acceptance checks. The [work entrypoint](../docs/handoff.md) links the evidence.
 
+## Studio direction and development principles
+
+The long-term goal is a studio where musicians play their own MIDI parts on
+one stage. The sequence below describes future work after the one-song goal.
+
+1. Drive camera cuts and later keyframes from the same song time as the drummer.
+   Keep free orbit available for inspection. Editing a shot must leave prepared
+   motion intact. Compare identical times during playback, seeking and export.
+2. Add bass as a second independent performance. Give each track its own input,
+   player and stage placement. Check that changing one part leaves the other
+   intact. Extend to guitar and other instruments after that test.
+3. Develop ensemble staging, lighting and direction. Later explore DAW track
+   assignment, host transport and an embedded view. Host support and live MIDI
+   with limited lookahead require separate design and validation.
+
+Keep the studio responsible for project time, tempo, audio, stage and output.
+Each instrument prepares its own musical interpretation and motion, evaluates
+it at an absolute time, then applies it through a display adapter. A drummer's
+limbs, kit and `PerformancePlan` belong to the drum engine. Introduce shared
+abstractions when a second use demonstrates the need.
+
+Prioritize credible playing and preparation cost. Keep decorative hardware
+inside the checked collision geometry. Changes to supports or contacts require
+new physical checks. Reuse the shared skeleton when changing appearance.
+
+**Make the common action simple.** Leave the performance, playback and position
+in view. Show detailed editing when requested. Keep one clear control for each
+action, labels and keyboard access in both languages, and a visible way to
+recover from errors. Use [shared feedback](architecture/notifications.md)
+and keep measurements in Analysis. New UI should reduce the steps to hear,
+inspect or correct a passage.
+
 ## Invariants
 
 | ID | Required behavior |
