@@ -86,20 +86,13 @@ The broad head-access capsule extends 0.12 m along the head normal, with radius
 `min(0.45 × headRadius, 0.09 m)` against nearby body boxes. Its blockage is a fit
 `head-approach:<head>:<obstacle>` advisory, not a veto of a valid angled stick path.
 Complete contact/whole-stick and required-pair certificates remain mandatory.
-Support topology follows the physical role: a snare basket, bass-mounted rack-tom
-holder/L-arms when a kick is present, three shell-mounted floor-tom legs, and
-angled boom cymbal stands. A standalone rack tom may use a stand when the layout
-has no kick assembly. Other stand candidates use offsets up to 0.30 m and bounded
-tripod rotations. Failed attachment routes remain unresolved; a lower collision
-count does not certify load-bearing stability.
-The shared rack holder is generated once on the kick: a shell socket, telescopic
-post, locking collar, yoke and two ball joints. Each rack tom uses a horizontal
-L-rod section and a vertical insertion section into an external side clamp;
-suspension brackets connect that clamp to the shell. It is not a diagonal rod
-terminating at the head or underside centre. Bounded arm length and rise reject
-unreachable mounts instead of stretching their connectors. Floor-tom brackets
-join three independent legs to the shell. The snare basket retains a connected
-neck and tilter above its tripod.
+
+One kick-mounted holder combines a shell socket, telescopic post, locking collar, yoke and two ball joints.
+Each rack tom's L-rod runs horizontally then rises into an external clamp bracketed to the shell.
+Arm length and rise are bounded. A standalone rack tom can use a stand without a kick.
+Floor-tom brackets connect three legs to the shell. The snare basket has a neck and tilter above its tripod.
+Stand candidates use offsets up to 0.30 m and bounded tripod rotations. Failed routes remain unresolved.
+Fewer collisions cannot certify stability.
 
 Snare baskets use a 225 mm tripod radius; boom cymbal and direct hi-hat stands
 use 300 mm. These are shared engineering dimensions. Optional
@@ -135,15 +128,18 @@ it is a geometric plausibility constraint, not a mass, torque or tipping analysi
 Native cymbal mounts use the radial profile's local axis, not the sloped bow's
 contact normal. This keeps the mounting spindle aligned with the bell hole.
 
-[Manufacturer references](../../docs/research/drum-hardware.md) explain the
-topology and distinguish published dimensions from our compact engineering
-bounds. [equipment_hardware.rs](../../crates/drum-engine/src/equipment_hardware.rs)
-owns those bounds and routes. Its semantic `role` metadata selects details in
-[hardware-parts.ts](../../src/hardware-parts.ts); endpoints and capsule radii still
-own their placement and maximum envelope. Screws and collars stay inside those
-envelopes, so visual detail does not introduce an independent collision model.
-Fixed hardware is merged by material per instrument; the kick beater remains
-separately articulated. Detail therefore does not add a draw call per screw.
+[Manufacturer references](../../docs/research/drum-hardware.md) separate published dimensions from our
+engineering bounds. [equipment_hardware.rs](../../crates/drum-engine/src/equipment_hardware.rs) routes
+the supports. [hardware-parts.ts](../../src/hardware-parts.ts) uses each `role` to draw details within
+the routed capsule. Batching fixed parts per instrument and material avoids a draw call per screw.
+The kick beater moves separately.
+
+Orthogonal, equal-radius `tomArm` runs sharing an endpoint on one piece each draw a 45° arc inside
+their own capsule. The bend radius equals the capsule radius and the rod radius is 90% of it.
+Short or unmatched runs stay straight. The receiver locks outward. A gasket faces the shell radially.
+Tripod bars and pins follow the leg. Procedural acoustic lugs carry narrow tension rods to the hoops.
+The tapered footboard and rounded base stay inside the pedal boxes. The centre tread preserves the
+sole plane and hinge. These details add no planner queries, contact targets or load guarantees.
 
 The direct hi-hat mast is constrained to the pedal's toe-side axis, 0.12 m ahead
 of the sole anchor **along its own horizontal direction**. Hi-hat tripod legs

@@ -94,6 +94,44 @@ describe('shared numeric hardware rendering', () => {
     }
   });
 
+  it('joins each bent arm around a full ring and keeps the fitted details within their individual capsules', () => {
+    const material = new THREE.MeshBasicMaterial();
+    for (const preset of ['studio', 'vintage', 'electronic'] as const) {
+      const geometry = solveKitGeometry(measuredKit(preset));
+      const arms = new Map<string, THREE.Vector3[][]>();
+      for (const segment of geometry.supports) {
+        if (!['tomArm', 'tomBall', 'tomClamp', 'suspensionBracket', 'floorLeg', 'tripodLeg', 'tripodBrace'].includes(segment.role ?? '')) continue;
+        const part = createHardwarePart(segment, { chrome: material, dark: material, rubber: material }, geometry);
+        part.updateMatrixWorld(true);
+        const axis = new THREE.Line3(new THREE.Vector3(...segment.start), new THREE.Vector3(...segment.end));
+        const points: THREE.Vector3[] = [], nearest = new THREE.Vector3();
+        let maxDistance = 0;
+        part.traverse(node => {
+          if (!(node instanceof THREE.Mesh)) return;
+          const positions = node.geometry.getAttribute('position');
+          for (let i = 0; i < positions.count; i++) {
+            const point = new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(node.matrixWorld);
+            const closest = axis.distanceSq() ? axis.closestPointToPoint(point, true, nearest) : axis.start;
+            maxDistance = Math.max(maxDistance, point.distanceTo(closest));
+            if (segment.role === 'tomArm' && !points.some(p => p.distanceToSquared(point) < 1e-14)) points.push(point);
+          }
+          node.geometry.dispose();
+        });
+        expect(maxDistance, JSON.stringify(segment)).toBeLessThanOrEqual(segment.radius + 1e-7);
+        if (segment.role === 'tomArm') {
+          const runs = arms.get(segment.pieceId) ?? [];
+          runs.push(points); arms.set(segment.pieceId, runs);
+        }
+      }
+      for (const id of ['tomHigh','tomMid']) {
+        const [horizontal, vertical] = arms.get(id)!;
+        const ring = horizontal.filter(p => vertical.some(q => p.distanceToSquared(q) < 1e-14));
+        expect(ring).toHaveLength(12);
+      }
+    }
+    material.dispose();
+  });
+
   it('aligns native tilted cymbal spindles with the measured radial axis, not the bow normal', () => {
     const kit = measuredKit(), geometry = solveKitGeometry(kit), hardware = new KitHardwareLayer();
     hardware.setGeometry(kit, geometry); hardware.root.updateMatrixWorld(true);
@@ -132,7 +170,7 @@ describe('shared numeric hardware rendering', () => {
       const allowed = new THREE.Box3(a.clone().min(b).sub(extent), a.clone().max(b).add(extent)).expandByScalar(1e-7);
       const saved = mesh.userData.renderBounds;
       const actual = saved ? new THREE.Box3(new THREE.Vector3(...saved.min), new THREE.Vector3(...saved.max)) : new THREE.Box3().setFromObject(mesh, true);
-      expect(allowed.containsBox(actual)).toBe(true);
+      expect(allowed.containsBox(actual), JSON.stringify({ segment, actual })).toBe(true);
       if (a.distanceTo(b) > 1e-8) expect(new THREE.Vector3(0, 1, 0).applyQuaternion(mesh.quaternion).distanceTo(b.sub(a).normalize())).toBeLessThan(1e-7);
     }
     for (const mesh of pedals) {
