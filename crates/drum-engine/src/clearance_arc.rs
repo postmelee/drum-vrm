@@ -14,7 +14,7 @@ const PACKING: f64 = 1e-6;
 // The regular trajectory is always available outside this fixed repair
 // budget. Inspection still covers the full plan, including unresolved clips.
 const MAX_WINDOWS: usize = 320;
-const MAX_CORE_WINDOWS: usize = 72;
+const MAX_CORE_WINDOWS: usize = 80;
 // A single event often spans several 3,840 Hz ticks. Budget its raw
 // validation times independently of the coalesced search windows.
 const MAX_EXTRA_SAMPLES: usize = 8 * (MAX_WINDOWS + MAX_CORE_WINDOWS);
@@ -23,6 +23,7 @@ const MAX_ADDED_TURN_RATE: f64 = 7.;
 const MIN_RAMP: f64 = 0.015;
 const PEAK_PAD: f64 = MIN_RAMP + 0.001;
 const SHORT_CORE: f64 = 0.020;
+const UPPER_EDGE: f64 = 0.000_050;
 const SCAN_HZ: f64 = 240.;
 const IMPACT_HZ: f64 = 960.;
 const DETAIL_HZ: f64 = 3840.;
@@ -37,6 +38,20 @@ fn hemisphere<const N: usize>() -> [Vec3; N] {
         let r = (1. - z * z).sqrt();
         [r * t.cos(), r * t.sin(), z]
     })
+}
+
+fn near_core(p: &RigProfile, l: usize, hand: &HandSolution, right: Vec3) -> bool {
+    let [upper, lower] = clearance::core_arm_radii(p, l);
+    let elbow = hand.middle;
+    let lateral = super::dot(sub(elbow, p.roots[l]), right);
+    let inward = if l == 0 { lateral > 0. } else { lateral < 0. };
+    // The elbow is wider than the forearm. An inward upper arm can
+    // also graze the torso near the socket with the elbow well clear.
+    // Deep intersections already trigger the ordinary 240 Hz search.
+    lateral.abs() < 0.008
+        || clearance::core_torso_clearance(p, elbow, elbow, upper) < UPPER_EDGE
+        || clearance::core_torso_clearance(p, elbow, hand.end, lower) < 0.0005
+        || (inward && clearance::upper_body_core(p, l, hand).upper_arm.abs() < UPPER_EDGE)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -300,15 +315,8 @@ impl Motion {
             if i > 0 {
                 start = start.max(self.plan.hits[ids[i - 1]].time);
             }
-            let track = &self.clearance_arcs[l];
-            let idx = track.partition_point(|arc| arc.end <= collision);
-            if idx > 0 {
-                start = start.max(track[idx - 1].end);
-            }
-            let mut end = ids.get(i).map_or(b, |&id| b.min(self.plan.hits[id].time));
-            if let Some(next) = track.get(idx) {
-                end = end.min(next.start);
-            }
+            let end = ids.get(i).map_or(b, |&id| b.min(self.plan.hits[id].time));
+            let (start, end) = self.free_turn(l, collision, (start, end));
             if start < collision && collision < end {
                 ranges.push((l, start, end));
             }
@@ -318,6 +326,31 @@ impl Motion {
         if obstacle == Obstacle::Pair {
             if let Some(route) = self.linked_crossings(&samples, collision, &ranges) {
                 return Some(route);
+            }
+        }
+        // At a micrometre-scale graze, try moving only the elbow before
+        // displacing the wrist and the entire stick by millimetres.
+        if let Obstacle::Core(l) = obstacle {
+            if obstacle.gap(first) >= -0.000_005 {
+                let (start, end) = self.free_turn(l, collision, (a, b));
+                for angle in [0.00005, -0.00005, 0.0001, -0.0001, 0.0002, -0.0002] {
+                    let arc = Arc {
+                        start: start.max(collision - SHORT_CORE),
+                        peak: collision,
+                        end: end.min(collision + SHORT_CORE),
+                        turn: Turn::Swivel,
+                        angle,
+                    };
+                    let mut route = [None; 2];
+                    route[l] = Some(arc);
+                    if arc.allowed()
+                        && self
+                            .arc_cost(&samples, route, obstacle, best_score)
+                            .is_some()
+                    {
+                        return Some(route);
+                    }
+                }
             }
         }
         // A second torso scrape at the edge of the first turn can leave
@@ -565,6 +598,17 @@ impl Motion {
         }
         None
     }
+    fn free_turn(&self, l: usize, collision: f64, (mut start, mut end): (f64, f64)) -> (f64, f64) {
+        let track = &self.clearance_arcs[l];
+        let idx = track.partition_point(|arc| arc.end <= collision);
+        if idx > 0 {
+            start = start.max(track[idx - 1].end);
+        }
+        if let Some(next) = track.get(idx) {
+            end = end.min(next.start);
+        }
+        (start, end)
+    }
     // A scrape on an impact cannot be cleared by a turn that vanishes
     // there. Let the elbow lead while the wrist stays fixed, or rotate
     // the chain about the shoulder-to-tip line to change shaft clearance.
@@ -575,21 +619,14 @@ impl Motion {
         collision: f64,
         obstacle: Obstacle,
         l: usize,
-        (mut start, mut end): (f64, f64),
+        bounds: (f64, f64),
     ) -> Option<Route> {
         let turn = match obstacle {
             Obstacle::Core(_) => Turn::Swivel,
             Obstacle::Equipment(_) => Turn::TipPivot,
             Obstacle::Pair => return None,
         };
-        let track = &self.clearance_arcs[l];
-        let idx = track.partition_point(|arc| arc.end <= collision);
-        if idx > 0 {
-            start = start.max(track[idx - 1].end);
-        }
-        if let Some(next) = track.get(idx) {
-            end = end.min(next.start);
-        }
+        let (start, end) = self.free_turn(l, collision, bounds);
         let mut best = None;
         let mut best_score = f64::INFINITY;
         for amount in [
@@ -929,16 +966,7 @@ impl Motion {
             let tick = (t * SCAN_HZ).round() as i64;
             if t == tick as f64 / SCAN_HZ && extra.len() < MAX_EXTRA_SAMPLES {
                 let right = clearance::body_axes(&turned)[0];
-                let edge = [0, 1].map(|l| {
-                    let [upper, lower] = clearance::core_arm_radii(&turned, l);
-                    let elbow = hands[l].middle;
-                    // The wider upper-arm endpoint may graze the torso
-                    // while the forearm is still several millimetres clear.
-                    super::dot(sub(elbow, turned.roots[l]), right).abs() < 0.008
-                        || clearance::core_torso_clearance(&turned, elbow, elbow, upper) < 0.000_020
-                        || clearance::core_torso_clearance(&turned, elbow, hands[l].end, lower)
-                            < 0.0005
-                });
+                let edge = [0, 1].map(|l| near_core(&turned, l, &hands[l], right));
                 let near = equipment.map(|v| v < 0.003);
                 if edge.into_iter().chain(near).any(|v| v) {
                     // One 240 Hz cell centered on this sample, excluding the
@@ -1052,6 +1080,56 @@ mod tests {
         distance,
         inspection_tests::{crossed_swing, two_strokes},
     };
+
+    #[test]
+    fn an_inward_upper_arm_can_graze_the_socket_with_the_elbow_well_clear() {
+        let mut p = RigProfile::primitive();
+        p.roots[0] = [-0.2, 1.3, 0.1];
+        p.roots[1] = [0.2, 1.3, 0.1];
+        let right = clearance::body_axes(&p)[0];
+        for (l, side) in [(0, -1.), (1, 1.)] {
+            p.lengths[l] = [0.24, 0.27];
+            let inward = |dx: f64| {
+                let x = side * (0.2 - dx);
+                let z = 0.1 + (0.24_f64.powi(2) - 0.05_f64.powi(2) - dx * dx).sqrt();
+                HandSolution {
+                    middle: [x, 1.25, z],
+                    end: [x, 0.98, z],
+                    tip: [x, 0.98, z + 0.34],
+                    rotation: [0., 0., 0., 1.],
+                    reachable: true,
+                }
+            };
+            let close = inward(0.0116);
+            let gaps = clearance::upper_body_core(&p, l, &close);
+            assert!((0.000_020..UPPER_EDGE).contains(&gaps.upper_arm));
+            assert!(gaps.forearm > 0.1);
+            assert!(near_core(&p, l, &close, right));
+            assert!(!near_core(&p, l, &inward(0.010), right));
+
+            // A tiny additional inward drift can be cleared without
+            // changing the wrist, the held shaft or either arm length.
+            let hand = inward(0.01194);
+            let gap = clearance::upper_body_core(&p, l, &hand).upper_arm;
+            assert!((-0.000_005..-PACKING).contains(&gap));
+            let root = p.roots[l];
+            let arc = Arc {
+                start: -SHORT_CORE,
+                peak: 0.,
+                end: SHORT_CORE,
+                turn: Turn::Swivel,
+                angle: -side * 0.0002,
+            };
+            assert!(arc.allowed());
+            let moved = arc.at(0., root, hand);
+            assert!(clearance::upper_body_core(&p, l, &moved).minimum() >= 0.);
+            assert_eq!(moved.end, hand.end);
+            assert_eq!(moved.tip, hand.tip);
+            assert_eq!(moved.rotation, hand.rotation);
+            assert!((distance(root, moved.middle) - 0.24).abs() < 1e-12);
+            assert!((distance(moved.middle, moved.end) - 0.27).abs() < 1e-12);
+        }
+    }
 
     #[test]
     fn adjacent_body_and_tool_grazes_are_distinct_across_the_affected_contact() {

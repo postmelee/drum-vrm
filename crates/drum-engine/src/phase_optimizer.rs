@@ -14,6 +14,29 @@ const DAMPING: f64 = 1e-5;
 const TRUST_STEP: f64 = 0.15;
 const CONVERGENCE: f64 = 1e-24;
 
+/// Finite differences may request just positive rows. Backtracking trials
+/// can stop once their nonnegative prefix already exceeds the score limit.
+#[derive(Clone, Copy)]
+pub(crate) enum Query<'a> {
+    Full,
+    Positive(&'a [f64]),
+    Trial(f64),
+}
+
+impl Query<'_> {
+    /// The prefix uses the same summation order as violation(). Every
+    /// remaining term is nonnegative and a tie may still be feasible.
+    pub(super) fn rejects(self, score: &mut f64, values: &[f64]) -> bool {
+        let Self::Trial(limit) = self else {
+            return false;
+        };
+        for &value in values {
+            *score += value.max(0.).powi(2);
+        }
+        *score > limit
+    }
+}
+
 /// Fit violated constraints, then reduce the caller's physical-motion cost while
 /// retaining numerical feasibility. Failed fits return their best bounded
 /// parameters; they are never labelled feasible or accepted by this module.
@@ -21,7 +44,7 @@ const CONVERGENCE: f64 = 1e-24;
 /// contribute to the requested derivative. Keep the same vector length.
 pub(crate) fn optimize(
     initial: Parameters,
-    residuals: impl Fn(&Parameters, Option<&[f64]>) -> Vec<f64>,
+    residuals: impl Fn(&Parameters, Query<'_>) -> Vec<f64>,
     motion_cost: impl Fn(&Parameters) -> f64,
 ) -> Parameters {
     optimize_active(initial, residuals, motion_cost, VARIABLES)
@@ -32,7 +55,7 @@ pub(crate) fn optimize(
 /// never consume finite-difference queries in either optimization stage.
 pub(crate) fn optimize_plane_twist(
     mut initial: Parameters,
-    residuals: impl Fn(&Parameters, Option<&[f64]>) -> Vec<f64>,
+    residuals: impl Fn(&Parameters, Query<'_>) -> Vec<f64>,
     motion_cost: impl Fn(&Parameters) -> f64,
 ) -> Parameters {
     initial[4..].fill(0.);
@@ -41,7 +64,7 @@ pub(crate) fn optimize_plane_twist(
 
 fn optimize_active(
     initial: Parameters,
-    residuals: impl Fn(&Parameters, Option<&[f64]>) -> Vec<f64>,
+    residuals: impl Fn(&Parameters, Query<'_>) -> Vec<f64>,
     motion_cost: impl Fn(&Parameters) -> f64,
     active: usize,
 ) -> Parameters {
@@ -52,7 +75,7 @@ fn optimize_active(
             0.
         }
     });
-    let mut residual = residuals(&value, None);
+    let mut residual = residuals(&value, Query::Full);
     let Some(mut score) = violation(&residual) else {
         return value;
     };
@@ -61,9 +84,9 @@ fn optimize_active(
             break;
         }
         // The feasibility normal equations below read only positive rows.
-        // Restrict just these finite differences. Every trial and the later
-        // motion projection must still see all constraints.
-        let violated = |p: &Parameters| residuals(p, Some(&residual));
+        // Restrict just these finite differences. Only proven losers may stop early
+        // in a trial. Motion projection always sees all constraints.
+        let violated = |p: &Parameters| residuals(p, Query::Positive(&residual));
         let Some(jacobian) = jacobian(&value, &residual, &violated, active) else {
             break;
         };
@@ -102,7 +125,7 @@ fn optimize_active(
         let mut improved = false;
         for n in 0..BACKTRACKS {
             let candidate = trial(value, step, 0.5_f64.powi(n));
-            let next = residuals(&candidate, None);
+            let next = residuals(&candidate, Query::Trial(score - CONVERGENCE));
             if next.len() != residual.len() {
                 return value;
             }
@@ -124,19 +147,13 @@ fn optimize_active(
     if score > CONVERGENCE {
         return value;
     }
-    refine_motion(
-        value,
-        residual,
-        &|p| residuals(p, None),
-        &motion_cost,
-        active,
-    )
+    refine_motion(value, residual, &residuals, &motion_cost, active)
 }
 
 fn refine_motion(
     mut value: Parameters,
     mut residual: Vec<f64>,
-    residuals: &impl Fn(&Parameters) -> Vec<f64>,
+    residuals: &impl Fn(&Parameters, Query<'_>) -> Vec<f64>,
     motion_cost: &impl Fn(&Parameters) -> f64,
     active: usize,
 ) -> Parameters {
@@ -145,7 +162,8 @@ fn refine_motion(
         return value;
     }
     for _ in 0..MOTION_ITERATIONS {
-        let Some(jacobian) = jacobian(&value, &residual, residuals, active) else {
+        let Some(jacobian) = jacobian(&value, &residual, &|p| residuals(p, Query::Full), active)
+        else {
             break;
         };
         let mut step = [0.; VARIABLES];
@@ -189,7 +207,7 @@ fn refine_motion(
         let mut improved = false;
         for n in 0..BACKTRACKS {
             let candidate = trial(value, step, 0.5_f64.powi(n));
-            let next = residuals(&candidate);
+            let next = residuals(&candidate, Query::Trial(CONVERGENCE));
             if next.len() != residual.len() {
                 return value;
             }
@@ -316,15 +334,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn trial_prefix_cutoff_preserves_backtracking_and_projection() {
+        let run = |cut: bool| {
+            let stopped = std::cell::Cell::new(0);
+            let result = optimize(
+                [0.; 8],
+                |p, query| {
+                    let mut rows = [0.4 - p[0], p[0] - p[1] - 0.1, p[1] - 0.55];
+                    if cut && query.rejects(&mut 0., &rows[..2]) {
+                        rows[2] = 0.;
+                        stopped.set(stopped.get() + 1);
+                    }
+                    rows.to_vec()
+                },
+                |p| (p[0] - 2.).powi(2),
+            );
+            (result.map(f64::to_bits), stopped.get())
+        };
+        let mut score = 0.;
+        let trial = Query::Trial(1.);
+        assert!(!trial.rejects(&mut score, &[-1., 1.]));
+        assert!(trial.rejects(&mut score, &[0., 0.01]));
+        let full = run(false);
+        let cut = run(true);
+        assert_eq!(full.0, cut.0);
+        assert!(cut.1 > 0);
+    }
+
+    #[test]
     fn repairs_a_small_violation_next_to_a_fixed_contact() {
-        let residuals = |p: &Parameters, _: Option<&[f64]>| vec![1e-5 * (0.1 - p[0])];
+        let residuals = |p: &Parameters, _: Query<'_>| vec![1e-5 * (0.1 - p[0])];
         let fitted = optimize_plane_twist([0.; 8], residuals, |_| 0.);
-        assert!(violation(&residuals(&fitted, None)).unwrap() <= CONVERGENCE);
+        assert!(violation(&residuals(&fitted, Query::Full)).unwrap() <= CONVERGENCE);
     }
 
     #[test]
     fn fits_coupled_nonlinear_constraints_deterministically() {
-        let constraints = |p: &Parameters, _: Option<&[f64]>| {
+        let constraints = |p: &Parameters, _: Query<'_>| {
             vec![
                 (p[0] - 0.6).powi(2) + (p[1] + 0.8).powi(2) - 0.0025,
                 0.2 - p[2],
@@ -333,7 +379,7 @@ mod tests {
         let a = optimize([0.; 8], constraints, |_| 0.);
         let b = optimize([0.; 8], constraints, |_| 0.);
         assert_eq!(a, b);
-        assert!(violation(&constraints(&a, None)).unwrap() <= CONVERGENCE);
+        assert!(violation(&constraints(&a, Query::Full)).unwrap() <= CONVERGENCE);
         assert!(a
             .iter()
             .all(|v| v.is_finite() && v.abs() <= MAX_COEFFICIENT));
@@ -343,9 +389,12 @@ mod tests {
     fn sparse_feasibility_probes_still_test_every_trial_and_motion_boundary() {
         let solve = |sparse: bool| {
             let probes = std::cell::Cell::new(0);
-            let residuals = |p: &Parameters, current: Option<&[f64]>| {
+            let residuals = |p: &Parameters, current: Query<'_>| {
                 let mut rows = vec![0.4 - p[0], p[0] - p[1] - 0.1, p[1] - 0.55];
-                if let Some(current) = current.filter(|_| sparse) {
+                if let Query::Positive(current) = current {
+                    if !sparse {
+                        return rows;
+                    }
                     for (r, &at) in rows.iter_mut().zip(current) {
                         if at <= 0. {
                             *r = 0.;
@@ -356,7 +405,7 @@ mod tests {
                 rows
             };
             let result = optimize([0.; 8], residuals, |p| (p[1] - 1.).powi(2));
-            assert!(violation(&residuals(&result, None)).unwrap() <= CONVERGENCE);
+            assert!(violation(&residuals(&result, Query::Full)).unwrap() <= CONVERGENCE);
             assert!((result[1] - 0.55).abs() < 1e-8);
             assert_eq!(probes.get() > 0, sparse);
             result.map(f64::to_bits)
@@ -369,10 +418,10 @@ mod tests {
         let mut initial = [0.; 8];
         initial[0] = 0.6;
         initial[1] = 1.;
-        let constraints = |p: &Parameters, _: Option<&[f64]>| vec![0.6 - p[0], f64::NEG_INFINITY];
+        let constraints = |p: &Parameters, _: Query<'_>| vec![0.6 - p[0], f64::NEG_INFINITY];
         let motion = |p: &Parameters| (p[0] - 0.2).powi(2) + (p[1] + 0.3).powi(2);
         let result = optimize(initial, constraints, motion);
-        assert!(violation(&constraints(&result, None)).unwrap() <= CONVERGENCE);
+        assert!(violation(&constraints(&result, Query::Full)).unwrap() <= CONVERGENCE);
         assert!((result[0] - 0.6).abs() < 1e-10);
         assert!((result[1] + 0.3).abs() < 0.01);
         assert!(motion(&result) < motion(&initial) * 0.1);
@@ -383,7 +432,7 @@ mod tests {
         let solve = |restricted: bool| {
             let residual_calls = std::cell::Cell::new(0);
             let motion_calls = std::cell::Cell::new(0);
-            let constraints = |p: &Parameters, _: Option<&[f64]>| {
+            let constraints = |p: &Parameters, _: Query<'_>| {
                 if restricted {
                     assert_eq!(p[4..], [0.; 4]);
                 }
@@ -444,7 +493,7 @@ mod tests {
         let initial = [0.1; 8];
         assert_eq!(optimize(initial, |_, _| vec![f64::NAN], |_| 0.), initial);
         assert_eq!(optimize(initial, |_, _| vec![-1.], |_| f64::NAN), initial);
-        let changed_length = |p: &Parameters, _: Option<&[f64]>| {
+        let changed_length = |p: &Parameters, _: Query<'_>| {
             if p[0] == initial[0] {
                 vec![1.]
             } else {

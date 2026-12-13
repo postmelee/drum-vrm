@@ -777,30 +777,36 @@ fn fit_segment(
             hands[c.limb] = basis.solve(&s.input.profile, c, s.targets[c.limb])?;
             Some(hands)
         };
-        let residuals = |parameters: &optimizer::Parameters, violated: Option<&[f64]>| {
+        let residuals = |parameters: &optimizer::Parameters, query: optimizer::Query| {
             let mut c = current.clone();
             c.parameters = with_wrist(*parameters);
-            active
-                .iter()
-                .enumerate()
-                .flat_map(|(row, &i)| {
-                    // Feasibility derivatives use only violated entries. Preserve
-                    // row order, and measure all five for trials and projection.
-                    let measure = violated.map_or([true; 5], |v| {
+            let mut rows = Vec::with_capacity(active.len() * 5);
+            let mut score = 0.;
+            for (row, &i) in active.iter().enumerate() {
+                let measure = match query {
+                    optimizer::Query::Positive(v) => {
                         std::array::from_fn(|kind| v[5 * row + kind] > 0.)
-                    });
-                    if !measure.iter().any(|&m| m) {
-                        return [0.; 5];
                     }
-                    // Every coefficient is multiplied by correction_weight,
-                    // which vanishes at both ends for every phase type.
-                    if i == 0 || i + 1 == samples.len() {
-                        return residual(i);
-                    }
+                    _ => [true; 5],
+                };
+                let values = if !measure.iter().any(|&m| m) {
+                    [0.; 5]
+                } else if i == 0 || i + 1 == samples.len() {
+                    // Correction weights vanish at both endpoints.
+                    residual(i)
+                } else {
                     let s = &samples[i];
                     probe(row, s, &c).map_or([1.; 5], |h| probe_constraints(s, &h, c.limb, measure))
-                })
-                .collect()
+                };
+                rows.extend_from_slice(&values);
+                if query.rejects(&mut score, &values) {
+                    // Keep the expected length. This already-losing trial
+                    // cannot supply a residual to the next Jacobian.
+                    rows.resize(active.len() * 5, 0.);
+                    break;
+                }
+            }
+            rows
         };
         let cost = |parameters: &optimizer::Parameters| {
             let mut c = current.clone();

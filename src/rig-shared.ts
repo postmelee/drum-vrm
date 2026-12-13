@@ -83,9 +83,9 @@ function crossReach(body: RigProfile, plan: PerformancePlan, time: number) {
   return weight ? sum.divideScalar(Math.max(weight, 1)) : undefined;
 }
 
-/** Keep a little elbow bend as the wrist rises past the shoulder. Compute
- * height from the uncorrected wrist so this stays a single analytic swing
- * about the tip, with the same roll and 30° cap even on a high rebound. */
+/** Reserve elbow bend from the uncorrected wrist in one swing about the tip.
+ * Allow a little more rotation on a wide lateral return to avoid locking
+ * the elbow at full extension on shorter arms. */
 function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion, reach: number,
   natural: boolean, spread: number) {
   const lift = natural ? MathUtils.smoothstep((target.y - offset.y) / reach, 0, .54) : 0;
@@ -93,8 +93,14 @@ function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion,
   // the forearm pointing across the grip during an otherwise easy return.
   const lateral = natural ? MathUtils.smoothstep(Math.abs(target.x - offset.x) / reach, .45, .82)
     * (1 - MathUtils.smoothstep((target.z - offset.z) / reach, .12, .45)) : 0;
-  const reserve = Math.max(.10 * lift, .18 * lateral * spread);
-  const axis = reachSwing(target, offset, (.985 - reserve) * reach, Math.PI / 6);
+  // A close target can leave the stick pointing back along the arm. Fold
+  // the elbow further here so the wrist doesn't take the entire turn.
+  const folded = natural && spread && target.lengthSq() < reach * reach
+    ? MathUtils.smoothstep(-offset.clone().normalize().dot(target.clone().sub(offset).normalize()), .18, .65)
+      * (1 - MathUtils.smoothstep(target.length() / reach, .8, 1)) : 0;
+  const reserve = Math.max(.10 * lift, .18 * lateral * spread, .30 * folded * spread);
+  const limit = MathUtils.lerp(Math.PI / 6, .66, lateral * spread);
+  const axis = reachSwing(target, offset, (.985 - reserve) * reach, limit);
   const angle = axis.length();
   if (!angle) return;
   const swing = new Quaternion().setFromAxisAngle(axis.normalize(), angle);
@@ -122,12 +128,16 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   // The opposite tip can rise much faster than its wrist on a rebound.
   // Fade over its forward travel in the kit, with a small allowance for
   // height, so a vertical snap alone won't jerk this hand backwards.
-  const lead = pose[other + 11] - pose[i + 11] + .2 * (pose[other + 10] - pose[i + 10]);
+  const rise = pose[other + 10] - pose[i + 10];
+  const lead = pose[other + 11] - pose[i + 11] + .2 * rise;
+  const over = MathUtils.smoothstep(pose[i + 7] - pose[other + 7], -.15, -.025)
+    * (1 - MathUtils.smoothstep(lead, .13, .30));
+  // Once the other stick clears the crossing both above and ahead, the
+  // lower wrist can come forward again instead of retreating into the chest.
+  const under = MathUtils.smoothstep(rise, .16, .34) * MathUtils.smoothstep(lead, .26, .40);
   const weight = MathUtils.smoothstep(across, .5, 1.02)
     * (1 - MathUtils.smoothstep(target.y / reach, -.16, .4))
-    * MathUtils.smoothstep(gap, .18, .36)
-    * MathUtils.smoothstep(pose[i + 7] - pose[other + 7], -.15, -.025)
-    * (1 - MathUtils.smoothstep(lead, .13, .30));
+    * MathUtils.smoothstep(gap, .18, .36) * Math.max(over, under);
   // The lateral lever is the derivative of forward wrist travel under yaw.
   // Damping keeps the correction finite for a nearly forward-pointing shaft.
   const lever = Math.max(0, -side * offset.dot(right));

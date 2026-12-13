@@ -17,6 +17,7 @@ const text = (value: unknown): string => typeof value === 'string' ? value.slice
 export interface VRMInspection {
   version: '0.0' | '1.0'; name: string; authors: string[]; required: number; missing: string[];
   fingers: { left: number; right: number }; terms: [string, string][];
+  inferredFingers?: { bone: string; node: number }[];
   modelVersion: string; references: string[]; rawMeta: Json; metadataWarnings: string[];
   legacyShadeTextures?: number;
 }
@@ -144,9 +145,32 @@ export function inspectVRM(bytes: ArrayBuffer): VRMInspection {
   if (missing.length) throw new Error(msg('Missing required VRM bones: {0}', 'VRM 필수 본 누락: {0}', missing.join(', ')));
   const indices = Object.values(bones).map(bone => object(bone).node);
   if (new Set(indices).size !== indices.length || Object.keys(bones).some(name => !validBone(name))) throw new Error(msg("VRM humanoid bone assignments are duplicated or invalid.", "VRM 휴머노이드 본 연결이 중복되었거나 유효하지 않습니다."));
+  // Some exporters omit the first joint even though the entire finger is
+  // skinned. Only fill a single, unbranched gap anchored at both ends.
+  const inferredFingers: NonNullable<VRMInspection['inferredFingers']> = [];
+  for (const side of ['left', 'right']) for (const finger of ['Index', 'Middle', 'Ring', 'Little']) {
+    const prefix = side + finger, bone = prefix + 'Proximal';
+    if (validBone(bone) || !validBone(prefix + 'Intermediate') || !validBone(prefix + 'Distal')) continue;
+    const hand = object(bones[side + 'Hand']).node;
+    const middle = object(bones[prefix + 'Intermediate']).node as number;
+    const distal = object(bones[prefix + 'Distal']).node as number;
+    const node = parents.get(middle);
+    if (node === undefined || indices.includes(node) || parents.get(node) !== hand || parents.get(distal) !== middle
+      || nodes[node].children.length !== 1 || nodes[middle].children.length !== 1) continue;
+    if (!Array.isArray(json.skins) || !json.skins.some(skin => {
+      const joints = object(skin).joints;
+      return Array.isArray(joints) && [hand, node, middle, distal].every(joint => joints.includes(joint));
+    })) continue;
+    inferredFingers.push({ bone, node });
+    bones[bone] = { node };
+  }
+  const fingerInfo = {
+    fingers: { left: fingers.filter(f => validBone('left' + f)).length, right: fingers.filter(f => validBone('right' + f)).length },
+    ...(inferredFingers.length ? { inferredFingers } : {}),
+  };
   const meta = object(vrm.meta);
   if (legacy) return { version, required: REQUIRED_BONES.length, missing,
-    fingers: { left: fingers.filter(f => validBone('left' + f)).length, right: fingers.filter(f => validBone('right' + f)).length },
+    ...fingerInfo,
     ...inspectLegacyMeta(meta),
   };
   const termLabels: [string, string][] = [
@@ -177,7 +201,7 @@ export function inspectVRM(bytes: ArrayBuffer): VRMInspection {
   }
   return {version, name: text(meta.name), authors: Array.isArray(meta.authors) ? meta.authors.map(text) : [], required: REQUIRED_BONES.length, missing,
     modelVersion: text(meta.version), references: Array.isArray(meta.references) ? meta.references.map(text) : [], rawMeta: meta, metadataWarnings,
-    fingers: {left: fingers.filter(f => validBone('left'+f)).length, right: fingers.filter(f => validBone('right'+f)).length},
+    ...fingerInfo,
     terms: termLabels.map(([key,label]) => [label, meta[key] === undefined && key in defaults ? msg('Not specified (VRM 1.0 default: {0})', '미기재 (VRM 1.0 기본값: {0})', valueText(defaults[key])) : valueText(meta[key])]),
   };
 }
@@ -193,6 +217,13 @@ export async function loadLocalVRM(file: File): Promise<{vrm: VRM; info: VRMInsp
     throw new Error(msg("An external VRM resource request was blocked.", "VRM 외부 리소스 요청을 차단했습니다."));
   });
   const loader = new GLTFLoader(manager).register(parser => {
+    // Supply the verified links before three-vrm captures the normalized rig.
+    // Only the loader's parsed copy changes, never the file or its metadata.
+    for (const { bone, node } of info.inferredFingers ?? []) {
+      const extensions = parser.json.extensions;
+      if (info.version === '0.0') extensions.VRM.humanoid.humanBones.push({ bone, node });
+      else extensions.VRMC_vrm.humanoid.humanBones[bone] = { node };
+    }
     info.legacyShadeTextures = applyLegacyShadeCompatibility(parser.json);
     const plugin = new VRMLoaderPlugin(parser), afterRoot = plugin.afterRoot.bind(plugin);
     plugin.afterRoot = async gltf => {

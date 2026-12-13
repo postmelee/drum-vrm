@@ -524,7 +524,11 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
         const directions = wrapFinger(p[0], centre, shaft, forward, [a, b, .7 * b], shaftRadius + padRadii[index]);
         for (let joint = 0; joint < 3; joint++) {
           const rest = p[Math.min(joint + 1, 2)].clone().sub(p[Math.min(joint, 1)]).normalize();
-          this.setWorldRotation(nodes[joint], new THREE.Quaternion().setFromUnitVectors(rest, directions[joint]));
+          // Bend from the previous phalanx. A fresh swing from the open hand
+          // at every joint can twist the fingertip as it curls back around.
+          const inherited = nodes[joint].getWorldQuaternion(new THREE.Quaternion());
+          const bend = new THREE.Quaternion().setFromUnitVectors(rest.applyQuaternion(inherited), directions[joint]);
+          this.setWorldRotation(nodes[joint], bend.multiply(inherited));
         }
       });
       const thumb = ['Metacarpal', 'Proximal', 'Distal'].map(segment => this.humanoid.getNormalizedBoneNode(`${side}Thumb${segment}` as VRMHumanBoneName));

@@ -102,7 +102,60 @@ describe('shared performance on an imported visual model', () => {
       expect(lower.shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
       expect(sample(-.12, .06).shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
       expect(sample(-.12, .4, .34).shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
+      // The lower hand can advance once the other stick is high AND ahead.
+      expect(sample(.36).depth).toBeCloseTo(lower.depth, 6);
+      expect(sample(.36, .4, .34).depth).toBeCloseTo(upper.depth, 6);
       expect(sample(-.12)).toEqual(upper);
+    } finally { shared.dispose(); }
+  });
+
+  it('keeps a short lateral arm bent when the ordinary swing would run out of reach', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'wide-return');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const body = model.getProfile(), [a, b] = body.lengths[1];
+      const offset = new Vector3(...body.gripOffsets[1]).add(new Vector3(...body.tipOffsets[1]));
+      const shaft = new Vector3(-.27, -.6, .75).normalize();
+      const direction = new Vector3(.75, -.5, .42).normalize();
+      // At full extension the grip must turn .58 rad around the tip.
+      const angle = direction.angleTo(shaft) - .58, length = offset.length();
+      const distance = length * Math.cos(angle) + Math.sqrt((a + b) ** 2 - (length * Math.sin(angle)) ** 2);
+      const tip = new Vector3(...body.roots[1]).addScaledVector(direction, distance);
+      const pose = createRestRigPose(profile, DEFAULT_KIT);
+      new Quaternion().setFromUnitVectors(offset.normalize(), shaft).toArray(pose, 61);
+      tip.toArray(pose, 21);
+      tip.clone().sub(new Vector3(.55, 0, 0)).toArray(pose, 9);
+      shared.applyPose(pose);
+      const right = shared.getContactSamples()[1];
+      expect(right.errorMeters).toBeLessThan(1e-6);
+      expect(right.elbowInteriorDegrees!).toBeLessThan(165);
+    } finally { shared.dispose(); }
+  });
+
+  it('shares a folded-back stick return with the elbow only when the tips are apart', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'folded-return');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const body = model.getProfile(), [a, b] = body.lengths[1];
+      const offset = new Vector3(...body.gripOffsets[1]).add(new Vector3(...body.tipOffsets[1]));
+      const direction = new Vector3(-.8, 0, .6);
+      const tip = new Vector3(...body.roots[1]).addScaledVector(new Vector3(.69, -.42, 0), a + b)
+        .addScaledVector(direction, offset.length());
+      const pose = createRestRigPose(profile, DEFAULT_KIT);
+      new Quaternion().setFromUnitVectors(offset.normalize(), direction).toArray(pose, 61);
+      tip.toArray(pose, 21);
+      const sample = (gap: number) => {
+        tip.clone().sub(new Vector3(gap, 0, 0)).toArray(pose, 9);
+        shared.applyPose(pose);
+        const right = shared.getContactSamples()[1];
+        expect(right.errorMeters).toBeLessThan(1e-6);
+        return right.elbowInteriorDegrees!;
+      };
+      const close = sample(.24);
+      expect(sample(.55)).toBeLessThan(close - 10);
+      expect(sample(.24)).toBe(close);
     } finally { shared.dispose(); }
   });
 

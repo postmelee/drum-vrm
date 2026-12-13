@@ -48,21 +48,21 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
   the depth deficit times x / (0.01 + x²) to 0–0.36 rad about normalized
   up minus 0.2 times torso forward. Multiply by smoothstep weights for
   cross-body reach (0.50–1.02 arm lengths), tip height above shoulder
-  (inverse, −0.16–0.40 arm lengths), tip gap (180–360 mm), wrist height
-  above the other wrist (−150 to −25 mm) and opposite tip lead (inverse,
-  130–300 mm, other minus own Z plus 0.2 times the corresponding Y difference).
+  (inverse, −0.16–0.40 arm lengths), tip gap (180–360 mm) and the larger of two crossing weights.
+  With rise = other tip Y minus own Y and lead = other Z minus own Z + 0.2 × rise,
+  use wrist height above the other wrist (−150 to −25 mm) times inverse lead (130–300 mm)
+  or, for the lower hand, rise (160–340 mm) times lead (260–400 mm).
   Add 0.3 outward and up to 0.3 forward to the straight-wrist bias below,
   fading forward over 0.44–0.98 arm lengths of wrist depth. Cap the combined
   bias length at 0.85. This local adjustment does not replan the score.
-- Turn the wrist-to-tip vector up to 30° toward the target, aiming for a
-  shoulder-to-wrist distance within 98.5% of arm length. With a natural grip,
-  ease that limit down to 88.5% as the uncorrected wrist rises from shoulder
-  level to 54% of arm length above it. Also reserve up to 18 percentage points
-  for a lateral return. The weight increases with absolute sideways wrist
-  offset over 45–82% of arm length and decreases as the wrist moves forward
-  over 12–45%, both relative to the shoulder. Scale it by the original tip
-  separation, from zero at 30 cm to full at 50 cm. Use smoothstep for each
-  weight and the larger of the two reserves. Transport the elbow and knee bend planes,
+- Turn the wrist-to-tip vector toward the target, aiming for a shoulder-to-wrist distance within 98.5% of arm length.
+  Natural grip subtracts the largest of three reserves, with smoothstep weights computed before the turn.
+  Reserve up to 10 percentage points as the wrist rises from shoulder level to 54% of arm length above it.
+  For a lateral return, multiply sideways wrist distance (45–82% of arm length) by inverse forward distance
+  (12–45%), both from the shoulder, and original tip separation (30–50 cm). This weight reserves up to
+  18 points and raises the turn cap from 30° to 0.66 rad. For a folded wrist, reserve up to 30 points
+  using the negative cosine between shoulder-to-wrist and wrist-to-tip (0.18–0.65), inverse shoulder-to-tip
+  distance (80–100% of arm length) and the same separation weight. Transport the elbow and knee bend planes,
   bias elbow direction toward a straight wrist with weight 0.8, and solve each
   two-segment limb analytically. Keep the original target for error reporting.
 - For a natural grip, take one analytic roll step about the resulting stick
@@ -374,11 +374,10 @@ failures rather than altering limb lengths or source times.
 
 The shared matched-grip shaft is 30° from the measured hand-local forward direction toward the orthogonal across-palm direction: `shaft = cos(30°) × forward + sin(30°) × across`.
 Finger curl, thumb opposition, the mount and physical grip/tool offsets are all measured against that same shaft. This is one authored grip rather than a universal anatomical angle.
-The default `natural` palm preference uses the inward shaft-relative frame as its roll origin and allows the palm to open upward. Up/inward/down remain explicit alternatives. This is
-an engineering starting pose, not a claim that one grip suits every drummer.
-Each finger bends along tangents to the shaft inflated by its estimated pad radius (0.24 × proximal segment length). This keeps the segment between joints clear as well. The shaft sits beyond the knuckle plane by at least the combined barrel and finger radii. The thumb pad rests along the thumb side of the barrel, with its centre offset by the barrel radius plus 0.34 × proximal thumb length. The thumb solver can slide the pad along that line and aligns the distal segment within its existing joint limits. These proportions approximate soft tissue. Missing optional fingers retain reduced detail. Optional measured `handFrames` let the common solver
-orient the shaft toward each target, recover the wrist from the rotated grip/tool
-offset, and solve the real two-bone arm. All hand modes use the established
+The default `natural` palm preference uses the inward shaft-relative frame as its roll origin and allows the palm to open upward. Up, inward and down remain explicit alternatives.
+For VRM 0.0 and 1.0, a missing non-thumb proximal mapping can be inferred only on an unbranched hand → unassigned base → mapped intermediate → mapped distal chain in one skin. The loader counts the recovered joints and leaves the source file intact. Other missing chains retain reduced detail.
+Each finger bends from the previous segment around the shaft inflated by its estimated pad radius (0.24 × proximal length). The knuckles stay outside this radius. The first tangent allows up to 0.9 mm extra space to spread curl over the joints. The distal bend is capped at 70°. The thumb pad slides along the thumb side at the barrel radius plus 0.34 × proximal thumb length and aligns within the existing joint limits. These proportions approximate soft tissue. Optional measured `handFrames` let the common solver
+orient the shaft toward each target, recover the wrist from the rotated grip/tool offset and solve the real two-bone arm. All hand modes use the established
 body-relative anatomical elbow pole; changing the palm does not rotate that pole.
 With optional `palmRollRange`, static fitting first tries a rigid twist around the
 actual wrist-to-tip line. A feasible twist preserves the previous shoulder, elbow,
@@ -414,7 +413,7 @@ the elbow. All preserve segment lengths, grip and source contacts.
 [The engine contract](engine-contract.md) defines the inspection grid,
 correction limits and residual diagnostics.
 
-Planner v34 / internal prepared format 11 stores one unit quaternion per selected
+Planner v35 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

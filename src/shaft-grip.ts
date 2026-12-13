@@ -1,17 +1,27 @@
 import { Object3D, Quaternion, Vector3 } from 'three';
 
-/** Successive fixed-length phalanges touch the cylinder along a tangent.
+/** Successive fixed-length phalanges clear the cylinder along tangents.
  * Checking only the two joints would allow the chord between them to cut the shaft. */
 export function wrapFinger(base: Vector3, centre: Vector3, shaft: Vector3, forward: Vector3,
   lengths: readonly number[], clearance: number): Vector3[] {
   const radial = base.clone().sub(centre);
   const sense = shaft.clone().cross(radial).dot(forward) >= 0 ? 1 : -1;
   const directions: Vector3[] = [];
-  for (const length of lengths) {
+  for (const [i, length] of lengths.entries()) {
     const outward = radial.clone().normalize();
     const tangent = shaft.clone().cross(outward).multiplyScalar(sense);
-    const cos = Math.min(1, clearance / radial.length());
+    // If the first link barely reaches the tangent point, two successive
+    // tangents coincide. Leave a little space at the base so the middle
+    // knuckle can bend instead of concentrating all curl in the fingertip.
+    const past = length - Math.sqrt(Math.max(0, radial.lengthSq() - clearance ** 2));
+    const ease = i === 0 ? .0009 * Math.min(1, Math.max(0, 2 - 2 * past / clearance)) : 0;
+    const cos = Math.min(1, (clearance + ease) / radial.length());
     const direction = tangent.multiplyScalar(cos).addScaledVector(outward, -Math.sqrt(1 - cos * cos));
+    // Opening the last joint from its tangent only increases clearance.
+    const tipLimit = 70 * Math.PI / 180;
+    if (i === 2 && directions[1].angleTo(direction) > tipLimit) {
+      direction.copy(directions[1]).applyAxisAngle(shaft, sense * tipLimit);
+    }
     directions.push(direction);
     radial.addScaledVector(direction, length);
   }

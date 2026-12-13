@@ -221,20 +221,26 @@ fn approach_rotation(
     };
     normalize(multiply(axis_rotation(shaft, roll), multiply(swing, base)))
 }
+impl HandSolution {
+    pub(crate) fn wrist_cosine(&self, profile: &RigProfile, limb: usize) -> f64 {
+        let Some(frame) = profile
+            .hand_frames
+            .as_ref()
+            .and_then(|frames| frames.get(limb))
+        else {
+            return 1.;
+        };
+        let delta = multiply(self.rotation, inverse(profile.contact_rotations[limb]));
+        dot(
+            unit(sub(self.end, self.middle)),
+            rotate(delta, frame.forearm),
+        )
+        .clamp(-1., 1.)
+    }
+}
+
 pub fn wrist_deviation(profile: &RigProfile, limb: usize, hand: &HandSolution) -> f64 {
-    let Some(frames) = &profile.hand_frames else {
-        return 0.;
-    };
-    let Some(frame) = frames.get(limb) else {
-        return 0.;
-    };
-    let delta = multiply(hand.rotation, inverse(profile.contact_rotations[limb]));
-    dot(
-        unit(sub(hand.end, hand.middle)),
-        rotate(delta, frame.forearm),
-    )
-    .clamp(-1., 1.)
-    .acos()
+    hand.wrist_cosine(profile, limb).acos()
 }
 
 pub fn solve(
@@ -430,10 +436,11 @@ fn solve_legacy(
     reference: &HandControlFrame,
     swivel: f64,
 ) -> HandSolution {
+    let wrist = WristContext::new(profile, limb, swivel);
     let mut rotation = approach_rotation(profile, limb, target, pitch, reference);
     let shaft = rotate(rotation, unit(profile.tip_offsets[limb]));
     for _ in 0..ROLL_REFINEMENTS {
-        let hand = solve_wrist(profile, limb, target, rotation, swivel);
+        let hand = wrist.solve(target, rotation);
         let actual = unit(sub(hand.end, hand.middle));
         let neutral = rotate(
             multiply(rotation, inverse(profile.contact_rotations[limb])),
@@ -444,7 +451,7 @@ fn solve_legacy(
         let roll = dot(shaft, cross(a, b)).atan2(dot(a, b));
         rotation = normalize(multiply(axis_rotation(shaft, roll), rotation));
     }
-    solve_wrist(profile, limb, target, rotation, swivel)
+    wrist.solve(target, rotation)
 }
 
 /// Feasible rigid-twist intervals are intersections of three sinusoidal
@@ -542,36 +549,50 @@ fn twist_preserving_arm_where(
             dot(normal, axis) * parallel - threshold,
         )
     });
-    let mut boundaries = vec![-std::f64::consts::PI, 0., std::f64::consts::PI];
+    // Three fixed angles plus up to two roots per half-plane.
+    const MAX_BOUNDARIES: usize = 3 + 2 * 3;
+    let mut boundaries = [0.; MAX_BOUNDARIES];
+    boundaries[0] = -std::f64::consts::PI;
+    boundaries[2] = std::f64::consts::PI;
+    let mut n = 3;
     for (a, b, c) in coefficients {
         let radius = a.hypot(b);
         if radius > 1e-12 && c.abs() <= radius {
             let phase = b.atan2(a);
             let half = (-c / radius).acos();
             for angle in [phase - half, phase + half] {
-                boundaries.push(
-                    (angle + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
-                        - std::f64::consts::PI,
-                );
+                boundaries[n] = (angle + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+                    - std::f64::consts::PI;
+                n += 1;
             }
         }
     }
+    let boundaries = &mut boundaries[..n];
     boundaries.sort_by(f64::total_cmp);
-    let mut candidates = boundaries.clone();
+    let mut candidates = [0.; MAX_BOUNDARIES + 1 + 3 * (MAX_BOUNDARIES - 1)];
+    candidates[..n].copy_from_slice(boundaries);
     // The exact wrist-agreement extremum can lie inside a feasible interval.
     // Retaining it avoids choosing a boundary wrist merely because it needs
     // the smallest hand rotation; all candidates keep the same arm joints.
-    candidates.push(coefficients[2].1.atan2(coefficients[2].0));
+    candidates[n] = coefficients[2].1.atan2(coefficients[2].0);
+    n += 1;
     for pair in boundaries.windows(2) {
         let inset = ((pair[1] - pair[0]) * 0.25).min(1e-9);
-        candidates.extend([pair[0] + inset, (pair[0] + pair[1]) * 0.5, pair[1] - inset]);
+        candidates[n..n + 3].copy_from_slice(&[
+            pair[0] + inset,
+            (pair[0] + pair[1]) * 0.5,
+            pair[1] - inset,
+        ]);
+        n += 3;
     }
+    let candidates = &mut candidates[..n];
     candidates.sort_by(|a, b| a.abs().total_cmp(&b.abs()).then_with(|| a.total_cmp(b)));
     let mut best: Option<(f64, f64, HandSolution)> = None;
-    for angle in candidates {
+    for &angle in candidates.iter() {
+        let (sin, cos) = (angle.sin(), angle.cos());
         if coefficients
             .iter()
-            .any(|&(a, b, c)| a * angle.cos() + b * angle.sin() + c < 0.)
+            .any(|&(a, b, c)| a * cos + b * sin + c < 0.)
         {
             continue;
         }
@@ -594,6 +615,10 @@ fn twist_preserving_arm_where(
                 .is_none_or(|current| (cost, angle.abs()) < (current.0, current.1))
                 && accept(&hand)
             {
+                // The nearest search is already ordered by its exact objective.
+                if nearest {
+                    return Some(hand);
+                }
                 best = Some((cost, angle.abs(), hand));
             }
         }
@@ -666,13 +691,11 @@ struct RankedHand {
 }
 impl RankedHand {
     fn new(
-        profile: &RigProfile,
-        limb: usize,
-        target: Vec3,
+        query: &crate::posture::AnatomicalQuery<'_>,
         hand: HandSolution,
         accept: &dyn Fn(&HandSolution) -> bool,
     ) -> Self {
-        let anatomy = crate::posture::anatomical_violation(profile, limb, target, &hand);
+        let anatomy = query.violation(&hand);
         Self {
             prefix: (
                 !hand.reachable
@@ -764,6 +787,7 @@ fn solve_approach_yaw<const PRUNE: bool>(
     let rolls = RollArc::new([minimum, maximum]);
     let wrist = WristContext::new(profile, limb, swivel);
     let core = crate::clearance::CoreQuery::new(profile, limb);
+    let query = crate::posture::AnatomicalQuery::new(profile, limb, target);
     let better_hand = |a: &RankedHand, b: &RankedHand, yaw: Option<[f64; 2]>| {
         rank_before(
             [a.prefix, b.prefix],
@@ -846,8 +870,8 @@ fn solve_approach_yaw<const PRUNE: bool>(
         // rejected by another gate) ahead of every unreachable one. When all
         // witnesses are unreachable retain their full diagnostic ranking.
         let reachable_only = PRUNE && (solved.reachable || data.limits.iter().any(|l| l.reachable));
-        let mut hand = (!reachable_only || solved.reachable)
-            .then(|| RankedHand::new(profile, limb, target, solved, accept));
+        let mut hand =
+            (!reachable_only || solved.reachable).then(|| RankedHand::new(&query, solved, accept));
         for limit in &data.limits {
             if reachable_only && !limit.reachable {
                 continue;
@@ -857,8 +881,7 @@ fn solve_approach_yaw<const PRUNE: bool>(
             if PRUNE && limit.rotation.map(f64::to_bits) == solved.rotation.map(f64::to_bits) {
                 continue;
             }
-            let alternative =
-                RankedHand::new(profile, limb, target, limit.solve(wrist.swivel), accept);
+            let alternative = RankedHand::new(&query, limit.solve(wrist.swivel), accept);
             if hand
                 .as_ref()
                 .is_none_or(|best| better_hand(&alternative, best, None))

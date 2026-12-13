@@ -38,17 +38,23 @@ pub struct ArmPosture {
     pub elbow: f64,
     pub forearm_slope: f64,
 }
-pub fn arm_posture(profile: &RigProfile, limb: usize, hand: &HandSolution) -> ArmPosture {
+fn arm_cosines(profile: &RigProfile, limb: usize, hand: &HandSolution) -> [f64; 2] {
     let upper = crate::motion::sub(hand.middle, profile.roots[limb]);
     let lower = crate::motion::sub(hand.end, hand.middle);
-    let a = profile.lengths[limb][0];
-    let b = profile.lengths[limb][1];
+    let [a, b] = profile.lengths[limb];
+    [
+        (-upper[1] / a).clamp(-1.0, 1.0),
+        (-upper.iter().zip(lower).map(|(x, y)| x * y).sum::<f64>() / (a * b)).clamp(-1.0, 1.0),
+    ]
+}
+pub fn arm_posture(profile: &RigProfile, limb: usize, hand: &HandSolution) -> ArmPosture {
+    let [elevation, elbow] = arm_cosines(profile, limb, hand);
     ArmPosture {
-        elevation: (-upper[1] / a).clamp(-1.0, 1.0).acos(),
-        elbow: (-upper.iter().zip(lower).map(|(x, y)| x * y).sum::<f64>() / (a * b))
+        elevation: elevation.acos(),
+        elbow: elbow.acos(),
+        forearm_slope: ((hand.end[1] - hand.middle[1]) / profile.lengths[limb][1])
             .clamp(-1.0, 1.0)
-            .acos(),
-        forearm_slope: (lower[1] / b).clamp(-1.0, 1.0).asin(),
+            .asin(),
     }
 }
 fn elevation_allowance(profile: &RigProfile, limb: usize, target: Vec3) -> f64 {
@@ -93,30 +99,78 @@ pub fn anatomical_violation(
     target: Vec3,
     hand: &HandSolution,
 ) -> f64 {
-    let root = profile.roots[limb];
-    let [upper, lower] = profile.lengths[limb];
-    let posture = arm_posture(profile, limb, hand);
-    let forward = clearance::body_axes(profile)[1];
-    let ahead = |point| {
-        crate::motion::sub(point, root)
-            .iter()
-            .zip(forward)
-            .map(|(a, b)| a * b)
-            .sum::<f64>()
-    };
-    let values = [
-        profile.wrist_deviation(limb, hand) - MAX_WRIST_SWING,
-        posture.elevation - (70.0 + 45.0 * elevation_allowance(profile, limb, target)).to_radians(),
-        55_f64.to_radians() - posture.elbow,
-        posture.elbow - MAX_ELBOW_ANGLE,
-        (-upper * 0.35 - ahead(hand.middle)) / upper,
-        (lower * 0.15 - ahead(hand.end)) / lower,
-    ];
-    if values.iter().any(|v| !v.is_finite()) {
-        return f64::INFINITY;
+    AnatomicalQuery::new(profile, limb, target).violation(hand)
+}
+
+/// All wrist witnesses of a target use the same torso axis and elevation bound.
+pub(crate) struct AnatomicalQuery<'a> {
+    profile: &'a RigProfile,
+    limb: usize,
+    forward: Vec3,
+    limit: f64,
+}
+
+impl<'a> AnatomicalQuery<'a> {
+    pub(crate) fn new(profile: &'a RigProfile, limb: usize, target: Vec3) -> Self {
+        Self {
+            profile,
+            limb,
+            forward: clearance::body_axes(profile)[1],
+            limit: (70.0 + 45.0 * elevation_allowance(profile, limb, target)).to_radians(),
+        }
     }
-    values.into_iter().map(|v| v.max(0.).powi(2)).sum::<f64>()
-        + if hand.reachable { 0. } else { 1. }
+    pub(crate) fn violation(&self, hand: &HandSolution) -> f64 {
+        let Self {
+            profile,
+            limb,
+            forward,
+            limit,
+        } = *self;
+        let root = profile.roots[limb];
+        let [upper, lower] = profile.lengths[limb];
+        // acos decreases on [-1,1]. Only skip an angle when it contributes exactly
+        // zero, well inside both bounds. Keep boundary cases and NaNs on the
+        // original path, including the measured non-zero deficit for ranking.
+        const RESERVE: f64 = 1e-8;
+        let [elevation, elbow] = arm_cosines(profile, limb, hand);
+        let wrist = hand.wrist_cosine(profile, limb);
+        let (folded, extended) = if elbow > MAX_ELBOW_ANGLE.cos() + RESERVE
+            && elbow < 55_f64.to_radians().cos() - RESERVE
+        {
+            (0., 0.)
+        } else {
+            let angle = elbow.acos();
+            (55_f64.to_radians() - angle, angle - MAX_ELBOW_ANGLE)
+        };
+        let ahead = |point| {
+            crate::motion::sub(point, root)
+                .iter()
+                .zip(forward)
+                .map(|(a, b)| a * b)
+                .sum::<f64>()
+        };
+        let values = [
+            if wrist > MAX_WRIST_SWING.cos() + RESERVE {
+                0.
+            } else {
+                wrist.acos() - MAX_WRIST_SWING
+            },
+            if elevation > 70_f64.to_radians().cos() + RESERVE && limit.is_finite() {
+                0.
+            } else {
+                elevation.acos() - limit
+            },
+            folded,
+            extended,
+            (-upper * 0.35 - ahead(hand.middle)) / upper,
+            (lower * 0.15 - ahead(hand.end)) / lower,
+        ];
+        if values.iter().any(|v| !v.is_finite()) {
+            return f64::INFINITY;
+        }
+        values.into_iter().map(|v| v.max(0.).powi(2)).sum::<f64>()
+            + if hand.reachable { 0. } else { 1. }
+    }
 }
 pub fn anatomical(profile: &RigProfile, limb: usize, target: Vec3, hand: &HandSolution) -> bool {
     anatomical_violation_valid(anatomical_violation(profile, limb, target, hand))
@@ -585,6 +639,49 @@ pub fn ready_pose(profile: &RigProfile, kit: &[KitPiece]) -> Result<Vec<f32>, St
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shared_anatomy_query_preserves_exhaustive_deficit_bits() {
+        let data: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
+        let profile: RigProfile = serde_json::from_value(data["profile"].clone()).unwrap();
+        for limb in 0..2 {
+            let root = profile.roots[limb];
+            let [upper, lower] = profile.lengths[limb];
+            let forward = clearance::body_axes(&profile)[1];
+            let ahead = |point| {
+                crate::motion::sub(point, root)
+                    .iter()
+                    .zip(forward)
+                    .map(|(a, b)| a * b)
+                    .sum::<f64>()
+            };
+            for height in [0.60, 1.05, 1.6] {
+                let target = [-0.25, height, 0.48];
+                let query = AnatomicalQuery::new(&profile, limb, target);
+                for step in -32..=32 {
+                    let pitch = step as f64 * 0.02;
+                    let hand = profile
+                        .solve_hand_with_swivel(limb, target, pitch, pitch)
+                        .unwrap();
+                    let arm = arm_posture(&profile, limb, &hand);
+                    let values = [
+                        profile.wrist_deviation(limb, &hand) - MAX_WRIST_SWING,
+                        arm.elevation
+                            - (70. + 45. * elevation_allowance(&profile, limb, target))
+                                .to_radians(),
+                        55_f64.to_radians() - arm.elbow,
+                        arm.elbow - MAX_ELBOW_ANGLE,
+                        (-upper * 0.35 - ahead(hand.middle)) / upper,
+                        (lower * 0.15 - ahead(hand.end)) / lower,
+                    ];
+                    let expected = values.into_iter().map(|v| v.max(0.).powi(2)).sum::<f64>()
+                        + if hand.reachable { 0. } else { 1. };
+                    assert_eq!(query.violation(&hand).to_bits(), expected.to_bits());
+                }
+            }
+        }
+    }
+
     #[test]
     fn exact_posture_boundaries_survive_roundoff_but_reject_real_excess() {
         let mut profile = RigProfile::primitive();

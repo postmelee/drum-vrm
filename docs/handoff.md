@@ -6,8 +6,9 @@
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
-[v34 movement, layout and startup comparison](verification/full-performance-v34.md)
-and [v33 crash comparison](verification/full-performance-v33.md#left-crash-follow-up)
+[v35 grip and motion checks](verification/full-performance-v35.md),
+[v34 layout comparison](verification/full-performance-v34.md) and
+[v33 crash comparison](verification/full-performance-v33.md#left-crash-follow-up)
 before changing the planner. Follow the [studio direction and development
 principles](../specs/requirements.md#studio-direction-and-development-principles).
 Keep the common song clock and stage independent of drum poses. Make frequent
@@ -23,9 +24,10 @@ instruments and DAW integration follow this milestone.
 2. [#18](https://github.com/postmelee/drum-vrm/issues/18) and
    [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
    physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
-   Inspect the remaining shared sleeve overlap at 173.020 s and the alternate
-   rig elbow at 10.117 s. Check the fitted upper arm near 17.344, 87.413,
-   95.285 and 136.547 s at 3,840 Hz. Protect the right elbow near 64 s and
+   Inspect shared sleeve overlap at 178.280 s, the close rebound around
+   75.1 s and the four additional large elbow second differences across nine rigs.
+   Keep the recovered index curl, the crossing at 173.020 s, the alternate
+   rig elbow at 10.117 s and the fitted 3,840 Hz results. Protect the right elbow near 64 s and
    left wrist near 107.415 s. Revisit the rebound offset at 191.496 s on alternate
    layouts. Preserve the reference 3,840 Hz results, the right-hand
    hi-hat to left-crash transitions at 23.520, 26.115 and 28.709 s and
