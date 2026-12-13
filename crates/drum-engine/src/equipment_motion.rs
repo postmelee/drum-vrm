@@ -230,8 +230,13 @@ impl HandEnvironment<'_> {
             &|hand| {
                 core.penetration(hand) == 0.
                     && self.equipment.is_none_or(|equipment| {
-                        tool_clearance(profile, limb, hand, equipment, self.intended_piece)
-                            >= crate::posture::MARGIN
+                        tool_clearance_to_margin(
+                            profile,
+                            limb,
+                            hand,
+                            equipment,
+                            self.intended_piece,
+                        ) >= crate::posture::MARGIN
                     })
             },
         )
@@ -563,7 +568,28 @@ pub(crate) fn query_tool(
     ctx: &EquipmentContext,
     intended_piece: Option<&str>,
 ) -> HandClearance {
-    query_tool_inner::<true>(profile, limb, hand, ctx, intended_piece)
+    query_tool_inner::<true>(profile, limb, hand, ctx, intended_piece, f64::INFINITY)
+}
+
+// Equivalent to min(tool_clearance(...), MARGIN). Use only for acceptance
+// and nonnegative deficits. Ranking or inspecting positive distances still
+// requires the unbounded query and the actual physical minimum.
+pub(crate) fn tool_clearance_to_margin(
+    profile: &RigProfile,
+    limb: usize,
+    hand: &HandSolution,
+    ctx: &EquipmentContext,
+    intended_piece: Option<&str>,
+) -> f64 {
+    query_tool_inner::<true>(
+        profile,
+        limb,
+        hand,
+        ctx,
+        intended_piece,
+        crate::posture::MARGIN,
+    )
+    .tool
 }
 
 fn query_tool_inner<const PRUNE: bool>(
@@ -572,6 +598,7 @@ fn query_tool_inner<const PRUNE: bool>(
     hand: &HandSolution,
     ctx: &EquipmentContext,
     intended_piece: Option<&str>,
+    mut minimum: f64,
 ) -> HandClearance {
     let (butt, tip) = stick_segment(profile, limb, hand);
     let shaft_radius = crate::stick_geometry::profile()
@@ -579,7 +606,6 @@ fn query_tool_inner<const PRUNE: bool>(
         .last()
         .expect("tool profile")[1];
     let intended_body = intended_body(ctx, intended_piece);
-    let mut minimum = f64::INFINITY;
     let mut physical_minimum = f64::INFINITY;
     for body in &ctx.geometry.bodies {
         // The planner score includes a nonnegative intended-contact bonus.
@@ -686,8 +712,8 @@ fn query_tool_inner<const PRUNE: bool>(
         physical_minimum = physical_minimum.min(physical);
         minimum = minimum.min(physical);
     }
-    // Physical minima cannot exceed the feasibility minimum. A single support
-    // query against the latter therefore preserves both exact minima.
+    // An unbounded query retains the exact feasibility and physical minima
+    // with one support pass. A capped query uses only the first result.
     let tool = support_minimum([(butt, tip, shaft_radius)], &ctx.geometry.supports, minimum);
     HandClearance {
         tool,
@@ -833,11 +859,11 @@ fn correction_search<const PRUNE: bool>(
                     // refined search domain. Preserve that decision even when
                     // this candidate cannot win; omit expensive arm/body work.
                     let safe = need_physical
-                        && tool_clearance(profile, limb, &hand, ctx, intended_piece)
+                        && tool_clearance_to_margin(profile, limb, &hand, ctx, intended_piece)
                             >= crate::posture::MARGIN;
                     return (safe, false);
                 }
-                let clear = tool_clearance(profile, limb, &hand, ctx, intended_piece);
+                let clear = tool_clearance_to_margin(profile, limb, &hand, ctx, intended_piece);
                 let penalty = (crate::posture::MARGIN - clear).max(0.);
                 let hard_cost =
                     penalty * penalty * 10_000. + if penalty > 0. { 1. } else { 0. } + base;
@@ -1286,8 +1312,12 @@ mod tests {
                 };
                 for intended in [None, Some(piece.id.as_str())] {
                     let a = query_tool(&p, 1, &hand, &ctx, intended);
-                    let b = query_tool_inner::<false>(&p, 1, &hand, &ctx, intended);
+                    let b = query_tool_inner::<false>(&p, 1, &hand, &ctx, intended, f64::INFINITY);
                     assert_eq!([a.tool, a.physical_tool], [b.tool, b.physical_tool]);
+                    assert_eq!(
+                        tool_clearance_to_margin(&p, 1, &hand, &ctx, intended),
+                        b.tool.min(posture::MARGIN)
+                    );
                 }
                 let radii = clearance::arm_radii(&p, 1);
                 let arm = [

@@ -13,26 +13,36 @@ const RADIUS: f64 = 0.10;
 const PACKING: f64 = 1e-6;
 // The regular trajectory is always available outside this fixed repair
 // budget. Inspection still covers the full plan, including unresolved clips.
-const MAX_WINDOWS: usize = 256;
-const MAX_CORE_WINDOWS: usize = 36;
+const MAX_WINDOWS: usize = 320;
+const MAX_CORE_WINDOWS: usize = 72;
+// A single event often spans several 3,840 Hz ticks. Budget its raw
+// validation times independently of the coalesced search windows.
+const MAX_EXTRA_SAMPLES: usize = 8 * (MAX_WINDOWS + MAX_CORE_WINDOWS);
 const RECOVERY: f64 = 0.265;
 const MAX_ADDED_TURN_RATE: f64 = 7.;
 const MIN_RAMP: f64 = 0.015;
 const PEAK_PAD: f64 = MIN_RAMP + 0.001;
 const SCAN_HZ: f64 = 240.;
 const IMPACT_HZ: f64 = 960.;
+const DETAIL_HZ: f64 = 3840.;
 const PAIR_RADIUS: f64 = 0.030;
 const EASE: f64 = 0.15;
 const CORE_AXES: usize = 128;
+
+#[derive(Clone, Copy, Debug)]
+enum Turn {
+    Chain { axis: Vec3, elbow: bool },
+    Swivel,
+    TipPivot,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Arc {
     start: f64,
     peak: f64,
     end: f64,
-    axis: Vec3,
+    turn: Turn,
     angle: f64,
-    elbow: bool,
 }
 type Route = [Option<Arc>; 2];
 
@@ -53,8 +63,13 @@ impl Arc {
         if self.angle.abs() * 1.5 <= MAX_ADDED_TURN_RATE * self.ramp() {
             return smooth(u);
         }
-        // A small pickup right at a head needs to gain height early.
-        let ease = if self.angle.abs() < 0.1 { 0.04 } else { EASE };
+        // A small pickup needs height early. On a short return, keep the
+        // stick clear until just before impact. The same rate bound applies.
+        let ease = if self.angle.abs() < 0.1 || self.end - self.peak < self.peak - self.start {
+            0.04
+        } else {
+            EASE
+        };
         let area = 1. - ease;
         if u <= ease {
             u * u / (2. * ease * area)
@@ -76,10 +91,14 @@ impl Arc {
         } else {
             (self.end - time) / (self.end - self.peak)
         };
-        // A rigid turn preserves the mounted tool, both bone lengths and the
-        // hand-to-forearm angle. The correction and its rate vanish at joins.
-        let center = if self.elbow { hand.middle } else { root };
-        hand.turn_chain(center, self.axis, self.angle * self.progress(u))
+        let angle = self.angle * self.progress(u);
+        match self.turn {
+            Turn::Chain { axis, elbow } => {
+                hand.turn_chain(if elbow { hand.middle } else { root }, axis, angle)
+            }
+            Turn::Swivel => hand.swivel_elbow(root, angle),
+            Turn::TipPivot => hand.pivot_at_tip(root, angle),
+        }
     }
 }
 
@@ -204,6 +223,9 @@ impl Motion {
             let center_tick = (center * IMPACT_HZ).round() as i64;
             grid.extend((center_tick - 36..=center_tick + 36).map(|i| i as f64 / IMPACT_HZ));
         }
+        // The deepest part of a crossing can pass between impact ticks.
+        let pivot = (center * DETAIL_HZ).round() as i64;
+        grid.extend((pivot - 48..=pivot + 48).map(|i| i as f64 / DETAIL_HZ));
         grid.sort_by(f64::total_cmp);
         grid.dedup();
         if grid.iter().any(|&t| self.count_in.is_active(t)) {
@@ -331,8 +353,8 @@ impl Motion {
                 }
                 let peak = collision + delay;
                 for amount in [
-                    0.003, 0.01, 0.015, 0.02, 0.025, 0.05, 0.07, 0.08, 0.094, 0.12, 0.18, 0.25,
-                    0.34, 0.42,
+                    0.003, 0.01, 0.015, 0.02, 0.025, 0.05, 0.07, 0.08, 0.09, 0.094, 0.12, 0.18,
+                    0.25, 0.34, 0.42,
                 ] {
                     for &(l, start, end) in &ranges {
                         let start = start.max(collision - lead);
@@ -350,8 +372,10 @@ impl Motion {
                             peak,
                             end,
                             angle: amount,
-                            axis: [0.; 3],
-                            elbow: false,
+                            turn: Turn::Chain {
+                                axis: primary[0],
+                                elbow: false,
+                            },
                         };
                         if !template.allowed() {
                             continue;
@@ -361,9 +385,8 @@ impl Motion {
                                 for angle in [-amount, amount] {
                                     let mut route = [None; 2];
                                     route[l] = Some(Arc {
-                                        axis,
+                                        turn: Turn::Chain { axis, elbow },
                                         angle,
-                                        elbow,
                                         ..template
                                     });
                                     if let Some(cost) =
@@ -382,9 +405,69 @@ impl Motion {
                 }
             }
         }
-        if best.is_none() && obstacle == Obstacle::Pair {
+        if best.is_none() {
+            if let Obstacle::Core(l) | Obstacle::Equipment(l) = obstacle {
+                return self.fixed_tip_recovery(&samples, collision, obstacle, l, (a, b));
+            }
+
             if let [(0, a, b), (1, c, d)] = ranges.as_slice() {
                 return self.split_recovery(&samples, collision, [(*a, *b), (*c, *d)]);
+            }
+        }
+        best
+    }
+    // A scrape on an impact cannot be cleared by a turn that vanishes
+    // there. Let the elbow lead while the wrist stays fixed, or rotate
+    // the chain about the shoulder-to-tip line to change shaft clearance.
+    // Both preserve every tip position, even across the original strike.
+    fn fixed_tip_recovery(
+        &self,
+        samples: &[Sample],
+        collision: f64,
+        obstacle: Obstacle,
+        l: usize,
+        (mut start, mut end): (f64, f64),
+    ) -> Option<Route> {
+        let turn = match obstacle {
+            Obstacle::Core(_) => Turn::Swivel,
+            Obstacle::Equipment(_) => Turn::TipPivot,
+            Obstacle::Pair => return None,
+        };
+        let track = &self.clearance_arcs[l];
+        let idx = track.partition_point(|arc| arc.end <= collision);
+        if idx > 0 {
+            start = start.max(track[idx - 1].end);
+        }
+        if let Some(next) = track.get(idx) {
+            end = end.min(next.start);
+        }
+        let mut best = None;
+        let mut best_score = f64::INFINITY;
+        for amount in [
+            0.005, 0.015, 0.03, 0.05, 0.07, 0.094, 0.12, 0.18, 0.25, 0.34, 0.42,
+        ] {
+            for span in [0.08, 0.05, 0.035, 0.025, 0.018, RADIUS] {
+                for angle in [amount, -amount] {
+                    let arc = Arc {
+                        start: start.max(collision - span),
+                        end: end.min(collision + span),
+                        peak: collision,
+                        angle,
+                        turn,
+                    };
+                    if !arc.allowed() {
+                        continue;
+                    }
+                    let mut route = [None; 2];
+                    route[l] = Some(arc);
+                    if let Some(cost) = self.arc_cost(samples, route, obstacle, best_score) {
+                        if cost <= PACKING * PACKING {
+                            return Some(route);
+                        }
+                        best_score = cost;
+                        best = Some(route);
+                    }
+                }
             }
         }
         best
@@ -460,7 +543,10 @@ impl Motion {
                                     } else {
                                         end.min(collision + RADIUS)
                                     },
-                                    axis: if other { second.unwrap_or(axis) } else { axis },
+                                    turn: Turn::Chain {
+                                        axis: if other { second.unwrap_or(axis) } else { axis },
+                                        elbow: other && second.is_some(),
+                                    },
                                     angle: if other {
                                         if second.is_some() {
                                             b * sign
@@ -470,7 +556,6 @@ impl Motion {
                                     } else {
                                         a * sign
                                     },
-                                    elbow: other && second.is_some(),
                                 }
                             });
                             if !arcs.iter().all(|arc| arc.allowed()) {
@@ -588,8 +673,10 @@ impl Motion {
         // samples. Densify only around source hand contacts.
         for hit in &self.plan.hits {
             if matches!(hit.limb, Some(0 | 1)) {
-                let i = (hit.time * IMPACT_HZ).round() as i64;
-                times.extend((i - 5..=i + 5).map(|j| j as f64 / IMPACT_HZ));
+                for rate in [IMPACT_HZ, DETAIL_HZ] {
+                    let i = (hit.time * rate).round() as i64;
+                    times.extend((i - 5..=i + 5).map(|k| k as f64 / rate));
+                }
             }
         }
         times.sort_by(f64::total_cmp);
@@ -613,15 +700,23 @@ impl Motion {
             // by hardware. Keep the ordinary windows first so a paired
             // detour can also clear a neighboring scrape.
             let tick = (t * SCAN_HZ).round() as i64;
-            if t == tick as f64 / SCAN_HZ && extra.len() < MAX_WINDOWS + MAX_CORE_WINDOWS {
+            if t == tick as f64 / SCAN_HZ && extra.len() < MAX_EXTRA_SAMPLES {
                 let right = clearance::body_axes(&turned)[0];
                 let edge = [0, 1].map(|l| {
                     super::dot(super::sub(hands[l].middle, turned.roots[l]), right).abs() < 0.008
+                        || clearance::core_torso_clearance(
+                            &turned,
+                            hands[l].middle,
+                            hands[l].end,
+                            clearance::core_arm_radii(&turned, l)[1],
+                        ) < 0.0005
                 });
                 let near = equipment.map(|v| v < 0.003);
                 if edge.into_iter().chain(near).any(|v| v) {
-                    for i in [-1, 1, 2] {
-                        let time = (4 * tick + i) as f64 / IMPACT_HZ;
+                    // One 240 Hz cell centered on this sample, excluding the
+                    // midpoint already covered by the previous cell.
+                    for i in -7..=8 {
+                        let time = (16 * tick + i) as f64 / DETAIL_HZ;
                         if self.count_in.is_active(time)
                             || times.binary_search_by(|t| t.total_cmp(&time)).is_ok()
                         {
@@ -755,12 +850,14 @@ mod tests {
             start: 0.,
             peak: 0.016,
             end: 0.2,
-            axis: [0., 1., 0.],
+            turn: Turn::Chain {
+                axis: [0., 1., 0.],
+                elbow: false,
+            },
             angle: 0.08,
-            elbow: false,
         };
-        // Both steep turns would exceed the speed limit with smoothstep.
-        for (angle, peak) in [(0.08, 0.016), (-0.36, 0.066), (0.18, 0.070)] {
+        // Check the steep pickup, fast return and ordinary smoothstep.
+        for (angle, peak) in [(0.08, 0.016), (-0.36, 0.066), (0.34, 0.135), (0.18, 0.070)] {
             let arc = Arc {
                 angle,
                 peak,
@@ -795,6 +892,135 @@ mod tests {
     }
 
     #[test]
+    fn tip_fixed_turns_preserve_contact_and_both_segments_across_the_strike() {
+        let sample = crossed_swing(0.).arc_sample(-0.125).unwrap();
+        let p = &sample.profile;
+        let hand = sample.hands[0];
+        let root = p.roots[0];
+        let impact = sample.time - 0.009;
+        for turn in [Turn::Swivel, Turn::TipPivot] {
+            let arc = Arc {
+                turn,
+                start: sample.time - 0.08,
+                peak: sample.time,
+                end: sample.time + 0.08,
+                angle: 0.25,
+            };
+            assert!(arc.allowed());
+            assert!(distance(arc.at(impact, root, hand).middle, hand.middle) > 0.001);
+            let times = (-310..=310).map(|i| sample.time + i as f64 / DETAIL_HZ);
+            for time in times.rev().chain([impact, arc.end, arc.start]) {
+                let next = arc.at(time, root, hand);
+                assert_eq!(next.tip, hand.tip);
+                assert!((distance(next.middle, root) - distance(hand.middle, root)).abs() < 1e-12);
+                assert!(
+                    (distance(next.middle, next.end) - distance(hand.middle, hand.end)).abs()
+                        < 1e-12
+                );
+                if matches!(turn, Turn::Swivel) || !arc.active(time) {
+                    assert_eq!(next.end, hand.end);
+                    assert_eq!(next.rotation, hand.rotation);
+                } else {
+                    assert!(
+                        (p.wrist_deviation(0, &next) - p.wrist_deviation(0, &hand)).abs() < 1e-10
+                    );
+                }
+                if !arc.active(time) {
+                    assert_eq!(next.middle, hand.middle);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fixed_tip_recovery_clears_an_obstructed_shaft_but_rejects_an_obstructed_tip() {
+        let mut motion = crossed_swing(0.);
+        let t = -0.225;
+        let hand = motion.arc_sample(t).unwrap().hands[1];
+        let shaft = std::array::from_fn(|i| (hand.tip[i] + hand.end[i]) * 0.5);
+        let mut recover = |center| {
+            let mut geometry = crate::equipment::kit_geometry(&[]);
+            geometry.bodies.push(crate::equipment::EquipmentBox {
+                piece_id: "support".into(),
+                center,
+                half_extents: [0.001; 3],
+                rotation: None,
+                kind: "body",
+            });
+            motion.equipment = Some(std::sync::Arc::new(
+                equipment_motion::EquipmentContext::new(vec![], geometry),
+            ));
+            let sample = motion.arc_sample(t).unwrap();
+            assert!(sample.before[1][0] < -PACKING);
+            let [_, Some(arc)] = motion.fixed_tip_recovery(
+                std::slice::from_ref(&sample),
+                t,
+                Obstacle::Equipment(1),
+                1,
+                (t - RADIUS, t + RADIUS),
+            )?
+            else {
+                return None;
+            };
+            let next = arc.at(t, sample.profile.roots[1], hand);
+            assert_eq!(next.tip, hand.tip);
+            assert!(motion.arc_limits(t, &sample.profile, 1, next)[0] >= 0.);
+            Some(arc)
+        };
+        assert!(recover(shaft).is_some());
+        assert!(recover(hand.tip).is_none());
+    }
+
+    #[test]
+    fn sustained_contact_on_one_side_does_not_hide_a_late_subframe_scrape() {
+        let mut motion = crossed_swing(0.);
+        motion.plan.duration = 0.;
+        motion.profile.as_mut().unwrap().rest_tips[1] = [0.2, 1., 0.71];
+        let peak = 72. / DETAIL_HZ;
+        // The left shaft grazes a support between 240 Hz samples and
+        // between the quarter points used in ordinary inspection.
+        motion.equipment_path[0].time = peak - 0.012;
+        motion.equipment_path[1].time = peak + 0.018;
+        motion.equipment_path[2].time = peak + 0.10;
+        motion.equipment_path[2].lift[0] = 0.08;
+        let [left, right] = pose_hands(&motion.evaluate_rig(peak));
+        let mut obstacle = left.tip;
+        obstacle[0] += 0.001 + 0.006 - 0.000_01;
+        // An occupied right track keeps its tip on a support through pre-roll.
+        // Its many extra ticks belong to a few coalesced search windows.
+        motion.clearance_arcs[1].push(Arc {
+            start: -0.6,
+            peak: -0.2,
+            end: 0.3,
+            turn: Turn::Swivel,
+            angle: 0.01,
+        });
+        let mut geometry = crate::equipment::kit_geometry(&[]);
+        for center in [right.tip, obstacle] {
+            geometry.bodies.push(crate::equipment::EquipmentBox {
+                piece_id: "support".into(),
+                center,
+                half_extents: [0.001; 3],
+                rotation: None,
+                kind: "body",
+            });
+        }
+        motion.equipment = Some(std::sync::Arc::new(
+            equipment_motion::EquipmentContext::new(vec![], geometry),
+        ));
+        let gap = |t, m: &Motion| m.arc_sample(t).unwrap().before[0][0];
+        assert!(gap(peak, &motion) < -PACKING);
+        assert!(gap(4. / SCAN_HZ, &motion) > 0.);
+        assert!(gap(5. / SCAN_HZ, &motion) > 0.);
+        assert!(motion
+            .inspection_times()
+            .iter()
+            .all(|&t| gap(t, &motion) > 0.));
+        motion.prepare_clearance_arcs();
+        assert!(gap(peak, &motion) >= 0.);
+    }
+
+    #[test]
     fn a_shallow_scrape_next_to_a_fixed_join_uses_a_later_peak() {
         let mut motion = crossed_swing(0.);
         motion.equipment_path[1].lift[0] = 0.035;
@@ -806,9 +1032,11 @@ mod tests {
             start: join - 0.080,
             peak: join - 0.040,
             end: join,
-            axis: [1., 0., 0.],
+            turn: Turn::Chain {
+                axis: [1., 0., 0.],
+                elbow: false,
+            },
             angle: 0.01,
-            elbow: false,
         });
         // A late-discovered pass must also end before an already accepted
         // recovery. The time-sorted track supports reverse and random seeks.
@@ -817,9 +1045,11 @@ mod tests {
             start: next,
             peak: next + 0.04,
             end: next + 0.08,
-            axis: [1., 0., 0.],
+            turn: Turn::Chain {
+                axis: [1., 0., 0.],
+                elbow: false,
+            },
             angle: 0.01,
-            elbow: false,
         });
         let mut center = pose_hands(&motion.evaluate_rig(scrape))[0].tip;
         center[1] += 0.001 + 0.006 - 0.000_01;
@@ -958,9 +1188,11 @@ mod tests {
                 start: -0.225,
                 peak: sample.time,
                 end: -0.025,
-                axis: [0., 1., 0.],
+                turn: Turn::Chain {
+                    axis: [0., 1., 0.],
+                    elbow: false,
+                },
                 angle,
-                elbow: false,
             };
             assert!(arc.allowed());
             motion.arc_cost(

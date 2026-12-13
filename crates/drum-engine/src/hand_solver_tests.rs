@@ -1,5 +1,19 @@
 use super::*;
 
+#[test]
+fn grip_swivel_meets_at_the_same_bend_plane_on_both_sides_of_pi() {
+    use std::f64::consts::PI;
+    for sign in [-1., 1.] {
+        let at = |d: f64, half: f64| grip_swivel(sign * (PI - d), half, -0.5, 0.5);
+        assert_eq!(at(0., 2.67), 0.);
+        assert!(at(1e-5, 2.67).abs() < 2e-8);
+        assert!((at(0.20, 2.67) - sign * (PI - 0.20 - 2.67)).abs() < 1e-12);
+        // The blend ends sooner if either solution passes the neutral elbow.
+        assert!((at(0.04, PI - 0.02) + sign * 0.02).abs() < 1e-12);
+        assert!(at(0., PI).abs() < 1e-12);
+    }
+}
+
 /// Independently authored numeric arm with a neutral forward-pointing tool.
 fn profile(scale: f64, palm: Vec3) -> RigProfile {
     let mut profile = RigProfile::primitive();
@@ -189,6 +203,46 @@ fn malformed_hand_frames_are_rejected_before_solving() {
         let mut invalid = valid.clone();
         invalid.hand_frames.as_mut().unwrap()[0].palm_roll_range = Some(range);
         assert!(invalid.validate().is_err());
+    }
+}
+
+#[test]
+fn roll_half_plane_shortcut_preserves_exhaustive_ties_and_branch_cuts() {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    for [minimum, maximum] in [
+        [-FRAC_PI_2, 0.],
+        [0., FRAC_PI_2],
+        [-FRAC_PI_2, FRAC_PI_2],
+        [-0.15, 0.15],
+        [-PI, 0.],
+        [-0., 0.],
+    ] {
+        let check = |sine: f64, cosine: f64| {
+            let angle = sine.atan2(cosine).clamp(minimum, maximum);
+            let score = |angle: f64| cosine * angle.cos() + sine * angle.sin();
+            let exhaustive = [angle, minimum, maximum]
+                .into_iter()
+                .max_by(|a, b| {
+                    score(*a)
+                        .total_cmp(&score(*b))
+                        .then_with(|| b.abs().total_cmp(&a.abs()))
+                })
+                .unwrap();
+            assert_eq!(
+                bounded_roll(sine, cosine, minimum, maximum).to_bits(),
+                exhaustive.to_bits()
+            );
+        };
+        for i in -720..=720 {
+            let angle = (i as f64 * 0.25).to_radians();
+            check(angle.sin(), angle.cos());
+        }
+        for tiny in [0., -0., 1e-12, -1e-12, 1e-10, -1e-10] {
+            for value in [0., -0., 1., -1.] {
+                check(tiny, value);
+                check(value, tiny);
+            }
+        }
     }
 }
 

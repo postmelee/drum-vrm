@@ -134,15 +134,27 @@ const MAX_APPROACH_YAW: f64 = std::f64::consts::FRAC_PI_4;
 /// Maximize forearm agreement over an arc, including both ends: clamping the
 /// unrestricted atan2 result alone is wrong across the periodic branch cut.
 fn bounded_roll(sine: f64, cosine: f64, minimum: f64, maximum: f64) -> f64 {
-    let interior = sine.atan2(cosine).clamp(minimum, maximum);
+    use std::f64::consts::FRAC_PI_2;
     let score = |angle: f64| cosine * angle.cos() + sine * angle.sin();
+    let compare = |a: &f64, b: &f64| {
+        score(*a)
+            .total_cmp(&score(*b))
+            .then_with(|| b.abs().total_cmp(&a.abs()))
+    };
+    // If the desired direction is outside a containing half-plane, the
+    // clamped angle duplicates an endpoint. Both ends still compete in order.
+    // Leave signed zeros and near-axis directions to the full calculation.
+    let reserve = 1e-10;
+    if (minimum >= 0. && sine < -reserve)
+        || (maximum <= 0. && sine > reserve)
+        || (minimum >= -FRAC_PI_2 && maximum <= FRAC_PI_2 && cosine < -reserve)
+    {
+        return [minimum, maximum].into_iter().max_by(compare).unwrap();
+    }
+    let interior = sine.atan2(cosine).clamp(minimum, maximum);
     [interior, minimum, maximum]
         .into_iter()
-        .max_by(|a, b| {
-            score(*a)
-                .total_cmp(&score(*b))
-                .then_with(|| b.abs().total_cmp(&a.abs()))
-        })
+        .max_by(compare)
         .unwrap()
 }
 
@@ -692,11 +704,19 @@ fn rank_before(
     a < b
 }
 
-// The initial shaft and projected neutral forearm depend on the exact
-// profile, limb, target, pitch and yaw, independently of elbow swivel.
+// The initial shaft, neutral forearm and wrist geometry for the base
+// and both roll limits are independent of elbow swivel. Interior wrist
+// refinements still use each actual elbow and forearm direction.
 // One bounded table lives beside the current static query family.
 #[derive(Default)]
-pub(crate) struct YawFrames(std::collections::HashMap<u64, (Quat, Vec3, Vec3)>);
+pub(crate) struct YawFrames(std::collections::HashMap<u64, YawFrame>);
+
+struct YawFrame {
+    shaft: Vec3,
+    reference: Vec3,
+    base: WristFrame,
+    limits: [WristFrame; 2],
+}
 impl YawFrames {
     pub(crate) fn clear(&mut self) {
         self.0.clear();
@@ -705,7 +725,7 @@ impl YawFrames {
 
 // Carry the same static contact query and its physical acceptance predicate.
 #[allow(clippy::too_many_arguments)]
-fn solve_approach_yaw<const SKIP_REPEATS: bool>(
+fn solve_approach_yaw<const PRUNE: bool>(
     profile: &RigProfile,
     limb: usize,
     target: Vec3,
@@ -749,52 +769,82 @@ fn solve_approach_yaw<const SKIP_REPEATS: bool>(
             reference.forearm,
         );
         let a = sub(neutral, mul(shaft, dot(neutral, shaft)));
-        (base, shaft, a)
+        YawFrame {
+            shaft,
+            reference: a,
+            base: wrist.frame(target, base),
+            limits: [minimum, maximum].map(|roll| {
+                let rotation = normalize(multiply(axis_rotation(shaft, roll), base));
+                wrist.frame(target, rotation)
+            }),
+        }
     };
     let mut evaluate = |yaw: f64| {
-        let (base, shaft, a) = if let Some(cache) = yaws.as_mut() {
+        let uncached;
+        let data = if let Some(cache) = yaws.as_mut() {
             if cache.0.len() >= 64 {
                 cache.clear();
             }
-            *cache.0.entry(yaw.to_bits()).or_insert_with(|| frame(yaw))
+            &*cache.0.entry(yaw.to_bits()).or_insert_with(|| frame(yaw))
         } else {
-            frame(yaw)
+            uncached = frame(yaw);
+            &uncached
         };
-        let mut rotation = base;
-        let mut solved = wrist.solve(target, rotation);
+        let shaft = data.shaft;
+        let a = data.reference;
+        let mut solved = data.base.solve(wrist.swivel);
         for _ in 0..ROLL_REFINEMENTS {
             let actual = unit(sub(solved.end, solved.middle));
             let b = sub(actual, mul(shaft, dot(actual, shaft)));
             let roll = bounded_roll(dot(shaft, cross(a, b)), dot(a, b), minimum, maximum);
-            let next = normalize(multiply(axis_rotation(shaft, roll), base));
+            let endpoint = if roll.to_bits() == minimum.to_bits() {
+                Some(&data.limits[0])
+            } else if roll.to_bits() == maximum.to_bits() {
+                Some(&data.limits[1])
+            } else {
+                None
+            };
+            let next = endpoint.map_or_else(
+                || normalize(multiply(axis_rotation(shaft, roll), data.base.rotation)),
+                |limit| limit.rotation,
+            );
             // An exact fixed point repeats the same wrist and projection.
-            if SKIP_REPEATS && next.map(f64::to_bits) == rotation.map(f64::to_bits) {
+            if PRUNE && next.map(f64::to_bits) == solved.rotation.map(f64::to_bits) {
                 break;
             }
-            rotation = next;
-            solved = wrist.solve(target, rotation);
+            solved = endpoint.map_or_else(
+                || wrist.solve(target, next),
+                |limit| limit.solve(wrist.swivel),
+            );
         }
-        let mut hand = RankedHand::new(profile, limb, target, solved, accept);
-        for roll in [minimum, maximum] {
-            let alternative_rotation = normalize(multiply(axis_rotation(shaft, roll), base));
-            // The refined witness was ranked first. A repeated endpoint
-            // cannot replace it or a strictly better endpoint.
-            if SKIP_REPEATS && alternative_rotation.map(f64::to_bits) == rotation.map(f64::to_bits)
-            {
+        // The first two rank fields put every reachable hand (even if
+        // rejected by another gate) ahead of every unreachable one. When all
+        // witnesses are unreachable retain their full diagnostic ranking.
+        let reachable_only = PRUNE && (solved.reachable || data.limits.iter().any(|l| l.reachable));
+        let mut hand = (!reachable_only || solved.reachable)
+            .then(|| RankedHand::new(profile, limb, target, solved, accept));
+        for limit in &data.limits {
+            if reachable_only && !limit.reachable {
                 continue;
             }
-            let alternative = RankedHand::new(
-                profile,
-                limb,
-                target,
-                wrist.solve(target, alternative_rotation),
-                accept,
-            );
-            if better_hand(&alternative, &hand, None) {
-                hand = alternative;
+            // The refined witness was ranked first. A repeated endpoint
+            // cannot replace it or a strictly better endpoint.
+            if PRUNE && limit.rotation.map(f64::to_bits) == solved.rotation.map(f64::to_bits) {
+                continue;
+            }
+            let alternative =
+                RankedHand::new(profile, limb, target, limit.solve(wrist.swivel), accept);
+            if hand
+                .as_ref()
+                .is_none_or(|best| better_hand(&alternative, best, None))
+            {
+                hand = Some(alternative);
             }
         }
-        RankedYaw { yaw, hand }
+        RankedYaw {
+            yaw,
+            hand: hand.expect("at least one roll candidate"),
+        }
     };
     let better = |a: &RankedYaw, b: &RankedYaw| better_hand(&a.hand, &b.hand, Some([a.yaw, b.yaw]));
     let mut best = evaluate(0.);
@@ -857,6 +907,28 @@ pub(super) fn inward_forearm(
 ) -> HandSolution {
     approached_grip(profile, limb, hand, weight, normal, Some([0.; 2]))
 }
+
+/// The two wrist-flex solutions exchange which is nearer at the ±π wrap.
+/// The unmodified elbow is already between them there. Ease the added
+/// swivel to zero while both roots still straddle that bend plane.
+fn grip_swivel(phase: f64, half: f64, low: f64, high: f64) -> f64 {
+    use std::f64::consts::PI;
+    let wrap = |r: f64| r.sin().atan2(r.cos());
+    let nearest = [wrap(phase - half), wrap(phase + half)]
+        .into_iter()
+        .min_by(|a, b| a.abs().total_cmp(&b.abs()))
+        .unwrap()
+        .clamp(low, high);
+    let distance = PI - phase.abs();
+    let radius = (PI - half).min(0.12);
+    if distance < radius {
+        let t = distance / radius;
+        nearest * (t * t * (3. - 2. * t))
+    } else {
+        nearest
+    }
+}
+
 pub(super) fn approached_grip(
     profile: &RigProfile,
     limb: usize,
@@ -937,20 +1009,16 @@ pub(super) fn approached_grip(
     let required = dot(sub(end, center), direction) - profile.lengths[limb][1] * flex.cos();
     let phase = b.atan2(a);
     let half = (required / a.hypot(b).max(1e-12)).clamp(-1., 1.).acos();
-    let wrap = |r: f64| r.sin().atan2(r.cos());
-    let candidates = [wrap(phase - half), wrap(phase + half)];
     // Across the torso, let the elbow carry part of the pronation. Limit
     // variation about that plane so wrist rebound does not pump the elbow.
     let neutral_plane = (roll * crossing).clamp(-diagonal.min(0.5), diagonal.min(0.5));
     let freedom = 0.5 - 0.25 * crossing;
-    let swivel = candidates
-        .into_iter()
-        .min_by(|a, b| a.abs().total_cmp(&b.abs()))
-        .unwrap()
-        .clamp(
-            weight * (neutral_plane - freedom).max(-0.5),
-            weight * (neutral_plane + freedom).min(0.5),
-        );
+    let swivel = grip_swivel(
+        phase,
+        half,
+        weight * (neutral_plane - freedom).max(-0.5),
+        weight * (neutral_plane + freedom).min(0.5),
+    );
     let pose = |angle| HandSolution {
         middle: add(center, rotate(axis_rotation(axis, angle), radial)),
         end,
@@ -1265,6 +1333,9 @@ impl<'a> WristContext<'a> {
         }
     }
     fn solve(&self, target: Vec3, rotation: Quat) -> HandSolution {
+        self.frame(target, rotation).solve(self.swivel)
+    }
+    fn frame(&self, target: Vec3, rotation: Quat) -> WristFrame {
         let Self {
             profile,
             limb,
@@ -1275,7 +1346,7 @@ impl<'a> WristContext<'a> {
             outer,
             forward,
             transverse,
-            swivel: (s, c),
+            swivel: _,
         } = *self;
         let offset = profile.offset(limb, rotation);
         let wrist = sub(target, offset);
@@ -1289,16 +1360,43 @@ impl<'a> WristContext<'a> {
             shortest_arc_from_unit(forward, axis, transverse),
             transverse,
         );
-        let bend = rotate([axis[0] * s, axis[1] * s, axis[2] * s, c], pole);
         let along = (upper * upper - lower * lower + length * length) / (2. * length);
         let radius = (upper * upper - along * along).max(0.).sqrt();
-        let middle = add(add(root, mul(axis, along)), mul(bend, radius));
-        HandSolution {
-            middle,
+        WristFrame {
+            axis,
+            pole,
+            center: add(root, mul(axis, along)),
+            radius,
             end,
             tip: add(end, offset),
             rotation,
             reachable,
+        }
+    }
+}
+
+// Fixed wrist targets define the circle of possible elbows. A swivel chooses
+// one point on that circle without changing wrist reach or tool orientation.
+struct WristFrame {
+    axis: Vec3,
+    pole: Vec3,
+    center: Vec3,
+    radius: f64,
+    end: Vec3,
+    tip: Vec3,
+    rotation: Quat,
+    reachable: bool,
+}
+impl WristFrame {
+    fn solve(&self, (s, c): (f64, f64)) -> HandSolution {
+        let axis = self.axis;
+        let bend = rotate([axis[0] * s, axis[1] * s, axis[2] * s, c], self.pole);
+        HandSolution {
+            middle: add(self.center, mul(bend, self.radius)),
+            end: self.end,
+            tip: self.tip,
+            rotation: self.rotation,
+            reachable: self.reachable,
         }
     }
 }

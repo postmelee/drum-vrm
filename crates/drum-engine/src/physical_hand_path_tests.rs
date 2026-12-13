@@ -46,6 +46,36 @@ fn segment(limb: usize, start: f64, end: f64, source: bool) -> Segment {
     }
 }
 #[test]
+fn short_circuit_acceptance_matches_all_measured_residuals() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
+    let kit: Vec<crate::model::KitPiece> = serde_json::from_value(fixture["kit"].clone()).unwrap();
+    let equipment = equipment_motion::EquipmentContext::for_kit(&kit).unwrap();
+    let controls = controls();
+    for time in [0., 0.22, 0.6, 1.] {
+        let mut s = sample(time, &controls, &[], &input);
+        for context in [None, Some(equipment.clone())] {
+            s.input.equipment = context;
+            for limb in 0..2 {
+                for intended in [None, Some("snare".to_owned())] {
+                    s.input.intended_pieces[limb] = intended;
+                    for close in [true, false] {
+                        s.input.close_tool_approach = close;
+                        let h = &s.hands[limb];
+                        let c = constraints(&s, &s.hands, limb);
+                        let p = &s.input.profile;
+                        let expected = c[..3].iter().all(|&r| r <= NUMERIC_TOLERANCE)
+                            && posture::anatomical(p, limb, h.tip, h)
+                            && p.hand_orientation_policy_valid(limb, h.rotation);
+                        assert_eq!(physical_valid(&s, &s.hands, limb), expected);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn collocation_reuses_only_fixed_terms_and_preserves_the_other_hand() {
     let controls = controls();
     let selected = [segment(1, 0.15, 0.85, false)];

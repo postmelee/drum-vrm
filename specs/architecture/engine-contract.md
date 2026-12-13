@@ -54,7 +54,7 @@ absolute-time mechanism state across motion, feedback and separate actual-marker
 inspection. The [equipment contact contract](equipment-contact.md#shared-contact-records-and-hi-hat-state)
 owns their fields, regeneration and capability limits.
 
-Planner `phrase-beam-8-beat-horizon-24-posture-v32` uses an eight-candidate beam with lookahead
+Planner `phrase-beam-8-beat-horizon-24-posture-v33` uses an eight-candidate beam with lookahead
 up to 24 events and two local quarter notes, with the time horizon clamped to
 0.35–1.20 s. The current simultaneous
 group can extend that horizon, capped at 32 events. Future hits consume limbs in each
@@ -191,16 +191,23 @@ swivel, search mode and intended piece. Signed zero and optional fields remain d
 profile names never affect selection. At most 32,768 query results and 1,024 profiles
 are retained, including failed and diagnostic fallback results. When only elbow
 swivel varies, up to 64 exact yaw angles can share the initial shaft orientation
-and projected neutral forearm for that query. Each new swivel still solves
-the arm, refines roll and checks physical acceptance. Eviction only repeats
+and projected neutral forearm for that query. For the initial roll and both
+limits, the wrist position, reach and circle of possible elbow positions are
+also fixed. Each swivel selects its own elbow on the circle, refines roll and
+checks physical acceptance. Eviction only repeats
 an identical query; it cannot change candidate order or physical bounds. Preparation
 and prepared restoration release these transient witnesses before returning. Nothing
 from this cache enters the saved plan or prepared transfer.
 
+For acceptance and nonnegative clearance penalties, equipment queries may
+cap the tool score at the required 2 mm margin. The same geometric lower
+bounds still preserve every smaller distance, including penetrations. Signed
+distance reports and the optimizer's residuals use the full query.
+
 [prepared.rs](../../crates/drum-engine/src/prepared.rs) owns internal transfer format
 11, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,
 and an FNV-1a integrity
-checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v32` identifies
+checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v33` identifies
 coupled count-in transitions, ordinary-body-aware hand assignment and selected
 fixed-bone hand curves; earlier prepared candidates must be rebuilt. If the open grip has missing contacts or sampled path failures, the planner also tries the previous grip with identical equipment and body geometry. It retains the conservative plan for the song when opening the grip loses contacts or worsens a sampled failure count or depth in any class. Prepared data binds the requested profile and the selected grip.
 For repeated contacts on the same target, phase refinement tests a wrist-flex curve measured at the rebound apex against the existing paired-path and equipment checks. Long transfers can approach the destination rim diagonally, reaching clearance height near the rim.
@@ -241,17 +248,21 @@ After grip and rebound preparation, [clearance arcs](../../crates/drum-engine/sr
 can correct residual whole-stick or ordinary torso intersections. Planning and
 restoration use the same deterministic search on calibrated hands with measured
 equipment. The engine scans final f32 poses at inspection times and 240 Hz.
-Around each original hand impact it also checks the nearest 960 Hz tick
-and five ticks on either side. A lateral elbow offset under 8 mm from the
-shoulder or tool clearance under 3 mm can trigger extra local checks at
-960 Hz. A late correction fits between previously accepted arcs. Extra
-triggers for the same obstacle less than 10 ms apart can share a search
+Around each original hand impact it checks the nearest tick and five
+ticks on either side at both 960 and 3,840 Hz. Each 240 Hz sample can
+trigger local checks at 3,840 Hz for an elbow within 8 mm of the shoulder
+plane, forearm clearance from the torso under 0.5 mm or tool clearance
+from equipment under 3 mm. The scan stops adding these subdivisions once
+3,136 extra violations have been recorded. A late correction fits
+between previously accepted arcs. Extra triggers for the same obstacle
+less than 10 ms apart can share a search
 only within one stroke of the affected hand. Every detected time stays in
 the validation grid even if no separate search starts there.
 
-The search reserves 256 windows for equipment penetration beyond 1 µm
-or stick separation under 6 mm, plus 36 for torso penetration beyond 1 µm.
-Each window adds a 480 Hz grid. Stick-pair and torso windows also check
+The search reserves 320 windows for equipment penetration beyond 1 µm
+or stick separation under 6 mm, plus 72 for torso penetration beyond 1 µm.
+Each window adds a 480 Hz grid and checks 48 ticks on either side of the
+nearest 3,840 Hz tick. Stick-pair and torso windows also check
 36 ticks either side of the nearest 960 Hz tick. A correction requires
 penetration beyond 1 µm within 30 ms of a pair trigger or 100 ms of an
 equipment or torso trigger. The latter two must be in the same interval
@@ -268,11 +279,21 @@ alone, both arms can move with a shared peak shifted by up to 80 ms in
 20 ms steps. Each arm stays between its own contacts and outside active
 count-in. Both pass the whole-window checks together.
 
+If a shoulder or elbow turn cannot clear the torso or equipment, a
+fallback preserves the entire tip trajectory and can span a strike.
+For the torso it swivels the elbow about the shoulder-to-wrist axis,
+keeping the wrist and stick fixed. For equipment it pivots the chain
+about the shoulder-to-tip axis. This can change wrist position and shaft
+direction while preserving wrist bend. These turns peak at the deepest
+sample, extend up to 100 ms on either side, avoid count-in and earlier
+corrections, and pass the same physical and posture checks.
+
 Rotations range from 0.003 to 0.42 rad. Each ramp lasts longer than
 15 ms. The added rotation is limited to 7 rad/s. If cubic smoothstep
 would exceed that rate, the turn accelerates, coasts and decelerates.
 The first and last 15% of each ramp change speed linearly, or 4% each
-for turns below 0.1 rad. Both profiles preserve pose and velocity at joins.
+for turns below 0.1 rad or a return shorter than the outward ramp.
+Both profiles preserve pose and velocity at joins.
 
 An equipment repair must clear the affected stick on changed samples,
 a pair repair must restore 2 mm of separation and a torso repair must
@@ -282,8 +303,8 @@ Remaining torso penetration contributes 16 times its square to the cost
 alongside extra squared arm and costume proxy overlap. Advisory overlaps
 can increase. Failed searches leave the original route in place.
 
-The transfer shape remains format 11. Planner v32 changes the reconstructed
-motion, so a v31 prepared buffer cannot be installed. The [saved project](project-format.md)
+The transfer shape remains format 11. Planner v33 changes the reconstructed
+motion, so a v32 prepared buffer cannot be installed. The [saved project](project-format.md)
 also checks the exact engine module hash. Reopen an old project with its matching
 build or prepare a new performance from the original MIDI.
 
@@ -333,6 +354,10 @@ retain the legacy anatomical arm using a feasible rigid wrist-to-tip twist, othe
 shaft yaw within ±45° with twelve golden-section steps. Within each yaw candidate,
 roll refinement stops when the quaternion repeats bit for bit. A roll endpoint
 with that same quaternion keeps the earlier result and its priority.
+When the desired roll lies outside a half-plane containing the permitted arc,
+the two endpoints still compete in their original order. A reachable roll at
+the same yaw always outranks an unreachable one. If all rolls are unreachable,
+the solver retains their full diagnostic ranking.
 Overextended approaches may use the
 existing 165° elbow reach cone via a shortest rigid tool-offset rotation, retaining exact contact
 and the full posture/palm gates. Static contact/probe and ready/pair searches exhaust the existing pitch range with arm-preserving witnesses before their full fallback families; a fixed-pitch query keeps its original coarse-first full search. There is no runtime cone search.

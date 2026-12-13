@@ -415,14 +415,30 @@ fn selected_hands(s: &Sample, selected: &[Segment]) -> Option<[HandSolution; 2]>
     Some(h)
 }
 fn physical_valid(s: &Sample, hands: &[HandSolution; 2], limb: usize) -> bool {
-    let c = constraints(s, hands, limb);
-    c[0] <= NUMERIC_TOLERANCE
-        && c[1] <= NUMERIC_TOLERANCE
-        && c[2] <= NUMERIC_TOLERANCE
-        && posture::anatomical(&s.input.profile, limb, hands[limb].tip, &hands[limb])
-        && s.input
-            .profile
-            .hand_orientation_policy_valid(limb, hands[limb].rotation)
+    let p = &s.input.profile;
+    let h = &hands[limb];
+    let margin = if s.input.close_tool_approach {
+        0.
+    } else {
+        posture::MARGIN
+    };
+    // Acceptance needs only the predicates. Keep the same residual arithmetic
+    // and tolerance as numerical fitting, including the intended-piece bonus.
+    posture::anatomical(p, limb, h.tip, h)
+        && p.hand_orientation_policy_valid(limb, h.rotation)
+        && 10. * (margin - clearance::tool_pair_clearance(p, &hands[0], &hands[1]))
+            <= NUMERIC_TOLERANCE
+        && 10. * clearance::core_penetration(p, limb, h) <= NUMERIC_TOLERANCE
+        && s.input.equipment.as_ref().is_none_or(|ctx| {
+            let clear = equipment_motion::tool_clearance_to_margin(
+                p,
+                limb,
+                h,
+                ctx,
+                s.input.intended_pieces[limb].as_deref(),
+            );
+            10. * (posture::MARGIN - clear) <= NUMERIC_TOLERANCE
+        })
 }
 fn motion_cost(
     samples: &[Sample],
