@@ -8,7 +8,7 @@ import { fittedCalibration } from '../src/automatic-fit';
 import { DEFAULT_KIT } from '../src/kit-default';
 import { fit_kit, initSync, inspect_midi, plan_midi, Performance } from '../src/wasm/drum_engine';
 import { createRestRigPose, legacyPositionToNative, NativeHumanoidRigAdapter } from '../src/rig-humanoid';
-import { outputFrameCount, type Hit, type KitFitProposal, type MidiInfo, type PerformancePlan, type Selection } from '../src/types';
+import { outputFrameCount, pieceInstrument, type Hit, type KitFitProposal, type MidiInfo, type PerformancePlan, type Selection } from '../src/types';
 import { WASM_FULL_SCORE_MS } from './wasm-integration';
 
 beforeAll(() => {
@@ -125,6 +125,28 @@ function measuredNativeFit(rig: NativeHumanoidRigAdapter, kit: PerformancePlan['
   return { proposal: structuredClone(proposal), profile: JSON.stringify(fittedProfile) };
 }
 
+// Group by physical head across both hands. A rimshot anchors its entire run.
+function expectedHeadRadii(plan: PerformancePlan) {
+  const radii = new Map<number, number>();
+  for (const piece of plan.kit) {
+    const geometry = piece.geometry;
+    const instrument = pieceInstrument(piece);
+    if (!geometry || geometry.surface.radialProfile || !['snare', 'tomHigh', 'tomMid', 'tomLow'].includes(instrument)) continue;
+    const radius = geometry.surface.radius * piece.radius / geometry.referenceRadius;
+    const hits = plan.hits.filter(h => h.pieceId === piece.id && (h.articulation === 'center' || h.articulation === 'rimshot'));
+    for (let start = 0, end = 0; start < hits.length; start = end) {
+      end = start + 1;
+      while (end < hits.length && hits[end].timeUs! - hits[end - 1].timeUs! <= 450_000) end++;
+      const run = hits.slice(start, end);
+      if (run.some(h => h.articulation === 'rimshot')) continue;
+      const mean = run.reduce((sum, h) => sum + h.velocity, 0) / run.length;
+      const fraction = instrument === 'snare' ? (mean < 80 ? .07 : mean < 96 ? .035 : 0) : (mean < 80 ? .035 : 0);
+      for (const h of run) radii.set(h.id, Math.min(.012, radius * fraction));
+    }
+  }
+  return radii;
+}
+
 function prepareNative(bytes: Uint8Array, selection: Selection, fitted = true) {
   // Match the browser worker: parse first, then prepare once with the measured
   // rig. The legacy constructor has separate coverage above; constructing it
@@ -151,6 +173,7 @@ function prepareNative(bytes: Uint8Array, selection: Selection, fitted = true) {
   const plan = JSON.parse(performance.plan_json()) as PerformancePlan;
   const sourceFacts = (hit: Hit) => [hit.sourceEventId, hit.tick, hit.timeUs, hit.time, hit.note, hit.velocity];
   expect(plan.hits.map(sourceFacts)).toEqual(original.hits.map(sourceFacts));
+  const headRadii = expectedHeadRadii(plan);
   for (const [index, hit] of plan.hits.entries()) {
     expect([hit.instrument, hit.pieceId]).toEqual([input.hits[index].instrument, input.hits[index].pieceId]);
     const piece = plan.kit.find(piece => piece.id === hit.pieceId)!, geometry = piece.geometry;
@@ -170,7 +193,7 @@ function prepareNative(bytes: Uint8Array, selection: Selection, fitted = true) {
       expect(Math.hypot(...delta)).toBeLessThanOrEqual(geometry.surface.radius * scale * .95 + 1e-9);
       // This demo uses center heads, bow hats and edgeward crash contacts.
       const fraction = ({ bell: .12, inner: .38, outer: .62, edge: .86, rimshotEdge: .86, sideStick: .86, crash: .88, china: .88, splash: .88 } as Record<string, number>)[hit.articulation ?? ""] ?? (['hihat', 'openHat'].includes(hit.instrument) ? .62 : 0);
-      expect(Math.hypot(...delta)).toBeCloseTo(geometry.surface.radius * scale * fraction, 10);
+      expect(Math.hypot(...delta)).toBeCloseTo(headRadii.get(hit.id) ?? geometry.surface.radius * scale * fraction, 10);
     }
   }
   if (fitted) {

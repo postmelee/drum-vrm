@@ -42,17 +42,24 @@ fn hemisphere<const N: usize>() -> [Vec3; N] {
 }
 
 fn near_core(p: &RigProfile, l: usize, hand: &HandSolution, right: Vec3) -> bool {
-    let [upper, lower] = clearance::core_arm_radii(p, l);
+    let [upper, _] = clearance::core_arm_radii(p, l);
     let elbow = hand.middle;
     let lateral = super::dot(sub(elbow, p.roots[l]), right);
     let inward = if l == 0 { lateral > 0. } else { lateral < 0. };
     // The elbow is wider than the forearm. An inward upper arm can
     // also graze the torso near the socket with the elbow well clear.
     // Deep intersections already trigger the ordinary 240 Hz search.
-    lateral.abs() < 0.008
-        || clearance::core_torso_clearance(p, elbow, elbow, upper) < UPPER_EDGE
-        || clearance::core_torso_clearance(p, elbow, hand.end, lower) < 0.0005
-        || (inward && clearance::upper_body_core(p, l, hand).upper_arm.abs() < UPPER_EDGE)
+    if lateral.abs() < 0.008 || clearance::core_torso_clearance(p, elbow, elbow, upper) < UPPER_EDGE
+    {
+        return true;
+    }
+    // A quick wrist turn can carry the butt across the core even when
+    // the elbow and forearm are still several centimetres clear.
+    let gaps = clearance::upper_body_core(p, l, hand);
+    gaps.forearm < 0.002
+        || gaps.hand < 0.001
+        || gaps.tool < 0.001
+        || (inward && gaps.upper_arm.abs() < UPPER_EDGE)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1141,6 +1148,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn dense_scan_follows_the_stick_even_when_the_forearm_is_clear() {
+        let mut p = RigProfile::primitive();
+        p.grip_offsets[1] = [0.; 3];
+        let right = clearance::body_axes(&p)[0];
+        let torso = clearance::core_torso(&p);
+        let point = |dx: f64| crate::motion::add(torso.center, right.map(|v| v * dx));
+        let mut hand = HandSolution {
+            middle: point(0.52),
+            end: point(0.42),
+            tip: point(0.12),
+            rotation: [0., 0., 0., 1.],
+            reachable: true,
+        };
+        let gaps = clearance::upper_body_core(&p, 1, &hand);
+        assert!(gaps.forearm > 0.1 && gaps.hand > 0.1 && gaps.tool < 0.);
+        assert!(near_core(&p, 1, &hand, right));
+        hand.tip = point(0.72);
+        assert!(!near_core(&p, 1, &hand, right));
     }
 
     #[test]

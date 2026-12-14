@@ -12,6 +12,7 @@ type Targets = BTreeMap<String, BTreeMap<[u64; 3], Option<Vec3>>>;
 #[derive(Default, Debug, PartialEq)]
 pub(super) struct ReadyPoses {
     home: [Option<Vec3>; 2],
+    nearby: [BTreeMap<usize, Vec3>; 2],
     repeated: [Targets; 2],
 }
 
@@ -44,7 +45,24 @@ impl ReadyPoses {
                 });
             for pair in indices.windows(2) {
                 let hit = &plan.hits[pair[0]];
-                if hit.piece_id != plan.hits[pair[1]].piece_id {
+                let next = &plan.hits[pair[1]];
+                if hit.piece_id != next.piece_id {
+                    // A floor tom followed by a nearby crash should not send
+                    // the hand across the entire kit and back between hits.
+                    let home = cache.home[limb].unwrap_or(profile.rest_tips[limb]);
+                    if nearby_pair(hit, next, home) {
+                        // Rise out of the shell and draw back toward the
+                        // player instead of hovering at the next attack.
+                        let mut raised = super::lerp(hit.target, profile.rest_tips[limb], 0.30);
+                        raised[1] = hit.target[1] + 0.10;
+                        let ready = [raised, profile.rest_tips[limb]]
+                            .into_iter()
+                            .find(|&p| valid(profile, equipment, limb, p, &hit.piece_id))
+                            .or_else(|| solve(profile, equipment, limb, hit.target, &hit.piece_id));
+                        if let Some(ready) = ready {
+                            cache.nearby[limb].insert(hit.id, ready);
+                        }
+                    }
                     continue;
                 }
                 cache.repeated[limb]
@@ -59,6 +77,9 @@ impl ReadyPoses {
     pub(super) fn home(&self, limb: usize) -> Option<Vec3> {
         self.home[limb]
     }
+    pub(super) fn nearby(&self, limb: usize, hit: &Hit) -> Option<Vec3> {
+        self.nearby[limb].get(&hit.id).copied()
+    }
     pub(super) fn repeated(&self, limb: usize, hit: &Hit) -> Option<Vec3> {
         self.repeated[limb]
             .get(hit.piece_id.as_str())
@@ -66,6 +87,23 @@ impl ReadyPoses {
             .copied()
             .flatten()
     }
+}
+
+fn nearby_pair(hit: &Hit, next: &Hit, home: Vec3) -> bool {
+    use super::distance;
+    let gap = next.time - hit.time;
+    if !(0.8..=2.).contains(&gap) {
+        return false;
+    }
+    let direct = distance(hit.target, next.target);
+    let out = distance(hit.target, home);
+    let back = distance(next.target, home);
+    out.min(back) > direct
+        && out + back > 2. * direct + 0.25
+        && gap
+            > super::transfer::hand_transition_duration(out, 0.18)
+                + super::transfer::hand_transition_duration(back, 0.22)
+                + 0.02
 }
 
 fn solve(
@@ -83,13 +121,22 @@ fn solve(
         target,
         [side[0] / width * 0.035, 0.035, side[2] / width * 0.035],
     );
-    let reachable = if profile.hand_frames.is_some() && equipment.is_some() {
+    valid(profile, equipment, limb, ready, intended).then_some(ready)
+}
+
+fn valid(
+    profile: &RigProfile,
+    equipment: Option<&EquipmentContext>,
+    limb: usize,
+    ready: Vec3,
+    intended: &str,
+) -> bool {
+    if profile.hand_frames.is_some() && equipment.is_some() {
         crate::contact_feasibility::candidate(profile, limb, ready, 0., equipment, Some(intended))
             .is_some()
     } else {
         profile.reachable(limb, ready)
-    };
-    reachable.then_some(ready)
+    }
 }
 
 #[cfg(test)]
@@ -112,6 +159,32 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    #[test]
+    fn nearby_destinations_keep_a_reachable_ready_point_on_the_departure_side() {
+        let mut plan = plan();
+        let profile = RigProfile::primitive();
+        let a = [0.36, 0.98, 0.47];
+        plan.hits[0].target = a;
+        plan.hits[0].piece_id = "tomLow".into();
+        plan.hits[1].target = [0.40, 1.17, 0.58];
+        plan.hits[1].piece_id = "crashRight".into();
+        plan.hits[1].time = plan.hits[0].time + 1.2;
+        let limbs = [vec![], vec![0, 1], vec![], vec![]];
+        let make = |p: &PerformancePlan| ReadyPoses::for_plan(p, &limbs, Some(&profile), None);
+        let ready = make(&plan).nearby(1, &plan.hits[0]).unwrap();
+        assert_eq!(ready[1], a[1] + 0.10);
+        assert!(ready[0] > 0. && ready[0] < a[0]);
+        assert!(!nearby_pair(
+            &plan.hits[0],
+            &plan.hits[1],
+            [0.37, 1.02, 0.50]
+        ));
+        for gap in [0.25, 4.] {
+            plan.hits[1].time = plan.hits[0].time + gap;
+            assert!(make(&plan).nearby(1, &plan.hits[0]).is_none());
+        }
     }
 
     #[test]

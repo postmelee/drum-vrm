@@ -26,6 +26,54 @@ pub(crate) fn settling_duration(distance: f64, available: f64) -> f64 {
         .min(0.65)
 }
 
+/// Allocate only this hand's slack. The opposite hand may be keeping time
+/// throughout the gap. Both the solver and the evaluator use these windows.
+/// Each leg supplies (travel in metres, seconds before reaching a cue).
+pub(super) fn hand_windows(
+    gap: f64,
+    approach: Option<(f64, f64)>,
+    return_leg: Option<(f64, f64)>,
+) -> (f64, f64) {
+    // Budget less discretionary travel between two strikes than at an
+    // open end of the phrase. Never shorten the distance-owned minimum.
+    let limit = if approach.is_some() && return_leg.is_some() {
+        0.60
+    } else {
+        0.65
+    };
+    let leg = |segment: Option<(f64, f64)>, floor: f64| {
+        let Some((distance, clear)) = segment else {
+            return (0., 0.);
+        };
+        let base = hand_transition_duration(distance, floor);
+        // A wrist-only tap needs no extra transport. For a longer reach,
+        // start earlier and let the arm follow the rebound back to ready.
+        let desired = floor + 0.65 * (distance - 0.06).max(0.);
+        (base, (desired.min(clear).min(limit) - base).max(0.))
+    };
+    let (prep, early) = leg(approach, 0.22);
+    let (recovery, late) = leg(return_leg, 0.18);
+    // Leave a real hold between legs. Never turn a separated stroke into
+    // a direct transfer by spending all of its spare time on travel.
+    let spare = (gap - prep - recovery - 0.12).max(0.);
+    let scale = if early + late > 0. {
+        (0.85 * spare / (early + late)).min(1.)
+    } else {
+        0.
+    };
+    (prep + early * scale, recovery + late * scale)
+}
+
+/// Time the wrist from the immutable strike, independently of arm travel.
+/// Meet the smooth return at the apex with zero speed, then ease to rest.
+pub(super) fn ready_pulse(from_impact: f64, duration: f64, apex: f64) -> f64 {
+    if from_impact <= apex {
+        (std::f64::consts::FRAC_PI_2 * from_impact / apex).sin()
+    } else {
+        super::smooth((duration - from_impact) / (duration - apex))
+    }
+}
+
 fn in_box(point: Vec3, body: &EquipmentBox) -> bool {
     let extents = box_world_half_extents(body);
     (0..3).all(|axis| (point[axis] - body.center[axis]).abs() <= extents[axis] + CORRIDOR_MARGIN)
@@ -253,6 +301,39 @@ pub(super) fn lift(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hand_travel_borrows_only_unused_time_and_leaves_room_for_cues() {
+        let reach = Some((0.50, 0.65));
+        let (prep, recovery) = hand_windows(1.5, reach, reach);
+        assert!(prep > 0.45 && recovery > 0.41);
+        assert_eq!(hand_windows(0.40, reach, reach), (0.22, 0.20));
+        let (prep, recovery) = hand_windows(0.6, reach, reach);
+        assert!(prep > 0.22 && recovery > 0.20 && prep + recovery < 0.50);
+        let (prep, recovery) = hand_windows(1.5, Some((0.5, 0.28)), Some((0.5, 0.32)));
+        assert_eq!((prep, recovery), (0.28, 0.32));
+        assert_eq!(hand_windows(2., Some((1., 2.)), None), (0.65, 0.));
+        assert_eq!(hand_windows(2., None, Some((1., 2.))), (0., 0.65));
+        let far = Some((1., 2.));
+        assert_eq!(hand_windows(2., far, far), (0.60, 0.60));
+        let capped = Some((2., 2.));
+        assert_eq!(hand_windows(2., capped, capped), (0.65, 0.65));
+    }
+
+    #[test]
+    fn longer_ready_travel_keeps_the_wrist_attack_and_eases_into_the_hold() {
+        for apex in [0.09, 0.11] {
+            for duration in [0.30, 0.44, 0.65] {
+                let pulse = |dt| ready_pulse(dt, duration, apex);
+                assert_eq!(pulse(0.), 0.);
+                assert_eq!(pulse(duration), 0.);
+                assert!((pulse(apex) - 1.).abs() < 1e-12);
+                assert!((pulse(0.04) - ready_pulse(0.04, 2. * apex, apex)).abs() < 1e-12);
+                assert!(pulse(duration - 1e-6) < 1e-9);
+                assert!((pulse(apex - 1e-6) - pulse(apex + 1e-6)).abs() < 1e-9);
+            }
+        }
+    }
     fn body(center: Vec3, half_extents: Vec3) -> EquipmentBox {
         EquipmentBox {
             piece_id: "independent-obstacle".into(),

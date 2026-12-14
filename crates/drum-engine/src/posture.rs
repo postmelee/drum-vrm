@@ -350,8 +350,12 @@ fn pair_search(
                 if assessment.is_some_and(|value| value.tool < MARGIN) {
                     continue;
                 }
-                let body = clearance::hand_clearance(profile, limb, &hand)
-                    .min(assessment.map_or(f64::INFINITY, |value| value.body));
+                let body = clearance::hand_clearance_to_limit(
+                    profile,
+                    limb,
+                    &hand,
+                    assessment.map_or(MARGIN, |value| value.body),
+                );
                 let cost = comfort_cost(profile, limb, tips[limb], &hand)
                     + clearance::body_penalty(body)
                     + 0.015 * delta * delta;

@@ -42,19 +42,20 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
   Limit this rotation to 0.22 rad and 35 mm of arc at the resting shoulder's YZ radius about the torso pivot.
   To peak at 145 ms, ramp speed linearly up and down in the first and last quarters, cruising in between.
   Fade by smoothstep to 320 ms. Divide by the reach weight sum above one. Cap total lean at 0.40 rad.
-- Before reaching, a natural grip with mesh estimates can move the wrist
-  forward by rotating the tool about its tip. The desired shoulder-relative
-  depth is torso half-depth plus forearm radius and 30 mm, capped at 200 mm.
+- With a natural grip and mesh estimates, turn the tool about its tip to advance the wrist.
+  Target shoulder-relative depth is torso half-depth plus forearm radius, 30 mm and any forward
+  offset of the resting torso centre from the shoulder along Z. Cap the total at 250 mm.
   With lateral lever x toward the other side (metres, floored at zero), clamp
   the depth deficit times x / (0.01 + x²) to 0–0.36 rad. Weight by smoothsteps for cross-body reach
   (0.50–1.02 arm lengths), tip height above shoulder (inverse, −0.16–0.40 arm lengths), tip gap
-  (180–360 mm) and the strongest crossing weight. In mm, rise is other tip Y minus own Y, lead is
+  (140–440 mm), source shaft midpoint gap (shaft diameter to 80 mm, preserving count-in contact)
+  and the strongest crossing weight. In mm, rise is other tip Y minus own Y, lead is
   other tip Z minus own Z + 0.2 × rise, and h is own wrist Y minus other wrist Y. Compare h (−150 to −25)
   times inverse lead (130–300), rise (160–340) times lead (260–400), rise (80–160) times lead (310–390)
   times rise + h (0–110), and −h (20–220) times other wrist Z minus own Z (25–155) times lead (120–370).
   Use the normalized axis up + k × torso forward, where k is −0.2
   plus 0.4 times lead (280–300) times inverse rise (160–260) to keep the lower shaft below the other butt.
-  Add 0.3 outward and up to 0.3 forward to the straight-wrist bias, fading forward over
+  Add 0.3 outward and 0.3 plus 0.45 times the combined weight forward to the straight-wrist bias, fading forward over
   0.44–0.98 arm lengths of wrist depth. Cap the combined bias length at 0.85.
 - Turn the wrist-to-tip vector toward the target, aiming for a shoulder-to-wrist distance within 98.5% of arm length.
   Natural grip subtracts the largest of three reserves, with smoothstep weights computed before the turn.
@@ -67,15 +68,15 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
   `max(0, 0.965 − (shoulder-to-tip distance − wrist-to-tip length) / arm length)`.
   Transport the elbow and knee bend planes, bias elbows toward a straight wrist (weight 0.8) and solve
   each two-segment limb analytically. Report errors against the original target. Use absolute time throughout.
-- For a natural grip, take one analytic roll step about the resulting stick
-  axis. Use the signed change in hand/forearm alignment, easing in over
-  0.30–0.98 rad of wrist swing. Limit the step to 0.68 rad and the available
-  palm roll. Fade near a vertical shaft, a weak alignment gradient or full
-  extension. Dampen further folding of a short reach and bound the resulting
-  wrist distance to 99% of arm length. Transport the bend plane and allow up
-  to 0.22 rad of elbow swivel to reduce upward drift. The step preserves the
-  tip, shaft direction and measured lengths. It skips saturated arms and
-  explicit palm settings and uses no pose search or previous frame.
+- For natural grip, take one analytic roll step about the shaft using the signed change in hand/forearm
+  alignment, easing in over 0.30–0.98 rad of wrist swing. Cap by 0.68 rad and remaining palm roll.
+  Fade near a vertical shaft, weak gradient or full extension. Dampen folding at short reach and limit
+  wrist distance to 99% of arm length. Transport the bend plane with up to 0.22 rad of corrective swivel.
+  Skip roll on saturated arms. Preserve tip, shaft and lengths without pose search or frame history.
+- For natural grip, lower a high elbow about the unit shoulder-to-wrist axis. For upper arm vector
+  `u`, rotate by `−clamp((axis × u).y / |u|, −0.40, 0.40)` rad times smoothsteps of elbow height
+  (−0.20–0.35 upper arm lengths), wrist height (−0.22–0.12 arm lengths), both above shoulder, and
+  inverse post-roll wrist bend (0.60–0.90 rad). Fixed palms skip both corrections.
 - Preserve measured shoe depth. Otherwise use ankle-to-toe drop plus 15 mm, clamped to 25–250 mm,
   or 25 mm without toes. Native ankle and toe centres sit 25 and 15 mm above the sole plane with
   a 12 mm marker radius. Segment length and pedal socket stay fixed.
@@ -413,7 +414,7 @@ the elbow. All preserve segment lengths, grip and source contacts.
 [The engine contract](engine-contract.md) defines the inspection grid,
 correction limits and residual diagnostics.
 
-Planner v35 / internal prepared format 11 stores one unit quaternion per selected
+Planner v36 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

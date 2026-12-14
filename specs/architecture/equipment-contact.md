@@ -281,17 +281,17 @@ their existing sole-contact anchors.
 
 | Articulation | Engineering radial fraction `α` |
 | --- | --- |
-| Snare/tom `center` | 0 |
+| Snare/tom `center` | 0 by default, up to 0.07 for quieter phrases as below |
 | Ride `bell`, `inner`, `outer` | 0.12, 0.38, 0.62 |
 | `edge`, `rimshotEdge`, `sideStick` | 0.86 |
 | `crash`, `china`, `splash` | 0.88 |
 | Other stick-played hi-hat articulations | 0.62 |
 
-These deterministic fractions are project approximations, not dimensions prescribed
-by Yamaha or Zildjian. They do not add random dispersion. Exact source times,
-identity, velocity and physical-piece identity remain unchanged. Restored plans
-accept a legacy anchor or a bounded point on the described playing surface; subsequent
-profile preparation derives the current articulation region again.
+For measured planar heads, group centre and rimshot hits on each piece across hands with gaps ≤450 ms.
+A run containing a rimshot stays centred. Otherwise mean MIDI velocity below 80 gives α = 0.07 on snare
+or 0.035 on toms. From 80 to below 96, only snare shifts (0.035). Limit displacement to 12 mm.
+These project heuristics add no random scatter and preserve source times, IDs, velocities and pieces.
+Restoration accepts legacy anchors or bounded surface points. Profile preparation recomputes the region.
 
 For a radial profile with an explicit bell boundary, the nominal bell fraction
 is moved outward as needed to clear the fixed felt radius, full stick radius and

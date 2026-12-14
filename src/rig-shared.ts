@@ -1,4 +1,5 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
+import { STICK_PROFILE } from './stick-geometry';
 import {
   NativeHumanoidRigAdapter, solveBentChain,
   type HumanoidCalibration, type HumanoidRigAdapter,
@@ -161,7 +162,7 @@ function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion,
  * Turn about the fixed tip and give the elbow a lateral and forward bias.
  * Read both hands from the source pose, including when seeking backwards. */
 function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Quaternion,
-  target: Vector3, offset: Vector3, tool: Quaternion, gap: number) {
+  target: Vector3, offset: Vector3, tool: Quaternion, opening: number) {
   const geometry = body.bodyGeometry;
   if (geometry?.source !== 'mesh-estimate') return;
   const side = limb ? 1 : -1, i = limb * 12, other = (1 - limb) * 12;
@@ -172,7 +173,10 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const [a, b] = body.lengths[limb], reach = a + b;
   const across = -side * target.dot(right) / reach;
   const depth = target.dot(front) - offset.dot(front);
-  const margin = Math.min(.20, geometry.torso.halfExtents[2] + geometry.armRadii[limb][1] + .03);
+  // A thick jacket can put the torso centre ahead of the shoulder line.
+  // Both depths come from the same rest pose, before the planned turn.
+  const advance = Math.max(0, geometry.torso.center[2] - body.roots[limb][2]);
+  const margin = Math.min(.25, advance + geometry.torso.halfExtents[2] + geometry.armRadii[limb][1] + .03);
   // The opposite tip can rise much faster than its wrist on a rebound.
   // Fade over its forward travel in the kit, with a small allowance for
   // height, so a vertical snap alone won't jerk this hand backwards.
@@ -196,7 +200,7 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
     * MathUtils.smoothstep(lead, .12, .37);
   const weight = MathUtils.smoothstep(across, .5, 1.02)
     * (1 - MathUtils.smoothstep(target.y / reach, -.16, .4))
-    * MathUtils.smoothstep(gap, .18, .36) * Math.max(over, under, pitched, raised);
+    * opening * Math.max(over, under, pitched, raised);
   // The lateral lever is the derivative of forward wrist travel under yaw.
   // Damping keeps the correction finite for a nearly forward-pointing shaft.
   const lever = Math.max(0, -side * offset.dot(right));
@@ -211,7 +215,9 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
     offset.applyQuaternion(swing);
   }
   const near = 1 - MathUtils.smoothstep((target.dot(front) - offset.dot(front)) / reach, .44, .98);
-  return right.multiplyScalar(side * .3).addScaledVector(front, .3 * near);
+  // Carry the elbow forward with the crossing wrist, fading both over
+  // the same range so the forearm does not sweep through the torso.
+  return right.multiplyScalar(side * .3).addScaledVector(front, (.3 + .45 * weight) * near);
 }
 
 /** Transport the native elbow/knee bend instead of choosing a new plane from
@@ -264,6 +270,7 @@ function relaxGrip(body: RigProfile, limb: number, root: Vector3, middle: Vector
   const wrist = end.clone().add(offset).sub(offset.applyQuaternion(swing));
   if (wrist.distanceTo(root) <= Math.abs(a - b) + 1e-6) return;
   tool.premultiply(swing);
+  forward.applyQuaternion(swing);
   end.copy(wrist);
   const axis = end.clone().sub(root).normalize();
   const pole = middle.clone().sub(root).applyQuaternion(new Quaternion().setFromUnitVectors(arm.normalize(), axis));
@@ -275,6 +282,22 @@ function relaxGrip(body: RigProfile, limb: number, root: Vector3, middle: Vector
   const rise = (root.y + elbow.y - middle.y) / a + .10 * Math.abs(roll) * MathUtils.smoothstep(elevation, .78, 1.39);
   const swivel = -lift * Math.max(0, rise) / (.06 + lift * lift);
   middle.copy(elbow.applyAxisAngle(axis, MathUtils.clamp(swivel, -.22, .22))).add(root);
+}
+
+/** Let a high elbow settle around the shoulder-to-wrist axis. The vertical
+ * derivative vanishes for straight reaches and vertical axes. Leave a low
+ * wrist or a large existing wrist bend alone. */
+function settleElbow(root: Vector3, middle: Vector3, end: Vector3, forward: Vector3, upper: number, lower: number) {
+  const high = MathUtils.smoothstep((middle.y - root.y) / upper, -.20, .35)
+    * MathUtils.smoothstep((end.y - root.y) / (upper + lower), -.22, .12);
+  if (!high) return;
+  const bend = end.clone().sub(middle).angleTo(forward);
+  const room = 1 - MathUtils.smoothstep(bend, .60, .90);
+  if (!room) return;
+  const arm = middle.clone().sub(root), axis = end.clone().sub(root).normalize();
+  const slope = axis.clone().cross(arm).y / upper;
+  const angle = -MathUtils.clamp(slope, -.40, .40) * high * room;
+  middle.copy(arm.applyAxisAngle(axis, angle)).add(root);
 }
 
 /** Adapt the presentation only. Target fields are copied verbatim even if
@@ -300,8 +323,18 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   }
   // Leave the planned shaft approach alone when the tips come together.
   // Both arms use the same unmodified pose, independent of evaluation order.
-  const gap = new Vector3().fromArray(pose, 9).distanceTo(new Vector3().fromArray(pose, 21));
+  const left = new Vector3().fromArray(pose, 9), right = new Vector3().fromArray(pose, 21);
+  const gap = left.distanceTo(right);
   const spread = MathUtils.smoothstep(gap, .30, .50);
+  // Count-in contacts use the middle of each shaft. Widely separated
+  // tips can still be touching there, so fade yaw about the tip as well.
+  const midpoint = (point: Vector3, limb: number) => {
+    const back = .5 * (source.tipOffsets[limb][2] + STICK_PROFILE.buttLength);
+    return point.add(new Vector3(0, 0, -back).applyQuaternion(new Quaternion().fromArray(pose, 57 + 4 * limb)));
+  };
+  const shaftGap = midpoint(left, 0).distanceTo(midpoint(right, 1));
+  const diameter = 2 * STICK_PROFILE.terminal.at(-1)![1];
+  const opening = MathUtils.smoothstep(gap, .14, .44) * MathUtils.smoothstep(shaftGap, diameter, .08);
   for (let limb = 0; limb < 4; limb++) {
     const i = limb * 12, q = 57 + limb * 4;
     const root = new Vector3(...body.roots[limb]);
@@ -318,7 +351,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     let bias: Vector3 | undefined;
     if (limb < 2) {
       const delta = target.clone().sub(root), natural = frame?.palmReference === 'shaftHeading';
-      if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, gap);
+      if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, opening);
       accommodateGrip(delta, offset, tool, lengths[0] + lengths[1], natural, spread);
     }
     const end = target.sub(offset);
@@ -332,6 +365,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     }
     const middle = solveBentChain(root, end, lengths, pole);
     if (forward) relaxGrip(body, limb, root, middle, end, offset, tool, forward);
+    if (forward && frame?.palmReference === 'shaftHeading') settleElbow(root, middle, end, forward, lengths[0], lengths[1]);
     root.toArray(result, i); middle.toArray(result, i + 3); end.toArray(result, i + 6);
     tool.toArray(result, q);
   }

@@ -381,29 +381,49 @@ fn final_posture_inspection_reports_a_nonimpact_violation_without_changing_poses
 }
 
 #[test]
-fn spare_settling_requires_both_hands_to_be_idle() {
+fn isolated_hit_uses_its_own_hand_gap_even_during_an_opposite_groove() {
     let mut motion = two_strokes();
     motion.plan.hits[0].limb = Some(0);
     motion.plan.hits[1].limb = Some(0);
     motion.plan.hits[1].time = 2.;
     motion.plan.duration = 2.5;
     motion.limbs = [vec![0, 1], vec![], vec![], vec![]];
-    let contact = motion.plan.hits[0].target;
+    let contact = [0.12, 1.08, 0.46];
+    motion.plan.hits[0].target = contact;
+    motion.plan.hits[1].target = contact;
     let resting = rest_tip(0);
-    assert!(distance(motion.raw_stroke_at(0, 0.2).0, resting) > 0.01);
+    let returning = motion.raw_stroke_at(0, 0.24);
+    let approaching = motion.raw_stroke_at(0, 1.70);
+    assert!(distance(returning.0, resting) > 0.05);
+    assert!(distance(approaching.0, resting) > 0.05);
+    assert_eq!(motion.raw_stroke_at(0, 1.).0, resting);
     assert_eq!(motion.raw_stroke_at(0, 0.).0, contact);
-    // Ongoing opposite-hand preparation keeps the original180ms recovery.
     let mut opposite = motion.plan.hits[0].clone();
     opposite.limb = Some(1);
     opposite.target = rest_tip(1);
-    opposite.time = 0.25;
-    motion.plan.hits.push(opposite);
-    motion.limbs[1] = vec![2];
-    assert_eq!(motion.raw_stroke_at(0, 0.2).0, resting);
-    // A simultaneous opposite-hand contact is also still recovering.
-    motion.plan.hits[2].time = 0.;
-    assert_eq!(motion.raw_stroke_at(0, 0.2).0, resting);
-    assert_eq!(motion.raw_stroke_at(0, 2.).0, motion.plan.hits[1].target);
+    for i in 0..=16 {
+        opposite.time = i as f64 / 8.;
+        motion.limbs[1].push(motion.plan.hits.len());
+        motion.plan.hits.push(opposite.clone());
+    }
+    assert_eq!(motion.raw_stroke_at(0, 2.), (contact, 0.));
+    assert_eq!(motion.raw_stroke_at(0, 1.70), approaching);
+    assert_eq!(motion.raw_stroke_at(0, 0.24), returning);
+    // When the other stick departs from our waiting point on the same
+    // beat, finish the return at the distance minimum, before it crosses.
+    let floor = transfer::hand_transition_duration(distance(contact, resting), 0.18);
+    motion.plan.hits[2].target = resting;
+    assert_eq!(motion.raw_stroke_at(0, floor + 0.001).0, resting);
+    assert_eq!(motion.raw_stroke_at(0, 1.70), approaching);
+    motion.plan.hits[2].target = rest_tip(1);
+    // Reflect the schedule to check an isolated right-hand stroke too.
+    motion.limbs.swap(0, 1);
+    for hit in &mut motion.plan.hits {
+        hit.limb = hit.limb.map(|l| 1 - l);
+        hit.target[0] *= -1.;
+    }
+    assert_eq!(motion.raw_stroke_at(1, 0.24).0[0], -returning.0[0]);
+    assert_eq!(motion.raw_stroke_at(1, 1.70).0[0], -approaching.0[0]);
 }
 
 fn upward_palm_replay(time: f64) -> (Motion, RigProfile) {

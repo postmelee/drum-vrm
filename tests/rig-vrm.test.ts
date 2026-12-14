@@ -5,6 +5,7 @@ import { createRestRigPose, NativeHumanoidRigAdapter } from '../src/rig-humanoid
 import { SharedHumanoidRigAdapter } from '../src/rig-shared';
 import { VRMHumanoidRigAdapter } from '../src/rig-vrm';
 import { DEFAULT_KIT } from '../src/kit-default';
+import { STICK_PROFILE } from '../src/stick-geometry';
 import type { PerformancePlan, Vec3 } from '../src/types';
 
 /** Authored bone-only fixture. No downloaded model, texture, skin, or motion. */
@@ -97,9 +98,13 @@ describe('shared performance on an imported visual model', () => {
         expect(elbow.getWorldPosition(new Vector3()).distanceTo(wrist)).toBeCloseTo(body.lengths[limb][1], 6);
         return { depth: wrist.z - root.z, height: wrist.y, shaft: actual.shaftDirection! };
       };
-      const upper = sample(-.12), lower = sample(.16);
+      const upper = sample(-.12, .5), lower = sample(.16);
       expect(upper.depth).toBeGreaterThan(lower.depth + .07);
       expect(upper.height).toBeGreaterThan(lower.height);
+      // Partial separation eases the wrist forward before full clearance.
+      const opening = sample(-.12, .36);
+      expect(opening.depth).toBeGreaterThan(lower.depth + .05);
+      expect(opening.depth).toBeLessThan(upper.depth - .005);
       expect(lower.shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
       expect(sample(-.12, .06).shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
       expect(sample(-.12, .4, .34).shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
@@ -117,7 +122,18 @@ describe('shared performance on an imported visual model', () => {
       expect(level.depth).toBeGreaterThan(sample(.19, .4, .32, .20).depth + .045);
       expect(sample(.19, .4, .04, .20, .15).depth).toBeCloseTo(lower.depth, 6);
       expect(sample(.19, .4, .32, .20, .15)).toEqual(level);
-      expect(sample(-.12)).toEqual(upper);
+      expect(sample(-.12, .5)).toEqual(upper);
+      // The tips can be far apart when the shaft midpoints meet for a count-in.
+      const cue = createRestRigPose(profile, DEFAULT_KIT);
+      const length = profile.tipOffsets[limb][2] + STICK_PROFILE.buttLength;
+      const diameter = 2 * STICK_PROFILE.terminal.at(-1)![1];
+      angle.toArray(cue, 57 + limb * 4);
+      angle.clone().invert().toArray(cue, 57 + (1 - limb) * 4);
+      tip.toArray(cue, i + 9);
+      tip.clone().add(new Vector3(side * length * Math.sin(1.08), -diameter, 0)).toArray(cue, other + 9);
+      cue[other + 7] = cue[i + 7];
+      shared.applyPose(cue);
+      expect(shared.getContactSamples()[limb].shaftDirection![2]).toBeCloseTo(Math.cos(1.08), 6);
     } finally { shared.dispose(); }
   });
 
@@ -202,12 +218,12 @@ describe('shared performance on an imported visual model', () => {
     const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'high-rebound');
     const shared = new SharedHumanoidRigAdapter(model);
     try {
-      const rebound = (palmOrientation: 'natural' | 'down') => {
+      const rebound = (palmOrientation: 'natural' | 'down', direction = new Vector3(-.75, .60, .05)) => {
         const profile = shared.setCalibration({ ...shared.getCalibration(), palmOrientation }, DEFAULT_KIT);
         const body = model.getProfile(), [a, b] = body.lengths[0];
         const pose = createRestRigPose(profile, DEFAULT_KIT);
         const offset = new Vector3(...body.gripOffsets[0]).add(new Vector3(...body.tipOffsets[0]));
-        const wrist = new Vector3(-.75, .60, .05).multiplyScalar(a + b).add(new Vector3(...body.roots[0]));
+        const wrist = direction.clone().multiplyScalar(a + b).add(new Vector3(...body.roots[0]));
         new Quaternion().toArray(pose, 57);
         wrist.add(offset).toArray(pose, 9);
         const copy = pose.slice();
@@ -220,6 +236,12 @@ describe('shared performance on an imported visual model', () => {
       const natural = rebound('natural'), fixed = rebound('down');
       expect(natural.elbowInteriorDegrees!).toBeLessThan(fixed.elbowInteriorDegrees! - 5);
       expect(fixed.shaftDirection![2]).toBeCloseTo(1, 6);
+      // A raised crossing with more wrist room formerly held the upper
+      // arm at 118°. Settle the elbow while retaining the bend and tip.
+      const crossing = rebound('natural', new Vector3(.25, .50, .75));
+      expect(crossing.upperArmElevationDegrees!).toBeLessThan(110);
+      expect(crossing.elbowInteriorDegrees!).toBeGreaterThan(110);
+      expect(crossing.wristSwingDegrees!).toBeLessThan(45);
       expect(rebound('natural')).toEqual(natural);
     } finally { shared.dispose(); }
   });

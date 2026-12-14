@@ -54,7 +54,7 @@ absolute-time mechanism state across motion, feedback and separate actual-marker
 inspection. The [equipment contact contract](equipment-contact.md#shared-contact-records-and-hi-hat-state)
 owns their fields, regeneration and capability limits.
 
-Planner `phrase-beam-8-beat-horizon-24-posture-v35` uses an eight-candidate beam with lookahead
+Planner `phrase-beam-8-beat-horizon-24-posture-v36` uses an eight-candidate beam with lookahead
 up to 24 events and two local quarter notes, with the time horizon clamped to
 0.35–1.20 s. The current simultaneous
 group can extend that horizon, capped at 32 events. Future hits consume limbs in each
@@ -182,12 +182,10 @@ even if the caller edited its copy. Cancellation, abandoned preflight, supersess
 and failed replacement release the pending evaluator and discard its cached data.
 An obsolete audio callback can release only its own pending candidate.
 
-Repeating MIDI with identical bytes, selection, profile and kit may borrow
-the active evaluator in the same client. At commit the client checks the
-complete normalized plan and profile, and returns a fresh canonical copy.
-Only the owner can free the live evaluator. Clearing the performance discards
-the cache. Opening a project in a separate client requires an independent
-evaluator even when the prepared transfer can be reused.
+Identical MIDI bytes, selection, profile and kit allow reuse of the active evaluator in one client.
+At commit verify the complete normalized plan and profile and return a fresh canonical copy. Only the
+owner may free the live evaluator. Clearing the performance drops the cache. A second client needs its
+own evaluator even when it reuses the transfer.
 
 Static hand queries share a bounded cache owned by one immutable equipment context.
 Its key includes the complete numeric profile bit pattern, limb, target, pitch,
@@ -212,7 +210,7 @@ the same packed solve as full replay.
 [prepared.rs](../../crates/drum-engine/src/prepared.rs) owns internal transfer format
 11, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,
 and an FNV-1a integrity
-checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v35` identifies
+checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v36` identifies
 coupled count-in transitions, ordinary-body-aware hand assignment and selected
 fixed-bone hand curves; earlier prepared candidates must be rebuilt. If the open grip has missing contacts or sampled path failures, the planner also tries the previous grip with identical equipment and body geometry. It retains the conservative plan for the song when opening the grip loses contacts or worsens a sampled failure count or depth in any class. Prepared data binds the requested profile and the selected grip.
 For repeated contacts on the same target, phase refinement tests a wrist-flex curve measured at the rebound apex against the existing paired-path and equipment checks. Long transfers can approach the destination rim diagonally, reaching clearance height near the rim.
@@ -254,7 +252,7 @@ equipment. The engine scans final f32 poses at inspection times and 240 Hz.
 Around each original hand impact it checks the nearest tick and five
 ticks on either side at both 960 and 3,840 Hz. Each 240 Hz sample can
 trigger local checks at 3,840 Hz for an elbow within 8 mm of the shoulder
-plane, an upper-arm endpoint gap under 50 µm, an inward upper arm within 50 µm of the core boundary anywhere along its length, forearm clearance under 0.5 mm or tool clearance
+plane, an upper-arm endpoint gap under 50 µm, an inward upper arm within 50 µm of the core boundary anywhere along its length, forearm gap under 2 mm, hand or tool gap to the torso under 1 mm or tool clearance
 from equipment under 3 mm. The scan stops adding these subdivisions once
 3,200 extra violations have been recorded. A late correction fits
 between previously accepted arcs. Extra triggers for the same obstacle
@@ -317,7 +315,7 @@ Remaining torso penetration contributes 16 times its square to the cost
 alongside extra squared arm and costume proxy overlap. Advisory overlaps
 can increase. Failed searches leave the original route in place.
 
-The transfer shape remains format 11. Planner v35 reconstructs different clearance arcs, so a v34 prepared buffer cannot be installed. The [saved project](project-format.md)
+The transfer shape remains format 11. Planner v36 changes targets and hand timing. Rebuild v35 and older buffers. The [saved project](project-format.md)
 also checks the exact engine module hash. Reopen an old project with its matching
 build or prepare a new performance from the original MIDI.
 
@@ -387,22 +385,24 @@ knot limit and smoothstep's 1.5 factor remain; neither these bounds nor the soft
 physiological limits on the complete arm/tool motion. There is no added graph dimension or
 frame history. Inspected samples do not certify the entire continuous path.
 
-In the measured-profile path, left/right hands normally wait 3.5 cm above snare/hi-hat.
-Between repetitions on one physical piece, the ready tip stays over that piece.
-If the candidate is unreachable, use the measured reference rest instead. Hand
-preparation/recovery windows use contact-to-ready distance divided by 2.5 m/s,
-clamped to 0.22–0.65 s and 0.18–0.65 s respectively. When both hands are idle,
-recovery can use half the free interval, capped at 0.65 s, reserving either hand's
-next preparation and the authored ending plus tail. An opposite-hand preparation
-or overlapping recovery retains the distance floor. Count-in shares this settling
-rule after its separate wrist rebound. Tight gaps within the distance windows'
-sum plus 0.02 s retain direct transfer (0.42 s for nearby targets); wider gaps join
-the ready pose. These are engineering heuristics, not source-time changes.
-The legacy primitive comparison retains its generic rest.
-Each `Motion` precomputes immutable ready-pose feasibility, including failed
-queries, keyed by limb, physical piece and exact target bits. Shared assembly
-reconstructs it on prepared restoration; there is no playback-dependent cache.
+Measured hands wait 35 mm above and 35 mm outward from snare (left) or hi-hat (right), or the last
+piece for repeats. Fall back to measured rest when unreachable. The primitive retains generic rest.
+Restoration rebuilds repeat feasibility (including failures) by limb, piece and exact target bits,
+and the nearby waiting point by preceding hit ID.
+For ready distance d in metres, divide by 2.5 m/s and clamp to 0.22–0.65 s for preparation or 0.18–0.65 s
+for recovery. Gaps within these base windows plus 20 ms connect directly. For separated hits on different
+pieces 0.8–2 s apart, prefer waiting near the departure if both legs via home exceed the direct chord and
+together exceed twice the chord by over 250 mm. Try 30% toward measured rest horizontally and 100 mm up,
+then measured rest, then repeat ready, checking each before falling back to home.
 
+Each hand requests its minimum plus `0.65 × max(0, d − 0.06)` seconds. Limit this to 0.60 s between
+strikes or 0.65 s for the initial approach and final return, always respecting the distance minimum.
+Keep cue boundaries and final paired recovery. A simultaneous opposite hit within 60 mm of the waiting point
+keeps recovery at its base. Share up to 85% of slack beyond both bases and 120 ms in proportion to requested
+extensions, including pre-roll and tail on outer gaps. Extended lift
+and pitch peak 110 ms before and 90 ms after impact. Use a quarter sine between impact and peak and
+smoothstep to ready. Count-in retains the larger of its distance floor and half the available time
+after wrist rebound, capped at 0.65 s and the free interval. All source times remain fixed.
 Velocity scales lift and wrist pitch; short intervals reduce both to fit available
 time. Current/next velocity also moves the peak of a direct transition earlier after
 an accent and later before an accent, leaving both endpoints fixed. Exact impacts

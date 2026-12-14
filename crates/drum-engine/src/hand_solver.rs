@@ -1128,10 +1128,8 @@ pub(super) fn approached_grip(
     );
     if base_palm[1] < -0.5 && crossing > 0. {
         let penalty = |h: &HandSolution| {
-            let core = crate::clearance::upper_body_core(profile, limb, h)
-                .minimum()
-                .min(0.);
-            let outer = crate::clearance::hand_clearance(profile, limb, h).min(0.);
+            let core = crate::clearance::core_penetration(profile, limb, h);
+            let outer = crate::clearance::hand_clearance_to_limit(profile, limb, h, 0.);
             let violation = crate::posture::anatomical_violation(profile, limb, h.tip, h);
             let lift = (h.middle[1] - hand.middle[1]).max(0.);
             100. * (core * core + outer * outer + violation) + lift * lift

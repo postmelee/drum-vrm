@@ -24,7 +24,7 @@ mod sticking;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v35";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v36";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -1728,6 +1728,12 @@ impl Motion {
             |profile| {
                 if limb < 2 {
                     let home = if limb == 0 { "snare" } else { "hihat" };
+                    if let Some((hit, ready)) =
+                        previous.and_then(|h| self.ready_poses.nearby(limb, h).map(|p| (h, p)))
+                    {
+                        rest_piece = Some(hit.piece_id.as_str());
+                        return ready;
+                    }
                     let same_piece = previous.zip(next).filter(|(a, b)| a.piece_id == b.piece_id);
                     let ready = same_piece.map_or_else(
                         || self.ready_poses.home(limb),
@@ -1751,65 +1757,59 @@ impl Motion {
         previous: Option<&Hit>,
         next: Option<&Hit>,
     ) -> (f64, f64) {
-        let foot = limb >= 2;
-        let preparation = next.map_or(0.22, |hit| {
-            if foot {
-                0.22
-            } else {
-                transfer::hand_transition_duration(distance(rest, hit.target), 0.22)
+        if limb >= 2 {
+            return (0.22, 0.18);
+        }
+        let start = previous.map_or(-PRE_ROLL, |h| h.time);
+        let end = next.map_or(self.plan.duration + TAIL, |h| h.time);
+        // The last paired accent releases together into the authored tail.
+        // Keep its established two-hand recovery and the incoming grip.
+        if let (Some(hit), None) = (previous, next) {
+            if self.limbs[1 - limb]
+                .last()
+                .is_some_and(|&i| self.plan.hits[i].time == start)
+            {
+                return (
+                    0.,
+                    transfer::hand_transition_duration(distance(hit.target, rest), 0.18),
+                );
             }
-        });
-        let recovery = previous.map_or(0.18, |hit| {
-            if foot {
-                0.18
-            } else {
-                let mut deadline =
-                    next.map_or(self.plan.duration + TAIL, |next| next.time - preparation);
-                let other = 1 - limb;
-                let other_hits = &self.limbs[other];
-                let at = other_hits.partition_point(|id| self.plan.hits[*id].time <= hit.time);
-                let other_previous = at.checked_sub(1).map(|i| &self.plan.hits[other_hits[i]]);
-                let other_next = other_hits.get(at).map(|id| &self.plan.hits[*id]);
-                let other_rest = other_previous
-                    .zip(other_next)
-                    .filter(|(a, b)| a.piece_id == b.piece_id)
-                    .and_then(|(previous, _)| self.ready_poses.repeated(other, previous))
-                    .or_else(|| self.ready_poses.home(other))
-                    .unwrap_or_else(|| {
-                        self.profile
-                            .as_ref()
-                            .map_or_else(|| rest_tip(other), |p| p.rest_tips[other])
-                    });
-                let other_recovering = other_previous.is_some_and(|previous| {
-                    previous.time
-                        + transfer::hand_transition_duration(
-                            distance(previous.target, other_rest),
-                            0.18,
-                        )
-                        > hit.time
-                });
-                if let Some(next) = other_next {
-                    deadline = deadline.min(
-                        next.time
-                            - transfer::hand_transition_duration(
-                                distance(other_rest, next.target),
-                                0.22,
-                            ),
-                    );
-                }
-                // Spare-time easing belongs to a genuinely idle pair of hands;
-                // ongoing opposite-hand groove strokes keep the old floor.
-                transfer::settling_duration(
-                    distance(hit.target, rest),
-                    if other_recovering {
-                        0.
+        }
+        // A cue occupies both hands. Its own wrist and exit timings take
+        // precedence over using any additional time on either side.
+        let available = |t, before| {
+            self.count_in.free_interval(t, 0.65).map_or(
+                0.,
+                |(a, b)| {
+                    if before {
+                        t - a
                     } else {
-                        deadline - hit.time
-                    },
-                )
+                        b - t
+                    }
+                },
+            )
+        };
+        // When the other hand starts on this hand's rest at impact,
+        // allow the original short recovery to clear the lane.
+        let recovery = previous.map(|hit| {
+            let travel = distance(hit.target, rest);
+            if travel <= 0.06 {
+                return (travel, 0.);
             }
+            let other = &self.limbs[1 - limb];
+            let at = other.partition_point(|&i| self.plan.hits[i].time < hit.time);
+            let shared = other.get(at).is_some_and(|&i| {
+                let simultaneous = &self.plan.hits[i];
+                simultaneous.time == hit.time && distance(simultaneous.target, rest) <= 0.06
+            });
+            let clear = if shared { 0. } else { available(start, false) };
+            (travel, clear)
         });
-        (preparation, recovery)
+        transfer::hand_windows(
+            end - start,
+            next.map(|hit| (distance(rest, hit.target), available(end, true))),
+            recovery,
+        )
     }
     /// Canonical non-idle spans share the exact source/recovery/preparation
     /// boundaries used by the stroke evaluator. A wider physical path must not
@@ -1965,18 +1965,24 @@ impl Motion {
             }
             (_, Some(next)) if next.time - time <= preparation => {
                 let phase = 1.0 - (next.time - time) / preparation;
+                let pulse = if foot
+                    || preparation
+                        <= transfer::hand_transition_duration(distance(rest, next.target), 0.22)
+                {
+                    (PI * phase).sin()
+                } else {
+                    transfer::ready_pulse(next.time - time, preparation, 0.11)
+                };
                 (
                     transfer(
                         rest,
                         next.target,
                         phase,
-                        (PI * phase).sin()
-                            * max_height
-                            * (0.35 + 0.65 * next.velocity as f64 / 127.0),
+                        pulse * max_height * (0.35 + 0.65 * next.velocity as f64 / 127.0),
                         rest_piece == Some(next.piece_id.as_str()),
                         preparation,
                     ),
-                    (PI * phase).sin() * stroke_pitch(next.velocity, preparation),
+                    pulse * stroke_pitch(next.velocity, preparation),
                     StrokeSurface {
                         from: rest_piece,
                         to: Some(&next.piece_id),
@@ -1986,16 +1992,24 @@ impl Motion {
             }
             (Some(prev), _) if time - prev.time < recovery => {
                 let phase = (time - prev.time) / recovery;
+                let pulse = if foot
+                    || recovery
+                        <= transfer::hand_transition_duration(distance(prev.target, rest), 0.18)
+                {
+                    (PI * phase).sin()
+                } else {
+                    transfer::ready_pulse(time - prev.time, recovery, 0.09)
+                };
                 (
                     transfer(
                         prev.target,
                         rest,
                         phase,
-                        (PI * phase).sin() * max_height * 0.22,
+                        pulse * max_height * 0.22,
                         rest_piece == Some(prev.piece_id.as_str()),
                         recovery,
                     ),
-                    (PI * phase).sin() * stroke_pitch(prev.velocity, recovery) * 0.35,
+                    pulse * stroke_pitch(prev.velocity, recovery) * 0.35,
                     StrokeSurface {
                         from: Some(&prev.piece_id),
                         to: rest_piece,

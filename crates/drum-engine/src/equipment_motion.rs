@@ -89,31 +89,24 @@ struct HandMemo {
     entries: HashMap<HandQueryKey, Option<HandSolution>>,
 }
 impl HandMemo {
-    fn profile_id(&self, profile: &crate::rig::NumericProfileKey) -> Option<usize> {
-        // A run of swivels usually shares one profile. Compare all bits before
-        // falling back to hashing the entire profile for the general case.
-        self.recent
-            .as_ref()
-            .filter(|(last, _)| last == profile)
-            .map(|(_, index)| *index)
-            .or_else(|| self.profiles.get(profile).copied())
+    /// Resolve a profile only once per query. Repeated swivels usually
+    /// share the same profile, including every numeric bit and signed zero.
+    fn intern(&mut self, profile: &crate::rig::NumericProfileKey) -> usize {
+        if let Some((_, index)) = self.recent.as_ref().filter(|(last, _)| last == profile) {
+            return *index;
+        }
+        let next = self.profiles.len();
+        let index = *self.profiles.entry(profile.clone()).or_insert(next);
+        self.recent = Some((profile.clone(), index));
+        index
     }
-    fn get(
-        &self,
-        profile: &crate::rig::NumericProfileKey,
-        mut key: HandQueryKey,
-    ) -> Option<Option<HandSolution>> {
-        key.profile = self.profile_id(profile)?;
-        self.entries.get(&key).copied()
-    }
-    fn insert(
+
+    fn lookup(
         &mut self,
-        profile: crate::rig::NumericProfileKey,
-        mut key: HandQueryKey,
-        value: Option<HandSolution>,
-    ) {
-        // Eviction only repeats the same static query. It cannot alter search
-        // order, solver work limits, physical constraints or a chosen witness.
+        profile: &crate::rig::NumericProfileKey,
+        key: &mut HandQueryKey,
+    ) -> Option<Option<HandSolution>> {
+        // Evict the whole family before reserving an index in the new table.
         if self.entries.len() >= MAX_HAND_QUERIES || self.profiles.len() >= MAX_HAND_PROFILES {
             self.entries.clear();
             self.profiles.clear();
@@ -121,17 +114,10 @@ impl HandMemo {
             self.family = None;
             self.yaws.clear();
         }
-        if let Some((_, index)) = self.recent.as_ref().filter(|(last, _)| last == &profile) {
-            key.profile = *index;
-        } else {
-            let index = self.profiles.len();
-            key.profile = *self.profiles.entry(profile.clone()).or_insert(index);
-            self.recent = Some((profile, key.profile));
-        }
-        self.entries.insert(key, value);
+        key.profile = self.intern(profile);
+        self.entries.get(key).copied()
     }
 }
-
 /// Physical equipment gate shared by static contacts, preparation and graph
 /// nodes. It participates in selection, before a single hand witness is kept.
 #[derive(Clone, Copy, Default)]
@@ -171,7 +157,7 @@ impl HandEnvironment<'_> {
             },
         };
         let profile_key = profile.numeric_key();
-        let key = HandQueryKey {
+        let mut key = HandQueryKey {
             profile: 0,
             limb,
             tip: tip.map(f64::to_bits),
@@ -181,16 +167,10 @@ impl HandEnvironment<'_> {
             piece,
         };
         let mut memo = ctx.hand_cache.lock().expect("hand query cache");
-        if let Some(result) = memo.get(&profile_key, key) {
+        if let Some(result) = memo.lookup(&profile_key, &mut key) {
             return result;
         }
-        // The interned profile index is valid only until the next eviction.
-        // The first query for a new profile reserves its next index here.
-        let family = HandQueryKey {
-            profile: memo.profile_id(&profile_key).unwrap_or(memo.profiles.len()),
-            swivel: 0,
-            ..key
-        };
+        let family = HandQueryKey { swivel: 0, ..key };
         if memo.family != Some(family) {
             memo.yaws.clear();
             memo.family = Some(family);
@@ -204,7 +184,7 @@ impl HandEnvironment<'_> {
             preserve_arm,
             Some(&mut memo.yaws),
         );
-        memo.insert(profile_key, key, result);
+        memo.entries.insert(key, result);
         result
     }
     #[allow(clippy::too_many_arguments)]
@@ -931,8 +911,8 @@ fn correction_search<const PRUNE: bool>(
                 if PRUNE && hard_cost >= best.0 {
                     return (penalty == 0., false);
                 }
-                let body = body_clearance(profile, limb, &hand, ctx, crate::posture::MARGIN)
-                    .min(clearance::hand_clearance(profile, limb, &hand));
+                let limit = body_clearance(profile, limb, &hand, ctx, crate::posture::MARGIN);
+                let body = clearance::hand_clearance_to_limit(profile, limb, &hand, limit);
                 let cost = hard_cost + clearance::body_penalty(body);
                 if cost < best.0 {
                     best = (cost, lift, delta);
@@ -1065,33 +1045,27 @@ mod tests {
             preserve_arm: false,
             piece: 0,
         };
-        for i in 0..MAX_HAND_QUERIES {
-            cache.insert(
-                p.clone(),
-                HandQueryKey {
-                    pitch: i as u64,
-                    ..key
-                },
-                None,
-            );
-        }
-        assert_eq!(cache.entries.len(), MAX_HAND_QUERIES);
-        assert!(matches!(cache.get(&p, key), Some(None)));
-        let changed = profile.turned(0.1).numeric_key();
-        // Explicitly alter a numeric value even for a profile without a torso pivot.
+        let mut probe = key;
+        assert!(cache.lookup(&p, &mut probe).is_none());
+        cache.entries.insert(probe, None);
+        assert!(matches!(cache.lookup(&p, &mut probe), Some(None)));
         let mut other = profile.clone();
         other.roots[0][0] += 0.01;
-        assert!(cache.get(&other.numeric_key(), key).is_none());
-        cache.insert(
-            changed,
-            HandQueryKey {
-                pitch: MAX_HAND_QUERIES as u64,
-                ..key
-            },
-            None,
-        );
+        let changed = other.numeric_key();
+        assert!(cache.lookup(&changed, &mut probe).is_none());
+        for i in 1..MAX_HAND_QUERIES {
+            probe.pitch = i as u64;
+            assert!(cache.lookup(&p, &mut probe).is_none());
+            cache.entries.insert(probe, None);
+        }
+        assert_eq!(cache.entries.len(), MAX_HAND_QUERIES);
+        // Recycle profile index zero without leaking the old failure.
+        probe = key;
+        assert!(cache.lookup(&changed, &mut probe).is_none());
+        assert_eq!(probe.profile, 0);
+        cache.entries.insert(probe, None);
         assert_eq!(cache.entries.len(), 1);
-        assert!(cache.get(&p, key).is_none());
+        assert!(cache.lookup(&p, &mut probe).is_none());
     }
 
     #[test]

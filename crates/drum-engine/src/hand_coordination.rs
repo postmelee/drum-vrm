@@ -273,7 +273,12 @@ fn hand_cost_for_pose(
     hand: &crate::rig::HandSolution,
 ) -> (f64, f64) {
     let equipment = equipment_clearance(input, limb, hand);
-    let body = clearance::hand_clearance(&input.profile, limb, hand).min(equipment.body);
+    let body = clearance::hand_clearance_to_limit(
+        &input.profile,
+        limb,
+        hand,
+        equipment.body.min(crate::posture::MARGIN),
+    );
     (
         equipment.tool,
         clearance::body_penalty(body)
@@ -400,9 +405,12 @@ pub(crate) fn unconstrained_cost(profile: &RigProfile, tips: [Vec3; 2], pitches:
                     )
                     .filter(|h| h.reachable)
                     .map(|h| {
-                        let c =
-                            clearance::body_penalty(clearance::hand_clearance(profile, limb, &h))
-                                + core_cost(profile, limb, &h);
+                        let c = clearance::body_penalty(clearance::hand_clearance_to_limit(
+                            profile,
+                            limb,
+                            &h,
+                            crate::posture::MARGIN,
+                        )) + core_cost(profile, limb, &h);
                         let posture = posture_cost(profile, limb, tips[limb], &h);
                         (h, c, posture)
                     })
