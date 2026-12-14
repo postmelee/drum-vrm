@@ -231,15 +231,21 @@ pub(super) fn stroke_envelope(phase: f64, previous: u8, next: u8) -> f64 {
     (local * std::f64::consts::FRAC_PI_2).sin().powi(2)
 }
 
-/// Extra vertical travel in metres for a checked, direct hand stroke.
+/// Fraction of the available approach or rebound, capped at 80 ms.
+pub(super) fn impact_phase(delta: f64, window: f64) -> f64 {
+    let span = window.min(0.080);
+    if delta.abs() >= span {
+        1.
+    } else {
+        delta.abs() / span
+    }
+}
+
+/// Lift envelope in metres, shared between stick pivot and wrist translation.
 /// Both times are seconds. Negative delta approaches the source hit.
 /// A side with no available window keeps its original path.
 pub(super) fn impact_lift(delta: f64, window: f64, velocity: u8) -> f64 {
-    let age = delta.abs();
-    let span = window.min(0.080);
-    if age >= span {
-        return 0.;
-    }
+    let phase = impact_phase(delta, window);
     // Heuristic one-sided speeds in m/s. Rebound releases less energy
     // than the downstroke. The exact contact still has zero extra lift.
     let strength = velocity as f64 / 127.;
@@ -250,7 +256,7 @@ pub(super) fn impact_lift(delta: f64, window: f64, velocity: u8) -> f64 {
     };
     // t(1-t)^3 peaks at 1/4 and joins the routed path at zero speed
     // and acceleration. Maximum addition at velocity 127 is 16.37 mm.
-    speed * age * (1. - age / span).powi(3)
+    speed * delta.abs() * (1. - phase).powi(3)
 }
 
 #[cfg(test)]

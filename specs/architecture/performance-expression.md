@@ -116,11 +116,24 @@ choice of contact. The thresholds and angles below are engineering choices.
   reserve 0.4 µm along the support normal for Float32 rounding. Rejected
   adjustments leave the earlier route available. Sampling does not prove
   continuous clearance.
-* For elapsed distance in time `a` from impact and a window `w` capped at
-  80 ms, add `speed × a × (1 − a/w)³` metres within the window. With
-  `v = velocity/127`, speeds are `0.44 + 1.50v` before and `0.25 + 0.90v`
-  after impact in m/s. A damped wrist lever takes up to 75% of this lift.
-  Reconstruct the arm with fixed lengths. Overlapping head gestures begin
+* Planner v38 uses the available time on each side of impact, capped at
+  80 ms per side. For signed time `t` in seconds relative to impact, window
+  `w` and phase `p = min(1, |t|/w)`, the lift envelope is
+  `speed × |t| × (1 − p)³` metres. With `v = velocity/127`, speeds are
+  `0.44 + 1.50v` before and `0.25 + 0.90v` after impact in m/s.
+  Sample routed wrist height at impact (`y`) and 4 ms before and after
+  (`a`, `b`). Divide `2y − a − b` by the sum of both available lifts at
+  those samples. Clamp this fraction `c` to 0–0.42 and use zero for no lift.
+  The wrist takes `c + (0.28 − c) × smoothstep(0, 0.42, p)` of the lift.
+  This softens a sudden downward exit. On a constant-speed route the stick
+  reverses without adding wrist speed at impact. The remaining lift drives
+  stick rotation, damped with a 40 mm lever scale for near-vertical grips.
+* The elbow starts rising before wrist recovery. Project the signed offset
+  `0.12 × v × t × (1 − p)³` metres onto the elbow's arc with a 100 mm
+  damping scale, then solve the arm with fixed bone lengths. The offset
+  crosses zero at impact with matching speeds even for unequal windows.
+  The relative timing scales with the gap between hits.
+* Overlapping head gestures begin
   105 ms before the accent, peak 35 ms after it and end at 246 ms. Saturate
   the combined displacement below 13 mm without moving the shoulder roots.
 
@@ -167,11 +180,23 @@ Its free swing is limited to 65% of the current pedal lift at the rim. Closure
 stops this swing even if the pedal reopens. A closed strike produces a short
 separate tick. The lower plate, stand and hats without a separate top stay fixed.
 
-A smoothstep envelope removes visual tilt over the 40 ms before each contact and
-restores it over the next 18 ms. The planned surface therefore remains aligned
-at impact, including during repeated strokes. The solver does not track a moving
-cymbal between hits. Disabling response, reduced motion and kit editing suppress
-the tilt while preserving pedal travel and source timing.
+An impulse changes angular velocity while retaining displacement. Closed ticks
+accumulate only within one closure. For separately mounted plates,
+[cymbal contact](../../src/cymbal-contact.ts) samples the residual tilt at
+each assigned hit. Tilts below 10⁻⁷ rad skip hand adjustment. Each hand eases
+into and out of this tilt over at most 80 ms per side, bounded by half the
+interval to the adjacent stroke of that hand, including head hits and cues.
+The quintic smootherstep has zero speed and acceleration at both ends.
+
+After shared attachment or directly on a fitted pose, rotate the wrist, tool
+and tip together around the mount at its impact height. Transport the elbow
+plane and solve the two bone lengths again. A clamped wrist can leave a
+measurable contact error. The hand releases independently of the new impulse.
+The renderer derives this correction from the original pose for every seek
+and paused setting change. It leaves the Rust pose, timing and clearance
+checks intact. Those checks do not certify moving mesh clearance. Disabled
+response, zero strength, reduced motion and kit editing suppress both tilt
+and hand adjustment while preserving pedal travel.
 
 ## Two-crash example
 

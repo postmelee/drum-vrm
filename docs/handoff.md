@@ -6,6 +6,7 @@
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
+[v38 moving contact and joint checks](verification/moving-cymbal-contact.md),
 [v37 stick and cymbal checks](verification/stroke-articulation.md),
 [v36 hand travel and contact measurements](verification/independent-hand-travel.md),
 [shared reach and timing measurements](verification/shared-reach-and-timing.md),
@@ -28,7 +29,10 @@ instruments and DAW integration follow this milestone.
 2. [#18](https://github.com/postmelee/drum-vrm/issues/18) and
    [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
    physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
-   Compare moving upper-plate contact at restrike with the present contact-aligned swing.
+   Preserve moving upper-plate contact at 150.915 s and the crash at 92.988 s.
+   Investigate the extra posture samples and remaining wrist acceleration
+   before increasing overall movement. For [two-point rimshots](verification/snare-rimshot-feasibility.md),
+   measure separate bead and hoop supports before changing shaft pitch.
    Keep [stick articulation and motion sources](research/stick-articulation-and-motion.md) separate from tuning constants.
    Review the added arm and equipment proxy warnings near 153.5 and 162.6 s,
    the short rig's wrist and sleeve clearance on larger profiles at 168.184 s.

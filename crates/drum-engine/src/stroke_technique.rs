@@ -13,8 +13,24 @@ pub(super) struct Stroke {
     radians: f64,
     shift: Vec3,
     velocity: u8,
+    wrist_share: f64,
     shoulder: bool,
 }
+
+/// A routed wrist can already be falling faster on exit than on entry.
+/// Use only enough of the available rebound to oppose that downward change.
+/// Both displacements use equal time steps, so the units cancel.
+fn wrist_share(before: f64, at: f64, after: f64, pre: f64, post: f64, velocity: u8) -> f64 {
+    let lift =
+        sticking::impact_lift(-PROBE, pre, velocity) + sticking::impact_lift(PROBE, post, velocity);
+    if lift > 0. {
+        ((2. * at - before - after) / lift).clamp(0., 0.42)
+    } else {
+        0.
+    }
+}
+
+const PROBE: f64 = 0.004;
 
 fn cross([x, y, z]: Vec3, [a, b, c]: Vec3) -> Vec3 {
     [y * c - z * b, z * a - x * c, x * b - y * a]
@@ -45,30 +61,38 @@ impl Stroke {
         }
         h.rotation = turn(h.rotation, self.axis, self.radians * weight);
         let root = profile.roots[limb];
-        let mut tip = add(h.tip, mul(self.shift, weight));
+        let tip = add(h.tip, mul(self.shift, weight));
         let window = if time < self.time {
             self.time - self.start
         } else {
             self.end - self.time
         };
-        let lift = sticking::impact_lift(time - self.time, window, self.velocity);
-        tip[1] += lift;
-        // Let the stick pivot about the wrist for most of the fast impulse.
-        // Only the residual lift reaches the forearm. Keep vertical grips
-        // finite as the horizontal lever collapses.
+        let delta = time - self.time;
+        let phase = sticking::impact_phase(delta, window);
+        let lift = sticking::impact_lift(delta, window, self.velocity);
+        // A smooth route keeps the fast reversal in the stick. On a downward
+        // corner, the wrist can take a bounded share to soften that corner.
+        let share = self.wrist_share + (0.28 - self.wrist_share) * smooth(phase / 0.42);
         let lever = profile.offset(limb, h.rotation);
+        let wrist = sub(add(tip, [0., lift * share, 0.]), lever);
         let axis = cross(lever, [0., 1., 0.]);
         let arm = dot(axis, axis).sqrt();
         if arm > 1e-8 && lift > 0. {
-            let tilt = 0.75 * lift * arm / (arm * arm + 0.08_f64.powi(2));
+            // Dampen near-vertical grips as the horizontal lever collapses.
+            let tilt = (1. - share) * lift * arm / (arm * arm + 0.04_f64.powi(2));
             h.rotation = turn(h.rotation, mul(axis, 1. / arm), tilt);
         }
-        let offset = profile.offset(limb, h.rotation);
-        let wrist = sub(tip, offset);
-        (h.middle, h.end) =
-            two_bone_lengths(root, wrist, sub(h.middle, root), profile.lengths[limb]);
+        // The elbow starts to recover before the wrist. The signed envelope
+        // crosses zero with matching speed even for unequal windows. Project
+        // onto the elbow's arc, fading out where it cannot move vertically.
+        let carry = 0.12 * delta * (1. - phase).powi(3) * (self.velocity as f64 / 127.);
+        let pole = sub(h.middle, root);
+        let tangent = cross(normalized(sub(wrist, root)), pole);
+        let turn = carry * tangent[1] / (tangent[1].powi(2) + 0.10_f64.powi(2));
+        let pole = add(pole, mul(tangent, turn));
+        (h.middle, h.end) = two_bone_lengths(root, wrist, pole, profile.lengths[limb]);
         h.reachable = h.reachable && distance(wrist, h.end) < 1e-6;
-        h.tip = add(h.end, offset);
+        h.tip = add(h.end, profile.offset(limb, h.rotation));
         h
     }
 }
@@ -297,6 +321,7 @@ impl Motion {
                 continue;
             }
             let hand = pose_hands(&self.evaluate_rig(hit.time))[limb];
+            let wrist_y = |t| pose_hands(&self.evaluate_rig(t))[limb].end[1];
             let (axis, radians) = tip_bias(
                 hit,
                 rotate(hand.rotation, [0., 0., 1.]),
@@ -310,6 +335,14 @@ impl Motion {
                 radians,
                 shift: [0.; 3],
                 velocity: hit.velocity,
+                wrist_share: wrist_share(
+                    wrist_y(hit.time - PROBE),
+                    hand.end[1],
+                    wrist_y(hit.time + PROBE),
+                    pre,
+                    post,
+                    hit.velocity,
+                ),
                 shoulder: false,
             };
             let edge = edge_candidate(hit)

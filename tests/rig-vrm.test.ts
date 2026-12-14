@@ -106,6 +106,12 @@ describe('shared performance on an imported visual model', () => {
       const opening = sample(-.12, .36);
       expect(opening.depth).toBeGreaterThan(lower.depth + .05);
       expect(opening.depth).toBeLessThan(upper.depth - .005);
+      // With a 280 mm tip gap, the upper hand has room for half its turn.
+      // Check the heading rather than the wrist's curved path around the tip.
+      const halfway = sample(-.12, Math.sqrt(.28 ** 2 - .12 ** 2));
+      const initial = new Vector3(...lower.shaft);
+      expect(initial.angleTo(new Vector3(...halfway.shaft)))
+        .toBeCloseTo(initial.angleTo(new Vector3(...upper.shaft)) / 2, 3);
       expect(lower.shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
       expect(sample(-.12, .06).shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
       expect(sample(-.12, .4, .34).shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
@@ -135,6 +141,12 @@ describe('shared performance on an imported visual model', () => {
       cue[other + 7] = cue[i + 7];
       shared.applyPose(cue);
       expect(shared.getContactSamples()[limb].shaftDirection![2]).toBeCloseTo(Math.cos(1.08), 6);
+      // An oblique sleeve still needs room when the wrist alone clears
+      // the garment by 30 mm. Move both tips together to isolate depth.
+      const garment = .11 + .065 + Math.max(0, body.bodyGeometry!.torso.center[2] - root.z);
+      tip.z += garment + .03 - lower.depth;
+      expect(sample(.16).depth).toBeCloseTo(garment + .03, 2);
+      expect(sample(-.12, .5).depth).toBeGreaterThan(garment + .045);
     } finally { shared.dispose(); }
   });
 

@@ -157,8 +157,7 @@ fn accents_anticipate_release_and_overlap_without_restarting_or_jumping() {
     assert_eq!(accent_motion(&hits, 1.04), 0.);
 }
 
-#[test]
-fn short_rebound_turns_the_stick_without_transferring_the_entire_impulse_to_the_arm() {
+fn isolated_stroke() -> (RigProfile, HandSolution, Stroke) {
     let p = RigProfile::primitive();
     let root = p.roots[0];
     let (middle, end) = two_bone_lengths(
@@ -182,15 +181,65 @@ fn short_rebound_turns_the_stick_without_transferring_the_entire_impulse_to_the_
         radians: 0.,
         shift: [0.; 3],
         velocity: 120,
+        wrist_share: 0.,
         shoulder: false,
     };
+    (p, hand, stroke)
+}
+
+#[test]
+fn routed_wrist_only_borrows_rebound_for_a_downward_corner() {
+    let share = |after| wrist_share(1.002, 1., after, 0.080, 0.045, 120);
+    assert_eq!(share(1.004), 0.);
+    assert!(share(0.998) < EPS);
+    assert_eq!(share(0.970), 0.42);
+    let (p, hand, mut stroke) = isolated_stroke();
+    stroke.end = 1.045;
+    stroke.wrist_share = share(0.996);
+    assert!((0.0..0.42).contains(&stroke.wrist_share));
+    let at = stroke.apply(1., &p, 0, hand);
+    assert!(distance(at.tip, hand.tip) < EPS);
+    let y = |dt: f64, offset: f64| {
+        let mut h = hand;
+        h.tip[1] += offset;
+        stroke.apply(1. + dt, &p, 0, h).end[1]
+    };
+    let residual = y(-PROBE, 0.002) + y(PROBE, -0.004) - 2. * at.end[1];
+    assert!(residual.abs() < 0.0002);
+}
+
+#[test]
+fn short_rebound_turns_the_stick_without_transferring_the_entire_impulse_to_the_arm() {
+    let (p, hand, stroke) = isolated_stroke();
+    let root = p.roots[0];
     let impact = stroke.apply(1., &p, 0, hand);
     assert!(distance(impact.tip, hand.tip) < EPS);
     let raised = stroke.apply(1.02, &p, 0, hand);
     assert!(raised.reachable);
     assert!(raised.tip[1] > impact.tip[1] + 0.009);
-    assert!((raised.end[1] - end[1]).abs() < (raised.tip[1] - impact.tip[1]) * 0.5);
+    assert!((raised.end[1] - hand.end[1]).abs() < (raised.tip[1] - impact.tip[1]) * 0.5);
     assert!((distance(root, raised.middle) - p.lengths[0][0]).abs() < EPS);
     assert!((distance(raised.end, raised.middle) - p.lengths[0][1]).abs() < EPS);
     assert_eq!(stroke.apply(stroke.end, &p, 0, hand).tip, hand.tip);
+}
+
+#[test]
+fn elbow_carries_through_contact_and_wrist_recovery_scales_with_available_time() {
+    let (p, hand, mut stroke) = isolated_stroke();
+    for span in [0.025, 0.080] {
+        stroke.end = stroke.time + span;
+        let at = |delta| stroke.apply(stroke.time + delta, &p, 0, hand);
+        let dt = 1e-6;
+        let (a, b, c) = (at(-dt), at(0.), at(dt));
+        assert!(distance(b.middle, hand.middle) < EPS && distance(b.end, hand.end) < EPS);
+        assert!(a.middle[1] < b.middle[1] && b.middle[1] < c.middle[1]);
+        for (prev, now, next) in [(a.middle, b.middle, c.middle), (a.end, b.end, c.end)] {
+            assert!(distance(sub(next, now), sub(now, prev)) / dt < 0.001);
+        }
+        // By the time translation peaks the tip is already descending.
+        let early = at(span * 0.25);
+        let late = at(span * 0.375);
+        assert!(late.end[1] > early.end[1] && late.tip[1] < early.tip[1]);
+        assert_eq!(at(span).tip, hand.tip);
+    }
 }

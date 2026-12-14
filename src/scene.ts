@@ -15,6 +15,7 @@ import { DEFAULT_KIT } from './kit-default';
 export { DEFAULT_KIT } from './kit-default';
 import { contactFeedbackEvents, latestContactEvent, measurePlannedContact, rigContactMarker, shaftElevationDegrees, resolveContactEvent, sampleHihatOpening } from './contact-events';
 import { createContactResponseTrack, placeContactMarker } from './hit-response';
+import { cymbalContacts, followCymbal, mountedContact, type CymbalContacts } from './cymbal-contact';
 import type { ContactEvent } from './types';
 import { KitHardwareLayer, solveKitGeometry } from './kit-hardware';
 import { createMeasuredInstrumentBody } from './instrument-body';
@@ -245,6 +246,7 @@ export class DrumScene {
   private readonly raycaster = new THREE.Raycaster();
   private readonly resizeObserver: ResizeObserver;
   private visuals: KitVisual[] = [];
+  private cymbalTracks: CymbalContacts = [[], []];
   private plan: PerformancePlan | null = null;
   private kit: readonly KitPiece[] = DEFAULT_KIT;
   private preset: KitPresetId = 'studio';
@@ -320,11 +322,13 @@ export class DrumScene {
       visual.contacts = contactFeedbackEvents(plan, visual.id);
       visual.responseTrack = createContactResponseTrack(visual.contacts, visual.instrument, this.kit.find(piece => piece.id === visual.id), plan.hihatMotion);
     }
-    this.mechanisms?.setHits(plan.hits); this.updateHitResponses();
+    this.cymbalTracks = cymbalContacts(plan, this.visuals);
+    this.mechanisms?.setHits(plan.hits); this.refreshResponsePose();
   }
   clearPlan(): void {
     this.setStickTrace(null);
     this.plan = null; this.songTime = -PRE_ROLL;
+    this.cymbalTracks = [[], []];
     for (const visual of this.visuals) { visual.hits = []; visual.contacts = []; visual.responseTrack = createHitResponseTrack([], visual.instrument); }
     this.lastPose = createRestRigPose(this.rig.getProfile(), this.kit); this.rig.applyPose(this.lastPose); this.mechanisms?.setHits([]); this.updateHitResponses();
   }
@@ -338,10 +342,7 @@ export class DrumScene {
     // pose failure must not dispose the currently displayed character.
     adapter.calibrate(this.kit);
     const readyPose = initialPose ?? (!this.plan ? createRestRigPose(adapter.getProfile(), this.kit) : null);
-    if (readyPose) {
-      if (adapter instanceof SharedHumanoidRigAdapter) adapter.applyAt(readyPose,this.plan,songTime);
-      else adapter.applyPose(readyPose);
-    }
+    if (readyPose) this.presentPose(adapter, readyPose, songTime);
     adapter.root.visible = this.characterVisible && !this.editorMode;
     adapter.setSkeletonVisible(this.skeletonVisible); adapter.setModelVisible(this.modelVisible);
     adapter.setVisualOptions({ bodyColor: this.theme === 'light' ? '#5c626b' : '#c3c9d1' });
@@ -351,7 +352,10 @@ export class DrumScene {
     // Unload resources only when the displayed character actually changes.
     if (previous.root !== adapter.root) this.scene.add(adapter.root);
     this.rig = adapter;
-    if (readyPose) { this.lastPose = readyPose; this.songTime = this.plan ? songTime : -PRE_ROLL; }
+    if (readyPose) {
+      this.lastPose = readyPose; this.songTime = this.plan ? songTime : -PRE_ROLL;
+      if (this.plan) this.updateHitResponses();
+    }
     this.setStickTrace(null);
     if (previous.root !== adapter.root) previous.dispose();
     else if (previous instanceof SharedHumanoidRigAdapter) previous.detachModel();
@@ -435,7 +439,11 @@ export class DrumScene {
    * Only exact impact times have a surface-contact expectation. */
   getImpactMeasurements() {
     const samples = this.rig.getContactSamples();
-    return (this.plan?.contactEvents ?? []).filter(event => event.status === 'planned' && Math.abs(event.time - this.songTime) < .002).flatMap(event => {
+    return (this.plan?.contactEvents ?? []).filter(event => event.status === 'planned' && Math.abs(event.time - this.songTime) < .002).flatMap(source => {
+      const id = source.pieceId === 'openHat' ? 'hihat' : source.pieceId;
+      const binding = source.toolPart === 'stickTip' || source.toolPart === 'stickShoulder'
+        ? this.visuals.find(v => v.id === id && v.response.mounted)?.response : undefined;
+      const event = binding ? mountedContact(source, this.kit, binding) : source;
       const sample = samples.find(sample => sample.limb === event.limb);
       const marker = event.toolPart === 'beater'
         ? this.mechanisms?.actualContact(event.pieceId ?? '')
@@ -443,7 +451,13 @@ export class DrumScene {
       if (!marker) return [];
       const actual = event.toolPart === 'beater' ? marker : legacyPointToDisplay(marker);
       const measured = measurePlannedContact(event, this.kit, actual, this.plan?.hihatMotion);
-      return measured ? [{ ...measured, shaftElevationDegrees: shaftElevationDegrees(event, this.kit, sample?.shaftDirection), toolPart: event.toolPart, limb: event.limb, pieceId: event.pieceId }] : [];
+      // Express the displayed shaft in the instrument's untilted frame for elevation.
+      let axis = sample?.shaftDirection;
+      if (axis && binding) {
+        const local = new THREE.Vector3(...legacyPointToDisplay(axis)).applyQuaternion(binding.pivot.quaternion.clone().invert());
+        axis = legacyPointToDisplay(local.toArray());
+      }
+      return measured ? [{ ...measured, shaftElevationDegrees: shaftElevationDegrees(event, this.kit, axis), toolPart: event.toolPart, limb: event.limb, pieceId: event.pieceId }] : [];
     });
   }
   /** World-space trajectories measured from actual hand-local stick markers. */
@@ -470,7 +484,7 @@ export class DrumScene {
   }
   setGridVisible(visible: boolean): void { this.grid.visible = visible; }
   setHitResponse(settings: HitResponseSettings): void {
-    this.hitResponse = validateHitResponse(settings); this.updateHitResponses();
+    this.hitResponse = validateHitResponse(settings); this.refreshResponsePose();
   }
   getHitResponse(): HitResponseSettings { return { ...this.hitResponse }; }
   setEditorMode(enabled: boolean): void {
@@ -485,7 +499,7 @@ export class DrumScene {
     } else if (this.savedCamera) {
       this.moveCamera(this.savedCamera);
     }
-    this.rig.setFirstPerson?.(!enabled && this.cameraView === 'player'); this.updateHitResponses(); this.updateSelection();
+    this.rig.setFirstPerson?.(!enabled && this.cameraView === 'player'); this.refreshResponsePose(); this.updateSelection();
   }
   async setKitPreset(preset: KitPresetId): Promise<void> {
     if (!['studio', 'vintage', 'electronic', 'library', 'batoski', 'smoj'].includes(preset)) throw new Error(msg("Unsupported drum kit.", "지원하지 않는 드럼 키트입니다."));
@@ -632,9 +646,18 @@ export class DrumScene {
     this.selected = canonical; this.updateSelection(); this.onPieceSelect?.(canonical);
   }
   applyPose(pose: Float32Array, songTime: number): void {
-    if (this.rig instanceof SharedHumanoidRigAdapter) this.rig.applyAt(pose,this.plan,songTime);
-    else this.rig.applyPose(pose);
+    this.presentPose(this.rig, pose, songTime);
     this.lastPose = pose; this.songTime = songTime; this.updateHitResponses();
+  }
+  private presentPose(rig: HumanoidRigAdapter, pose: Float32Array, time: number): void {
+    const strength = this.plan && this.hitResponse.enabled && !this.reducedMotion.matches && !this.editorMode ? this.hitResponse.strength : 0;
+    const present = (p: Float32Array) => followCymbal(p, this.cymbalTracks, time, strength);
+    if (rig instanceof SharedHumanoidRigAdapter) rig.applyAt(pose, this.plan, time, present);
+    else rig.applyPose(present(pose));
+  }
+  private refreshResponsePose(): void {
+    if (this.plan && this.lastPose) this.presentPose(this.rig, this.lastPose, this.songTime);
+    this.updateHitResponses();
   }
   private updateHitResponses(): void {
     this.mechanisms?.apply(this.songTime, sampleHihatOpening(this.plan?.hihatMotion, this.songTime), this.lastPose);
@@ -740,7 +763,7 @@ export class DrumScene {
     if (!this.editorMode) this.savedCamera = null;
     this.controls.update(); this.controls.enabled = !this.exportMode;
   }
-  private motionPreferenceChanged = (): void => { if (this.reducedMotion.matches) this.finishCameraTransition(); this.updateHitResponses(); };
+  private motionPreferenceChanged = (): void => { if (this.reducedMotion.matches) this.finishCameraTransition(); this.refreshResponsePose(); };
   private clearSelection(): void {
     if (this.selectionBox) { this.scene.remove(this.selectionBox); this.selectionBox.geometry.dispose(); this.selectionBox.material.dispose(); this.selectionBox = null; }
   }
@@ -793,10 +816,11 @@ export class DrumScene {
     if (hihat?.geometry && openHat) openHat.geometry = structuredClone(hihat.geometry);
     this.clearSelection(); disposeModel(this.kitGroup); this.kitGroup.add(...[...nextGroup.children]);
     this.kit = nextKit; this.visuals = visuals;
+    this.cymbalTracks = this.plan ? cymbalContacts(this.plan, visuals) : [[], []];
     if (this.equipmentResult && this.equipmentKey === JSON.stringify(nextKit)) this.bindMechanisms(this.equipmentResult);
     // Rejections remain observable through whenEquipmentReady/diagnostics even
     // for synchronous appearance edits; never report an unhandled background error.
     void this.refreshEquipmentGeometry().catch(() => {});
-    this.updateHitResponses(); this.updateSelection();
+    this.refreshResponsePose(); this.updateSelection();
   }
 }

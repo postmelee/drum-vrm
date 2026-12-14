@@ -7,12 +7,12 @@ export interface HitResponseSettings { enabled: boolean; strength: number; }
 export interface ResponseSample { scale: number; tiltX: number; tiltZ: number; }
 interface ResponseAnchor {
   time: number; impulse: number; pulse: number;
-  x: number; z: number; vx: number; vz: number; strikeX: number; strikeZ: number; choke: number;
+  x: number; z: number; vx: number; vz: number; closed: boolean; choke: number;
 }
 interface Swing { frequency: number; damping: number; limit: number; }
 export interface HitResponseTrack {
   readonly anchors: readonly ResponseAnchor[]; readonly cymbal: boolean;
-  readonly swing?: Swing; readonly alignContacts: boolean;
+  readonly swing?: Swing;
   readonly hat?: { motion?: HihatMotionTrack; radius: number; travel: number };
 }
 // Display tuning, in radians per second, inverse seconds and radians. A heavy
@@ -20,6 +20,7 @@ export interface HitResponseTrack {
 const CRASH = { frequency: 24, damping: 4.4, limit: .16 };
 const RIDE = { frequency: 32, damping: 7, limit: .075 };
 const HAT = { frequency: 43, damping: 10, limit: .08 };
+const CLOSED_HAT = { frequency: 65, damping: 40 };
 const TAU = .045;
 const REST: ResponseSample = Object.freeze({ scale: 1, tiltX: 0, tiltZ: 0 });
 
@@ -39,7 +40,8 @@ export function createHitResponseTrack(hits: readonly Strike[], instrument: Inst
   const radius = geometry && piece ? geometry.surface.radius * piece.radius / geometry.referenceRadius : piece?.radius ?? .18;
   const hat = swing === HAT ? { motion, radius, travel: geometry?.surface.motion?.travelMeters ?? motion?.travelMeters ?? 0 } : undefined;
   const closures = hat?.motion?.anchors.filter(anchor => anchor.opening === 0) ?? [];
-  let closureIndex = 0;
+  const releases = hat?.motion?.anchors.filter(anchor => anchor.opening > 0) ?? [];
+  let closureIndex = 0, releaseIndex = 0;
   const grouped: Strike[] = [];
   for (const hit of [...hits].sort((a, b) => a.time - b.time || a.id - b.id)) {
     const previous = grouped.at(-1);
@@ -54,21 +56,24 @@ export function createHitResponseTrack(hits: readonly Strike[], instrument: Inst
     const impulse = (previous?.impulse ?? 0) * decay + velocity;
     const pulse = previous ? (previous.pulse + previous.impulse * dt) * decay : 0;
     const strikeX = (hit.x ?? -1) * velocity, strikeZ = (hit.z ?? -.4) * velocity;
-    // Once the pedal shuts, no previous energy can return on reopening.
+    // Neither free rocking nor a closed tick may return after a pedal cycle.
     while (closureIndex < closures.length && closures[closureIndex].time <= hit.time) closureIndex++;
-    const choke = hat && !sampleHihatOpening(motion, hit.time) ? hit.time : closures[closureIndex]?.time ?? Infinity;
+    while (releaseIndex < releases.length && releases[releaseIndex].time <= hit.time) releaseIndex++;
+    const closed = !!hat && !sampleHihatOpening(motion, hit.time);
+    const choke = (closed ? releases[releaseIndex] : closures[closureIndex])?.time ?? Infinity;
     let x = 0, z = 0, vx = strikeX, vz = strikeZ;
-    if (swing && previous && hit.time < previous.choke) {
-      const damping = Math.exp(-dt * swing.damping);
-      const sin = Math.sin(dt * swing.frequency), cos = Math.cos(dt * swing.frequency);
+    const oscillator = closed ? CLOSED_HAT : swing;
+    if (oscillator && previous && closed === previous.closed && hit.time < previous.choke) {
+      const damping = Math.exp(-dt * oscillator.damping);
+      const sin = Math.sin(dt * oscillator.frequency), cos = Math.cos(dt * oscillator.frequency);
       x = (previous.x * cos + previous.vx * sin) * damping;
       z = (previous.z * cos + previous.vz * sin) * damping;
       vx += (previous.vx * cos - previous.x * sin) * damping;
       vz += (previous.vz * cos - previous.z * sin) * damping;
     }
-    anchors.push({ time: hit.time, impulse, pulse, x, z, vx, vz, strikeX, strikeZ, choke });
+    anchors.push({ time: hit.time, impulse, pulse, x, z, vx, vz, closed, choke });
   }
-  return { anchors, cymbal: !!swing, swing, alignContacts: !!piece, hat };
+  return { anchors, cymbal: !!swing, swing, hat };
 }
 
 /** Semantic events have already separated stick/beater contacts from pedal
@@ -106,12 +111,8 @@ export function placeContactMarker(marker: THREE.Mesh<THREE.RingGeometry>, paren
   }
 }
 
-function smooth(value: number): number {
-  const t = Math.max(0, Math.min(1, value));
-  return t * t * (3 - 2 * t);
-}
-
-/** Absolute-time display feedback, never a physics accumulator or a new hit target. */
+/** At a strike the new impulse changes velocity only. Both the plate and
+ * the presenting hand sample the residual displacement at that instant. */
 export function evaluateHitResponse(track: HitResponseTrack, songTime: number, settings: HitResponseSettings, reducedMotion = false, fallback = false): ResponseSample {
   if (!settings.enabled || !settings.strength || reducedMotion || !Number.isFinite(songTime)) return REST;
   let low = 0, high = track.anchors.length;
@@ -120,30 +121,25 @@ export function evaluateHitResponse(track: HitResponseTrack, songTime: number, s
   const age = songTime - anchor.time;
   const { swing, hat } = track;
   if (swing && !fallback) {
-    const sin = Math.sin(age * swing.frequency), cos = Math.cos(age * swing.frequency);
-    const damping = Math.exp(-age * swing.damping);
-    let x = (anchor.x * cos + anchor.vx * sin) * damping;
-    let z = (anchor.z * cos + anchor.vz * sin) * damping;
+    if (songTime >= anchor.choke) return REST;
+    const oscillator = anchor.closed ? CLOSED_HAT : swing;
+    const sin = Math.sin(age * oscillator.frequency), cos = Math.cos(age * oscillator.frequency);
+    const damping = Math.exp(-age * oscillator.damping);
+    const x = (anchor.x * cos + anchor.vx * sin) * damping;
+    const z = (anchor.z * cos + anchor.vz * sin) * damping;
     let limit = swing.limit;
     if (hat) {
       const opening = sampleHihatOpening(hat.motion, songTime);
-      if (songTime >= anchor.choke) {
-        if (anchor.choke > anchor.time) return REST;
+      if (anchor.closed) {
         // Tiny, fast rim response under pedal pressure, with no free swing.
-        const tick = Math.sin(65 * age) * Math.exp(-40 * age);
-        x = anchor.strikeX * tick; z = anchor.strikeZ * tick;
         limit = .00045 / hat.radius * (1 - opening);
       } else {
         // Leave room between the two rims even at partial pedal openings.
         limit = Math.min(limit, .65 * hat.travel / hat.radius) * opening;
       }
     }
-    // Retain the oscillator's phase across impacts, but meet the planner's
-    // surface smoothly at each contact until a moving-target solver exists.
-    const next = track.anchors[low];
-    const align = track.alignContacts ? smooth(age / .018) * (next ? smooth((next.time - songTime) / .04) : 1) : 1;
     const magnitude = Math.hypot(x, z);
-    const gain = settings.strength * limit * align * (magnitude ? Math.tanh(magnitude) / magnitude : 1);
+    const gain = settings.strength * limit * (magnitude ? Math.tanh(magnitude) / magnitude : 1);
     return { scale: 1, tiltX: gain * x, tiltZ: gain * z };
   }
   if (age > 1.5 || hat) return REST;

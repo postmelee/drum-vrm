@@ -74,7 +74,9 @@ describe('shared upper hi-hat time track', () => {
     expect(latestContactEvent(ordered, .1)?.id).toBe(contact.id); expect(latestContactEvent(ordered, .5)).toBeNull();
     const response = createContactResponseTrack([contact], 'hihat');
     const settings = { enabled: true, strength: .65 };
-    expect(evaluateHitResponse(response, .1, settings)).toEqual({ scale: 1, tiltX: -0, tiltZ: -0 });
+    const { scale, tiltX, tiltZ } = evaluateHitResponse(response, .1, settings);
+    expect(scale).toBe(1);
+    expect(Math.hypot(tiltX, tiltZ)).toBe(0);
   });
   it('honors an explicit surface translation and keeps unknown measured surfaces fixed', () => {
     const hat: KitPiece = { ...structuredClone(piece), id: 'hihat' };

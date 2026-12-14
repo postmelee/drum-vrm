@@ -187,7 +187,9 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   // A thick jacket can put the torso centre ahead of the shoulder line.
   // Both depths come from the same rest pose, before the planned turn.
   const advance = Math.max(0, geometry.torso.center[2] - body.roots[limb][2]);
-  const margin = Math.min(.25, advance + geometry.torso.halfExtents[2] + geometry.armRadii[limb][1] + .03);
+  // Reserve space for the oblique forearm as well as the wrist. The elbow
+  // trails the wrist, so its sleeve can still catch the front of the torso.
+  const margin = Math.min(.25, advance + geometry.torso.halfExtents[2] + geometry.armRadii[limb][1] + .05);
   // The opposite tip can rise much faster than its wrist on a rebound.
   // Fade over its forward travel in the kit, with a small allowance for
   // height, so a vertical snap alone won't jerk this hand backwards.
@@ -374,7 +376,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   };
   const shaftGap = midpoint(left, 0).distanceTo(midpoint(right, 1));
   const diameter = 2 * STICK_PROFILE.terminal.at(-1)![1];
-  const opening = MathUtils.smoothstep(gap, .14, .44) * MathUtils.smoothstep(shaftGap, diameter, .08);
+  const opening = MathUtils.smoothstep(gap, .14, .42) * MathUtils.smoothstep(shaftGap, diameter, .08);
   for (let limb = 0; limb < 4; limb++) {
     const i = limb * 12, q = 57 + limb * 4;
     const root = new Vector3(...body.roots[limb]);
@@ -460,10 +462,11 @@ export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
   applyPose(pose: Float32Array) {
     this.applyAt(pose, null, 0);
   }
-  applyAt(pose: Float32Array, plan: PerformancePlan | null, songTime: number) {
+  applyAt(pose: Float32Array, plan: PerformancePlan | null, songTime: number, present?: (attached: Float32Array) => Float32Array) {
     if (!this.body) this.setCalibration(this.getCalibration());
     const reach = plan ? handReach(this.body!, plan, songTime) : undefined;
-    this.model.applyPose(attachPose(pose, this.reference.profile, this.body!, this.leans, reach, plan, songTime), true);
+    const attached = attachPose(pose, this.reference.profile, this.body!, this.leans, reach, plan, songTime);
+    this.model.applyPose(present ? present(attached) : attached, true);
   }
   getContactSamples() { return this.model.getContactSamples(); }
   getPlayerPosition() { return this.model.getPlayerPosition(); }

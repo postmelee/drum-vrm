@@ -43,12 +43,12 @@ Within 45 ms of a shoulder hit it smoothly compensates grip swing by the change 
   To peak at 145 ms, ramp speed linearly up and down in the first and last quarters, cruising in between.
   Fade by smoothstep to 320 ms. Divide by the reach weight sum above one. Cap total lean at 0.40 rad.
 - With a natural grip and mesh estimates, turn the tool about its tip to advance the wrist.
-  Target shoulder-relative depth is torso half-depth plus forearm radius, 30 mm and any forward
-  offset of the resting torso centre from the shoulder along Z. Cap the total at 250 mm.
+  Target shoulder-relative wrist depth is torso half-depth plus forearm radius, 50 mm for the sleeve
+  and any forward Z offset of the resting torso centre from the shoulder. Cap the sum at 250 mm.
   With lateral lever x toward the other side (metres, floored at zero), clamp
   the depth deficit times x / (0.01 + x²) to 0–0.36 rad. Weight by smoothsteps for cross-body reach
   (0.50–1.02 arm lengths), tip height above shoulder (inverse, −0.16–0.40 arm lengths), tip gap
-  (140–440 mm), source shaft midpoint gap (shaft diameter to 80 mm, preserving count-in contact)
+  (140–420 mm), source shaft midpoint gap (shaft diameter to 80 mm, preserving count-in contact)
   and the strongest crossing weight. In mm, rise is other tip Y minus own Y, lead is
   other tip Z minus own Z + 0.2 × rise, and h is own wrist Y minus other wrist Y. Compare h (−150 to −25)
   times inverse lead (130–300), rise (160–340) times lead (260–400), rise (80–160) times lead (310–390)
@@ -414,7 +414,7 @@ the elbow. All preserve segment lengths, grip and source contacts.
 [The engine contract](engine-contract.md) defines the inspection grid,
 correction limits and residual diagnostics.
 
-Planner v37 / internal prepared format 11 stores one unit quaternion per selected
+Planner v38 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

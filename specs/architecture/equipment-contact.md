@@ -244,7 +244,9 @@ head. A count-in supplies two paired shaft-surface contacts at one common world 
 Only assigned stick/beater surface events create feedback. The ring follows the
 resolved point and normal with a 3 mm offset and a scale-independent radius.
 Drum pulses pivot at contact. [Cymbal motion](performance-expression.md#cymbal-hit-response)
-rotates the surface and ring around the mount between hits.
+rotates the surface and ring around the mount, including at repeated hits. The inspector
+rotates the point and support normal with the mount and measures shaft elevation
+against the moving plane. The point and mount already include pedal lift.
 
 The actual rendered stick, sole or beater marker is measured separately at the
 event's exact time. The resulting distance, normal and tangential error have scope
