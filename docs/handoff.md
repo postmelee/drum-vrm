@@ -6,6 +6,7 @@
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
+[shared reach and timing measurements](verification/shared-reach-and-timing.md),
 [shared return and timing checks](verification/shared-return-and-preparation.md),
 [v35 grip and motion checks](verification/full-performance-v35.md),
 [v34 layout comparison](verification/full-performance-v34.md) and
@@ -25,9 +26,10 @@ instruments and DAW integration follow this milestone.
 2. [#18](https://github.com/postmelee/drum-vrm/issues/18) and
    [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
    physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
-   Inspect remaining costume overlap at 61.572 s on the larger profiles.
-   Review shoulder speed on wide returns and the short rig's 74.817 s non-contact
-   tip offset. Preserve the 178.280 s crossing and wrist recovery around 75.1 s.
+   Inspect sleeve clearance on the larger profiles at 178.280 s and 61.572 s.
+   Check high elbows and close stick passes near 74.985 and 153.185 s, and the
+   shortest rig's wrist. Preserve the shoulder return near 41.78 s, tip reach
+   near 74.817 s, wrist recovery around 75.1 s and cold selection under 60 s.
    Keep the recovered index curl, the crossing at 173.020 s, the alternate
    rig elbow at 10.117 s and the fitted 3,840 Hz results. Protect the right elbow near 64 s and
    left wrist near 107.415 s. Revisit the rebound offset at 191.496 s on alternate

@@ -207,7 +207,7 @@ impl<'a> CoreQuery<'a> {
     }
 }
 
-fn proven_clear(
+pub(super) fn proven_clear(
     torso: &TorsoGeometry,
     [right, forward]: [Vec3; 2],
     a: Vec3,

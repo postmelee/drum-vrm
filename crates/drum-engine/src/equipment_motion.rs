@@ -24,6 +24,7 @@ pub struct EquipmentContext {
     kit: Vec<KitPiece>,
     geometry: equipment::EquipmentGeometry,
     piece_indices: HashMap<String, usize>,
+    sorted_supports: Vec<SupportBounds>,
     hand_cache: Mutex<HandMemo>,
     surfaces: std::collections::HashMap<String, equipment::Surface>,
 }
@@ -40,6 +41,7 @@ impl EquipmentContext {
             .collect();
         Self {
             kit,
+            sorted_supports: support_bounds(&geometry.supports),
             geometry,
             surfaces,
             piece_indices,
@@ -443,32 +445,56 @@ fn segment_bounds(start: Vec3, end: Vec3) -> [Vec3; 2] {
     ]
 }
 
-/// The boxes enclose the segment axes, so their distance is a lower bound
-/// on capsule clearance. Prune against the running minimum, never a fixed
-/// collision threshold: negative penetration depths and pose costs must survive.
+/// Keep the rendered geometry in its original order. A private index of
+/// radius-expanded rod bounds lets each stroke finish as soon as the
+/// remaining supports are all too low to improve its signed minimum.
+struct SupportBounds {
+    low: Vec3,
+    high: Vec3,
+    index: usize,
+}
+
+fn support_bounds(rods: &[equipment::EquipmentCapsule]) -> Vec<SupportBounds> {
+    let mut sorted: Vec<_> = rods
+        .iter()
+        .enumerate()
+        .map(|(index, rod)| {
+            let [low, high] = segment_bounds(rod.start, rod.end);
+            SupportBounds {
+                low: low.map(|x| x - rod.radius),
+                high: high.map(|x| x + rod.radius),
+                index,
+            }
+        })
+        .collect();
+    sorted.sort_unstable_by(|a, b| b.high[1].total_cmp(&a.high[1]).then(a.index.cmp(&b.index)));
+    sorted
+}
+
 fn support_minimum<const N: usize>(
     segments: [(Vec3, Vec3, f64); N],
     supports: &[equipment::EquipmentCapsule],
+    sorted: &[SupportBounds],
     mut minimum: f64,
 ) -> f64 {
-    let bounds = segments.map(|(start, end, _)| segment_bounds(start, end));
-    for rod in supports {
-        for (index, &(start, end, radius)) in segments.iter().enumerate() {
-            // Keep a conservative 1 nm band for floating-point boundary cases.
-            // This only requests more exact queries; it never changes clearance.
-            let threshold = minimum + radius + rod.radius + 1e-9;
-            // Most stand parts are entirely below the stroke. Stop on the
-            // first separating axis before doing any more distance work.
-            if threshold <= 0.0
-                || [1, 0, 2].into_iter().any(|axis| {
-                    let low = bounds[index][0][axis] - threshold;
-                    let high = bounds[index][1][axis] + threshold;
-                    (rod.start[axis] < low && rod.end[axis] < low)
-                        || (rod.start[axis] > high && rod.end[axis] > high)
-                })
+    for (start, end, radius) in segments {
+        let [low, high] = segment_bounds(start, end);
+        for rod in sorted {
+            // Separating axes lower-bound the clearance of the full
+            // capsules. Keep the 1 nm roundoff band even for penetration.
+            let pad = minimum + radius + 1e-9;
+            if rod.high[1] < low[1] - pad {
+                break;
+            }
+            if rod.low[1] > high[1] + pad
+                || rod.high[0] < low[0] - pad
+                || rod.low[0] > high[0] + pad
+                || rod.high[2] < low[2] - pad
+                || rod.low[2] > high[2] + pad
             {
                 continue;
             }
+            let rod = &supports[rod.index];
             minimum = minimum.min(
                 clearance::segment_distance(start, end, rod.start, rod.end) - radius - rod.radius,
             );
@@ -573,7 +599,7 @@ fn body_clearance(
             }
         }
     }
-    support_minimum(arm, &ctx.geometry.supports, minimum)
+    support_minimum(arm, &ctx.geometry.supports, &ctx.sorted_supports, minimum)
 }
 pub(crate) fn query_tool(
     profile: &RigProfile,
@@ -742,7 +768,12 @@ fn query_tool_inner<const PRUNE: bool>(
     }
     // Both minima share the same optional cap. The feasibility value
     // includes nonnegative contact bonuses and bounds the physical one.
-    let tool = support_minimum([(butt, tip, shaft_radius)], &ctx.geometry.supports, minimum);
+    let tool = support_minimum(
+        [(butt, tip, shaft_radius)],
+        &ctx.geometry.supports,
+        &ctx.sorted_supports,
+        minimum,
+    );
     HandClearance {
         tool,
         physical_tool: physical_minimum.min(tool),
@@ -1228,8 +1259,8 @@ mod tests {
         }
     }
 
-    fn exhaustive_support_minimum(
-        segments: [(Vec3, Vec3, f64); 4],
+    fn exhaustive_support_minimum<const N: usize>(
+        segments: [(Vec3, Vec3, f64); N],
         supports: &[equipment::EquipmentCapsule],
         mut minimum: f64,
     ) -> f64 {
@@ -1253,7 +1284,7 @@ mod tests {
             ((seed >> 32) as f64 / u32::MAX as f64) * 4. - 2.
         };
         for case in 0..256 {
-            let segments = std::array::from_fn(|i| {
+            let segments: [_; 4] = std::array::from_fn(|i| {
                 let start = [sample(), sample(), sample()];
                 let end = if (case + i) % 7 == 0 {
                     start
@@ -1279,13 +1310,45 @@ mod tests {
                     }
                 })
                 .collect();
+            let sorted = support_bounds(&supports);
             for minimum in [f64::INFINITY, 0.2, 0.005, 0., -0.01, -0.10] {
                 assert_eq!(
-                    support_minimum(segments, &supports, minimum),
+                    support_minimum(segments, &supports, &sorted, minimum),
                     exhaustive_support_minimum(segments, &supports, minimum),
                     "case {case}, initial minimum {minimum}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn support_sweep_includes_the_radius_and_visits_equal_heights() {
+        let rod = |z, y, radius| equipment::EquipmentCapsule {
+            piece_id: "stand".into(),
+            role: "rod",
+            start: [-0.5, y, z],
+            end: [0.5, y, z],
+            radius,
+        };
+        // The two higher axes both miss. The thick sleeve on the lower
+        // axis reaches the same top height and contains the moving point.
+        let supports = [
+            rod(0., 0.75, 0.01),
+            rod(1., 1., 0.0625),
+            rod(0., 0.9375, 0.125),
+        ];
+        let sorted = support_bounds(&supports);
+        assert_eq!(
+            sorted.iter().map(|b| b.index).collect::<Vec<_>>(),
+            [1, 2, 0]
+        );
+        let point = [0., 1., 0.];
+        let segments = [(point, point, 0.005)];
+        for limit in [f64::INFINITY, 0.002, 0., -0.01, -0.12] {
+            assert_eq!(
+                support_minimum(segments, &supports, &sorted, limit),
+                exhaustive_support_minimum(segments, &supports, limit)
+            );
         }
     }
 
@@ -1306,17 +1369,20 @@ mod tests {
                 end: [0.5, separation, 0.],
                 radius: 0.03,
             });
+            let sorted = support_bounds(&supports);
             for minimum in [f64::INFINITY, 0., -0.001, -0.04, -0.10] {
                 assert_eq!(
-                    support_minimum(segments, &supports, minimum),
+                    support_minimum(segments, &supports, &sorted, minimum),
                     exhaustive_support_minimum(segments, &supports, minimum)
                 );
             }
         }
-        assert_eq!(support_minimum(segments, &supports, -0.01), -0.05);
+        let sorted = support_bounds(&supports);
+        assert_eq!(support_minimum(segments, &supports, &sorted, -0.01), -0.05);
         supports.reverse();
+        let sorted = support_bounds(&supports);
         assert_eq!(
-            support_minimum(segments, &supports, f64::INFINITY),
+            support_minimum(segments, &supports, &sorted, f64::INFINITY),
             exhaustive_support_minimum(segments, &supports, f64::INFINITY)
         );
     }
@@ -1368,7 +1434,7 @@ mod tests {
                         expected = expected.min(equipment::segment_box_clearance(a, b, r, body));
                     }
                 }
-                let full = support_minimum(arm, &ctx.geometry.supports, expected);
+                let full = exhaustive_support_minimum(arm, &ctx.geometry.supports, expected);
                 for limit in [0., posture::MARGIN, f64::INFINITY] {
                     assert_eq!(body_clearance(&p, 1, &hand, &ctx, limit), full.min(limit));
                 }
@@ -1765,16 +1831,19 @@ mod tests {
         );
         assert!(tool_clearance(&profile, 0, &hand, &ctx, None) < 0.);
         ctx.geometry.bodies.clear();
-        ctx.geometry.supports.push(equipment::EquipmentCapsule {
+        let mut geometry = ctx.geometry;
+        geometry.supports.push(equipment::EquipmentCapsule {
             piece_id: "stand".into(),
             role: "rod",
             start: [-0.1, 1., -0.08],
             end: [0.1, 1., -0.08],
             radius: 0.01,
         });
+        let ctx = EquipmentContext::new(Vec::new(), geometry.clone());
         assert!(tool_clearance(&profile, 0, &hand, &ctx, None) < 0.);
-        ctx.geometry.supports[0].start[1] = 0.5;
-        ctx.geometry.supports[0].end[1] = 0.5;
+        geometry.supports[0].start[1] = 0.5;
+        geometry.supports[0].end[1] = 0.5;
+        let ctx = EquipmentContext::new(Vec::new(), geometry);
         assert!(tool_clearance(&profile, 0, &hand, &ctx, None) > 0.);
     }
     #[test]

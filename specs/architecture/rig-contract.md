@@ -18,14 +18,11 @@ Missing optional fingers reduce grip detail without rejecting a valid body.
 
 ## Shared skeleton
 
-New sessions start in `shared` mode. [SharedHumanoidRigAdapter](../../src/rig-shared.ts)
-uses the native planning profile, seat, kit and evaluated poses. The selected VRM
-or mapped FBX remains the sole visible rig. With an unchanged profile and layout,
-a model swap pauses playback and checks the new rig at the paused pose. It skips
-layout fitting, song planning, evaluator restoration and audio synthesis. The
-`fitted` option runs the existing measured-body fit and motion planning. Returning
-from a fitted character prepares the native setup again. [Projects](project-format.md)
-keep both the mode and the actual model reference.
+New sessions start in `shared` mode. [SharedHumanoidRigAdapter](../../src/rig-shared.ts) uses the native
+profile, seat, kit and poses. Only the selected VRM or mapped FBX is visible. For the same profile and
+layout, a model swap pauses playback and checks the new pose, skipping fitting, planning, evaluator
+restoration and audio synthesis. The `fitted` option fits and plans for the measured body. Switching back
+prepares the native setup again. [Projects](project-format.md) keep the mode and actual model reference.
 
 The display adapter measures each imported body once. It adjusts a copy of the
 pose without changing the plan, hit assignments, times or measured bone lengths.
@@ -36,12 +33,15 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
 - For each side, compute the largest shoulder swing needed to bring hand-played
   kit centres within 90% of arm plus wrist-to-tip reach, capped at 0.32 rad.
   Apply it using smoothstep over the native turn from 0 to 0.16 rad.
-- Index opposite-side hand hits once. Ease the shoulder toward targets beyond 98.5% of extended reach
-  within 220 ms on either side. After a single natural-grip crossing with a later hand hit, lean back
-  up to 0.22 rad, easing from zero at impact to peak at 145 ms and back to zero at 320 ms. Multiply
-  smoothsteps for shoulder-relative width (0.75–1.15 arm lengths), height (−0.30–0.12) and time to
-  the next hand hit (320–500 ms, ignoring pedals). Normalize by the sum of reach weights above one.
-  Cap the combined lean at 0.40 rad. All adjustments use absolute time.
+- Index hand hits once, ignoring pedals. Ease toward opposite-side targets beyond 98.5% of extended reach.
+  For same-side hits beyond 91%, weight by smoothstep of the preceding hand gap (320–500 ms, zero without
+  a predecessor, shared by simultaneous hits). Ease over 220 ms on each side, adding up to 80 ms before
+  impact by smoothstep of shoulder-to-target distance (105–108% of extended reach).
+  After a single natural-grip crossing, weight backward lean by smoothsteps of shoulder-relative width
+  (0.75–1.15 arm lengths), height (−0.30–0.12) and time to the next hand hit (320–500 ms, zero if absent).
+  Limit this rotation to 0.22 rad and 35 mm of arc at the resting shoulder's YZ radius about the torso pivot.
+  To peak at 145 ms, ramp speed linearly up and down in the first and last quarters, cruising in between.
+  Fade by smoothstep to 320 ms. Divide by the reach weight sum above one. Cap total lean at 0.40 rad.
 - Before reaching, a natural grip with mesh estimates can move the wrist
   forward by rotating the tool about its tip. The desired shoulder-relative
   depth is torso half-depth plus forearm radius and 30 mm, capped at 200 mm.
@@ -50,12 +50,12 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
   (0.50–1.02 arm lengths), tip height above shoulder (inverse, −0.16–0.40 arm lengths), tip gap
   (180–360 mm) and the strongest crossing weight. In mm, rise is other tip Y minus own Y, lead is
   other tip Z minus own Z + 0.2 × rise, and h is own wrist Y minus other wrist Y. Compare h (−150 to −25)
-  times inverse lead (130–300), rise (160–340) times lead (260–400), and rise (80–160) times lead
-  (310–390) times rise + h (0–110). Use the normalized axis up + k × torso forward, where k is −0.2
+  times inverse lead (130–300), rise (160–340) times lead (260–400), rise (80–160) times lead (310–390)
+  times rise + h (0–110), and −h (20–220) times other wrist Z minus own Z (25–155) times lead (120–370).
+  Use the normalized axis up + k × torso forward, where k is −0.2
   plus 0.4 times lead (280–300) times inverse rise (160–260) to keep the lower shaft below the other butt.
-  Add 0.3 outward and up to 0.3 forward to the straight-wrist bias below,
-  fading forward over 0.44–0.98 arm lengths of wrist depth. Cap the combined
-  bias length at 0.85. This local adjustment does not replan the score.
+  Add 0.3 outward and up to 0.3 forward to the straight-wrist bias, fading forward over
+  0.44–0.98 arm lengths of wrist depth. Cap the combined bias length at 0.85.
 - Turn the wrist-to-tip vector toward the target, aiming for a shoulder-to-wrist distance within 98.5% of arm length.
   Natural grip subtracts the largest of three reserves, with smoothstep weights computed before the turn.
   Reserve up to 10 percentage points as the wrist rises from shoulder level to 54% of arm length above it.
@@ -63,9 +63,10 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
   (12–45%), both from the shoulder, and original tip separation (30–50 cm). This weight reserves up to
   18 points and raises the turn cap from 30° to 0.66 rad. For a folded wrist, reserve up to 30 points
   using the negative cosine between shoulder-to-wrist and wrist-to-tip (0.18–0.65), inverse shoulder-to-tip
-  distance (80–130% of arm length) and the same separation weight. Transport the elbow and knee bend planes,
-  bias elbow direction toward a straight wrist with weight 0.8, and solve each
-  two-segment limb analytically. Keep the original target for error reporting.
+  distance (80–130% of arm length) and the same separation weight. Limit the reserve to
+  `max(0, 0.965 − (shoulder-to-tip distance − wrist-to-tip length) / arm length)`.
+  Transport the elbow and knee bend planes, bias elbows toward a straight wrist (weight 0.8) and solve
+  each two-segment limb analytically. Report errors against the original target. Use absolute time throughout.
 - For a natural grip, take one analytic roll step about the resulting stick
   axis. Use the signed change in hand/forearm alignment, easing in over
   0.30–0.98 rad of wrist swing. Limit the step to 0.68 rad and the available
@@ -75,11 +76,9 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
   to 0.22 rad of elbow swivel to reduce upward drift. The step preserves the
   tip, shaft direction and measured lengths. It skips saturated arms and
   explicit palm settings and uses no pose search or previous frame.
-- Preserve measured shoe depth. Without shoe samples, use the ankle-to-toe
-  vertical drop plus 15 mm, clamped to 25–250 mm, or 25 mm without toes.
-  The native ankle centre is 25 mm above the sole plane and the toe centre
-  15 mm above it, with a 12 mm marker radius. Its segment length and pedal
-  socket are unchanged.
+- Preserve measured shoe depth. Otherwise use ankle-to-toe drop plus 15 mm, clamped to 25–250 mm,
+  or 25 mm without toes. Native ankle and toe centres sit 25 and 15 mm above the sole plane with
+  a 12 mm marker radius. Segment length and pedal socket stay fixed.
 
 These limits are visual heuristics. The planner's posture and clearance checks
 apply to its reference body. Model markers and displayed wrist angles are

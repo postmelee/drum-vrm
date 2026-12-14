@@ -81,12 +81,13 @@ describe('shared performance on an imported visual model', () => {
       const elbow = limb ? bones.rightLowerArm! : bones.leftLowerArm!;
       const tip = root.clone().add(new Vector3(-side * .48, -.13, .22));
       const angle = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -side * 1.08);
-      const sample = (rise: number, spacing = .4, advance = 0, wristRise = rise) => {
+      const sample = (rise: number, spacing = .4, advance = 0, wristRise = rise, wristLead = 0) => {
         const pose = createRestRigPose(profile, DEFAULT_KIT);
         angle.toArray(pose, 57 + limb * 4);
         tip.toArray(pose, i + 9);
         tip.clone().add(new Vector3(side * spacing, rise, advance)).toArray(pose, other + 9);
         pose[other + 7] = pose[i + 7] + wristRise;
+        pose[other + 8] = pose[i + 8] + wristLead;
         const original = pose.slice();
         shared.applyPose(pose);
         const actual = shared.getContactSamples()[limb];
@@ -106,12 +107,16 @@ describe('shared performance on an imported visual model', () => {
       expect(sample(.36).depth).toBeCloseTo(lower.depth, 6);
       expect(sample(.36, .4, .34).depth).toBeCloseTo(upper.depth, 6);
       // At the same tip height a pitched rebound admits a lower pass.
-      // A parallel lift or a nearby shaft still leaves the crossing closed.
+      // A parallel lift without forward wrist travel keeps the crossing closed.
       const pitched = sample(.18, .4, .32, .05);
       expect(pitched.depth).toBeGreaterThan(sample(.18, .4, .32).depth + .03);
       expect(pitched.shaft[1]).toBeGreaterThan(lower.shaft[1]);
       expect(sample(.16, .4, .27, .05).depth).toBeCloseTo(lower.depth, 6);
       expect(sample(.18, .4, .32, .05)).toEqual(pitched);
+      const level = sample(.19, .4, .32, .20, .15);
+      expect(level.depth).toBeGreaterThan(sample(.19, .4, .32, .20).depth + .045);
+      expect(sample(.19, .4, .04, .20, .15).depth).toBeCloseTo(lower.depth, 6);
+      expect(sample(.19, .4, .32, .20, .15)).toEqual(level);
       expect(sample(-.12)).toEqual(upper);
     } finally { shared.dispose(); }
   });
@@ -278,6 +283,38 @@ describe('shared performance on an imported visual model', () => {
     } finally { shared.dispose(); }
   });
 
+  it('anticipates long reaches and keeps a simultaneous stroke independent of input order', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.74, true).vrm, 'short-reach');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const pose = createRestRigPose(shared.setCalibration(shared.getCalibration(), DEFAULT_KIT), DEFAULT_KIT);
+      const body = model.getProfile(), [a, b] = body.lengths[0];
+      const offset = new Vector3(...body.gripOffsets[0]).add(new Vector3(...body.tipOffsets[0]));
+      const root = new Vector3(...body.roots[0]), reach = a + b + offset.length();
+      const toward = new Vector3(.66, .22, .72).normalize();
+      const hit = { id: 1, limb: 0, time: 2, velocity: 90, track: 1, tick: 960, channel: 9, note: 49, instrument: 'crash',
+        target: root.clone().addScaledVector(toward, 1.1 * reach).toArray() as Vec3 } as const;
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 4, tempoCount: 1, diagnostics: [], kit: DEFAULT_KIT, hits: [hit] };
+      const error = (axis: Vector3, time: number, score: PerformancePlan) => {
+        root.clone().addScaledVector(axis, reach + .003).toArray(pose, 9);
+        new Quaternion().setFromUnitVectors(offset.clone().normalize(), axis).toArray(pose, 57);
+        shared.applyAt(pose, score, time);
+        return shared.getContactSamples()[0].errorMeters;
+      };
+      expect(error(toward, 1.76, plan)).toBeLessThan(1e-6);
+      expect(error(toward, 1.69, plan)).toBeGreaterThan(.002);
+      const own = new Vector3(-.45, .18, .87).normalize();
+      const first = { ...hit, target: root.clone().addScaledVector(own, .96 * reach).toArray() as Vec3 };
+      const second = { ...hit, id: 2, limb: 1 as const, target: body.roots[1] };
+      const preceding = { ...first, id: 3, time: 1 };
+      const pedal = { ...first, id: 4, limb: 3 as const, instrument: 'kick' as const, time: 1.92 };
+      for (const pair of [[first, second], [second, first]]) {
+        expect(error(own, 1.88, { ...plan, hits: [preceding, pedal, ...pair] })).toBeLessThan(1e-6);
+        expect(error(own, 1.88, { ...plan, hits: [{ ...preceding, time: 1.78 }, ...pair] })).toBeGreaterThan(.002);
+      }
+    } finally { shared.dispose(); }
+  });
+
   it('gives a high crossing room to return through a hand rest and eases past the reach window', () => {
     const model = new VRMHumanoidRigAdapter(generatedVRM(.8, true).vrm, 'return');
     const shared = new SharedHumanoidRigAdapter(model);
@@ -297,6 +334,13 @@ describe('shared performance on an imported visual model', () => {
       const rest = depth(1);
       const peak = depth(2.145);
       expect(peak).toBeLessThan(depth(2.145, busy) - .01);
+      expect(depth(2.145, busy) - peak).toBeLessThanOrEqual(.035001);
+      // The return eases at both ends and shares the travel across the
+      // two middle quarters, even when evaluated in reverse order.
+      const shift = (u: number) => depth(2 + u * .145, busy) - depth(2 + u * .145);
+      const total = shift(1);
+      expect(shift(.75) / total).toBeCloseTo(5 / 6, 1);
+      expect(shift(.25) / total).toBeCloseTo(1 / 6, 1);
       // The ending and both input orders of a two-hand hit retain the
       // ordinary reach. Neither should initiate a single-hand return.
       for (const hits of [[hit], [simultaneous, ...plan.hits], [hit, simultaneous, ...plan.hits.slice(1)]]) {

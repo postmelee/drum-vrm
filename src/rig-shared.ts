@@ -46,24 +46,41 @@ function sideLeans(body: RigProfile, kit: readonly KitPiece[]) {
   return leans;
 }
 
-// Index the time available to return from a cross-body hit once for all
-// models. A pedal stroke during the return does not occupy either hand.
-interface Crossing { hit: Hit; rest: number }
-const crossings = new WeakMap<PerformancePlan, Crossing[]>();
+// Index hand assignments once. Both hands have the same approach time
+// on a simultaneous hit, even if pedals sound before or during the rest.
+interface Reach { hit: Hit; rest: number; approach: number }
+const reaches = new WeakMap<PerformancePlan, Reach[]>();
 const LEAN_SECONDS = .22;
+const EXTRA_LEAD = .08;
+const RETURN_PEAK = .145;
 const RETURN_SECONDS = .32;
-function crossReach(body: RigProfile, plan: PerformancePlan, time: number) {
+
+// Ramp speed over the first and last quarters. A constant middle
+// speed avoids piling the fastest shoulder motion on top of torso yaw.
+function returnWeight(elapsed: number) {
+  if (elapsed >= RETURN_PEAK) return 1 - MathUtils.smoothstep(elapsed, RETURN_PEAK, RETURN_SECONDS);
+  const t = elapsed / RETURN_PEAK;
+  const u = Math.min(t, 1 - t);
+  const distance = u < .25 ? 8 * u * u / 3 : (4 * u - .5) / 3;
+  return t < .5 ? distance : 1 - distance;
+}
+
+function handReach(body: RigProfile, plan: PerformancePlan, time: number) {
   if (!body.torsoPivot) return;
-  let hits = crossings.get(plan);
+  let hits = reaches.get(plan);
   if (!hits) {
     const hands = plan.hits.filter(h => h.limb === 0 || h.limb === 1).sort((a, b) => a.time - b.time);
     hits = [];
     for (const [i, hit] of hands.entries()) {
-      if (hit.limb === 0 ? hit.target[0] <= 0 : hit.target[0] >= 0) continue;
-      const rest = hands[i - 1]?.time === hit.time ? 0 : (hands[i + 1]?.time ?? hit.time) - hit.time;
-      hits.push({ hit, rest });
+      const paired = hands[i - 1]?.time === hit.time;
+      const previous = hands[paired ? i - 2 : i - 1];
+      const sameSide = hit.limb === 0 ? hit.target[0] <= 0 : hit.target[0] >= 0;
+      const approach = sameSide && previous ? MathUtils.smoothstep(hit.time - previous.time, .32, .50) : 0;
+      if (sameSide && !approach) continue;
+      const rest = paired || sameSide ? 0 : (hands[i + 1]?.time ?? hit.time) - hit.time;
+      hits.push({ hit, rest, approach });
     }
-    crossings.set(plan, hits);
+    reaches.set(plan, hits);
   }
   let lo = 0, hi = hits.length;
   while (lo < hi) {
@@ -75,10 +92,11 @@ function crossReach(body: RigProfile, plan: PerformancePlan, time: number) {
   // jump from following the moving stick tip during a fast rebound.
   const sum = new Vector3();
   let weight = 0;
-  for (let i = lo; i < hits.length && hits[i].hit.time <= time + LEAN_SECONDS; ++i) {
-    const { hit, rest }: Crossing = hits[i];
+  const pivot = new Vector3(...body.torsoPivot);
+  for (let i = lo; i < hits.length && hits[i].hit.time <= time + LEAN_SECONDS + EXTRA_LEAD; ++i) {
+    const { hit, rest, approach }: Reach = hits[i];
     const side = hit.limb!;
-    const pivot = new Vector3(...body.torsoPivot);
+    const shoulder = new Vector3(...body.roots[side]).sub(pivot);
     const offset = new Vector3(...body.gripOffsets[side]).add(new Vector3(...body.tipOffsets[side]));
     const [a,b] = body.lengths[side];
     // Give the returning sticks room in front of the shoulders after a
@@ -90,13 +108,19 @@ function crossReach(body: RigProfile, plan: PerformancePlan, time: number) {
       const height = (hit.target[1] - body.roots[side][1]) / (a + b);
       const room = MathUtils.smoothstep(width, .75, 1.15) * MathUtils.smoothstep(height, -.3, .12)
         * MathUtils.smoothstep(rest, RETURN_SECONDS, .50);
-      sum.x -= .22 * room * MathUtils.smoothstep(elapsed, 0, .145)
-        * (1 - MathUtils.smoothstep(elapsed, .145, RETURN_SECONDS));
+      // Limit the added shoulder arc to 35 mm even on a long torso.
+      const radius = Math.hypot(shoulder.y, shoulder.z);
+      sum.x -= Math.min(.22, .035 / Math.max(radius, 1e-6)) * room * returnWeight(elapsed);
     }
-    const lean = reachSwing(new Vector3(...hit.target).sub(pivot), new Vector3(...body.roots[side]).sub(pivot),
-      .985 * (a + b + offset.length()), .4);
+    // A wide crossing needs an earlier approach on shorter arms. A
+    // same-side stroke after a long rest can start with almost zero yaw,
+    // so allow some room for the raised stick before the hands come down.
+    const target = new Vector3(...hit.target).sub(pivot);
+    const reach = a + b + offset.length();
+    const lean = reachSwing(target, shoulder, (approach ? .91 : .985) * reach, .4);
     if (!lean.lengthSq()) continue;
-    const w = 1 - MathUtils.smoothstep(Math.abs(hit.time - time), 0, LEAN_SECONDS);
+    const lead = elapsed < 0 ? EXTRA_LEAD * MathUtils.smoothstep(target.distanceTo(shoulder) / reach, 1.05, 1.08) : 0;
+    const w = (approach || 1) * (1 - MathUtils.smoothstep(Math.abs(elapsed), 0, LEAN_SECONDS + lead));
     sum.addScaledVector(lean, w);
     weight += w;
   }
@@ -119,7 +143,10 @@ function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion,
   const folded = natural && spread && target.lengthSq() < (1.3 * reach) ** 2
     ? MathUtils.smoothstep(-offset.clone().normalize().dot(target.clone().sub(offset).normalize()), .18, .65)
       * (1 - MathUtils.smoothstep(target.length() / reach, .8, 1.3)) : 0;
-  const reserve = Math.max(.10 * lift, .18 * lateral * spread, .30 * folded * spread);
+  // At the reach boundary a fully aligned stick has no remaining swing.
+  // Ease the reserve out 2% of an arm length before that singularity.
+  const room = Math.max(0, .965 - (target.length() - offset.length()) / reach);
+  const reserve = Math.min(room, Math.max(.10 * lift, .18 * lateral * spread, .30 * folded * spread));
   const limit = MathUtils.lerp(Math.PI / 6, .66, lateral * spread);
   const axis = reachSwing(target, offset, (.985 - reserve) * reach, limit);
   const angle = axis.length();
@@ -162,9 +189,14 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const pitchLift = rise + wristHeight;
   const pitched = MathUtils.smoothstep(rise, .08, .16) * MathUtils.smoothstep(lead, .31, .39)
     * MathUtils.smoothstep(pitchLift, 0, .11);
+  // A raised hand can also carry a level shaft clear. Use wrist travel
+  // for the gradual release, so a fast tip reversal cannot open it alone.
+  const raised = MathUtils.smoothstep(-wristHeight, .02, .22)
+    * MathUtils.smoothstep(pose[other + 8] - pose[i + 8], .025, .155)
+    * MathUtils.smoothstep(lead, .12, .37);
   const weight = MathUtils.smoothstep(across, .5, 1.02)
     * (1 - MathUtils.smoothstep(target.y / reach, -.16, .4))
-    * MathUtils.smoothstep(gap, .18, .36) * Math.max(over, under, pitched);
+    * MathUtils.smoothstep(gap, .18, .36) * Math.max(over, under, pitched, raised);
   // The lateral lever is the derivative of forward wrist travel under yaw.
   // Damping keeps the correction finite for a nearly forward-pointing shaft.
   const lever = Math.max(0, -side * offset.dot(right));
@@ -341,8 +373,8 @@ export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
   }
   applyAt(pose: Float32Array, plan: PerformancePlan | null, songTime: number) {
     if (!this.body) this.setCalibration(this.getCalibration());
-    const cross = plan ? crossReach(this.body!, plan, songTime) : undefined;
-    this.model.applyPose(attachPose(pose, this.reference.profile, this.body!, this.leans, cross), true);
+    const reach = plan ? handReach(this.body!, plan, songTime) : undefined;
+    this.model.applyPose(attachPose(pose, this.reference.profile, this.body!, this.leans, reach), true);
   }
   getContactSamples() { return this.model.getContactSamples(); }
   getPlayerPosition() { return this.model.getPlayerPosition(); }

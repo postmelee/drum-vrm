@@ -196,17 +196,18 @@ profile names never affect selection. At most 32,768 query results and 1,024 pro
 are retained, including failed and diagnostic fallback results. When only elbow
 swivel varies, up to 64 exact yaw angles can share the initial shaft orientation
 and projected neutral forearm for that query. The solver also reuses the two roll endpoint directions.
-For the initial roll and both limits, the wrist position, reach and circle of possible
-elbow positions are fixed. Each swivel selects its own elbow on the circle, refines roll and
-checks physical acceptance. Eviction only repeats
-an identical query; it cannot change candidate order or physical bounds. Preparation
-and prepared restoration release these transient witnesses before returning. Nothing
-from this cache enters the saved plan or prepared transfer.
+For the initial roll and both limits, wrist position, reach and elbow circle stay fixed.
+Each swivel selects an elbow, refines roll and checks physical acceptance. For a rigid twist,
+reject arms that fail even with a straight wrist. Filter impossible half-planes and failing angles
+before sorting, preserving tie order. Eviction repeats an identical query with the same order and
+limits. Preparation and restoration discard this cache before returning. Plans and transfers omit it.
 
-Equipment queries may cap distances at the relevant threshold for penetration (0 mm),
-feasibility and penalties (2 mm) or extra tool samples (3 mm). Geometric lower bounds
-preserve smaller distances. Reports, optimizer residuals and positive-gap ordering
-use the full query. Extra hand samples use the same packed solve as full replay.
+Equipment queries may cap distances at penetration (0 mm), feasibility and penalties (2 mm)
+or extra tool sampling (3 mm). Visit radius-expanded support boxes highest first, in original
+order on ties. Stop only when lower boxes cannot improve the signed minimum, with a 1 nm guard.
+Torso bounds preserve all smaller distances. Deficit-only queries can cap skin and core gaps at zero.
+Reports, optimizer residuals and positive-gap sorting use full distances. Extra hand samples use
+the same packed solve as full replay.
 
 [prepared.rs](../../crates/drum-engine/src/prepared.rs) owns internal transfer format
 11, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,

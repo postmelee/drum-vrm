@@ -28,7 +28,9 @@ fn cross(a: Vec3, b: Vec3) -> Vec3 {
     ]
 }
 fn unit(v: Vec3) -> Vec3 {
-    let n = distance(v, [0.0; 3]);
+    unit_with_norm(v, distance(v, [0.0; 3]))
+}
+fn unit_with_norm(v: Vec3, n: f64) -> Vec3 {
     if n < 1e-10 {
         [0.0, 1.0, 0.0]
     } else {
@@ -114,6 +116,7 @@ fn frame(direction: Vec3, normal: Vec3) -> Quat {
 fn shortest_arc(from: Vec3, to: Vec3, reference: Vec3) -> Quat {
     shortest_arc_from_unit(unit(from), to, reference)
 }
+#[inline(always)]
 fn shortest_arc_from_unit(from: Vec3, to: Vec3, reference: Vec3) -> Quat {
     let to = unit(to);
     let cosine = dot(from, to);
@@ -311,7 +314,7 @@ pub(crate) fn solve_with_swivel_where(
     let old_reference = legacy_reference(reference);
     let old = solve_legacy(profile, limb, target, pitch, &old_reference, swivel);
     if let Some(hand) =
-        twist_preserving_arm_where(profile, limb, target, reference, old, false, accept)
+        twist_preserving_arm_where::<true>(profile, limb, target, reference, old, false, accept)
     {
         return hand;
     }
@@ -378,7 +381,7 @@ pub(crate) fn solve_preserving_arm_with_swivel_where(
         &legacy_reference(reference),
         swivel,
     );
-    twist_preserving_arm_where(profile, limb, target, reference, old, true, accept)
+    twist_preserving_arm_where::<true>(profile, limb, target, reference, old, true, accept)
 }
 
 /// Move only an overextended approach onto the reachable cone of the actual
@@ -430,7 +433,9 @@ fn project_reach_cone(
     {
         corrected
     } else {
-        twist_preserving_arm_where(profile, limb, target, reference, corrected, false, accept)?
+        twist_preserving_arm_where::<true>(
+            profile, limb, target, reference, corrected, false, accept,
+        )?
     };
     (corrected.reachable
         && distance(corrected.tip, target) < 1e-9
@@ -489,10 +494,10 @@ fn twist_preserving_arm(
     old: HandSolution,
     nearest: bool,
 ) -> Option<HandSolution> {
-    twist_preserving_arm_where(profile, limb, target, reference, old, nearest, &|_| true)
+    twist_preserving_arm_where::<true>(profile, limb, target, reference, old, nearest, &|_| true)
 }
 
-fn twist_preserving_arm_where(
+fn twist_preserving_arm_where<const PRUNE: bool>(
     profile: &RigProfile,
     limb: usize,
     target: Vec3,
@@ -502,6 +507,10 @@ fn twist_preserving_arm_where(
     accept: &dyn Fn(&HandSolution) -> bool,
 ) -> Option<HandSolution> {
     if !old.reachable {
+        return None;
+    }
+    let anatomy = crate::posture::AnatomicalQuery::new(profile, limb, target);
+    if PRUNE && !anatomy.arm_valid(&old) {
         return None;
     }
     let axis = unit(sub(old.tip, old.end));
@@ -568,6 +577,11 @@ fn twist_preserving_arm_where(
     boundaries[2] = std::f64::consts::PI;
     let mut n = 3;
     for (a, b, c) in coefficients {
+        // Both sine and cosine are bounded by one. A negative upper
+        // bound rules out this entire twist family, including endpoints.
+        if PRUNE && a.abs() + b.abs() + c < 0. {
+            return None;
+        }
         let radius = a.hypot(b);
         if radius > 1e-12 && c.abs() <= radius {
             let phase = b.atan2(a);
@@ -597,15 +611,29 @@ fn twist_preserving_arm_where(
         ]);
         n += 3;
     }
+    let rejected = |angle: f64| {
+        let (sin, cos) = (angle.sin(), angle.cos());
+        coefficients
+            .iter()
+            .any(|&(a, b, c)| a * cos + b * sin + c < 0.)
+    };
+    // The half-plane test is independent of candidate order. Compact
+    // in place before sorting, retaining the same tie order among survivors.
+    if PRUNE {
+        let mut kept = 0;
+        for i in 0..n {
+            if !rejected(candidates[i]) {
+                candidates[kept] = candidates[i];
+                kept += 1;
+            }
+        }
+        n = kept;
+    }
     let candidates = &mut candidates[..n];
     candidates.sort_by(|a, b| a.abs().total_cmp(&b.abs()).then_with(|| a.total_cmp(b)));
     let mut best: Option<(f64, f64, HandSolution)> = None;
     for &angle in candidates.iter() {
-        let (sin, cos) = (angle.sin(), angle.cos());
-        if coefficients
-            .iter()
-            .any(|&(a, b, c)| a * cos + b * sin + c < 0.)
-        {
+        if !PRUNE && rejected(angle) {
             continue;
         }
         let hand = HandSolution {
@@ -613,7 +641,7 @@ fn twist_preserving_arm_where(
             ..old
         };
         if orientation_policy_valid(profile, limb, hand.rotation)
-            && crate::posture::anatomical(profile, limb, target, &hand)
+            && crate::posture::anatomical_violation_valid(anatomy.violation(&hand))
         {
             let cost = if nearest {
                 angle.abs()
@@ -1400,6 +1428,9 @@ impl<'a> WristContext<'a> {
     fn solve(&self, target: Vec3, rotation: Quat) -> HandSolution {
         self.frame(target, rotation).solve(self.swivel)
     }
+    // Allow a direct solve to consume the circle without copying a
+    // temporary WristFrame for each intermediate roll.
+    #[inline(always)]
     fn frame(&self, target: Vec3, rotation: Quat) -> WristFrame {
         let Self {
             profile,
@@ -1416,7 +1447,7 @@ impl<'a> WristContext<'a> {
         let offset = profile.offset(limb, rotation);
         let wrist = sub(target, offset);
         let desired_distance = distance(root, wrist);
-        let axis = unit(sub(wrist, root));
+        let axis = unit_with_norm(sub(wrist, root), desired_distance);
         let reachable = desired_distance >= inner + 1e-5 && desired_distance <= outer - 1e-4;
         let length = desired_distance.clamp(inner + 1e-6, outer - 1e-6);
         let end = add(root, mul(axis, length));

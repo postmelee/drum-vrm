@@ -157,6 +157,35 @@ fn torso_clearance_with_geometry(
     value((lo + hi) * 0.5) - (hi - lo) * distance(a, b) * 0.5 - radius
 }
 pub fn hand_clearance(profile: &RigProfile, limb: usize, hand: &HandSolution) -> f64 {
+    hand_clearance_to_limit(profile, limb, hand, f64::INFINITY)
+}
+
+pub(crate) fn hand_clearance_to_limit(
+    profile: &RigProfile,
+    limb: usize,
+    hand: &HandSolution,
+    mut minimum: f64,
+) -> f64 {
+    let torso = profile
+        .body_geometry
+        .as_ref()
+        .map_or_else(|| core_torso(profile), |body| body.torso.clone());
+    let axes = body_axes(profile);
+    for (a, b, r) in hand_segments(profile, limb, hand) {
+        // The same torso bound applies with the current best distance
+        // added to the radius, including when this is a signed overlap.
+        if a != b
+            && minimum.is_finite()
+            && upper_body_core::proven_clear(&torso, axes, a, b, r + minimum)
+        {
+            continue;
+        }
+        minimum = minimum.min(torso_clearance_with_geometry(profile, &torso, a, b, r));
+    }
+    minimum
+}
+
+fn hand_segments(profile: &RigProfile, limb: usize, hand: &HandSolution) -> [(Vec3, Vec3, f64); 4] {
     let root = profile.roots[limb];
     let radii = arm_radii(profile, limb);
     // A connected shoulder is allowed to overlap its own torso while the upper
@@ -199,16 +228,16 @@ pub fn hand_clearance(profile: &RigProfile, limb: usize, hand: &HandSolution) ->
         root[1] >= top && root[1] - top <= 2.0 * radii[0] && footprint <= 1.0
     });
     let connected = outward && (torso_clearance(profile, root, root, radii[0]) <= 0.0 || near_cap);
-    let upper_clearance = if connected {
-        torso_clearance(profile, hand.middle, hand.middle, radii[0])
-    } else {
-        torso_clearance(profile, root, hand.middle, radii[0])
-    };
-    let (hand_start, hand_end, hand_r) = hand_volume(profile, limb, hand);
-    upper_clearance
-        .min(torso_clearance(profile, hand.middle, hand.end, radii[1]))
-        .min(torso_clearance(profile, hand_start, hand_end, hand_r))
-        .min(torso_clearance(profile, hand.end, hand.tip, 0.006))
+    [
+        (
+            if connected { hand.middle } else { root },
+            hand.middle,
+            radii[0],
+        ),
+        (hand.middle, hand.end, radii[1]),
+        hand_volume(profile, limb, hand),
+        (hand.end, hand.tip, 0.006),
+    ]
 }
 /// Shared between calibration, torso/elbow planning and inspection. Own-hand
 /// grip/tool attachment is allowed; the opposite hand/arm is an obstacle.
@@ -355,6 +384,39 @@ pub fn inspect(profile: &RigProfile, pose: &[f32]) -> PoseInspection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn torso_sweep_keeps_the_full_signed_minimum_and_every_deficit() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
+        let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+        for body in [&profile, &RigProfile::primitive()] {
+            for yaw in [-0.24, 0., 0.24] {
+                let p = body.turned(yaw);
+                for limb in 0..2 {
+                    for i in -24..=24 {
+                        let x = i as f64 * 0.01;
+                        let hand = HandSolution {
+                            middle: add(p.roots[limb], [x, -0.2, 0.07]),
+                            end: add(p.chest, [-x, -0.12, x]),
+                            tip: add(p.chest, [x, 0.25, 0.3]),
+                            rotation: [0., 0., 0., 1.],
+                            reachable: true,
+                        };
+                        let full = hand_segments(&p, limb, &hand)
+                            .into_iter()
+                            .map(|(a, b, r)| torso_clearance(&p, a, b, r))
+                            .fold(f64::INFINITY, f64::min);
+                        for cap in [f64::INFINITY, 0.002, 0., -0.015, full + 1e-12] {
+                            assert_eq!(
+                                hand_clearance_to_limit(&p, limb, &hand, cap),
+                                full.min(cap)
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
     #[test]
     fn whole_tool_pair_keeps_butt_collisions_hard() {
         let mut p = RigProfile::primitive();

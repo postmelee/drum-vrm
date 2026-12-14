@@ -120,6 +120,14 @@ impl<'a> AnatomicalQuery<'a> {
         }
     }
     pub(crate) fn violation(&self, hand: &HandSolution) -> f64 {
+        self.with_wrist_cosine(hand, hand.wrist_cosine(self.profile, self.limb))
+    }
+    /// A rigid twist keeps all joint positions. Even a perfectly aligned
+    /// wrist cannot fix an invalid shoulder, elbow or arm position.
+    pub(crate) fn arm_valid(&self, hand: &HandSolution) -> bool {
+        anatomical_violation_valid(self.with_wrist_cosine(hand, 1.))
+    }
+    fn with_wrist_cosine(&self, hand: &HandSolution, wrist: f64) -> f64 {
         let Self {
             profile,
             limb,
@@ -133,7 +141,6 @@ impl<'a> AnatomicalQuery<'a> {
         // original path, including the measured non-zero deficit for ranking.
         const RESERVE: f64 = 1e-8;
         let [elevation, elbow] = arm_cosines(profile, limb, hand);
-        let wrist = hand.wrist_cosine(profile, limb);
         let (folded, extended) = if elbow > MAX_ELBOW_ANGLE.cos() + RESERVE
             && elbow < 55_f64.to_radians().cos() - RESERVE
         {

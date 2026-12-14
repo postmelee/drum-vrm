@@ -684,6 +684,44 @@ fn bounded_orientation_preserves_valid_legacy_arm_witnesses() {
 }
 
 #[test]
+fn pruning_twists_keeps_the_same_valid_witnesses_and_tie_order() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
+    let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+    let mut found = [0; 2];
+    let mut blocked = 0;
+    for i in 0..160 {
+        let limb = i % 2;
+        let t = i as f64 * 0.31;
+        let mut p = profile.turned(0.2 * t.sin());
+        if i % 4 < 2 {
+            let frame = &mut p.hand_frames.as_mut().unwrap()[limb];
+            let limit = std::f64::consts::FRAC_PI_2;
+            frame.palm_roll_range = Some([-limit, limit]);
+        }
+        let frame = &p.hand_frames.as_ref().unwrap()[limb];
+        let target = [0.46 * t.sin(), 1.02 + 0.22 * t.cos(), 0.58];
+        let pitch = 0.4 * (t * 0.8).sin();
+        let swivel = 0.65 * (t * 0.13).cos();
+        let old = solve_legacy(&p, limb, target, pitch, &legacy_reference(frame), swivel);
+        let query = crate::posture::AnatomicalQuery::new(&p, limb, target);
+        blocked += usize::from(old.reachable && !query.arm_valid(&old));
+        let accept = |hand: &HandSolution| hand.rotation[0] < 0.5;
+        for nearest in [true, false] {
+            let expected =
+                twist_preserving_arm_where::<false>(&p, limb, target, frame, old, nearest, &accept);
+            let actual =
+                twist_preserving_arm_where::<true>(&p, limb, target, frame, old, nearest, &accept);
+            let bits = |h: HandSolution| h.rotation.map(f64::to_bits);
+            assert_eq!(actual.map(bits), expected.map(bits));
+            found[usize::from(nearest)] += usize::from(actual.is_some());
+        }
+    }
+    assert!(blocked > 0);
+    assert!(found.into_iter().all(|n| n > 0));
+}
+
+#[test]
 fn skipping_repeated_rolls_preserves_exhaustive_yaw_witnesses() {
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
