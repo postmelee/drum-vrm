@@ -1,12 +1,26 @@
 import { msg } from './i18n';
 import * as THREE from 'three';
-import type { ContactEvent, Hit, Instrument, Vec3 } from './types';
+import { sampleHihatOpening } from './contact-events';
+import { pieceInstrument, type ContactEvent, type HihatMotionTrack, type Hit, type Instrument, type KitPiece, type Vec3 } from './types';
 
 export interface HitResponseSettings { enabled: boolean; strength: number; }
 export interface ResponseSample { scale: number; tiltX: number; tiltZ: number; }
-interface ResponseAnchor { time: number; impulse: number; pulse: number; sine: number; cosine: number; }
-export interface HitResponseTrack { readonly anchors: readonly ResponseAnchor[]; readonly cymbal: boolean; }
-const TAU = .045, DAMPING = 9, FREQUENCY = 35;
+interface ResponseAnchor {
+  time: number; impulse: number; pulse: number;
+  x: number; z: number; vx: number; vz: number; strikeX: number; strikeZ: number; choke: number;
+}
+interface Swing { frequency: number; damping: number; limit: number; }
+export interface HitResponseTrack {
+  readonly anchors: readonly ResponseAnchor[]; readonly cymbal: boolean;
+  readonly swing?: Swing; readonly alignContacts: boolean;
+  readonly hat?: { motion?: HihatMotionTrack; radius: number; travel: number };
+}
+// Display tuning, in radians per second, inverse seconds and radians. A heavy
+// ride rocks less than a crash. The top hat has a much shorter free decay.
+const CRASH = { frequency: 24, damping: 4.4, limit: .16 };
+const RIDE = { frequency: 32, damping: 7, limit: .075 };
+const HAT = { frequency: 43, damping: 10, limit: .08 };
+const TAU = .045;
 const REST: ResponseSample = Object.freeze({ scale: 1, tiltX: 0, tiltZ: 0 });
 
 export function validateHitResponse(settings: HitResponseSettings): HitResponseSettings {
@@ -16,39 +30,67 @@ export function validateHitResponse(settings: HitResponseSettings): HitResponseS
   return { ...settings };
 }
 
+type Strike = Pick<Hit, 'id' | 'time' | 'velocity'> & { x?: number; z?: number };
 /** Bake damped impulse sums once. Evaluation is O(log N), including dense rolls. */
-export function createHitResponseTrack(hits: readonly Pick<Hit, 'id' | 'time' | 'velocity'>[], instrument: Instrument): HitResponseTrack {
-  const grouped: { time: number; velocity: number }[] = [];
+export function createHitResponseTrack(hits: readonly Strike[], instrument: Instrument, piece?: KitPiece, motion?: HihatMotionTrack): HitResponseTrack {
+  const swing = instrument === 'crash' ? CRASH : instrument === 'ride' ? RIDE
+    : instrument === 'hihat' || instrument === 'openHat' ? HAT : undefined;
+  const geometry = piece?.geometry;
+  const radius = geometry && piece ? geometry.surface.radius * piece.radius / geometry.referenceRadius : piece?.radius ?? .18;
+  const hat = swing === HAT ? { motion, radius, travel: geometry?.surface.motion?.travelMeters ?? motion?.travelMeters ?? 0 } : undefined;
+  const closures = hat?.motion?.anchors.filter(anchor => anchor.opening === 0) ?? [];
+  let closureIndex = 0;
+  const grouped: Strike[] = [];
   for (const hit of [...hits].sort((a, b) => a.time - b.time || a.id - b.id)) {
-    const velocity = Math.max(0, Math.min(1, hit.velocity / 127));
     const previous = grouped.at(-1);
-    if (previous?.time === hit.time) previous.velocity = Math.max(previous.velocity, velocity);
-    else grouped.push({ time: hit.time, velocity });
+    if (previous?.time !== hit.time) grouped.push(hit);
+    else if (hit.velocity > previous.velocity) grouped[grouped.length - 1] = hit;
   }
   const anchors: ResponseAnchor[] = [];
-  let impulse = 0, pulse = 0, sine = 0, cosine = 0, previousTime = grouped[0]?.time ?? 0;
   for (const hit of grouped) {
-    const dt = hit.time - previousTime, decay = Math.exp(-dt / TAU), damping = Math.exp(-dt * DAMPING);
-    pulse = (pulse + impulse * dt) * decay; impulse = impulse * decay + hit.velocity;
-    const sin = Math.sin(dt * FREQUENCY), cos = Math.cos(dt * FREQUENCY);
-    const nextSine = (sine * cos + cosine * sin) * damping;
-    cosine = (cosine * cos - sine * sin) * damping + hit.velocity; sine = nextSine;
-    anchors.push({ time: hit.time, impulse, pulse, sine, cosine }); previousTime = hit.time;
+    const previous = anchors.at(-1);
+    const velocity = Math.max(0, Math.min(1, hit.velocity / 127));
+    const dt = hit.time - (previous?.time ?? hit.time), decay = Math.exp(-dt / TAU);
+    const impulse = (previous?.impulse ?? 0) * decay + velocity;
+    const pulse = previous ? (previous.pulse + previous.impulse * dt) * decay : 0;
+    const strikeX = (hit.x ?? -1) * velocity, strikeZ = (hit.z ?? -.4) * velocity;
+    // Once the pedal shuts, no previous energy can return on reopening.
+    while (closureIndex < closures.length && closures[closureIndex].time <= hit.time) closureIndex++;
+    const choke = hat && !sampleHihatOpening(motion, hit.time) ? hit.time : closures[closureIndex]?.time ?? Infinity;
+    let x = 0, z = 0, vx = strikeX, vz = strikeZ;
+    if (swing && previous && hit.time < previous.choke) {
+      const damping = Math.exp(-dt * swing.damping);
+      const sin = Math.sin(dt * swing.frequency), cos = Math.cos(dt * swing.frequency);
+      x = (previous.x * cos + previous.vx * sin) * damping;
+      z = (previous.z * cos + previous.vz * sin) * damping;
+      vx += (previous.vx * cos - previous.x * sin) * damping;
+      vz += (previous.vz * cos - previous.z * sin) * damping;
+    }
+    anchors.push({ time: hit.time, impulse, pulse, x, z, vx, vz, strikeX, strikeZ, choke });
   }
-  return { anchors, cymbal: ['hihat', 'openHat', 'crash', 'ride'].includes(instrument) };
+  return { anchors, cymbal: !!swing, swing, alignContacts: !!piece, hat };
 }
 
 /** Semantic events have already separated stick/beater contacts from pedal
  * controls. Unassigned events cannot make an instrument appear to be struck. */
-export function createContactResponseTrack(events: readonly ContactEvent[], instrument: Instrument): HitResponseTrack {
+export function createContactResponseTrack(events: readonly ContactEvent[], instrument: Instrument, piece?: KitPiece, motion?: HihatMotionTrack): HitResponseTrack {
+  const surface = piece?.geometry?.surface;
+  const origin = surface?.radialProfile?.origin ?? surface?.center;
+  const ratio = piece?.geometry ? piece.radius / piece.geometry.referenceRadius : 1;
   const hits = events.filter(event => event.status === 'planned' && event.limb !== null && event.toolPart !== 'sole' && event.role !== 'pairedTool')
-    .map((event, id) => ({ id, time: event.time, velocity: event.velocity }));
-  return createHitResponseTrack(hits, instrument);
+    .map((event, id) => {
+      const hit = { id, time: event.time, velocity: event.velocity };
+      if (!surface || !origin || event.frame !== 'pieceReference') return hit;
+      // Torque of a downward blow, about the moving mount in planning axes.
+      const arm = (i: number) => (event.localPoint[i] - event.mechanismOffset[i] / ratio - origin[i]) / surface.radius;
+      return { ...hit, x: arm(2), z: -arm(0) };
+    });
+  return createHitResponseTrack(hits, instrument, piece, motion);
 }
 
 /** Marker is parented in the same planning frame as the resolved contact. It
  * must not inherit an appearance scale/pivot left over from model construction. */
-export function placeContactMarker(marker: THREE.Mesh<THREE.RingGeometry>, parent: THREE.Object3D, point: Vec3, normal: Vec3): void {
+export function placeContactMarker(marker: THREE.Mesh<THREE.RingGeometry>, parent: THREE.Object3D, point: Vec3, normal: Vec3, binding?: HitResponseBinding): void {
   if (marker.parent !== parent) parent.add(marker);
   if (marker.geometry.parameters.outerRadius !== .026) {
     marker.geometry.dispose(); marker.geometry = new THREE.RingGeometry(.018, .026, 40);
@@ -57,6 +99,16 @@ export function placeContactMarker(marker: THREE.Mesh<THREE.RingGeometry>, paren
   const axis = new THREE.Vector3(...normal).normalize();
   marker.position.set(...point).addScaledVector(axis, .003);
   marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis);
+  if (binding?.mounted) {
+    const { position, quaternion } = binding.pivot;
+    marker.position.sub(position).applyQuaternion(quaternion).add(position);
+    marker.quaternion.premultiply(quaternion);
+  }
+}
+
+function smooth(value: number): number {
+  const t = Math.max(0, Math.min(1, value));
+  return t * t * (3 - 2 * t);
 }
 
 /** Absolute-time display feedback, never a physics accumulator or a new hit target. */
@@ -66,41 +118,81 @@ export function evaluateHitResponse(track: HitResponseTrack, songTime: number, s
   while (low < high) { const mid = (low + high) >>> 1; if (track.anchors[mid].time <= songTime) low = mid + 1; else high = mid; }
   const anchor = track.anchors[low - 1]; if (!anchor) return REST;
   const age = songTime - anchor.time;
-  if (age > 1.5) return REST;
+  const { swing, hat } = track;
+  if (swing && !fallback) {
+    const sin = Math.sin(age * swing.frequency), cos = Math.cos(age * swing.frequency);
+    const damping = Math.exp(-age * swing.damping);
+    let x = (anchor.x * cos + anchor.vx * sin) * damping;
+    let z = (anchor.z * cos + anchor.vz * sin) * damping;
+    let limit = swing.limit;
+    if (hat) {
+      const opening = sampleHihatOpening(hat.motion, songTime);
+      if (songTime >= anchor.choke) {
+        if (anchor.choke > anchor.time) return REST;
+        // Tiny, fast rim response under pedal pressure, with no free swing.
+        const tick = Math.sin(65 * age) * Math.exp(-40 * age);
+        x = anchor.strikeX * tick; z = anchor.strikeZ * tick;
+        limit = .00045 / hat.radius * (1 - opening);
+      } else {
+        // Leave room between the two rims even at partial pedal openings.
+        limit = Math.min(limit, .65 * hat.travel / hat.radius) * opening;
+      }
+    }
+    // Retain the oscillator's phase across impacts, but meet the planner's
+    // surface smoothly at each contact until a moving-target solver exists.
+    const next = track.anchors[low];
+    const align = track.alignContacts ? smooth(age / .018) * (next ? smooth((next.time - songTime) / .04) : 1) : 1;
+    const magnitude = Math.hypot(x, z);
+    const gain = settings.strength * limit * align * (magnitude ? Math.tanh(magnitude) / magnitude : 1);
+    return { scale: 1, tiltX: gain * x, tiltZ: gain * z };
+  }
+  if (age > 1.5 || hat) return REST;
   const pulse = Math.min(1, (anchor.pulse + anchor.impulse * age) * Math.exp(1 - age / TAU) / TAU);
-  const wave = Math.max(-1, Math.min(1, (anchor.sine * Math.cos(age * FREQUENCY) + anchor.cosine * Math.sin(age * FREQUENCY)) * Math.exp(-age * DAMPING)));
   const amount = settings.strength * (fallback ? .35 : 1);
   // Unknown imported parts may include their stand; use only a tiny uniform pulse.
-  if (track.cymbal && !fallback) return { scale: 1, tiltX: -.03 * wave * amount, tiltZ: -.012 * wave * amount };
   return { scale: 1 + .02 * pulse * amount, tiltX: 0, tiltZ: 0 };
 }
 
 export interface HitResponseBinding {
-  pivot: THREE.Group; fallback: boolean; origin: THREE.Vector3;
+  pivot: THREE.Group; fallback: boolean; origin: THREE.Vector3; mounted: boolean;
   restPositions: { node: THREE.Object3D; position: THREE.Vector3 }[];
 }
 /** Reparent known moving parts while retaining their authored transform and static hardware. */
-export function bindHitResponse(root: THREE.Group, contact: Vec3, imported = false): HitResponseBinding {
+export function bindHitResponse(root: THREE.Group, contact: Vec3, imported = false, piece?: KitPiece): HitResponseBinding {
+  const instrument = piece && pieceInstrument(piece);
+  const hat = instrument === 'hihat' || instrument === 'openHat';
   const moving: THREE.Object3D[] = [];
   const collect = (node: THREE.Object3D): void => {
     const role = node.userData.hitResponseRole;
     if (role === 'marker' || role === 'hardware' || role === 'pedal' || node.userData.fixedContact) return;
-    if (role === 'surface' || role === 'shell') { moving.push(node); return; }
+    if (hat ? node.userData.mechanismRole === 'hihatTop' : role === 'surface' || role === 'shell') { moving.push(node); return; }
     node.children.forEach(collect);
   };
   if (!imported) root.children.forEach(collect);
   const fallback = imported || moving.length === 0;
-  if (fallback) moving.push(...root.children.filter(node => node.userData.hitResponseRole !== 'marker' && !node.userData.fixedContact));
+  if (fallback && !hat) moving.push(...root.children.filter(node => node.userData.hitResponseRole !== 'marker' && !node.userData.fixedContact));
   const pivot = new THREE.Group(); pivot.name = 'ContactResponsePivot'; pivot.position.set(...contact);
+  const mounted = !fallback && (hat || instrument === 'crash' || instrument === 'ride');
+  if (mounted && piece?.geometry) {
+    const { surface, referenceRadius } = piece.geometry;
+    pivot.position.addScaledVector(new THREE.Vector3(...(surface.radialProfile?.origin ?? surface.center)), piece.radius / referenceRadius);
+  }
+  if (mounted && hat) {
+    // Translate the pivot along the shaft, then rock only its upper plate.
+    pivot.userData.mechanismRole = 'hihatTop';
+    pivot.userData.mechanismRest = pivot.position.toArray();
+    moving.forEach(node => { delete node.userData.mechanismRole; });
+  }
   root.add(pivot); root.updateMatrixWorld(true);
   moving.forEach(node => pivot.attach(node));
-  return { pivot, fallback, origin: pivot.position.clone(), restPositions: moving.map(node => ({ node, position: node.position.clone() })) };
+  return { pivot, fallback, mounted, origin: pivot.position.clone(), restPositions: moving.map(node => ({ node, position: node.position.clone() })) };
 }
 export function applyHitResponse(binding: HitResponseBinding, sample: ResponseSample, contact?: Vec3): void {
+  binding.pivot.scale.setScalar(sample.scale);
+  binding.pivot.rotation.set(sample.tiltX, 0, sample.tiltZ);
+  if (binding.mounted) return;
   const origin = contact ? new THREE.Vector3(...contact) : binding.origin;
   binding.pivot.position.copy(origin);
   const delta = binding.origin.clone().sub(origin);
   for (const rest of binding.restPositions) rest.node.position.copy(rest.position).add(delta);
-  binding.pivot.scale.setScalar(sample.scale);
-  binding.pivot.rotation.set(sample.tiltX, 0, sample.tiltZ);
 }

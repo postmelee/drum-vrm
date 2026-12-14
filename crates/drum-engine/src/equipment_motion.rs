@@ -367,7 +367,7 @@ fn tapered_surface_interval(
     }
     best
 }
-fn tapered_surface_clearance(
+fn tapered_surface_clearance<const SHOULDER: bool>(
     butt: Vec3,
     tip: Vec3,
     body: &equipment::EquipmentBox,
@@ -414,6 +414,18 @@ fn tapered_surface_clearance(
             surface,
             required_clearance,
         ));
+    }
+    // Only an intended strike accepts tangency. Preserve the existing bound
+    // for every free obstacle and whenever any section lacks a proof.
+    if SHOULDER
+        && required_clearance == 0.
+        && best < 0.
+        && surface
+            .radial_profile
+            .as_ref()
+            .is_some_and(|radial| radial_clearance::shoulder_supported(tip, butt, radial))
+    {
+        return 0.;
     }
     best
 }
@@ -518,6 +530,23 @@ pub fn assess_hand(
 ) -> HandClearance {
     assess_hand_to_limit(profile, limb, hand, ctx, intended_piece, f64::INFINITY)
 }
+/// Only the final articulated path can request lip support. The wider
+/// planning search still uses the ordinary, conservative tip query.
+pub(crate) fn assess_stroke(
+    profile: &RigProfile,
+    limb: usize,
+    hand: &HandSolution,
+    ctx: &EquipmentContext,
+    piece: Option<&str>,
+    shoulder: bool,
+) -> HandClearance {
+    if !shoulder {
+        return assess_hand(profile, limb, hand, ctx, piece);
+    }
+    let mut result = query_tool_inner::<true, true>(profile, limb, hand, ctx, piece, f64::INFINITY);
+    result.body = body_clearance(profile, limb, hand, ctx, f64::INFINITY);
+    result
+}
 /// Preserve each signed minimum up to the greatest distance the caller
 /// scores. Inspection and sorting by positive clearance use the full range.
 pub(crate) fn assess_hand_to_limit(
@@ -528,7 +557,8 @@ pub(crate) fn assess_hand_to_limit(
     intended_piece: Option<&str>,
     limit: f64,
 ) -> HandClearance {
-    let mut result = query_tool_inner::<true>(profile, limb, hand, ctx, intended_piece, limit);
+    let mut result =
+        query_tool_inner::<true, false>(profile, limb, hand, ctx, intended_piece, limit);
     result.body = body_clearance(profile, limb, hand, ctx, limit);
     result
 }
@@ -588,7 +618,7 @@ pub(crate) fn query_tool(
     ctx: &EquipmentContext,
     intended_piece: Option<&str>,
 ) -> HandClearance {
-    query_tool_inner::<true>(profile, limb, hand, ctx, intended_piece, f64::INFINITY)
+    query_tool_inner::<true, false>(profile, limb, hand, ctx, intended_piece, f64::INFINITY)
 }
 
 /// Exact min(physical clearance, limit) for proximity and penetration
@@ -602,7 +632,7 @@ pub(crate) fn physical_tool_to_limit(
     intended_piece: Option<&str>,
     limit: f64,
 ) -> f64 {
-    query_tool_inner::<true>(profile, limb, hand, ctx, intended_piece, limit).physical_tool
+    query_tool_inner::<true, false>(profile, limb, hand, ctx, intended_piece, limit).physical_tool
 }
 
 // Equivalent to min(tool_clearance(...), MARGIN). Use only for acceptance
@@ -615,7 +645,7 @@ pub(crate) fn tool_clearance_to_margin(
     ctx: &EquipmentContext,
     intended_piece: Option<&str>,
 ) -> f64 {
-    query_tool_inner::<true>(
+    query_tool_inner::<true, false>(
         profile,
         limb,
         hand,
@@ -626,7 +656,7 @@ pub(crate) fn tool_clearance_to_margin(
     .tool
 }
 
-fn query_tool_inner<const PRUNE: bool>(
+fn query_tool_inner<const PRUNE: bool, const SHOULDER: bool>(
     profile: &RigProfile,
     limb: usize,
     hand: &HandSolution,
@@ -685,7 +715,7 @@ fn query_tool_inner<const PRUNE: bool>(
                 .zip(normal)
                 .map(|(a, b)| a * b)
                 .sum::<f64>();
-            let clear = tapered_surface_clearance(
+            let clear = tapered_surface_clearance::<SHOULDER>(
                 butt,
                 tip,
                 body,
@@ -723,7 +753,14 @@ fn query_tool_inner<const PRUNE: bool>(
             if broad >= crate::posture::MARGIN {
                 broad
             } else {
-                tapered_surface_clearance(butt, tip, body, surface, false, crate::posture::MARGIN)
+                tapered_surface_clearance::<false>(
+                    butt,
+                    tip,
+                    body,
+                    surface,
+                    false,
+                    crate::posture::MARGIN,
+                )
             }
         } else {
             equipment::segment_box_clearance(butt, tip, shaft_radius, body)
@@ -1380,7 +1417,14 @@ mod tests {
                 };
                 for intended in [None, Some(piece.id.as_str())] {
                     let a = query_tool(&p, 1, &hand, &ctx, intended);
-                    let b = query_tool_inner::<false>(&p, 1, &hand, &ctx, intended, f64::INFINITY);
+                    let b = query_tool_inner::<false, false>(
+                        &p,
+                        1,
+                        &hand,
+                        &ctx,
+                        intended,
+                        f64::INFINITY,
+                    );
                     assert_eq!([a.tool, a.physical_tool], [b.tool, b.physical_tool]);
                     for limit in [0., posture::MARGIN, 0.003] {
                         let capped = assess_hand_to_limit(&p, 1, &hand, &ctx, intended, limit);
@@ -1894,14 +1938,16 @@ mod tests {
         let angle = 14_f64.to_radians();
         let butt = [0., 0.4 * angle.sin(), -0.4 * angle.cos()];
         let tip = [0.; 3];
-        assert!(tapered_surface_clearance(butt, tip, &body, &surface, true, 0.) > 0.0005);
+        assert!(tapered_surface_clearance::<false>(butt, tip, &body, &surface, true, 0.) > 0.0005);
         // The tip convention remains an approximation; demanding the pointed
         // cap itself tangent would reject this shallow real stick approach.
-        assert!(tapered_surface_clearance(butt, tip, &body, &surface, false, 0.) < 0.);
+        assert!(tapered_surface_clearance::<false>(butt, tip, &body, &surface, false, 0.) < 0.);
         // An unrelated body receives the unchanged complete-shaft test.
         assert!(equipment::segment_box_clearance(butt, tip, 0.006, &body) < 0.);
         let buried = [0., -0.03, 0.];
-        assert!(tapered_surface_clearance(butt, buried, &body, &surface, true, 0.) < -0.01);
+        assert!(
+            tapered_surface_clearance::<false>(butt, buried, &body, &surface, true, 0.) < -0.01
+        );
     }
     #[test]
     fn tapered_surface_bound_follows_the_measured_oriented_box() {

@@ -86,6 +86,44 @@ manual sticking styles. Velocity is an input to motion amplitude, not proof of a
 particular technique. The separate [audio path](audio-export-contract.md) can use
 synthesized drums or an aligned user WAV without changing gesture semantics.
 
+## Stroke articulation
+
+[Stroke selection](../../crates/drum-engine/src/stroke_technique.rs) runs after
+the two arms have routes and again on prepared restore. It uses the same
+numeric profile in both directions of playback. The [teaching sources and
+recorded motion](../../docs/research/stick-articulation-and-motion.md) guide the
+choice of contact. The thresholds and angles below are engineering choices.
+
+* On measured, hand-calibrated kits, an explicit cymbal edge, a crash-family
+  articulation or a plain open/closed hat with velocity at least 96 can use
+  the [stick shoulder](equipment-contact.md). Pedal position controls height.
+  Infer no shoulder from an explicit bow or bell. The upper lip, the incoming
+  shaft direction and the steepest nearby outward descent determine the
+  pitch. Limit both pitch and correction to 0.42 rad. Preserve the routed
+  tip when no valid radial profile or feasible shoulder path exists.
+* For tips, measure the axis from the local tangent. Aim heads at
+  −0.11 − 0.08 × velocity/127 rad, rimshots at −0.065, ride bells at −0.16,
+  and ride bow and hats at −0.075. Apply 45% of the difference capped at
+  ±0.065 rad. Retain the routed pitch for cross-stick and crash fallback.
+  A rimshot still has one head contact. The review angle is the displayed
+  grip-to-tip elevation from the **instrument plane**, positive toward its
+  upper normal. It differs from the direction of travel and the bow tangent.
+* Allow 49% of each adjacent same-hand gap up to 110 ms. Leave gaps with
+  less than 22 ms available and tightly spaced two-hand rolls alone. A
+  shoulder needs at least 45 ms per side. Check arm reach, palm, posture,
+  upper body, both sticks and equipment at impact and at up to 5 ms spacing.
+  Check shoulder contacts every 0.25 ms within that first interval and
+  reserve 0.4 µm along the support normal for Float32 rounding. Rejected
+  adjustments leave the earlier route available. Sampling does not prove
+  continuous clearance.
+* For elapsed distance in time `a` from impact and a window `w` capped at
+  80 ms, add `speed × a × (1 − a/w)³` metres within the window. With
+  `v = velocity/127`, speeds are `0.44 + 1.50v` before and `0.25 + 0.90v`
+  after impact in m/s. A damped wrist lever takes up to 75% of this lift.
+  Reconstruct the arm with fixed lengths. Overlapping head gestures begin
+  105 ms before the accent, peak 35 ms after it and end at 246 ms. Saturate
+  the combined displacement below 13 mm without moving the shoulder roots.
+
 ## Meaning of 0–100
 
 The proposed control is a visual movement budget: `e = clamp(amount / 100, 0, 1)`.
@@ -107,6 +145,33 @@ Camera motion and drum hit feedback remain independent controls.
 The existing pre-roll and tail also constrain first-hit preparation and final recovery.
 Expression must fit those windows or reduce amplitude; changing them requires an
 explicit [time/export contract](audio-export-contract.md) update across audio and video.
+
+## Cymbal hit response
+
+[Hit response](../../src/hit-response.ts) uses the assigned [surface contact](equipment-contact.md)
+and velocity to rock each cymbal toward the strike. The lever arm runs from the
+radial profile origin (otherwise the measured surface centre) to the contact after
+removing pedal travel. Coincident hits on one piece use the strongest impulse.
+The renderer precomputes two-axis damped oscillation at each hit and samples by
+absolute song time, preserving phase across repeated hits and seeks.
+
+| Surface | Angular frequency (rad/s) | Decay rate (1/s) | Tilt limit before strength |
+| --- | ---: | ---: | ---: |
+| Crash | 24 | 4.4 | 0.16 rad |
+| Ride | 32 | 7 | 0.075 rad |
+| Open hi-hat | 43 | 10 | 0.08 rad |
+| Closed hi-hat | 65 | 40 | 0.45 mm at the rim |
+
+These are visual tuning values. The upper hi-hat pivot follows the pedal shaft.
+Its free swing is limited to 65% of the current pedal lift at the rim. Closure
+stops this swing even if the pedal reopens. A closed strike produces a short
+separate tick. The lower plate, stand and hats without a separate top stay fixed.
+
+A smoothstep envelope removes visual tilt over the 40 ms before each contact and
+restores it over the next 18 ms. The planned surface therefore remains aligned
+at impact, including during repeated strokes. The solver does not track a moving
+cymbal between hits. Disabling response, reduced motion and kit editing suppress
+the tilt while preserving pedal travel and source timing.
 
 ## Two-crash example
 

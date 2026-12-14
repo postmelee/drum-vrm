@@ -120,7 +120,9 @@ fn sector_direction(center: Vec3, normal: Vec3, observer: Vec3) -> Vec3 {
 fn inverse(q: [f64; 4]) -> [f64; 4] {
     [-q[0], -q[1], -q[2], q[3]]
 }
-fn radial_frame(piece: &KitPiece) -> Option<(&crate::equipment::RadialSurfaceProfile, Vec3, f64)> {
+pub(crate) fn radial_frame(
+    piece: &KitPiece,
+) -> Option<(&crate::equipment::RadialSurfaceProfile, Vec3, f64)> {
     let geometry = piece.geometry.as_ref()?;
     let profile = geometry.surface.radial_profile.as_ref()?;
     let scale = piece.radius / geometry.reference_radius;

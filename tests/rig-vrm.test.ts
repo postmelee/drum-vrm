@@ -5,6 +5,7 @@ import { createRestRigPose, NativeHumanoidRigAdapter } from '../src/rig-humanoid
 import { SharedHumanoidRigAdapter } from '../src/rig-shared';
 import { VRMHumanoidRigAdapter } from '../src/rig-vrm';
 import { DEFAULT_KIT } from '../src/kit-default';
+import { rigContactMarker, shoulderOffset } from '../src/contact-events';
 import { STICK_PROFILE } from '../src/stick-geometry';
 import type { PerformancePlan, Vec3 } from '../src/types';
 
@@ -302,6 +303,41 @@ describe('shared performance on an imported visual model', () => {
       expect(sample(2)).toBe(impact);
       expect(sample(2,{...plan,hits:[{...plan.hits[0],limb:null}]})).toBe(before);
       expect(plan).toEqual(copy);
+    } finally { shared.dispose(); }
+  });
+
+  it('anchors a same-side lip with the shortened wrist lever after a seek on a small shared body', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.74, true).vrm, 'shared-shoulder');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const pose = createRestRigPose(shared.setCalibration(shared.getCalibration(), DEFAULT_KIT), DEFAULT_KIT);
+      const body = model.getProfile(), [a,b] = body.lengths[1];
+      const [back] = STICK_PROFILE.terminal.at(-1)!;
+      const link = new Vector3(...body.gripOffsets[1]).add(new Vector3(...body.tipOffsets[1]));
+      link.z -= back;
+      const toward = new Vector3(.46, .16, .87).normalize();
+      const lip = new Vector3(...body.roots[1]).addScaledVector(toward, .99 * (a + b + link.length()));
+      const axis = new Vector3(.06,.28,.96).normalize(), normal: Vec3 = [0,1,0];
+      new Quaternion().setFromUnitVectors(new Vector3(0,0,1),axis).toArray(pose,61);
+      const bead = lip.clone().add(new Vector3(...shoulderOffset(axis.toArray(), normal)!));
+      bead.toArray(pose,21);
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 4, tempoCount: 1, diagnostics: [], kit: DEFAULT_KIT,
+        hits: [{ id: 0, limb: 1, time: 2, velocity: 105, track: 1, tick: 960, channel: 9, note: 57, instrument: 'crash',
+          target: bead.toArray() }],
+        contactEvents: [{ version: 1, id: 'hit:0:edge', sourceEventId: '1:1', hitId: 0, time: 2, timeUs: 2000000,
+          velocity: 105, limb: 1, toolPart: 'stickShoulder', role: 'primary', pieceId: 'crashRight', surfaceId: 'edge',
+          frame: 'world', localPoint: lip.toArray(), localNormal: normal, mechanismOffset: [0,0,0], status: 'planned' }] };
+      const original = pose.slice();
+      const measure = (t: number) => {
+        shared.applyAt(pose, plan, t);
+        const actual = rigContactMarker(plan.contactEvents![0], shared.getContactSamples())!;
+        return lip.distanceTo(new Vector3(-actual[0],actual[1],actual[2]));
+      };
+      const atImpact = measure(2);
+      expect(atImpact).toBeLessThan(1e-6);
+      expect(measure(3)).toBeGreaterThan(atImpact);
+      expect(measure(2)).toBe(atImpact);
+      expect(pose).toEqual(original);
     } finally { shared.dispose(); }
   });
 

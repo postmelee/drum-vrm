@@ -8,6 +8,8 @@
 
 ## Performance instruction and expression foundation
 
+See [stick articulation and measured cymbal motion](stick-articulation-and-motion.md) for contact geometry, technique sources and a motion-capture case study.
+
 The bilingual [performance source register (EN)](../performance-foundations.md) / [연주 자료 대장 (KO)](../performance-foundations.ko.md) adds instructional references I01–I03 with author credits, source locators, rights boundaries and current/planned status. [ADR 0006](../decisions/0006-technique-and-expression-foundation.md) maps instruction to independently proposed technique/support/contact rules and a future constrained 0–100 expression policy. R01–R07 below remain the canonical paper/code/data register; do not duplicate their license/adoption claims into a new unmaintained catalog. A source is not a reproduced implementation or a bundled asset.
 
 ## 이번 단계의 결정

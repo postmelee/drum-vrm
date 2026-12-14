@@ -11,6 +11,88 @@ fn inverse(q: [f64; 4]) -> [f64; 4] {
     [-q[0], -q[1], -q[2], q[3]]
 }
 
+/// A separate zero-clearance certificate for a shoulder on the outer lip.
+/// The signed proxy in `interval` may be negative at a true tangency because
+/// it uses the steepest slope anywhere on the bell. Test even the tip cap here.
+pub(super) fn shoulder_supported(tip: Vec3, butt: Vec3, profile: &RadialSurfaceProfile) -> bool {
+    let [tip, butt] =
+        [tip, butt].map(|p| rotate(inverse(profile.rotation), sub(p, profile.origin)));
+    let axis = sub(butt, tip);
+    let length = axis[0].hypot(axis[1]).hypot(axis[2]);
+    let taper = &crate::stick_geometry::profile().terminal;
+    let [back, width] = *taper.last().unwrap();
+    if length <= back || axis[1] >= 0. {
+        return false;
+    }
+    let mut start = tip;
+    for pair in taper.windows(2) {
+        let end = std::array::from_fn(|i| tip[i] + axis[i] * (pair[1][0] / length));
+        if !supported_section(start, end, [pair[0][1], pair[1][1]], profile) {
+            return false;
+        }
+        start = end;
+    }
+    supported_section(start, butt, [width; 2], profile)
+}
+
+fn supported_section(a: Vec3, b: Vec3, radii: [f64; 2], profile: &RadialSurfaceProfile) -> bool {
+    let [rim, height] = *profile.points.last().unwrap();
+    let [dx, dy, dz] = sub(b, a);
+    let horizontal = dx * dx + dz * dz;
+    if horizontal <= 1e-20 {
+        return false;
+    }
+    // Every possible contact radius lies in the swept axis range expanded
+    // on BOTH sides by the maximum radius of this section.
+    let closest = (-(a[0] * dx + a[2] * dz) / horizontal).clamp(0., 1.);
+    let width = radii[0].max(radii[1]);
+    let low = ((a[0] + closest * dx).hypot(a[2] + closest * dz) - width).max(0.);
+    if low > rim {
+        return true;
+    }
+    let ra = a[0].hypot(a[2]);
+    let rb = b[0].hypot(b[2]);
+    let high = (ra.max(rb) + width).min(rim);
+    let (p, radius) = if (ra - rim).abs() < (rb - rim).abs() {
+        (a, ra)
+    } else {
+        (b, rb)
+    };
+    if radius <= 1e-10 {
+        return false;
+    }
+    let radial = |v: Vec3| (v[0] * p[0] + v[2] * p[2]) / radius;
+    let out = radial([dx, dy, dz]);
+    if out <= 1e-10 {
+        return false;
+    }
+    // Use the lip as the origin for projections onto the upward normal
+    // perpendicular to the shaft. The lower support of a linear taper is
+    // the lesser endpoint-ball support, including the butt end.
+    let slope = -dy / out;
+    let norm = slope.hypot(1.);
+    let project = |r: f64, y: f64| (y - height + slope * (r - rim)) / norm;
+    let bottom = (project(radial(a), a[1]) - radii[0]).min(project(radial(b), b[1]) - radii[1]);
+    // At each radius the entire circular profile is below the radial maximum.
+    // Its support is linear between knots, with a filled centre disk.
+    let support = |r: f64| {
+        let points = &profile.points;
+        let i = points
+            .partition_point(|p| p[0] < r)
+            .clamp(1, points.len() - 1);
+        let [a, b] = [points[i - 1], points[i]];
+        let y = a[1] + (r - a[0]).clamp(0., b[0] - a[0]) * (b[1] - a[1]) / (b[0] - a[0]);
+        project(r, y)
+    };
+    let top = profile
+        .points
+        .iter()
+        .filter(|p| low <= p[0] && p[0] <= high)
+        .map(|p| project(p[0], p[1]))
+        .fold(support(low).max(support(high)), f64::max);
+    bottom >= top - 1e-10 // same 0.1 nm coordinate allowance as the contact gate
+}
+
 /// A 1-Lipschitz lower bound on distance to the body below the declared upper
 /// profile, clipped to the measured body box and outer profile radius. Filling
 /// the centre hole and the space below the surface is deliberately conservative:
@@ -162,6 +244,59 @@ mod tests {
                 ],
             },
         )
+    }
+
+    #[test]
+    fn shoulder_tangency_certifies_only_intended_contact_and_preserves_the_margin() {
+        let (body, profile) = fixture();
+        let [back, width] = *crate::stick_geometry::profile().terminal.last().unwrap();
+        let slope: f64 = 0.17;
+        let offset = width / slope.hypot(1.);
+        let shoulder = [0.25 + slope * offset, -0.03 + offset, 0.];
+        // Oblique strike: the shaft is perpendicular to [slope, 1, 0].
+        let d = [0.8, -0.8 * slope, 0.6];
+        let at = |distance: f64| -> Vec3 {
+            std::array::from_fn(|i| shoulder[i] + distance * d[i] / d[1].hypot(1.))
+        };
+        let tip = at(-back);
+        let butt = at(0.32);
+        assert!(interval(shoulder, butt, [width; 2], &body, &profile, 0.) < 0.);
+        assert!(shoulder_supported(tip, butt, &profile));
+        let surface = crate::equipment::Surface {
+            center: [0.; 3],
+            normal: [0., 1., 0.],
+            radius: 0.25,
+            radial_profile: Some(profile.clone()),
+            motion: None,
+        };
+        let query = |t, b, required| {
+            super::super::tapered_surface_clearance::<true>(b, t, &body, &surface, true, required)
+        };
+        assert_eq!(query(tip, butt, 0.), 0.);
+        assert!(
+            super::super::tapered_surface_clearance::<false>(butt, tip, &body, &surface, true, 0.)
+                < 0.
+        );
+        assert!(query(tip, butt, 0.002) < 0.);
+        let lower = |p| sub(p, [0., 0.00001, 0.]);
+        assert!(!shoulder_supported(lower(tip), lower(butt), &profile));
+        assert!(query(lower(tip), lower(butt), 0.) < 0.);
+
+        let mut rotated = profile.clone();
+        let q = [0.21_f64.sin(), 0., 0., 0.21_f64.cos()];
+        rotated.rotation = q;
+        rotated.origin = [0.5, 0.9, -0.1];
+        let move_point = |p| crate::motion::add(rotate(q, p), rotated.origin);
+        assert!(shoulder_supported(
+            move_point(tip),
+            move_point(butt),
+            &rotated
+        ));
+        // A narrow interior peak defeats an outer-lip-only check. It lies
+        // inside the otherwise exempt 20 mm terminal region.
+        let mut peaked = profile;
+        peaked.points.insert(4, [0.202, -0.010]);
+        assert!(!shoulder_supported(tip, butt, &peaked));
     }
 
     #[test]

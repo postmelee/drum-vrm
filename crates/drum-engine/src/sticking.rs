@@ -230,3 +230,64 @@ pub(super) fn stroke_envelope(phase: f64, previous: u8, next: u8) -> f64 {
     // A squared sine has zero velocity at contacts and at the peak.
     (local * std::f64::consts::FRAC_PI_2).sin().powi(2)
 }
+
+/// Extra vertical travel in metres for a checked, direct hand stroke.
+/// Both times are seconds. Negative delta approaches the source hit.
+/// A side with no available window keeps its original path.
+pub(super) fn impact_lift(delta: f64, window: f64, velocity: u8) -> f64 {
+    let age = delta.abs();
+    let span = window.min(0.080);
+    if age >= span {
+        return 0.;
+    }
+    // Heuristic one-sided speeds in m/s. Rebound releases less energy
+    // than the downstroke. The exact contact still has zero extra lift.
+    let strength = velocity as f64 / 127.;
+    let speed = if delta < 0. {
+        0.44 + 1.50 * strength
+    } else {
+        0.25 + 0.90 * strength
+    };
+    // t(1-t)^3 peaks at 1/4 and joins the routed path at zero speed
+    // and acceleration. Maximum addition at velocity 127 is 16.37 mm.
+    speed * age * (1. - age / span).powi(3)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::impact_lift;
+
+    #[test]
+    fn impact_preserves_contact_and_releases_at_a_lower_speed() {
+        for velocity in [1, 65, 127] {
+            let lift = |delta| impact_lift(delta, 0.08, velocity);
+            assert_eq!(lift(0.), 0.);
+            let dt = 1e-8;
+            let attack = lift(-dt) / dt;
+            let rebound = lift(dt) / dt;
+            let strength = velocity as f64 / 127.;
+            assert!((attack - (0.44 + 1.50 * strength)).abs() < 1e-6);
+            assert!((rebound - (0.25 + 0.90 * strength)).abs() < 1e-6);
+            assert!(attack > rebound && rebound > 0.);
+        }
+    }
+
+    #[test]
+    fn fast_repeats_shorten_the_lift_and_join_the_routed_path_smoothly() {
+        for sign in [-1., 1.] {
+            for (window, span) in [(0.015, 0.015), (0.080, 0.080), (0.240, 0.080)] {
+                let lift = |age| impact_lift(sign * age, window, 127);
+                let peak = lift(span / 4.);
+                assert!(peak > 0. && peak <= 0.01637);
+                for i in 0..=100 {
+                    assert!((0.0..=peak).contains(&lift(span * (i as f64 / 100.))));
+                }
+                assert_eq!(lift(span), 0.);
+                assert_eq!(lift(span + 0.001), 0.);
+                assert!(lift(span - 1e-6) / 1e-6 < 1e-7);
+            }
+            assert_eq!(impact_lift(0., 0., 127), 0.);
+            assert_eq!(impact_lift(sign * 0.001, 0., 127), 0.);
+        }
+    }
+}

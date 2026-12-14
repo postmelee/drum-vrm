@@ -534,6 +534,7 @@ impl Motion {
         motion.prepare_grip_transfers(Some(&p.grip_choices))?;
         motion.prepare_rebound_path(Some(&p.rebound_choices))?;
         motion.prepare_clearance_arcs();
+        motion.prepare_techniques();
         // Paired-tool cues are source contacts too, although they are not Hits.
         if let Some(profile) = &motion.profile {
             motion.check_hand_controls()?;

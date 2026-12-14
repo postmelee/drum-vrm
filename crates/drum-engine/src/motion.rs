@@ -20,11 +20,13 @@ mod ready_pose;
 mod rebound_path;
 #[path = "sticking.rs"]
 mod sticking;
+#[path = "stroke_technique.rs"]
+mod technique;
 #[path = "tool_pair_path.rs"]
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v36";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v37";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -654,6 +656,7 @@ pub struct Motion {
     /// Time, per-hand grip roll weights and independent right elbow swivel in radians.
     rebound_path: Vec<rebound_path::Knot>,
     clearance_arcs: [Vec<clearance_arc::Arc>; 2],
+    strokes: [Vec<technique::Stroke>; 2],
     grip_transfers: Vec<grip_transfer::Transfer>,
     forearm_approach: Option<[f64; 2]>,
     forearm_roll: Vec<(f64, [f64; 2], f64)>,
@@ -954,6 +957,7 @@ impl Motion {
             grip_transfers: Vec::new(),
             rebound_path: Vec::new(),
             clearance_arcs: Default::default(),
+            strokes: Default::default(),
             forearm_approach: Some([0.; 2]),
             path_failures: Default::default(),
             body_turns: Vec::new(),
@@ -1073,6 +1077,7 @@ impl Motion {
         motion.prepare_grip_transfers(None)?;
         motion.prepare_rebound_path(None)?;
         motion.prepare_clearance_arcs();
+        motion.prepare_techniques();
         motion.reconcile_source_pitch_warnings(provisional_source_pitches);
         motion
             .plan
@@ -1231,12 +1236,13 @@ impl Motion {
             body: f64::INFINITY,
         };
         for (limb, hand) in pose_hands(pose).iter().enumerate() {
-            let clear = crate::equipment_motion::assess_hand(
+            let clear = crate::equipment_motion::assess_stroke(
                 &profile,
                 limb,
                 hand,
                 ctx,
                 self.contact_piece_at(limb, time),
+                self.shoulder_active(limb, time),
             );
             minimum.tool = minimum.tool.min(clear.tool);
             minimum.physical_tool = minimum.physical_tool.min(clear.physical_tool);
@@ -1308,6 +1314,7 @@ impl Motion {
                     worst[0] = f64::INFINITY;
                     continue;
                 };
+                let hand = self.apply_technique(limb, time, &turned, hand);
                 let error = crate::posture::anatomical_violation(&turned, limb, hand.tip, &hand);
                 if !crate::posture::anatomical_violation_valid(error) {
                     failed[0] = true;
@@ -2139,6 +2146,7 @@ impl Motion {
                     if let Some(solution) =
                         self.hand_solution_at(time, limb, profile, &hands, tip, pitch)
                     {
+                        let solution = self.apply_technique(limb, time, profile, solution);
                         *rotation = solution.rotation;
                         for point in [
                             profile.roots[limb],
@@ -2219,12 +2227,7 @@ impl Motion {
         }
         // Secondary head motion follows the same immutable timeline; body roots stay
         // fixed so visual expression cannot invalidate calibrated stick contacts.
-        let last = self.plan.hits.partition_point(|h| h.time <= time);
-        let nod = if last > 0 {
-            (-(time - self.plan.hits[last - 1].time) * 12.0).exp() * 0.012
-        } else {
-            0.0
-        };
+        let nod = technique::accent_motion(&self.plan.hits, time);
         let (pelvis, chest, mut head) = posed_profile.as_ref().map_or(
             ([0.0, 0.71, -0.15], [0.0, 1.24, -0.10], [0.0, 1.62, -0.10]),
             |p| (p.pelvis, p.chest, p.head),

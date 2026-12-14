@@ -24,8 +24,8 @@ layout, a model swap pauses playback and checks the new pose, skipping fitting, 
 restoration and audio synthesis. The `fitted` option fits and plans for the measured body. Switching back
 prepares the native setup again. [Projects](project-format.md) keep the mode and actual model reference.
 
-The display adapter measures each imported body once. It adjusts a copy of the
-pose without changing the plan, hit assignments, times or measured bone lengths.
+The adapter measures each body once and adjusts a pose copy, preserving the plan, assignments, times and bone lengths.
+Within 45 ms of a shoulder hit it smoothly compensates grip swing by the change in [shoulder-to-tip offset](equipment-contact.md), keeping the shoulder anchored at impact.
 
 - Advance the displayed pelvis by half the difference in mean arm length plus
   the difference in shoulder depth relative to the pelvis (native minus model).
@@ -34,7 +34,7 @@ pose without changing the plan, hit assignments, times or measured bone lengths.
   kit centres within 90% of arm plus wrist-to-tip reach, capped at 0.32 rad.
   Apply it using smoothstep over the native turn from 0 to 0.16 rad.
 - Index hand hits once, ignoring pedals. Ease toward opposite-side targets beyond 98.5% of extended reach.
-  For same-side hits beyond 91%, weight by smoothstep of the preceding hand gap (320–500 ms, zero without
+  For same-side shoulder hits lean toward the lip beyond 95.6% of the shortened reach (70 mm back). For ordinary same-side hits beyond 91%, weight by smoothstep of the preceding hand gap (320–500 ms, zero without
   a predecessor, shared by simultaneous hits). Ease over 220 ms on each side, adding up to 80 ms before
   impact by smoothstep of shoulder-to-target distance (105–108% of extended reach).
   After a single natural-grip crossing, weight backward lean by smoothsteps of shoulder-relative width
@@ -414,7 +414,7 @@ the elbow. All preserve segment lengths, grip and source contacts.
 [The engine contract](engine-contract.md) defines the inspection grid,
 correction limits and residual diagnostics.
 
-Planner v36 / internal prepared format 11 stores one unit quaternion per selected
+Planner v37 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

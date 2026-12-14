@@ -13,7 +13,7 @@ import { KitMechanismLayer } from './kit-mechanisms';
 import { createStickGeometry } from './stick-geometry';
 import { DEFAULT_KIT } from './kit-default';
 export { DEFAULT_KIT } from './kit-default';
-import { contactFeedbackEvents, latestContactEvent, measurePlannedContact, pairedShaftContact, resolveContactEvent, sampleHihatOpening } from './contact-events';
+import { contactFeedbackEvents, latestContactEvent, measurePlannedContact, rigContactMarker, shaftElevationDegrees, resolveContactEvent, sampleHihatOpening } from './contact-events';
 import { createContactResponseTrack, placeContactMarker } from './hit-response';
 import type { ContactEvent } from './types';
 import { KitHardwareLayer, solveKitGeometry } from './kit-hardware';
@@ -318,7 +318,7 @@ export class DrumScene {
     for (const visual of this.visuals) {
       visual.hits = plan.hits.filter(hit => canonicalPieceId(hitPieceId(hit)) === visual.id).sort((a, b) => a.time - b.time);
       visual.contacts = contactFeedbackEvents(plan, visual.id);
-      visual.responseTrack = createContactResponseTrack(visual.contacts, visual.instrument);
+      visual.responseTrack = createContactResponseTrack(visual.contacts, visual.instrument, this.kit.find(piece => piece.id === visual.id), plan.hihatMotion);
     }
     this.mechanisms?.setHits(plan.hits); this.updateHitResponses();
   }
@@ -436,13 +436,14 @@ export class DrumScene {
   getImpactMeasurements() {
     const samples = this.rig.getContactSamples();
     return (this.plan?.contactEvents ?? []).filter(event => event.status === 'planned' && Math.abs(event.time - this.songTime) < .002).flatMap(event => {
+      const sample = samples.find(sample => sample.limb === event.limb);
       const marker = event.toolPart === 'beater'
         ? this.mechanisms?.actualContact(event.pieceId ?? '')
-        : event.toolPart === 'stickShaft' ? pairedShaftContact(samples, event.limb ?? -1) : samples.find(sample => sample.limb === event.limb)?.actual;
+        : rigContactMarker(event, samples);
       if (!marker) return [];
       const actual = event.toolPart === 'beater' ? marker : legacyPointToDisplay(marker);
       const measured = measurePlannedContact(event, this.kit, actual, this.plan?.hihatMotion);
-      return measured ? [{ ...measured, toolPart: event.toolPart, limb: event.limb, pieceId: event.pieceId }] : [];
+      return measured ? [{ ...measured, shaftElevationDegrees: shaftElevationDegrees(event, this.kit, sample?.shaftDirection), toolPart: event.toolPart, limb: event.limb, pieceId: event.pieceId }] : [];
     });
   }
   /** World-space trajectories measured from actual hand-local stick markers. */
@@ -636,17 +637,17 @@ export class DrumScene {
     this.lastPose = pose; this.songTime = songTime; this.updateHitResponses();
   }
   private updateHitResponses(): void {
+    this.mechanisms?.apply(this.songTime, sampleHihatOpening(this.plan?.hihatMotion, this.songTime), this.lastPose);
     for (const visual of this.visuals) {
       const contact = latestContactEvent(visual.contacts, this.songTime);
       const resolved = contact && this.plan ? resolveContactEvent(contact, this.kit, this.plan.hihatMotion, this.songTime) : null;
       const age = contact ? this.songTime - contact.time : Infinity;
       const envelope = this.hitResponse.enabled && age >= 0 && age < .35 ? Math.exp(-age * 12) * (contact!.velocity / 127) * this.hitResponse.strength : 0;
-      if (resolved?.normal) placeContactMarker(visual.ring, visual.root, resolved.position, resolved.normal);
+      applyHitResponse(visual.response, evaluateHitResponse(visual.responseTrack, this.songTime, this.hitResponse, this.reducedMotion.matches || this.editorMode, visual.response.fallback), resolved?.position);
+      if (resolved?.normal) placeContactMarker(visual.ring, visual.root, resolved.position, resolved.normal, visual.response);
       visual.ring.material.opacity = envelope * .7;
       visual.ring.visible = !!resolved && envelope > .002;
-      applyHitResponse(visual.response, evaluateHitResponse(visual.responseTrack, this.songTime, this.hitResponse, this.reducedMotion.matches || this.editorMode || visual.instrument === 'hihat', visual.response.fallback), visual.instrument === 'hihat' ? undefined : resolved?.position);
     }
-    this.mechanisms?.apply(this.songTime, sampleHihatOpening(this.plan?.hihatMotion, this.songTime), this.lastPose);
   }
   render(): void {
     if (!this.exportMode) { this.updateCameraTransition(); this.controls.update(); }
@@ -779,14 +780,14 @@ export class DrumScene {
       const source = this.imported.get(piece.id)?.root ?? (isLibraryPreset(this.preset) && !this.proceduralOverrides.has(piece.id) ? library?.[pieceInstrument(piece)] : undefined);
       const built = createMeasuredInstrumentBody(piece, settings, this.preset, nextKit, source, this.imported.has(piece.id));
       nextGroup.add(built.root); piece.geometry = built.geometry;
-      const response = bindHitResponse(built.root, piece.position, this.imported.has(piece.id));
+      const response = bindHitResponse(built.root, piece.position, this.imported.has(piece.id), piece);
       built.root.userData.pieceId = piece.id;
       // Different physical cymbals may share a library body and sound voice, but
       // their selection, hardware, contact and feedback are always independent.
       const instrument = pieceInstrument(piece);
       const hits = this.plan?.hits.filter(hit => canonicalPieceId(hitPieceId(hit)) === piece.id).sort((a, b) => a.time - b.time) ?? [];
       const contacts = this.plan ? contactFeedbackEvents(this.plan, piece.id) : [];
-      visuals.push({ ...built, id: piece.id, instrument, hits, contacts, response, responseTrack: createContactResponseTrack(contacts, instrument) });
+      visuals.push({ ...built, id: piece.id, instrument, hits, contacts, response, responseTrack: createContactResponseTrack(contacts, instrument, piece, this.plan?.hihatMotion) });
     }} catch (error) { disposeModel(nextGroup); throw error; }
     const hihat = nextKit.find(piece => piece.id === 'hihat'), openHat = nextKit.find(piece => piece.id === 'openHat');
     if (hihat?.geometry && openHat) openHat.geometry = structuredClone(hihat.geometry);

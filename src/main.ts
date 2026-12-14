@@ -1165,7 +1165,13 @@ function currentReviewMeasurement() {
     msg('Whole sticks: equipment {0} mm / other stick {1} mm. Body overlaps are advisory.', '스틱 전체: 악기 {0} mm / 반대 스틱 {1} mm. 신체 겹침은 참고 경고입니다.',(proxy.toolEquipmentClearanceMeters*1000).toFixed(1),(proxy.toolPairClearanceMeters*1000).toFixed(1))
   ]));
   const impacts=scene.getImpactMeasurements();
-  bindText(get('review-impact'), impacts.length ? msg('Impact marker → planned surface: {0}', '타격 기준점 → 계획 표면: {0}', joinMessages(impacts.map(impact=>msg('{0} / {1} {2} mm', '{0} / {1} {2} mm', raw(impact.pieceId??'count-in'), {stickTip:msg('stick tip','스틱 끝'),stickShaft:msg('stick shaft','스틱 몸통'),sole:msg('pedal / sole','페달 · 발바닥'),beater:msg('beater','비터')}[impact.toolPart], (impact.errorMeters*1000).toFixed(2))))) : msg('Use Previous / Next hit to measure a planned impact.', '계획 타격을 계측하려면 이전 / 다음 타격으로 이동하세요.'));
+  const parts = { stickTip: msg('stick tip','스틱 끝'), stickShoulder: msg('stick shoulder','스틱 숄더'),
+    stickShaft: msg('stick shaft','스틱 몸통'), sole: msg('pedal / sole','페달 · 발바닥'), beater: msg('beater','비터') };
+  bindText(get('review-impact'), impacts.length ? msg('Impact marker → planned surface: {0}', '타격 기준점 → 계획 표면: {0}',
+    joinMessages(impacts.map(impact => {
+      const measured = msg('{0} / {1} {2} mm', '{0} / {1} {2} mm', raw(impact.pieceId ?? 'count-in'), parts[impact.toolPart], (impact.errorMeters*1000).toFixed(2));
+      return impact.shaftElevationDegrees === null ? measured : msg('{0} · shaft elevation {1}°', '{0} · 스틱 고도각 {1}°', measured, impact.shaftElevationDegrees.toFixed(1));
+    }))) : msg('Use Previous / Next hit to measure a planned impact.', '계획 타격을 계측하려면 이전 / 다음 타격으로 이동하세요.'));
   return { songTime, outputTime, contacts, impacts, proxy, pose:pose?Array.from(pose):null, sampledReview:poseReview };
 }
 get('review-current').onclick=()=>{if(plan&&!busy&&!exporting&&!modelBusy){currentReviewMeasurement();status(msg("Paused", "일시정지"));}};

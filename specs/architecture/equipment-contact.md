@@ -233,7 +233,7 @@ motion targets, then supply feedback and inspection through
 | Contact field | Contract |
 | --- | --- |
 | `sourceEventId`, `hitId`, `timeUs`, `time`, `velocity` | Original event identity and timing; count-in has no invented hit ID |
-| `limb`, `toolPart`, `role` | Assigned limb and `stickTip`, `stickShaft`, `sole` or `beater`; primary, mechanism or paired-tool role |
+| `limb`, `toolPart`, `role` | Assigned limb, tool part (`stickTip`, `stickShoulder`, `stickShaft`, `sole` or `beater`) and role (primary, mechanism or paired tool) |
 | `pieceId`, `surfaceId` | Physical piece and intended head, bow, bell, edge, pedal or batter surface; paired tools have no instrument |
 | `frame`, `localPoint`, `localNormal` | Reference-scaled piece point and unit normal, or a world point for paired tools; paired tools do not invent an instrument surface normal |
 | `mechanismOffset` | Full translation vector already included at impact, in absolute metres |
@@ -241,12 +241,10 @@ motion targets, then supply feedback and inspection through
 
 Kick events distinguish the sole on the footboard from the beater at the batter
 head. A count-in supplies two paired shaft-surface contacts at one common world point.
-Only assigned stick/beater surface events create instrument feedback. An unassigned
-note, foot pressure or paired-stick cue cannot produce a misleading drum impact ring.
-The ring follows the resolved point and normal, with a 3 mm display offset to avoid
-surface flicker. Its radius does not inherit a model's appearance scale. Body feedback
-pivots around the current contact; the hi-hat uses its mechanical translation instead
-of an additional cosmetic wobble that would move its playing surface independently.
+Only assigned stick/beater surface events create feedback. The ring follows the
+resolved point and normal with a 3 mm offset and a scale-independent radius.
+Drum pulses pivot at contact. [Cymbal motion](performance-expression.md#cymbal-hit-response)
+rotates the surface and ring around the mount between hits.
 
 The actual rendered stick, sole or beater marker is measured separately at the
 event's exact time. The resulting distance, normal and tangential error have scope
@@ -301,13 +299,13 @@ remains a failed equipment test, rather than silently becoming a bow strike or
 exempting its own mount. Profiles without this metadata retain their nominal
 contact and explicit approximation limits.
 
-The tip is still the principal contact marker. A near-edge point does **not** yet
-implement a simultaneous head/rim rimshot, a cross-stick butt strike, or a shoulder-on-
-cymbal-edge crash. Those require separate tool contact
-frames and multiple constraints. A native bell's surface geometry is represented
-by its radial profile; correct geometry alone does not implement every striking
-technique. Hi-hat openness and tip/shoulder contact mode are
-independent concepts; an open note does not prove which part of the stick was used.
+The primary event owns the actual intended marker. For a [shoulder strike](performance-expression.md#stroke-articulation),
+`hit.target` retains the tip routing anchor. The event records the upper lip and supporting normal.
+Subtract 70 mm along the rendered shaft and 6 mm along the normalized projection of the
+normal perpendicular to that shaft. The pedal displacement enters once. For this intended
+contact only, a separating plane per tapered section can certify zero clearance at the lip.
+The entire tool must pass, including the tip. Simultaneous head and rim contact and
+a planted-tip cross-stick still need a second constraint.
 
 ## Complete-tool approach and motion
 

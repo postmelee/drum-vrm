@@ -3,7 +3,7 @@ import { beforeAll, expect, it } from 'vitest';
 import { makeDemo, makeInterpretationDemo } from '../src/demo';
 import { createMeasuredInstrumentBody } from '../src/instrument-body';
 import { disposeModel, resolvePieceVisual } from '../src/model-procedural';
-import { sampleHihatOpening, resolveContactEvent } from '../src/contact-events';
+import { sampleHihatOpening, resolveContactEvent, shoulderContact } from '../src/contact-events';
 import { fittedCalibration } from '../src/automatic-fit';
 import { DEFAULT_KIT } from '../src/kit-default';
 import { fit_kit, initSync, inspect_midi, plan_midi, Performance } from '../src/wasm/drum_engine';
@@ -183,7 +183,16 @@ function prepareNative(bytes: Uint8Array, selection: Selection, fitted = true) {
       // JSON's JS/Rust float round trip can change the last representable bit.
       hit.target.forEach((value, axis) => expect(value).toBeCloseTo(piece.position[axis] + displacement[axis], 12));
     } else if (geometry.surface.radialProfile) {
-      resolveContactEvent(contact, plan.kit, plan.hihatMotion)!.position.forEach((value, axis) => expect(value).toBeCloseTo(hit.target[axis], 12));
+      const target = resolveContactEvent(contact, plan.kit, plan.hihatMotion)!.position;
+      if (contact.toolPart === 'stickShoulder') {
+        expect(contact.surfaceId).toBe('edge');
+        rig.applyPose(performance.evaluate_rig_at(hit.time));
+        const sample = rig.getContactSamples()[hit.limb!];
+        const display = legacyPositionToNative(target);
+        const measured = shoulderContact(contact, sample)!;
+        expect(Math.hypot(...measured.map((value, k) => value - display[k]))).toBeLessThan(1e-6);
+        expect(Math.hypot(...sample.actual.map((value, k) => value - display[k]))).toBeGreaterThan(.069);
+      } else target.forEach((value, axis) => expect(value).toBeCloseTo(hit.target[axis], 12));
       expect(contact.localNormal?.every(Number.isFinite)).toBe(true);
     } else {
       const scale = piece.radius / geometry.referenceRadius;
@@ -202,7 +211,12 @@ function prepareNative(bytes: Uint8Array, selection: Selection, fitted = true) {
     if (!plan.midiHash) throw new Error('Parsed MIDI must retain its source hash');
     const restored = Performance.from_prepared_json(performance.prepared_json(), plan.midiHash, profile);
     try {
-      expect((JSON.parse(restored.plan_json()) as PerformancePlan).hits).toEqual(plan.hits);
+      const restoredPlan = JSON.parse(restored.plan_json()) as PerformancePlan;
+      expect(restoredPlan.hits).toEqual(plan.hits);
+      expect(restoredPlan.contactEvents).toEqual(plan.contactEvents);
+      for (const event of plan.contactEvents!.filter(e => e.toolPart === 'stickShoulder').reverse()) {
+        expect([...restored.evaluate_rig_at(event.time)]).toEqual([...performance.evaluate_rig_at(event.time)]);
+      }
       for (const time of [plan.duration, 0, plan.duration / 2]) {
         expect(Array.from(restored.evaluate_rig_at(time))).toEqual(Array.from(performance.evaluate_rig_at(time)));
       }
@@ -269,8 +283,10 @@ it('the browser reference demo keeps right-hand hats and left-hand backbeats wit
     for (const hit of [hats[0], backbeats[0], fillCrashes[0]]) {
       rig.applyPose(performance.evaluate_rig_at(hit.time));
       const sample = rig.getContactSamples()[hit.limb!];
-      const target = legacyPositionToNative(hit.target);
-      expect(Math.hypot(...sample.actual.map((value, axis) => value - target[axis]))).toBeLessThan(1e-6);
+      const event = plan.contactEvents!.find(e => e.hitId === hit.id && e.role === 'primary')!;
+      const target = legacyPositionToNative(resolveContactEvent(event, plan.kit, plan.hihatMotion)!.position);
+      const actual = event.toolPart === 'stickShoulder' ? shoulderContact(event, sample)! : sample.actual;
+      expect(Math.hypot(...actual.map((value, axis) => value - target[axis]))).toBeLessThan(1e-6);
     }
 
     // A tilted measured head's contact center is not its layout anchor.

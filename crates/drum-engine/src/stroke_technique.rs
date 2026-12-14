@@ -1,0 +1,377 @@
+//! Deterministic, post-routing articulation. Keep the source anchors for
+//! assignment and restore, then certify a small fixed-length arm adjustment.
+use super::*;
+use crate::contact_events::{ContactRole, ToolPart};
+use crate::rig::{rotate, HandSolution, Quat};
+
+#[derive(Clone, Copy)]
+pub(super) struct Stroke {
+    time: f64,
+    start: f64,
+    end: f64,
+    axis: Vec3,
+    radians: f64,
+    shift: Vec3,
+    velocity: u8,
+    shoulder: bool,
+}
+
+fn cross([x, y, z]: Vec3, [a, b, c]: Vec3) -> Vec3 {
+    [y * c - z * b, z * a - x * c, x * b - y * a]
+}
+
+fn turn(q: Quat, axis: Vec3, angle: f64) -> Quat {
+    let (s, c) = (angle * 0.5).sin_cos();
+    let v = [q[0], q[1], q[2]];
+    let [x, y, z] = add(mul(v, c), mul(add(mul(axis, q[3]), cross(axis, v)), s));
+    [x, y, z, c * q[3] - s * dot(axis, v)]
+}
+
+impl Stroke {
+    fn apply(
+        &self,
+        time: f64,
+        profile: &RigProfile,
+        limb: usize,
+        mut h: HandSolution,
+    ) -> HandSolution {
+        let weight = if time < self.time {
+            smooth((time - self.start) / (self.time - self.start))
+        } else {
+            smooth((self.end - time) / (self.end - self.time))
+        };
+        if weight <= 0. {
+            return h;
+        }
+        h.rotation = turn(h.rotation, self.axis, self.radians * weight);
+        let root = profile.roots[limb];
+        let mut tip = add(h.tip, mul(self.shift, weight));
+        let window = if time < self.time {
+            self.time - self.start
+        } else {
+            self.end - self.time
+        };
+        let lift = sticking::impact_lift(time - self.time, window, self.velocity);
+        tip[1] += lift;
+        // Let the stick pivot about the wrist for most of the fast impulse.
+        // Only the residual lift reaches the forearm. Keep vertical grips
+        // finite as the horizontal lever collapses.
+        let lever = profile.offset(limb, h.rotation);
+        let axis = cross(lever, [0., 1., 0.]);
+        let arm = dot(axis, axis).sqrt();
+        if arm > 1e-8 && lift > 0. {
+            let tilt = 0.75 * lift * arm / (arm * arm + 0.08_f64.powi(2));
+            h.rotation = turn(h.rotation, mul(axis, 1. / arm), tilt);
+        }
+        let offset = profile.offset(limb, h.rotation);
+        let wrist = sub(tip, offset);
+        (h.middle, h.end) =
+            two_bone_lengths(root, wrist, sub(h.middle, root), profile.lengths[limb]);
+        h.reachable = h.reachable && distance(wrist, h.end) < 1e-6;
+        h.tip = add(h.end, offset);
+        h
+    }
+}
+
+fn edge_candidate(hit: &Hit) -> bool {
+    match hit.instrument {
+        // GM hat notes identify pedal state, not stick part. Infer an accent
+        // only on unspecified hats. Never override an explicit bow or bell.
+        Instrument::Hihat | Instrument::OpenHat => {
+            hit.articulation == "edge"
+                || (matches!(hit.articulation.as_str(), "open" | "closed") && hit.velocity >= 96)
+        }
+        Instrument::Crash => matches!(
+            hit.articulation.as_str(),
+            "crash" | "edge" | "splash" | "china"
+        ),
+        Instrument::Ride => hit.articulation == "edge",
+        _ => false,
+    }
+}
+
+struct Edge {
+    point: Vec3,
+    normal: Vec3,
+    axis: Vec3,
+    angle: f64,
+    tip: Vec3,
+}
+
+// A support plane through the near lip, tangent to the shaft. The
+// angle depends on bow slope, yaw and the incoming pose, not a fixed preset.
+fn shoulder(piece: &KitPiece, opening: Vec3, hand: &HandSolution) -> Option<Edge> {
+    let (surface, origin, scale) = crate::contact::radial_frame(piece)?;
+    let [radius, height] = *surface.points.last()?;
+    let [back, width] = *crate::stick_geometry::profile().terminal.last()?;
+    let up = rotate(surface.rotation, [0., 1., 0.]);
+    let center = add(add(origin, opening), mul(up, height * scale));
+    let d = rotate(hand.rotation, [0., 0., 1.]);
+    let radial = sub(sub(hand.tip, mul(d, back)), center);
+    let radial = normalized(sub(radial, mul(up, dot(radial, up))));
+    let point = add(center, mul(radial, radius * scale));
+    let heading = normalized(sub(d, mul(up, dot(d, up))));
+    let inward = -dot(radial, heading);
+    if inward < 0.45 || radius * scale < back + width {
+        return None;
+    }
+    let slope = surface
+        .points
+        .windows(2)
+        .rev()
+        .take_while(|p| (radius - p[1][0]) * scale < back + width)
+        .map(|p| (p[0][1] - p[1][1]) / (p[1][0] - p[0][0]))
+        .fold(0., f64::max);
+    let pitch = dot(d, up).clamp(-1., 1.).asin();
+    let wanted = pitch.max((inward * (slope + 0.014)).atan());
+    let angle = wanted - pitch;
+    if angle > 0.42 || wanted > 0.42 {
+        return None;
+    }
+    let axis = normalized(cross(heading, up));
+    let direction = add(mul(heading, wanted.cos()), mul(up, wanted.sin()));
+    let normal = normalized(add(up, mul(radial, wanted.tan() / inward)));
+    let tip = add(add(point, mul(normal, width)), mul(direction, back));
+    if distance(tip, hand.tip) > 0.085 {
+        return None;
+    }
+    Some(Edge {
+        point,
+        normal,
+        axis,
+        angle,
+        tip,
+    })
+}
+
+// Bounded bias in the *local tangent frame*. These small engineering
+// preferences distinguish tip strokes from the flatter rimshot approach.
+// They do not assert a second, simultaneous shaft/rim contact.
+fn tip_bias(hit: &Hit, d: Vec3, normal: Vec3) -> (Vec3, f64) {
+    let axis = cross(d, normal);
+    if dot(axis, axis) < 1e-8 {
+        return ([1., 0., 0.], 0.);
+    }
+    let pitch = dot(d, normal).clamp(-1., 1.).asin();
+    let preferred = match hit.instrument {
+        Instrument::Snare if matches!(hit.articulation.as_str(), "rimshot" | "rimshotEdge") => {
+            -0.065
+        }
+        Instrument::Snare if hit.articulation == "sideStick" => pitch,
+        Instrument::Snare | Instrument::TomHigh | Instrument::TomMid | Instrument::TomLow => {
+            -0.11 - 0.08 * (hit.velocity as f64 / 127.)
+        }
+        Instrument::Ride if hit.articulation == "bell" => -0.16,
+        Instrument::Ride | Instrument::Hihat | Instrument::OpenHat => -0.075,
+        _ => pitch,
+    };
+    (
+        normalized(axis),
+        ((preferred - pitch) * 0.45).clamp(-0.065, 0.065),
+    )
+}
+
+impl Motion {
+    pub(super) fn shoulder_active(&self, limb: usize, time: f64) -> bool {
+        let lane = &self.strokes[limb];
+        let i = lane.partition_point(|s| s.end <= time);
+        lane.get(i).is_some_and(|s| s.start < time && s.shoulder)
+    }
+
+    pub(super) fn apply_technique(
+        &self,
+        limb: usize,
+        time: f64,
+        p: &RigProfile,
+        h: HandSolution,
+    ) -> HandSolution {
+        let track = &self.strokes[limb];
+        let index = track.partition_point(|s| s.end <= time);
+        match track.get(index) {
+            Some(s) if s.start < time => s.apply(time, p, limb, h),
+            _ => h,
+        }
+    }
+
+    fn accepts_stroke(&self, limb: usize, stroke: &Stroke) -> bool {
+        let (Some(profile), Some(ctx)) = (&self.profile, &self.equipment) else {
+            return false;
+        };
+        // As in inspect_posture_path, a conservative base route does not
+        // narrow the wrist roll the player actually requested.
+        let policy = self.requested_grip_profile.as_ref().unwrap_or(profile);
+        let safe = |time: f64| {
+            if self.count_in.is_active(time) {
+                return false;
+            }
+            let p = profile.turned(crate::body_motion::at(&self.body_turns, time));
+            let mut hands = pose_hands(&self.evaluate_rig(time));
+            let h = stroke.apply(time, &p, limb, hands[limb]);
+            if !h.reachable
+                || !policy.hand_orientation_policy_valid(limb, h.rotation)
+                || !crate::posture::anatomical_violation_valid(
+                    crate::posture::anatomical_violation(&p, limb, h.tip, &h),
+                )
+                || crate::clearance::upper_body_core(&p, limb, &h).minimum() < 0.001
+            {
+                return false;
+            }
+            hands[limb] = h;
+            if crate::clearance::tool_pair_clearance(&p, &hands[0], &hands[1]) < 0.003 {
+                return false;
+            }
+            let c = crate::equipment_motion::assess_stroke(
+                &p,
+                limb,
+                &h,
+                ctx,
+                self.contact_piece_at(limb, time),
+                stroke.shoulder,
+            );
+            c.physical_tool >= -1e-7 && c.body >= 0.
+        };
+        safe(stroke.time)
+            && [stroke.start, stroke.end].into_iter().all(|bound| {
+                let span = bound - stroke.time;
+                // The shaft can graze the near lip and leave the intended
+                // contact region within one normal inspection interval.
+                if stroke.shoulder
+                    && (1..20).any(|i| !safe(stroke.time + span.signum() * i as f64 / 4000.))
+                {
+                    return false;
+                }
+                let n = (span.abs() * 200.).ceil() as usize;
+                (1..n).all(|i| safe(stroke.time + span * (i as f64 / n as f64)))
+            })
+    }
+
+    pub(super) fn prepare_techniques(&mut self) {
+        if self
+            .profile
+            .as_ref()
+            .is_none_or(|p| p.hand_frames.is_none())
+            || self.equipment.is_none()
+        {
+            return;
+        }
+        for idx in 0..self.plan.contact_events.len() {
+            let ev = &self.plan.contact_events[idx];
+            let (Some(limb @ 0..=1), Some(id)) = (ev.limb, ev.hit_id) else {
+                continue;
+            };
+            if ev.role != ContactRole::Primary || ev.tool_part != ToolPart::StickTip {
+                continue;
+            }
+            let lane = &self.limbs[limb];
+            let at = lane.partition_point(|&i| self.plan.hits[i].time < ev.time);
+            let Some(hit) = lane.get(at).map(|&i| &self.plan.hits[i]) else {
+                continue;
+            };
+            if hit.id != id {
+                continue;
+            }
+            let Some(piece) = self.plan.kit.iter().find(|p| p.id == hit.piece_id) else {
+                continue;
+            };
+            // The routed crossing owns fast rolls and flams. Independent
+            // single-hand adjustments could both pass between contact samples.
+            let other = &self.limbs[1 - limb];
+            let first = other.partition_point(|&i| self.plan.hits[i].time < hit.time - 0.110);
+            if other[first..]
+                .iter()
+                .map(|&i| &self.plan.hits[i])
+                .take_while(|h| h.time <= hit.time + 0.110)
+                .any(|h| distance(h.target, hit.target) < 0.18)
+            {
+                continue;
+            }
+            let window = |i: usize| {
+                lane.get(i).map_or(0.110, |&i| {
+                    ((self.plan.hits[i].time - hit.time).abs() * 0.49).min(0.110)
+                })
+            };
+            let pre = window(at.wrapping_sub(1));
+            let post = window(at + 1);
+            let shortest = pre.min(post);
+            if shortest < 0.022 {
+                continue;
+            }
+            let hand = pose_hands(&self.evaluate_rig(hit.time))[limb];
+            let (axis, radians) = tip_bias(
+                hit,
+                rotate(hand.rotation, [0., 0., 1.]),
+                ev.local_normal.unwrap_or([0., 1., 0.]),
+            );
+            let base = Stroke {
+                time: hit.time,
+                start: hit.time - pre,
+                end: hit.time + post,
+                axis,
+                radians,
+                shift: [0.; 3],
+                velocity: hit.velocity,
+                shoulder: false,
+            };
+            let edge = edge_candidate(hit)
+                .then(|| shoulder(piece, ev.mechanism_offset, &hand))
+                .flatten()
+                .filter(|e| shortest >= 0.045 && distance(e.tip, hand.tip) <= shortest * 0.75)
+                .and_then(|e| {
+                    let s = Stroke {
+                        shoulder: true,
+                        axis: e.axis,
+                        radians: e.angle,
+                        // Reserve 0.4 micrometres for f32 marker rounding.
+                        // A rounded centre just below a tangent would lose
+                        // its whole-shaft support certificate on replay.
+                        shift: add(sub(e.tip, hand.tip), mul(e.normal, 4e-7)),
+                        ..base
+                    };
+                    self.accepts_stroke(limb, &s).then_some((e, s))
+                });
+            let Some((edge, s)) = edge else {
+                if self.accepts_stroke(limb, &base) {
+                    self.strokes[limb].push(base);
+                }
+                continue;
+            };
+            self.strokes[limb].push(s);
+            let event = &mut self.plan.contact_events[idx];
+            event.tool_part = ToolPart::StickShoulder;
+            event.surface_id = "edge".into();
+            event.id = format!("hit:{id}:edge");
+            let scale = piece.radius / piece.geometry.as_ref().unwrap().reference_radius;
+            event.local_point = mul(sub(edge.point, piece.position), 1. / scale);
+            event.local_normal = Some(edge.normal);
+        }
+    }
+}
+
+/// Accent anticipation and follow-through, summed without restarting the
+/// previous nod. Saturation keeps simultaneous hits within one small gesture.
+pub(super) fn accent_motion(hits: &[Hit], time: f64) -> f64 {
+    let start = hits.partition_point(|h| h.time < time - 0.246);
+    let mut energy = 0.;
+    for hit in hits[start..].iter().take_while(|h| h.time <= time + 0.105) {
+        if hit.limb.is_none() {
+            continue;
+        }
+        let beat = match hit.instrument {
+            Instrument::Kick | Instrument::Crash | Instrument::Snare => 1.,
+            Instrument::TomHigh | Instrument::TomMid | Instrument::TomLow => 0.74,
+            _ => 0.28,
+        };
+        let dt = time - hit.time;
+        let envelope = if dt < 0.035 {
+            smooth((dt + 0.105) / 0.140)
+        } else {
+            smooth((0.246 - dt) / 0.211)
+        };
+        energy += envelope * beat * smooth((hit.velocity as f64 - 45.) / 75.);
+    }
+    0.013 * energy / (0.8 + energy)
+}
+
+#[cfg(test)]
+#[path = "stroke_technique_tests.rs"]
+mod tests;
