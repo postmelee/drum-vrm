@@ -29,6 +29,7 @@ fn grip_turns_between_planes_without_changing_the_intended_surface() {
     }
     let target = m.plan.kit.iter_mut().find(|p| p.id == "crash").unwrap();
     target.geometry = Some(crate::equipment::PieceGeometry {
+        hoop: None,
         version: 1,
         source: "mesh-bounds".into(),
         reference_radius: target.radius,

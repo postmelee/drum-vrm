@@ -6,6 +6,7 @@
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
+[v39 posture, wrist and snare checks](verification/shared-elbow-and-snare.md),
 [v38 moving contact and joint checks](verification/moving-cymbal-contact.md),
 [v37 stick and cymbal checks](verification/stroke-articulation.md),
 [v36 hand travel and contact measurements](verification/independent-hand-travel.md),
@@ -30,12 +31,14 @@ instruments and DAW integration follow this milestone.
    [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
    physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
    Preserve moving upper-plate contact at 150.915 s and the crash at 92.988 s.
-   Investigate the extra posture samples and remaining wrist acceleration
-   before increasing overall movement. For [two-point rimshots](verification/snare-rimshot-feasibility.md),
-   measure separate bead and hoop supports before changing shaft pitch.
+   Protect the 168.184 s roll and the elbow release at 170.650 s. Review the
+   left wrist reversal at 191.804 s, the sleeve at 92.988 s and the snare at
+   56.600 s. Check the palm and arm limits before expanding motion.
+   Preserve the four edge rimshots. For [central rimshots](verification/snare-rimshot-feasibility.md)
+   model a rounded bead. For cross-stick, plan a separate grip, a sustained
+   support and an independent butt strike. Verify each contact on the model.
    Keep [stick articulation and motion sources](research/stick-articulation-and-motion.md) separate from tuning constants.
-   Review the added arm and equipment proxy warnings near 153.5 and 162.6 s,
-   the short rig's wrist and sleeve clearance on larger profiles at 168.184 s.
+   Review the arm and equipment proxy warnings near 153.5 and 162.6 s.
    Ease the long paired crash rest at 111–121 s without losing contact clearance.
    Keep the local right-hand waits near 74.985 and 153.185 s, the 45.056 s
    crash recovery and the fitted crossing at 93.28 s. Recheck sleeve clearance

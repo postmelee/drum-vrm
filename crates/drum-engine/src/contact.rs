@@ -353,6 +353,7 @@ mod tests {
         piece.position = [0.4, 0.9, 0.7];
         piece.radius = 0.32;
         piece.geometry = Some(crate::equipment::PieceGeometry {
+            hoop: None,
             version: 1,
             source: "mesh-bounds".into(),
             reference_radius: 0.20,

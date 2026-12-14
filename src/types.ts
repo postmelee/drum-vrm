@@ -61,6 +61,8 @@ export interface PieceGeometry {
   version: 1;
   referenceRadius: number;
   source: 'mesh-bounds' | 'procedural';
+  /** Upper acoustic snare hoop, in the reference frame with the head normal as axis. */
+  hoop?: { center: Vec3; radius: number; tubeRadius: number };
   /** Center remains in planning axes; optional rotation maps local box axes to planning axes. */
   body: { center: Vec3; halfExtents: Vec3; rotation?: Quat };
   surface: { center: Vec3; normal: Vec3; radius: number;
@@ -114,4 +116,11 @@ export const POSE_FLOATS = 57;
 export { PRE_ROLL, TAIL, FPS, SAMPLE_RATE, outputFrameCount, outputDuration } from './studio-time';
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
-export interface PoseInspection { equipmentClearanceMeters?:number; toolEquipmentClearanceMeters?:number; toolPairClearanceMeters?:number; intentionalStickContact?:boolean; countIn?:{sourceEventId:string;time:number;contactPoint:Vec3}; scope: "skeletal-proxies"; torsoClearanceMeters: number; upperBodyCoreClearanceMeters?: number; armClearanceMeters: number; stickClearanceMeters: number; crossClearanceMeters?: number; geometrySource?: string; boneLengthErrorMeters: number; poseFloats: number; }
+export interface PoseInspection {
+  snareHoopContact?: {
+    hitId: number; limb: 0 | 1; articulation: 'rimshot' | 'rimshotEdge' | 'sideStick';
+    tipErrorMeters: number; gapMeters: number; distanceFromTipMeters: number;
+    hoopPoint: Vec3; stickPoint: Vec3; normal: Vec3; dualContact: boolean;
+  };
+  equipmentClearanceMeters?:number; toolEquipmentClearanceMeters?:number; toolPairClearanceMeters?:number; intentionalStickContact?:boolean; countIn?:{sourceEventId:string;time:number;contactPoint:Vec3}; scope: "skeletal-proxies"; torsoClearanceMeters: number; upperBodyCoreClearanceMeters?: number; armClearanceMeters: number; stickClearanceMeters: number; crossClearanceMeters?: number; geometrySource?: string; boneLengthErrorMeters: number; poseFloats: number;
+}

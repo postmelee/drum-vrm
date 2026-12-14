@@ -18,6 +18,12 @@ export function validateKitLayout(kit: readonly KitPiece[]): KitPiece[] {
     const g=piece.geometry;
     if(g && (g.version!==1 || !['procedural','mesh-bounds'].includes(g.source) || !Number.isFinite(g.referenceRadius) || g.referenceRadius<.01 || g.referenceRadius>1 || !g.body.center.every(Number.isFinite) || !g.body.halfExtents.every(v=>Number.isFinite(v)&&v>=.001&&v<=2) || !g.surface.center.every(Number.isFinite) || !g.surface.normal.every(Number.isFinite) || Math.abs(Math.hypot(...g.surface.normal)-1)>1e-5 || !Number.isFinite(g.surface.radius) || g.surface.radius<.01 || g.surface.radius>1)) throw new Error(WORKER_MESSAGES.dimensions);
     const bodyRotation = g?.body.rotation;
+    const hoop = g?.hoop;
+    if (g && hoop !== undefined && (!hoop || g.source !== 'procedural' || piece.id !== 'snare'
+      || g.surface.motion || g.surface.radialProfile || !Array.isArray(hoop.center) || hoop.center.length !== 3
+      || !hoop.center.every((v,i) => Number.isFinite(v) && Math.abs(v + .003 * g.surface.normal[i]) < 1e-6)
+      || !Number.isFinite(hoop.radius) || !Number.isFinite(hoop.tubeRadius)
+      || Math.abs(hoop.tubeRadius - .007) >= 1e-6 || Math.abs(hoop.radius - hoop.tubeRadius - g.surface.radius) >= 1e-6)) throw new Error(WORKER_MESSAGES.dimensions);
     if (bodyRotation !== undefined && (!Array.isArray(bodyRotation) || bodyRotation.length !== 4 || !bodyRotation.every(Number.isFinite) || Math.abs(bodyRotation.reduce((sum,value)=>sum+value*value,0)-1)>=1e-5)) throw new Error(WORKER_MESSAGES.dimensions);
     const motion = g?.surface.motion;
     if (motion && (motion.kind !== 'translation' || !Array.isArray(motion.axis) || motion.axis.length!==3 || !motion.axis.every(Number.isFinite)

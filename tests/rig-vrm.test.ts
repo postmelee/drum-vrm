@@ -150,6 +150,52 @@ describe('shared performance on an imported visual model', () => {
     } finally { shared.dispose(); }
   });
 
+  it.each([0, 1])('opens the grip on a low alternating head without lifting either tip on side %i', limb => {
+    const { vrm, bones } = generatedVRM(.86, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'alternating');
+    const calibrate = model.setCalibration.bind(model);
+    model.setCalibration = (seat, kit) => {
+      const body = calibrate(seat, kit), geometry = body.bodyGeometry!;
+      geometry.source = 'mesh-estimate';
+      geometry.torso.halfExtents[0] = .15;
+      geometry.torso.halfExtents[2] = .12;
+      geometry.armRadii[limb][1] = .07;
+      return body;
+    };
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const pose = createRestRigPose(profile, DEFAULT_KIT), body = model.getProfile();
+      const sign = limb ? 1 : -1, root = new Vector3(...body.roots[limb]);
+      const tip = root.clone().add(new Vector3(-sign * .19, -.25, .39));
+      tip.toArray(pose, 12 * limb + 9);
+      tip.clone().add(new Vector3(-sign * .04, .08, 0)).toArray(pose, 12 * (1 - limb) + 9);
+      new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -sign * .56).toArray(pose, 57 + limb * 4);
+      const hit = { id: 1, time: 2, limb, instrument: 'snare', pieceId: 'snare', target: tip.toArray(),
+        tick: 960, track: 1, channel: 9, note: 38, velocity: 90 } as const;
+      const previous = { ...hit, id: 0, time: 1.92, limb: 1 - limb };
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 3, tempoCount: 1, diagnostics: [],
+        kit: DEFAULT_KIT, hits: [hit, previous] };
+      const hand = limb ? bones.rightHand! : bones.leftHand!;
+      const elbow = limb ? bones.rightLowerArm! : bones.leftLowerArm!;
+      const sample = (time: number, score = plan) => {
+        shared.applyAt(pose, score, time);
+        const actual = shared.getContactSamples()[limb], wrist = hand.getWorldPosition(new Vector3());
+        expect(actual.errorMeters).toBeLessThan(1e-6);
+        expect(elbow.getWorldPosition(new Vector3()).distanceTo(wrist)).toBeCloseTo(body.lengths[limb][1], 6);
+        return { depth: wrist.z, pitch: actual.shaftDirection![1] };
+      };
+      const neutral = sample(2, { ...plan, hits: [hit, { ...previous, pieceId: 'tomHigh', instrument: 'tomHigh' }] });
+      const strike = sample(2);
+      expect(strike.depth).toBeGreaterThan(neutral.depth + .04);
+      expect(strike.pitch).toBeCloseTo(neutral.pitch, 5);
+      expect(sample(2, { ...plan, hits: [hit, { ...previous, time: 2 }] })).toEqual(neutral);
+      expect(sample(2, { ...plan, hits: [hit, { ...previous, limb }] })).toEqual(neutral);
+      expect(sample(2.16)).toEqual(neutral);
+      expect(sample(2)).toEqual(strike);
+    } finally { shared.dispose(); }
+  });
+
   it('keeps a short lateral arm bent when the ordinary swing would run out of reach', () => {
     const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'wide-return');
     const shared = new SharedHumanoidRigAdapter(model);

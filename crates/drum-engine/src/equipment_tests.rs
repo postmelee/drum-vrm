@@ -130,6 +130,7 @@ fn tilted_rim_overhang_keeps_body_separation_and_bidirectional_stroke_clearance(
 fn actual_depth_and_radius_scale_together_and_invalid_geometry_is_rejected() {
     let mut p = default_kit().into_iter().find(|p| p.id == "snare").unwrap();
     p.geometry = Some(PieceGeometry {
+        hoop: None,
         version: 1,
         reference_radius: p.radius,
         source: "mesh-bounds".into(),

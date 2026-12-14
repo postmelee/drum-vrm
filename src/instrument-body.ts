@@ -194,8 +194,22 @@ export function measureInstrumentGeometry(root: THREE.Object3D, piece: KitPiece,
     }
   }
   const rotated = Math.abs(bodyRotation.x) + Math.abs(bodyRotation.y) + Math.abs(bodyRotation.z) > 1e-10;
+  // Only the authored acoustic snare supplies a torus. The cylinder's projected
+  // bounding-box center can drift along a tilted head, so measure the rim itself.
+  const rim = source === 'procedural' && pieceInstrument(piece) === 'snare'
+    ? bodies.find(mesh => mesh.userData.snareHoop && mesh.geometry instanceof THREE.TorusGeometry) : undefined;
+  let hoop: PieceGeometry['hoop'];
+  if (rim) {
+    const matrix = new THREE.Matrix4().multiplyMatrices(frame, rim.matrixWorld);
+    const scale = new THREE.Vector3().setFromMatrixScale(matrix);
+    const { radius, tube } = (rim.geometry as THREE.TorusGeometry).parameters;
+    if (Math.max(Math.abs(scale.y - scale.x), Math.abs(scale.z - scale.x)) < 1e-7) {
+      hoop = { center: offset(new THREE.Vector3().setFromMatrixPosition(matrix)), radius: radius * scale.x / ratio, tubeRadius: tube * scale.x / ratio };
+    }
+  }
   const measured: PieceGeometry = {
     version: 1, referenceRadius, source,
+    ...(hoop ? { hoop } : {}),
     body: { center: offset(localBounds.getCenter(new THREE.Vector3()).applyQuaternion(bodyRotation)),
       halfExtents: localBounds.getSize(new THREE.Vector3()).multiplyScalar(.5 / ratio).toArray().map(value => Math.max(value, .001)) as Vec3,
       ...(rotated ? { rotation: bodyRotation.toArray() } : {}) },
@@ -205,7 +219,7 @@ export function measureInstrumentGeometry(root: THREE.Object3D, piece: KitPiece,
   // Rebuilding the same appearance after a fitted radius change must retain its
   // serialized reference shape instead of accumulating floating-point drift.
   const previous = piece.geometry;
-  const numbers = (value: PieceGeometry) => [value.referenceRadius, ...value.body.center, ...value.body.halfExtents, ...(value.body.rotation ?? [0, 0, 0, 1]), ...value.surface.center, ...value.surface.normal, value.surface.radius, ...(value.surface.radialProfile ? [...value.surface.radialProfile.origin, ...value.surface.radialProfile.rotation, ...value.surface.radialProfile.points.flat(), ...(value.surface.radialProfile.bellRadius === undefined ? [] : [value.surface.radialProfile.bellRadius])] : []), ...(value.surface.motion ? [...value.surface.motion.axis, value.surface.motion.travelMeters] : [])];
+  const numbers = (value: PieceGeometry) => [value.referenceRadius, ...value.body.center, ...value.body.halfExtents, ...(value.body.rotation ?? [0, 0, 0, 1]), ...value.surface.center, ...value.surface.normal, value.surface.radius, ...(value.surface.radialProfile ? [...value.surface.radialProfile.origin, ...value.surface.radialProfile.rotation, ...value.surface.radialProfile.points.flat(), ...(value.surface.radialProfile.bellRadius === undefined ? [] : [value.surface.radialProfile.bellRadius])] : []), ...(value.surface.motion ? [...value.surface.motion.axis, value.surface.motion.travelMeters] : []), ...(value.hoop ? [...value.hoop.center, value.hoop.radius, value.hoop.tubeRadius] : [])];
   if (previous?.source === source && numbers(previous).length === numbers(measured).length && numbers(previous).every((value, index) => Math.abs(value - numbers(measured)[index]) < 1e-6)) return structuredClone(previous);
   return measured;
 }

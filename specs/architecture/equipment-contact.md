@@ -293,21 +293,20 @@ or 0.035 on toms. From 80 to below 96, only snare shifts (0.035). Limit displace
 These project heuristics add no random scatter and preserve source times, IDs, velocities and pieces.
 Restoration accepts legacy anchors or bounded surface points. Profile preparation recomputes the region.
 
-For a radial profile with an explicit bell boundary, the nominal bell fraction
-is moved outward as needed to clear the fixed felt radius, full stick radius and
-posture margin, then capped at `bellRadius`. The bell boundary scales with the
-instrument; the mounting hardware does not. A bell too small for that clearance
-remains a failed equipment test, rather than silently becoming a bow strike or
-exempting its own mount. Profiles without this metadata retain their nominal
-contact and explicit approximation limits.
+When a radial profile declares `bellRadius`, move the nominal bell fraction outward for fixed felt, stick radius and posture clearance, capped at that scaled radius.
+The mounting hardware stays fixed. An undersized bell still fails equipment checks. Other profiles keep their approximate nominal target.
 
 The primary event owns the actual intended marker. For a [shoulder strike](performance-expression.md#stroke-articulation),
 `hit.target` retains the tip routing anchor. The event records the upper lip and supporting normal.
 Subtract 70 mm along the rendered shaft and 6 mm along the normalized projection of the
 normal perpendicular to that shaft. The pedal displacement enters once. For this intended
 contact only, a separating plane per tapered section can certify zero clearance at the lip.
-The entire tool must pass, including the tip. Simultaneous head and rim contact and
-a planted-tip cross-stick still need a second constraint.
+The entire tool must pass, including the tip.
+
+The procedural acoustic snare supplies optional `geometry.hoop` in reference metres. Its center lies 3 mm below the anchor along the head normal and its 7 mm tube meets the head radius. Fitting scales the entire torus. Imported bodies and electronic pads supply no hoop.
+[Snare constraints](../../crates/drum-engine/src/snare_hoop.rs) keep the original tip and time. For `rimshotEdge`, solve pitch against the tapered stick and hoop, then check the approach and release, reach, anatomy, both tools and equipment. Failed candidates keep the routed stroke.
+For `sideStick`, a safe candidate can plant the tip through the inner fifth of each window and pivot the stick. The current grip cannot guarantee a butt strike or a continuous hold between notes. [Central rimshots](../../docs/verification/snare-rimshot-feasibility.md) retain the normal head constraint.
+At these exact hits, `inspect_pose_at.snareHoopContact` reports the native tip error, signed gap, closest points and distance from the tip. `dualContact` requires both errors within 1 µm, at least 20 mm back and, for a side stick, the butt segment. This numerical model excludes mesh faceting and avatar retargeting.
 
 ## Complete-tool approach and motion
 

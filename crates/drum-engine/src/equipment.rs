@@ -53,12 +53,21 @@ pub struct Surface {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SnareHoop {
+    pub center: Vec3,
+    pub radius: f64,
+    pub tube_radius: f64,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PieceGeometry {
     pub version: u32,
     pub reference_radius: f64,
     pub source: String,
     pub body: LocalBox,
     pub surface: Surface,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hoop: Option<SnareHoop>,
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -141,6 +150,19 @@ pub fn valid_piece_geometry(piece: &KitPiece) -> bool {
             && (distance(g.surface.normal, [0.0; 3]) - 1.0).abs() < 1e-5
             && g.surface.radius.is_finite()
             && (0.01..=1.0).contains(&g.surface.radius)
+            && g.hoop.as_ref().is_none_or(|rim| {
+                piece.instrument == Instrument::Snare
+                    && g.source == "procedural"
+                    && g.surface.motion.is_none()
+                    && g.surface.radial_profile.is_none()
+                    && (rim.tube_radius - 0.007).abs() < 1e-6
+                    && (rim.radius - rim.tube_radius - g.surface.radius).abs() < 1e-6
+                    && rim
+                        .center
+                        .iter()
+                        .zip(g.surface.normal)
+                        .all(|(v, n)| (v + 0.003 * n).abs() < 1e-6)
+            })
             && g.surface.motion.as_ref().is_none_or(|motion| {
                 motion.kind == "translation"
                     && finite(motion.axis, 1.0)
@@ -204,6 +226,7 @@ pub fn local_geometry(piece: &KitPiece) -> PieceGeometry {
     };
     PieceGeometry {
         version: 1,
+        hoop: None,
         reference_radius: r,
         source: "procedural".into(),
         body: LocalBox {

@@ -18,21 +18,16 @@ Missing optional fingers reduce grip detail without rejecting a valid body.
 
 ## Shared skeleton
 
-New sessions start in `shared` mode. [SharedHumanoidRigAdapter](../../src/rig-shared.ts) uses the native
-profile, seat, kit and poses. Only the selected VRM or mapped FBX is visible. For the same profile and
-layout, a model swap pauses playback and checks the new pose, skipping fitting, planning, evaluator
-restoration and audio synthesis. The `fitted` option fits and plans for the measured body. Switching back
-prepares the native setup again. [Projects](project-format.md) keep the mode and actual model reference.
-
+The default [shared adapter](../../src/rig-shared.ts) uses the native profile, seat, kit and poses while showing only the selected VRM or mapped FBX.
+With unchanged profile and layout, a swap pauses and checks the pose without fitting, planning, restoring the evaluator or synthesizing audio.
+`fitted` fits and plans for the measured body. Switching back prepares the native setup. [Projects](project-format.md) retain mode and model reference.
 The adapter measures each body once and adjusts a pose copy, preserving the plan, assignments, times and bone lengths.
 Within 45 ms of a shoulder hit it smoothly compensates grip swing by the change in [shoulder-to-tip offset](equipment-contact.md), keeping the shoulder anchored at impact.
 
-- Advance the displayed pelvis by half the difference in mean arm length plus
-  the difference in shoulder depth relative to the pelvis (native minus model).
-  Clamp the advance to 0–120 mm and the resulting seat depth to 0.50 m.
-- For each side, compute the largest shoulder swing needed to bring hand-played
-  kit centres within 90% of arm plus wrist-to-tip reach, capped at 0.32 rad.
-  Apply it using smoothstep over the native turn from 0 to 0.16 rad.
+- Advance the displayed pelvis by half the mean arm length difference plus the pelvis-relative shoulder depth difference
+  (native minus model). Limit the advance to 0–120 mm and the resulting seat depth to 0.50 m.
+- Per side, cap the largest shoulder swing needed to reach hand-played kit centres within 90% of arm plus wrist-to-tip length
+  at 0.32 rad. Apply it by smoothstep over 0–0.16 rad of native turn.
 - Index hand hits once, ignoring pedals. Ease toward opposite-side targets beyond 98.5% of extended reach.
   For same-side shoulder hits lean toward the lip beyond 95.6% of the shortened reach (70 mm back). For ordinary same-side hits beyond 91%, weight by smoothstep of the preceding hand gap (320–500 ms, zero without
   a predecessor, shared by simultaneous hits). Ease over 220 ms on each side, adding up to 80 ms before
@@ -53,10 +48,13 @@ Within 45 ms of a shoulder hit it smoothly compensates grip swing by the change 
   other tip Z minus own Z + 0.2 × rise, and h is own wrist Y minus other wrist Y. Compare h (−150 to −25)
   times inverse lead (130–300), rise (160–340) times lead (260–400), rise (80–160) times lead (310–390)
   times rise + h (0–110), and −h (20–220) times other wrist Z minus own Z (25–155) times lead (120–370).
-  Use the normalized axis up + k × torso forward, where k is −0.2
-  plus 0.4 times lead (280–300) times inverse rise (160–260) to keep the lower shaft below the other butt.
-  Add 0.3 outward and 0.3 plus 0.45 times the combined weight forward to the straight-wrist bias, fading forward over
-  0.44–0.98 arm lengths of wrist depth. Cap the combined bias length at 0.85.
+  Use the normalized axis up + k × torso forward, where k = −0.2 + 0.4 × lead (280–300) × inverse rise (160–260) keeps the lower shaft under the opposite butt.
+  Add 0.3 outward and 0.3 + 0.45 × crossing weight forward to the straight-wrist bias. Fade forward over 0.44–0.98 arm lengths of wrist depth. Cap total bias at 0.85.
+- With the same natural grip and mesh estimates, spread the grips for adjacent opposite-hand hits on one snare or tom (0 < Δt < 240 ms).
+  Per hand sum smoothstep products for inward and downward target offsets from the resting shoulder (0.08–0.36 and 0.25–0.55 arm lengths)
+  and inverse time distance (25–140 ms). Cap this weight w at 1. Let L be torso half-width + forearm radius − outward shoulder offset from torso centre.
+  Use metres and floor wrist-to-tip length R at 10⁻⁶. Take the larger of the crossing angle and w × clamp(min(L / R, 4.5 × (target wrist depth − 0.16)), 0, 0.4) rad.
+  Multiply k by 1 − w before normalization to preserve strike pitch at full spread.
 - Turn the wrist-to-tip vector toward the target, aiming for a shoulder-to-wrist distance within 98.5% of arm length.
   Natural grip subtracts the largest of three reserves, with smoothstep weights computed before the turn.
   Reserve up to 10 percentage points as the wrist rises from shoulder level to 54% of arm length above it.
@@ -77,6 +75,8 @@ Within 45 ms of a shoulder hit it smoothly compensates grip swing by the change 
   `u`, rotate by `−clamp((axis × u).y / |u|, −0.40, 0.40)` rad times smoothsteps of elbow height
   (−0.20–0.35 upper arm lengths), wrist height (−0.22–0.12 arm lengths), both above shoulder, and
   inverse post-roll wrist bend (0.60–0.90 rad). Fixed palms skip both corrections.
+- Once both wrists are solved, [settle free elbows](performance-expression.md#shared-elbow-posture)
+  on mesh-estimated natural grips without moving either wrist, shoulder or stick.
 - Preserve measured shoe depth. Otherwise use ankle-to-toe drop plus 15 mm, clamped to 25–250 mm,
   or 25 mm without toes. Native ankle and toe centres sit 25 and 15 mm above the sole plane with
   a 12 mm marker radius. Segment length and pedal socket stay fixed.
@@ -414,7 +414,7 @@ the elbow. All preserve segment lengths, grip and source contacts.
 [The engine contract](engine-contract.md) defines the inspection grid,
 correction limits and residual diagnostics.
 
-Planner v38 / internal prepared format 11 stores one unit quaternion per selected
+Planner v39 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

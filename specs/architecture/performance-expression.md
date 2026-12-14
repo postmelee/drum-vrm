@@ -105,7 +105,8 @@ choice of contact. The thresholds and angles below are engineering choices.
   −0.11 − 0.08 × velocity/127 rad, rimshots at −0.065, ride bells at −0.16,
   and ride bow and hats at −0.075. Apply 45% of the difference capped at
   ±0.065 rad. Retain the routed pitch for cross-stick and crash fallback.
-  A rimshot still has one head contact. The review angle is the displayed
+  [Measured snare constraints](equipment-contact.md) can refine these initial choices.
+  The review angle is the displayed
   grip-to-tip elevation from the **instrument plane**, positive toward its
   upper normal. It differs from the direction of travel and the bow tangent.
 * Allow 49% of each adjacent same-hand gap up to 110 ms. Leave gaps with
@@ -116,7 +117,28 @@ choice of contact. The thresholds and angles below are engineering choices.
   reserve 0.4 µm along the support normal for Float32 rounding. Rejected
   adjustments leave the earlier route available. Sampling does not prove
   continuous clearance.
-* Planner v38 uses the available time on each side of impact, capped at
+* The procedural acoustic snare can propose a separate `rimshotEdge` or
+  `sideStick` correction even for a flam. Require 30 ms on both sides and
+  check windows capped at 65, 50 and 35 ms in order. Keep the first safe
+  result. Central rimshots retain their point-tip target.
+  For a side stick, the shaft from tip to butt must rise by 0–0.42 rad.
+  Keep the routed angle if hoop clearance is at least 0.8 mm. Otherwise
+  try raising the shaft to 0.025 rad above tangency with a 0.065 rad limit.
+  Keep the tip planted for the inner 20% of each accepted window. The
+  butt lifts by up to 0.065 rad as the support fades out. Check the
+  actual gap separately. This motion alone cannot establish a butt strike.
+* A shared grip can turn the shaft around the bead.
+  [Rim pitch transfer](../../src/rig-snare.ts) uses the nearest same-hand hit
+  within 65 ms of an edge rimshot. It computes tangency for the old and
+  new headings on the 25–70 mm taper against the measured hoop. The local
+  search uses 18 refinements across ±8 mm transverse to the heading. Apply
+  at most 0.065 rad of pitch correction while preserving the reference
+  angular error and fading at the window ends. Reject a missing hoop, an
+  unsupported taper, an incompatible impact pitch or insufficient head
+  clearance. Keep the tip fixed and rotate the wrist offset with the shaft.
+  Check the resulting attachment independently because reach and grip
+  adjustments still follow. A native contact alone cannot certify it.
+* Planner v39 uses the available time on each side of impact, capped at
   80 ms per side. For signed time `t` in seconds relative to impact, window
   `w` and phase `p = min(1, |t|/w)`, the lift envelope is
   `speed × |t| × (1 − p)³` metres. With `v = velocity/127`, speeds are
@@ -128,6 +150,16 @@ choice of contact. The thresholds and angles below are engineering choices.
   This softens a sudden downward exit. On a constant-speed route the stick
   reverses without adding wrist speed at impact. The remaining lift drives
   stick rotation, damped with a 40 mm lever scale for near-vertical grips.
+* Use the same 4 ms samples to estimate the change in wrist velocity
+  `Δv` after accounting for the vertical lift share `c`. With the routed
+  wrist-to-tip vector `r` in metres, cap the magnitude of
+  `ω = (r × Δv) / (r · r + 0.04²)` at 4 rad/s. Pivot around the moving
+  tip by the rotation vector `0.5 × ω × |t| × (1 − p)³`. The pivot preserves
+  the planned tip rebound and vanishes at impact. It can soften only the
+  part of the velocity change perpendicular to the lever. Check arm and
+  palm limits at the posture inspector's interior samples as well as on
+  the clearance grid. If the pivot fails, retry the stroke without it
+  under the same checks.
 * The elbow starts rising before wrist recovery. Project the signed offset
   `0.12 × v × t × (1 − p)³` metres onto the elbow's arc with a 100 mm
   damping scale, then solve the arm with fixed bone lengths. The offset
@@ -136,6 +168,24 @@ choice of contact. The thresholds and angles below are engineering choices.
 * Overlapping head gestures begin
   105 ms before the accent, peak 35 ms after it and end at 246 ms. Saturate
   the combined displacement below 13 mm without moving the shoulder roots.
+
+## Shared elbow posture
+
+After [shared attachment](rig-contract.md) solves both wrists, natural grips with
+mesh estimates can swivel about the shoulder-to-wrist axis. Use the negative
+vertical derivative of the upper arm per unit length, clamped to ±0.66 rad.
+Weight this rotation with smoothsteps of elbow height relative to the shoulder
+(−1 to −0.15 upper-arm lengths), reach (25–68% of total arm length), inverse
+wrist bend (0–1.02 rad) and clearance from the opposite hand (5–140 mm).
+Use the enclosing sphere of the hand capsule or the wrist sphere if unavailable.
+
+Expand both horizontal radii of the torso ellipse by 1.09 times the larger arm
+radius. In unit-circle coordinates, use the nearest point along the forearm to
+define the support normal. Let g be positive elbow clearance along this normal
+and d the inward loss under the proposed turn, both floored at zero. Multiply
+the angle by `g / hypot(g, 0.22 + d)`. This downward preference uses one pose,
+keeps both segment lengths and permits a raised elbow on constrained strokes.
+It does not model joint forces or certify clothing clearance.
 
 ## Meaning of 0–100
 

@@ -182,9 +182,40 @@ fn isolated_stroke() -> (RigProfile, HandSolution, Stroke) {
         shift: [0.; 3],
         velocity: 120,
         wrist_share: 0.,
+        pivot_rate: [0.; 3],
+        planted_tip: None,
         shoulder: false,
     };
     (p, hand, stroke)
+}
+
+#[test]
+fn wrist_corner_pivot_preserves_the_rebounding_tip_and_ignores_axial_motion() {
+    let (p, hand, stroke) = isolated_stroke();
+    let lever = sub(hand.tip, hand.end);
+    assert_eq!(corner_pivot(lever, lever), [0.; 3]);
+    assert_eq!(corner_pivot([0.; 3], [1.; 3]), [0.; 3]);
+    let pivot_rate = corner_pivot(lever, [2., 0., 0.]);
+    assert!((dot(pivot_rate, pivot_rate).sqrt() - 4.).abs() < EPS);
+    let corrected = Stroke {
+        pivot_rate,
+        ..stroke
+    };
+    for t in [stroke.start, stroke.time, stroke.end] {
+        assert_eq!(
+            corrected.apply(t, &p, 0, hand).end,
+            stroke.apply(t, &p, 0, hand).end
+        );
+    }
+    for dt in [-PROBE, PROBE] {
+        let mut h = hand;
+        h.tip[0] += dt.abs();
+        let old = stroke.apply(stroke.time + dt, &p, 0, h);
+        let new = corrected.apply(stroke.time + dt, &p, 0, h);
+        assert!(new.reachable && distance(new.tip, old.tip) < EPS);
+        assert!(distance(new.end, hand.end) < distance(old.end, hand.end));
+        assert!((distance(new.end, new.middle) - p.lengths[0][1]).abs() < EPS);
+    }
 }
 
 #[test]

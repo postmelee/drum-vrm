@@ -210,6 +210,7 @@ export function createPieceModel(piece: KitPiece, visual: PieceVisualSettings, p
   const surface = cylinder(drum, radius - .007, .008, head); surface.position.y = depth / 2 - .004; surface.name = 'contactSurface';
   for (const side of [1, -1]) {
     const rim = mesh(drum, new THREE.TorusGeometry(radius, electronic ? .009 : .007, 8, 64), electronic ? dark : metal);
+    if (side > 0 && !electronic && instrument === 'snare') rim.userData.snareHoop = true;
     rim.rotation.x = Math.PI / 2; rim.position.y = side * depth / 2 - .003;
   }
   if (!electronic) {

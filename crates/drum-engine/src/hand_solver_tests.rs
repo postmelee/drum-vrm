@@ -557,6 +557,7 @@ fn oblique_grip_uses_a_nonpenetrating_tilted_head_approach() {
     drum.position = target;
     drum.radius = 0.22;
     drum.geometry = Some(PieceGeometry {
+        hoop: None,
         version: 1,
         reference_radius: 0.22,
         source: "authored-test".into(),

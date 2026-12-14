@@ -1128,6 +1128,7 @@ mod tests {
         let angle = 25_f64.to_radians();
         let rotation = [-(angle * 0.5).sin(), 0., 0., (angle * 0.5).cos()];
         drum.geometry = Some(equipment::PieceGeometry {
+            hoop: None,
             version: 1,
             reference_radius: drum.radius,
             source: "authored-test".into(),

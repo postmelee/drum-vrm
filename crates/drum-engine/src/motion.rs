@@ -26,7 +26,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v38";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v39";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -2080,6 +2080,9 @@ impl Motion {
             .turned(yaw);
         let mut result = serde_json::to_value(crate::clearance::inspect(&profile, &pose))
             .expect("finite inspection");
+        if let Some(contact) = self.snare_hoop_contact(song_time, &pose) {
+            result["snareHoopContact"] = contact;
+        }
         if let Some(clear) = self.pose_equipment_clearance(song_time, &pose) {
             if clear.minimum().is_finite() {
                 result["equipmentClearanceMeters"] = serde_json::json!(clear.minimum());

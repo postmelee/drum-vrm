@@ -4,6 +4,9 @@ use super::*;
 use crate::contact_events::{ContactRole, ToolPart};
 use crate::rig::{rotate, HandSolution, Quat};
 
+#[path = "snare_hoop.rs"]
+mod snare_hoop;
+
 #[derive(Clone, Copy)]
 pub(super) struct Stroke {
     time: f64,
@@ -14,6 +17,8 @@ pub(super) struct Stroke {
     shift: Vec3,
     velocity: u8,
     wrist_share: f64,
+    pivot_rate: Vec3,
+    planted_tip: Option<Vec3>,
     shoulder: bool,
 }
 
@@ -31,6 +36,17 @@ fn wrist_share(before: f64, at: f64, after: f64, pre: f64, post: f64, velocity: 
 }
 
 const PROBE: f64 = 0.004;
+
+// Only the component perpendicular to the wrist-to-tip lever can be
+// absorbed by pivoting about the tip. Dampen short levers and cap the
+// difference between incoming and outgoing angular speeds at 4 rad/s.
+fn corner_pivot(lever: Vec3, velocity_jump: Vec3) -> Vec3 {
+    let rate = mul(
+        cross(lever, velocity_jump),
+        1. / (dot(lever, lever) + 0.04_f64.powi(2)),
+    );
+    mul(rate, 4. / dot(rate, rate).sqrt().max(4.))
+}
 
 fn cross([x, y, z]: Vec3, [a, b, c]: Vec3) -> Vec3 {
     [y * c - z * b, z * a - x * c, x * b - y * a]
@@ -74,7 +90,7 @@ impl Stroke {
         // corner, the wrist can take a bounded share to soften that corner.
         let share = self.wrist_share + (0.28 - self.wrist_share) * smooth(phase / 0.42);
         let lever = profile.offset(limb, h.rotation);
-        let wrist = sub(add(tip, [0., lift * share, 0.]), lever);
+        let mut wrist = sub(add(tip, [0., lift * share, 0.]), lever);
         let axis = cross(lever, [0., 1., 0.]);
         let arm = dot(axis, axis).sqrt();
         if arm > 1e-8 && lift > 0. {
@@ -82,10 +98,20 @@ impl Stroke {
             let tilt = (1. - share) * lift * arm / (arm * arm + 0.04_f64.powi(2));
             h.rotation = turn(h.rotation, mul(axis, 1. / arm), tilt);
         }
+        // Split the correction across approach and recovery. Preserve the
+        // moving tip including rebound, with no extra rotation at contact.
+        let rate = dot(self.pivot_rate, self.pivot_rate).sqrt();
+        if rate > 1e-8 && delta != 0. && phase < 1. {
+            let fixed = add(wrist, profile.offset(limb, h.rotation));
+            let angle = 0.5 * rate * delta.abs() * (1. - phase).powi(3);
+            h.rotation = turn(h.rotation, mul(self.pivot_rate, 1. / rate), angle);
+            wrist = sub(fixed, profile.offset(limb, h.rotation));
+        }
         // The elbow starts to recover before the wrist. The signed envelope
         // crosses zero with matching speed even for unequal windows. Project
         // onto the elbow's arc, fading out where it cannot move vertically.
         let carry = 0.12 * delta * (1. - phase).powi(3) * (self.velocity as f64 / 127.);
+        let wrist = snare_hoop::plant_wrist(self, time, profile, limb, &mut h, wrist);
         let pole = sub(h.middle, root);
         let tangent = cross(normalized(sub(wrist, root)), pole);
         let turn = carry * tangent[1] / (tangent[1].powi(2) + 0.10_f64.powi(2));
@@ -269,6 +295,43 @@ impl Motion {
             })
     }
 
+    fn checked_stroke(&self, limb: usize, stroke: Stroke, times: &[f64]) -> Option<Stroke> {
+        // The regular clearance grid can miss a posture violation at an
+        // interior control knot. Check the final inspector's samples too.
+        let profile = self.profile.as_ref()?;
+        let policy = self.requested_grip_profile.as_ref().unwrap_or(profile);
+        let start = times.partition_point(|t| *t <= stroke.start);
+        let end = times.partition_point(|t| *t < stroke.end);
+        let accepted = |s: &Stroke| {
+            self.accepts_stroke(limb, s)
+                && times[start..end].iter().all(|&t| {
+                    let p = profile.turned(crate::body_motion::at(&self.body_turns, t));
+                    let controls = crate::hand_coordination::at_with_orientations(
+                        &self.hand_swivels,
+                        &self.hand_orientations,
+                        t,
+                    );
+                    let (tip, pitch) = self.stroke_at(limb, t);
+                    let Some(h) = self.hand_solution_at(t, limb, &p, &controls, tip, pitch) else {
+                        return false;
+                    };
+                    let h = s.apply(t, &p, limb, h);
+                    policy.hand_orientation_policy_valid(limb, h.rotation)
+                        && crate::posture::anatomical_violation_valid(
+                            crate::posture::anatomical_violation(&p, limb, h.tip, &h),
+                        )
+                })
+        };
+        if accepted(&stroke) {
+            return Some(stroke);
+        }
+        let original = Stroke {
+            pivot_rate: [0.; 3],
+            ..stroke
+        };
+        (stroke.pivot_rate != [0.; 3] && accepted(&original)).then_some(original)
+    }
+
     pub(super) fn prepare_techniques(&mut self) {
         if self
             .profile
@@ -278,6 +341,7 @@ impl Motion {
         {
             return;
         }
+        let times = self.inspection_times();
         for idx in 0..self.plan.contact_events.len() {
             let ev = &self.plan.contact_events[idx];
             let (Some(limb @ 0..=1), Some(id)) = (ev.limb, ev.hit_id) else {
@@ -321,7 +385,13 @@ impl Motion {
                 continue;
             }
             let hand = pose_hands(&self.evaluate_rig(hit.time))[limb];
-            let wrist_y = |t| pose_hands(&self.evaluate_rig(t))[limb].end[1];
+            let before = pose_hands(&self.evaluate_rig(hit.time - PROBE))[limb].end;
+            let after = pose_hands(&self.evaluate_rig(hit.time + PROBE))[limb].end;
+            let share = wrist_share(before[1], hand.end[1], after[1], pre, post, hit.velocity);
+            let lift = sticking::impact_lift(-PROBE, pre, hit.velocity)
+                + sticking::impact_lift(PROBE, post, hit.velocity);
+            let mut jump = mul(sub(add(before, after), mul(hand.end, 2.)), 1. / PROBE);
+            jump[1] += lift * share / PROBE;
             let (axis, radians) = tip_bias(
                 hit,
                 rotate(hand.rotation, [0., 0., 1.]),
@@ -335,14 +405,9 @@ impl Motion {
                 radians,
                 shift: [0.; 3],
                 velocity: hit.velocity,
-                wrist_share: wrist_share(
-                    wrist_y(hit.time - PROBE),
-                    hand.end[1],
-                    wrist_y(hit.time + PROBE),
-                    pre,
-                    post,
-                    hit.velocity,
-                ),
+                wrist_share: share,
+                pivot_rate: corner_pivot(sub(hand.tip, hand.end), jump),
+                planted_tip: None,
                 shoulder: false,
             };
             let edge = edge_candidate(hit)
@@ -360,11 +425,11 @@ impl Motion {
                         shift: add(sub(e.tip, hand.tip), mul(e.normal, 4e-7)),
                         ..base
                     };
-                    self.accepts_stroke(limb, &s).then_some((e, s))
+                    self.checked_stroke(limb, s, &times).map(|s| (e, s))
                 });
             let Some((edge, s)) = edge else {
-                if self.accepts_stroke(limb, &base) {
-                    self.strokes[limb].push(base);
+                if let Some(s) = self.checked_stroke(limb, base, &times) {
+                    self.strokes[limb].push(s);
                 }
                 continue;
             };
@@ -377,6 +442,7 @@ impl Motion {
             event.local_point = mul(sub(edge.point, piece.position), 1. / scale);
             event.local_normal = Some(edge.normal);
         }
+        self.prepare_snare_hoops(&times);
     }
 }
 
