@@ -194,11 +194,25 @@ impl RollArc {
     }
 }
 
+fn incline(pitch: f64) -> (f64, f64) {
+    let angle = APPROACH_INCLINE + pitch;
+    (angle.sin(), angle.cos())
+}
+
 fn approach_rotation(
     profile: &RigProfile,
     limb: usize,
     target: Vec3,
     pitch: f64,
+    reference: &HandControlFrame,
+) -> Quat {
+    approach_rotation_with_incline(profile, limb, target, incline(pitch), reference)
+}
+fn approach_rotation_with_incline(
+    profile: &RigProfile,
+    limb: usize,
+    target: Vec3,
+    (sine, cosine): (f64, f64),
     reference: &HandControlFrame,
 ) -> Quat {
     let delta = sub(target, profile.roots[limb]);
@@ -207,8 +221,7 @@ fn approach_rotation(
     } else {
         unit([delta[0], 0.0, delta[2]])
     };
-    let incline = APPROACH_INCLINE + pitch;
-    let shaft = add(mul(horizontal, incline.cos()), [0., -incline.sin(), 0.]);
+    let shaft = add(mul(horizontal, cosine), [0., -sine, 0.]);
     let base = profile.contact_rotations[limb];
     let swing = shortest_arc(
         rotate(base, unit(profile.tip_offsets[limb])),
@@ -797,10 +810,8 @@ fn rank_before(
 // One bounded table lives beside the current static query family.
 #[derive(Default)]
 pub(crate) struct YawFrames {
-    // All swivel searches start with the same five headings. Keep the exact
-    // angle keys together so those hits do not hash or scan the large frames.
-    keys: Vec<u64>,
-    frames: Vec<YawFrame>,
+    slots: Vec<u16>,
+    frames: Vec<(u64, YawFrame)>,
 }
 
 struct YawFrame {
@@ -811,20 +822,28 @@ struct YawFrame {
 }
 impl YawFrames {
     pub(crate) fn clear(&mut self) {
-        self.keys.clear();
         self.frames.clear();
     }
     fn get_or_insert(&mut self, yaw: f64, frame: impl FnOnce() -> YawFrame) -> &YawFrame {
+        // A slot is only a hint. Recheck exact angle bits even after a
+        // collision or a family reset. Neither changes the search order.
         let key = yaw.to_bits();
-        if let Some(i) = self.keys.iter().position(|&x| x == key) {
-            return &self.frames[i];
+        // Multiplicative hashing disperses the mantissa into the high bits.
+        const SLOT_BITS: u32 = 10;
+        let slot = (key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - SLOT_BITS)) as usize;
+        if self.slots.is_empty() {
+            self.slots.resize(1 << SLOT_BITS, 0);
         }
-        if self.keys.len() == 64 {
+        let index = self.slots[slot] as usize;
+        if self.frames.get(index).is_some_and(|entry| entry.0 == key) {
+            return &self.frames[index].1;
+        }
+        if self.frames.len() == 256 {
             self.clear();
         }
-        self.keys.push(key);
-        self.frames.push(frame());
-        self.frames.last().expect("just inserted yaw")
+        self.slots[slot] = self.frames.len() as u16;
+        self.frames.push((key, frame()));
+        &self.frames.last().expect("just inserted yaw").1
     }
 }
 
@@ -861,6 +880,8 @@ fn solve_approach_yaw<const PRUNE: bool>(
             },
         )
     };
+    let incline = incline(pitch);
+    let limits = [minimum, maximum].map(|angle| (angle * 0.5).sin_cos());
     let frame = |yaw: f64| {
         let heading = add(
             profile.roots[limb],
@@ -869,7 +890,7 @@ fn solve_approach_yaw<const PRUNE: bool>(
                 sub(target, profile.roots[limb]),
             ),
         );
-        let base = approach_rotation(profile, limb, heading, pitch, reference);
+        let base = approach_rotation_with_incline(profile, limb, heading, incline, reference);
         let shaft = rotate(base, unit(profile.tip_offsets[limb]));
         let neutral = rotate(
             multiply(base, inverse(profile.contact_rotations[limb])),
@@ -880,8 +901,11 @@ fn solve_approach_yaw<const PRUNE: bool>(
             shaft,
             reference: a,
             base: wrist.frame(target, base),
-            limits: [minimum, maximum].map(|roll| {
-                let rotation = normalize(multiply(axis_rotation(shaft, roll), base));
+            limits: limits.map(|(s, c)| {
+                let rotation = normalize(multiply(
+                    [shaft[0] * s, shaft[1] * s, shaft[2] * s, c],
+                    base,
+                ));
                 wrist.frame(target, rotation)
             }),
         }

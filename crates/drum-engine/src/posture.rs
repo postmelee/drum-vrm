@@ -188,24 +188,22 @@ pub(crate) fn anatomical_violation_valid(violation: f64) -> bool {
     violation >= 0. && violation <= ANATOMICAL_NUMERIC_TOLERANCE.powi(2)
 }
 
-fn hand_candidate(
-    profile: &RigProfile,
+fn hand_candidate<'a>(
+    profile: &'a RigProfile,
     limb: usize,
     target: Vec3,
     pitch: f64,
-    angle: f64,
     search: HandSearch,
-    environment: crate::equipment_motion::HandEnvironment<'_>,
-) -> Option<HandSolution> {
-    let hand = environment.solve(
+    environment: crate::equipment_motion::HandEnvironment<'a>,
+) -> impl Fn(f64) -> Option<HandSolution> + 'a {
+    let solve = environment.solver(
         profile,
         limb,
         target,
         pitch,
-        angle,
         matches!(search, HandSearch::PreserveArm),
     );
-    hand.filter(|hand| anatomical(profile, limb, target, hand))
+    move |angle| solve(angle).filter(|hand| anatomical(profile, limb, target, hand))
 }
 /// Test-side enumeration without equipment; production binds the environment.
 #[cfg(test)]
@@ -232,9 +230,14 @@ pub(crate) fn hand_candidates_in<'a>(
     search: HandSearch,
     environment: crate::equipment_motion::HandEnvironment<'a>,
 ) -> impl Iterator<Item = HandSolution> + 'a {
-    SWIVELS.iter().filter_map(move |&angle| {
-        hand_candidate(profile, limb, target, pitch, angle, search, environment)
-    })
+    SWIVELS.into_iter().filter_map(hand_candidate(
+        profile,
+        limb,
+        target,
+        pitch,
+        search,
+        environment,
+    ))
 }
 /// Refine the existing swivel interval on the temporal solver's 0.05-radian
 /// grid only after coarse feasibility fails. No joint limit or margin changes.
@@ -246,17 +249,17 @@ pub(crate) fn refined_hand_candidates_in<'a>(
     search: HandSearch,
     environment: crate::equipment_motion::HandEnvironment<'a>,
 ) -> impl Iterator<Item = HandSolution> + 'a {
-    (-15_i32..=15).filter(|i| i % 8 != 0).filter_map(move |i| {
-        hand_candidate(
+    (-15_i32..=15)
+        .filter(|i| i % 8 != 0)
+        .map(|i| i as f64 * 0.05)
+        .filter_map(hand_candidate(
             profile,
             limb,
             target,
             pitch,
-            i as f64 * 0.05,
             search,
             environment,
-        )
-    })
+        ))
 }
 pub fn pair_solution_with_equipment(
     profile: &RigProfile,

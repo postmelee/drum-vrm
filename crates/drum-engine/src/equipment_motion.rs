@@ -125,67 +125,70 @@ pub(crate) struct HandEnvironment<'a> {
     pub equipment: Option<&'a EquipmentContext>,
     pub intended_piece: Option<&'a str>,
 }
-impl HandEnvironment<'_> {
+impl<'a> HandEnvironment<'a> {
     pub(crate) fn solve(
         self,
-        profile: &RigProfile,
+        profile: &'a RigProfile,
         limb: usize,
         tip: Vec3,
         pitch: f64,
         swivel: f64,
         preserve_arm: bool,
     ) -> Option<HandSolution> {
-        let Some(ctx) = self.equipment else {
-            return self.solve_uncached(profile, limb, tip, pitch, swivel, preserve_arm, None);
-        };
-        // Unknown identities are not silently aliased to an unrelated target.
-        let piece = match self.intended_piece {
-            None => 0,
-            Some(id) => match ctx.piece_indices.get(id) {
-                Some(&index) => index,
-                None => {
-                    return self.solve_uncached(
-                        profile,
-                        limb,
-                        tip,
-                        pitch,
-                        swivel,
-                        preserve_arm,
-                        None,
-                    )
-                }
-            },
-        };
-        let profile_key = profile.numeric_key();
-        let mut key = HandQueryKey {
-            profile: 0,
-            limb,
-            tip: tip.map(f64::to_bits),
-            pitch: pitch.to_bits(),
-            swivel: swivel.to_bits(),
-            preserve_arm,
-            piece,
-        };
-        let mut memo = ctx.hand_cache.lock().expect("hand query cache");
-        if let Some(result) = memo.lookup(&profile_key, &mut key) {
-            return result;
+        self.solver(profile, limb, tip, pitch, preserve_arm)(swivel)
+    }
+    // One immutable pose query covers a family of swivel angles. Snapshot
+    // the numeric key once but resolve its table index after every lock,
+    // including when other queries evicted or cleared the whole cache.
+    pub(crate) fn solver(
+        self,
+        profile: &'a RigProfile,
+        limb: usize,
+        tip: Vec3,
+        pitch: f64,
+        preserve_arm: bool,
+    ) -> impl Fn(f64) -> Option<HandSolution> + 'a {
+        let identity = self.equipment.and_then(|ctx| {
+            let piece = match self.intended_piece {
+                None => 0,
+                Some(id) => *ctx.piece_indices.get(id)?,
+            };
+            Some((ctx, piece, profile.numeric_key()))
+        });
+        move |swivel| {
+            let Some((ctx, piece, profile_key)) = &identity else {
+                return self.solve_uncached(profile, limb, tip, pitch, swivel, preserve_arm, None);
+            };
+            let mut key = HandQueryKey {
+                profile: 0,
+                limb,
+                tip: tip.map(f64::to_bits),
+                pitch: pitch.to_bits(),
+                swivel: swivel.to_bits(),
+                preserve_arm,
+                piece: *piece,
+            };
+            let mut memo = ctx.hand_cache.lock().expect("hand query cache");
+            if let Some(result) = memo.lookup(profile_key, &mut key) {
+                return result;
+            }
+            let family = HandQueryKey { swivel: 0, ..key };
+            if memo.family != Some(family) {
+                memo.yaws.clear();
+                memo.family = Some(family);
+            }
+            let result = self.solve_uncached(
+                profile,
+                limb,
+                tip,
+                pitch,
+                swivel,
+                preserve_arm,
+                Some(&mut memo.yaws),
+            );
+            memo.entries.insert(key, result);
+            result
         }
-        let family = HandQueryKey { swivel: 0, ..key };
-        if memo.family != Some(family) {
-            memo.yaws.clear();
-            memo.family = Some(family);
-        }
-        let result = self.solve_uncached(
-            profile,
-            limb,
-            tip,
-            pitch,
-            swivel,
-            preserve_arm,
-            Some(&mut memo.yaws),
-        );
-        memo.entries.insert(key, result);
-        result
     }
     #[allow(clippy::too_many_arguments)]
     fn solve_uncached(
@@ -1081,12 +1084,13 @@ mod tests {
                     };
                     for preserve in [false, true] {
                         for target in [[0., 0.9, 0.5], [0., 2.0, 2.0]] {
+                            let solve = env.solver(&p, 0, target, -0.15, preserve);
                             // A new swivel may reuse the shaft frame, but it
                             // must solve the arm and test acceptance again.
                             for swivel in [0.05, -0.4, 0., -0., 0.4, 0.8] {
                                 let expected = env
                                     .solve_uncached(&p, 0, target, -0.15, swivel, preserve, None);
-                                let first = env.solve(&p, 0, target, -0.15, swivel, preserve);
+                                let first = solve(swivel);
                                 let repeated = env.solve(&p, 0, target, -0.15, swivel, preserve);
                                 assert!(equal(expected, first) && equal(expected, repeated));
                                 count += 1;
@@ -1111,6 +1115,16 @@ mod tests {
             missing.solve_uncached(&profile, 0, [0., 1., 0.5], 0., 0., false, None)
         ));
         assert_eq!(ctx.hand_cache.lock().unwrap().entries.len(), before);
+        let env = HandEnvironment {
+            equipment: Some(&ctx),
+            intended_piece: Some("snare"),
+        };
+        let solve = env.solver(&profile, 0, [0., 0.9, 0.5], -0.15, false);
+        let expected = solve(0.);
+        ctx.clear_hand_cache();
+        // An interleaved family can reuse the old profile's numeric index.
+        env.solve(&profile.turned(0.18), 0, [0., 0.9, 0.5], -0.15, 0., false);
+        assert!(equal(expected, solve(0.)));
         ctx.clear_hand_cache();
         assert!(ctx.hand_cache.lock().unwrap().entries.is_empty());
         assert!(ctx.hand_cache.lock().unwrap().profiles.is_empty());

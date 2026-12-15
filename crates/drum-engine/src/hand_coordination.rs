@@ -20,7 +20,7 @@ const STATES: usize = AXIS_STATES * AXIS_STATES;
 const REFINEMENTS: usize = 8;
 /// Separate from the MIDI parser limit: 6000 × 1089 costs (~52 MB) plus
 /// predecessor indices (~13 MB), per-hand orientation witnesses (~16 MB), and
-/// actual tool/wrist/elbow measurements, before
+/// banded tool/wrist/elbow transition costs (≤29 MB at STEP), before
 /// modest graph/profile bookkeeping. Orientation does not add a graph state dimension.
 pub(crate) const MAX_CONTROL_KNOTS: usize = 6000;
 pub(crate) fn check_control_budget(count: usize) -> Result<(), String> {
@@ -439,6 +439,17 @@ fn node_costs(
     sources: [bool; 2],
 ) -> (Vec<f64>, NodeOrientations, NodeKinematics, Vec<u8>) {
     let hands: [Vec<_>; 2] = std::array::from_fn(|limb| {
+        let solve = crate::equipment_motion::HandEnvironment {
+            equipment: input.equipment.as_deref(),
+            intended_piece: input.intended_pieces[limb].as_deref(),
+        }
+        .solver(
+            &input.profile,
+            limb,
+            input.tips[limb],
+            input.pitches[limb],
+            false,
+        );
         (0..AXIS_STATES)
             .map(|i| {
                 let swivel = i as f64 * ANGLE_STEP - MAX_SWIVEL;
@@ -453,18 +464,7 @@ fn node_costs(
                         swivel,
                     ))
                 } else {
-                    crate::equipment_motion::HandEnvironment {
-                        equipment: input.equipment.as_deref(),
-                        intended_piece: input.intended_pieces[limb].as_deref(),
-                    }
-                    .solve(
-                        &input.profile,
-                        limb,
-                        input.tips[limb],
-                        input.pitches[limb],
-                        swivel,
-                        false,
-                    )
+                    solve(swivel)
                 };
                 base.map(|h| {
                     let rotation = h.rotation;
@@ -478,7 +478,13 @@ fn node_costs(
                         )
                     });
                     let (c, p) = hand_cost_for_pose(input, limb, &h);
-                    (h, c, p, rotation)
+                    (
+                        h,
+                        c,
+                        p,
+                        rotation,
+                        clearance::PairArm::new(&input.profile, limb, &h),
+                    )
                 })
             })
             .collect()
@@ -496,7 +502,7 @@ fn node_costs(
             .map(|candidate| {
                 candidate
                     .as_ref()
-                    .and_then(|(_, _, _, rotation)| bounded.then_some(*rotation))
+                    .and_then(|(_, _, _, rotation, _)| bounded.then_some(*rotation))
             })
             .collect()
     });
@@ -506,7 +512,7 @@ fn node_costs(
             .map(|candidate| {
                 candidate
                     .as_ref()
-                    .map(|(hand, _, _, _)| hand_kinematics(&input.profile, limb, hand))
+                    .map(|(hand, ..)| hand_kinematics(&input.profile, limb, hand))
             })
             .collect()
     });
@@ -518,7 +524,7 @@ fn node_costs(
             .iter()
             .map(|candidate| {
                 !sources[limb]
-                    || candidate.as_ref().is_some_and(|(h, tool, _, _)| {
+                    || candidate.as_ref().is_some_and(|(h, tool, ..)| {
                         source_pose_valid(&input.profile, limb, h, *tool)
                     })
             })
@@ -558,19 +564,23 @@ fn node_costs(
             }) {
                 return f64::INFINITY;
             }
-            let (Some((left, lc, lp, _)), Some((right, rc, rp, _))) =
-                (hands[0][state / AXIS_STATES], hands[1][state % AXIS_STATES])
-            else {
+            let (Some((left, lc, lp, _, left_arm)), Some((right, rc, rp, _, right_arm))) = (
+                &hands[0][state / AXIS_STATES],
+                &hands[1][state % AXIS_STATES],
+            ) else {
                 return 2.2e12;
             };
-            pair_cost_for_pose(
-                &input.profile,
-                &left,
-                &right,
-                [lc, rc],
-                input.intended_stick_contact,
+            collision_cost(
+                [*lc, *rc],
+                crate::count_in::contact_tool_clearance(
+                    &input.profile,
+                    left,
+                    right,
+                    input.intended_stick_contact,
+                ),
                 input.close_tool_approach,
-            ) + lp
+            ) + left_arm.penalty(right_arm)
+                + lp
                 + rp
                 + 0.002 * (a[0] * a[0] + a[1] * a[1])
         })
@@ -632,6 +642,38 @@ fn graph_path(
         edges,
     )
 }
+// Actual joint changes depend only on adjacent knot candidates. Store
+// the reachable band of each matrix in place of the previous directions.
+// The dense production grid permits at most four steps per interval.
+struct Transitions {
+    steps: usize,
+    costs: [Vec<f64>; 2],
+}
+impl Transitions {
+    fn new(before: &NodeKinematics, after: &NodeKinematics, duration: f64) -> Self {
+        let steps = ((MAX_SAMPLE_RATE * duration + 1e-9) / ANGLE_STEP).floor() as usize;
+        let steps = steps.min(AXIS_STATES - 1);
+        let width = (2 * steps + 1).min(AXIS_STATES);
+        let costs = std::array::from_fn(|limb| {
+            let mut costs = vec![0.; width * AXIS_STATES];
+            for current in 0..AXIS_STATES {
+                let start = current.saturating_sub(steps);
+                for previous in start..=(current + steps).min(AXIS_STATES - 1) {
+                    costs[current * width + previous - start] =
+                        kinematic_change(before[limb][previous], after[limb][current], duration);
+                }
+            }
+            costs
+        });
+        Self { steps, costs }
+    }
+    fn cost(&self, limb: usize, previous: usize, current: usize) -> f64 {
+        let width = (2 * self.steps + 1).min(AXIS_STATES);
+        self.costs[limb][current * width + previous - current.saturating_sub(self.steps)]
+    }
+}
+
+#[cfg(test)]
 fn graph_path_with_sources(
     inputs: &[HandCoordinationInput],
     costs: &[Vec<f64>],
@@ -639,33 +681,29 @@ fn graph_path_with_sources(
     directions: &[NodeKinematics],
     edges: &[HashMap<usize, f64>],
 ) -> Vec<usize> {
+    let transitions: Vec<_> = inputs
+        .windows(2)
+        .zip(directions.windows(2))
+        .map(|(pair, d)| Transitions::new(&d[0], &d[1], pair[1].time - pair[0].time))
+        .collect();
+    graph_path_with_transitions(costs, source_failures, &transitions, edges)
+}
+
+fn graph_path_with_transitions(
+    costs: &[Vec<f64>],
+    source_failures: &[Vec<u8>],
+    bands: &[Transitions],
+    edges: &[HashMap<usize, f64>],
+) -> Vec<usize> {
     let mut previous: Vec<_> = costs[0]
         .iter()
         .enumerate()
         .map(|(s, &cost)| PathScore::new(source_failures[0][s] as u32, cost))
         .collect();
-    let mut parents = vec![vec![0u16; STATES]; inputs.len()];
-    for i in 1..inputs.len() {
-        let duration = inputs[i].time - inputs[i - 1].time;
-        let steps = ((MAX_SAMPLE_RATE * (inputs[i].time - inputs[i - 1].time) + 1e-9) / ANGLE_STEP)
-            .floor() as usize;
-        let steps = steps.min(AXIS_STATES - 1);
-        // One per-hand transition table for this interval, shared by both
-        // graph paths. Avoid repeated angular queries inside paired states.
-        let transitions: [Vec<f64>; 2] = std::array::from_fn(|limb| {
-            let mut values = vec![0.; STATES];
-            for current in 0..AXIS_STATES {
-                for before in current.saturating_sub(steps)..=(current + steps).min(AXIS_STATES - 1)
-                {
-                    values[before * AXIS_STATES + current] = kinematic_change(
-                        directions[i - 1][limb][before],
-                        directions[i][limb][current],
-                        duration,
-                    );
-                }
-            }
-            values
-        });
+    let mut parents = vec![vec![0u16; STATES]; costs.len()];
+    for i in 1..costs.len() {
+        let transitions = &bands[i - 1];
+        let steps = transitions.steps;
         let mut next = vec![PathScore::UNREACHABLE; STATES];
         // The base transition is separable. Nonnegative sparse edge penalties
         // cannot displace its winner unless that particular edge is penalized.
@@ -677,7 +715,7 @@ fn graph_path_with_sources(
                 let slot = pl * AXIS_STATES + r;
                 for pr in r.saturating_sub(steps)..=(r + steps).min(AXIS_STATES - 1) {
                     let before = pl * AXIS_STATES + pr;
-                    let value = previous[before].add(transitions[1][pr * AXIS_STATES + r]);
+                    let value = previous[before].add(transitions.cost(1, pr, r));
                     if value.better_than(rows[slot].0) {
                         rows[slot] = (value, before);
                     }
@@ -688,7 +726,7 @@ fn graph_path_with_sources(
             let (l, r) = (state / AXIS_STATES, state % AXIS_STATES);
             for pl in l.saturating_sub(steps)..=(l + steps).min(AXIS_STATES - 1) {
                 let (row, before) = rows[pl * AXIS_STATES + r];
-                let value = row.add(transitions[0][pl * AXIS_STATES + l]);
+                let value = row.add(transitions.cost(0, pl, l));
                 if value.better_than(next[state]) {
                     next[state] = value;
                     parents[i][state] = before as u16;
@@ -702,8 +740,8 @@ fn graph_path_with_sources(
                 for pl in l.saturating_sub(steps)..=(l + steps).min(AXIS_STATES - 1) {
                     for pr in r.saturating_sub(steps)..=(r + steps).min(AXIS_STATES - 1) {
                         let before = pl * AXIS_STATES + pr;
-                        let row = previous[before].add(transitions[1][pr * AXIS_STATES + r]);
-                        let base = row.add(transitions[0][pl * AXIS_STATES + l]);
+                        let row = previous[before].add(transitions.cost(1, pr, r));
+                        let base = row.add(transitions.cost(0, pl, l));
                         let edge = *edges[i].get(&(before * STATES + state)).unwrap_or(&0.);
                         let value = base.add(edge);
                         let tie = (pl, row.cost, pr);
@@ -727,8 +765,8 @@ fn graph_path_with_sources(
     let mut state = (0..STATES)
         .min_by(|&a, &b| previous[a].compare(previous[b]))
         .unwrap();
-    let mut path = vec![0; inputs.len()];
-    for i in (0..inputs.len()).rev() {
+    let mut path = vec![0; costs.len()];
+    for i in (0..costs.len()).rev() {
         path[i] = state;
         state = parents[i][state] as usize;
     }
@@ -764,7 +802,8 @@ pub fn plan_with_checks(
     {
         return Err("양손 경로의 그립 정책이 시간에 따라 변경되었습니다.".into());
     }
-    let (mut costs, mut orientations, mut directions) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut costs, mut orientations, mut bands) = (Vec::new(), Vec::new(), Vec::new());
+    let mut prior = None;
     let mut source_failures = Vec::new();
     for input in inputs {
         let sources = std::array::from_fn(|limb| {
@@ -778,7 +817,10 @@ pub fn plan_with_checks(
         source_failures.push(failures);
         costs.push(cost);
         orientations.push(orientation);
-        directions.push(direction);
+        if let Some((time, before)) = prior {
+            bands.push(Transitions::new(&before, &direction, input.time - time));
+        }
+        prior = Some((input.time, direction));
     }
     let mut ordered_checks: Vec<_> = checks.iter().collect();
     ordered_checks.sort_by(|a, b| a.time.total_cmp(&b.time));
@@ -790,7 +832,7 @@ pub fn plan_with_checks(
     // Retain only the last result at each check, local to this graph.
     let mut poses = vec![None; ordered_checks.len()];
     for _ in 0..REFINEMENTS {
-        let path = graph_path_with_sources(inputs, &costs, &source_failures, &directions, &edges);
+        let path = graph_path_with_transitions(&costs, &source_failures, &bands, &edges);
         let track: Vec<_> = inputs
             .iter()
             .zip(&path)

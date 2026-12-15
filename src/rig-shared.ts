@@ -6,7 +6,7 @@ import { sharedModelSeat } from './rig-seat';
 import { shoulderReach } from './rig-shoulder';
 import { carryBeadPitch, carryRimPitch } from './rig-snare';
 import {
-  NativeHumanoidRigAdapter, solveBentChain, stickGripSlide,
+  CROSS_STICK_SLIDE, NativeHumanoidRigAdapter, solveBentChain, stickGripSlide,
   type HumanoidCalibration, type HumanoidRigAdapter,
 } from './rig-humanoid';
 import { RIG_POSE_FLOATS, type ContactEvent, type Vec3, type Hit, type KitPiece, type PerformancePlan, type RigProfile } from './types';
@@ -246,7 +246,7 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const lead = pose[other + 11] - pose[i + 11] + .2 * rise;
   const wristHeight = pose[i + 7] - pose[other + 7];
   const over = MathUtils.smoothstep(wristHeight, -.15, -.025)
-    * (1 - MathUtils.smoothstep(lead, .13, .30));
+    * (1 - MathUtils.smoothstep(lead, .15, .30));
   // Once the other stick clears the crossing both above and ahead, the
   // lower wrist can come forward again instead of retreating into the chest.
   const under = MathUtils.smoothstep(rise, .16, .34) * MathUtils.smoothstep(lead, .26, .40);
@@ -260,8 +260,11 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const raised = MathUtils.smoothstep(-wristHeight, .02, .23)
     * MathUtils.smoothstep(pose[other + 8] - pose[i + 8], 0, .20)
     * MathUtils.smoothstep(lead, .12, .38);
+  // During rebound the tip can clear the shoulder while the wrist still
+  // crosses the chest. Keep the opening until both have risen.
+  const crossingHeight = target.y - Math.max(0, offset.y);
   const weight = MathUtils.smoothstep(across, .5, 1.02)
-    * (1 - MathUtils.smoothstep(target.y / reach, -.16, .4))
+    * (1 - MathUtils.smoothstep(crossingHeight / reach, -.16, .4))
     * opening * Math.max(over, under, pitched, raised);
   // The lateral lever is the derivative of forward wrist travel under yaw.
   // Damping keeps the correction finite for a nearly forward-pointing shaft.
@@ -289,9 +292,10 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const spread = MathUtils.clamp(Math.min(overhang / Math.max(1e-6, offset.length()), (margin - .16) * 4.5), 0, .4);
   const angle = -side * Math.max(crossing, alternating * spread, .23 * sleeve);
   if (angle) {
-    // Lift the upper hand, but keep the lower shaft below the opposing
-    // butt until the tips have enough vertical separation.
-    const lowPass = MathUtils.smoothstep(lead, .28, .30) * (1 - MathUtils.smoothstep(rise, .16, .26));
+    // Keep the lower shaft below the opposing butt. Ease out as soon
+    // as the other wrist itself lifts, even on a level rebound.
+    const lowPass = MathUtils.smoothstep(lead, .28, .30) * (1 - MathUtils.smoothstep(rise, .16, .26))
+      * (1 - MathUtils.smoothstep(-wristHeight, .03, .09));
     // On a shared head, yaw alone preserves the planned strike pitch.
     const axis = new Vector3(0, 1, 0).addScaledVector(front, (-.2 + .4 * lowPass) * (1 - Math.max(alternating, lowHead))).normalize();
     const swing = new Quaternion().setFromAxisAngle(axis, angle);
@@ -504,7 +508,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
       if (slide > 0) {
         // Fade ordinary yaw accommodation during a regrip. Keep the
         // planned hinge and shaft heading through the entire supported run.
-        const weight = MathUtils.smoothstep(slide, 0, .12);
+        const weight = MathUtils.smoothstep(slide, 0, CROSS_STICK_SLIDE);
         tool.slerp(new Quaternion().fromArray(pose, q), weight);
         target.lerp(new Vector3().fromArray(pose, i + 9), weight).toArray(result, i + 9);
         offset.copy(lever).applyQuaternion(tool);

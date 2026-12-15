@@ -14,9 +14,16 @@ function crossingRoom(pose: Float32Array, geometry: BodyGeometry, limb: number, 
     hand.add(centre.applyQuaternion(new Quaternion().fromArray(pose, 57 + 4 * other)));
   }
   const line = wrist.clone().sub(elbow);
-  const t = MathUtils.clamp(hand.clone().sub(elbow).dot(line) / Math.max(1e-8, line.lengthSq()), 0, 1);
-  const gap = hand.distanceTo(line.multiplyScalar(t).add(elbow)) - radius - geometry.armRadii[limb][1];
-  return MathUtils.smoothstep(gap, .005, .14);
+  hand.sub(wrist);
+  const projection = hand.dot(line);
+  const t = MathUtils.clamp(-projection / Math.max(1e-8, line.lengthSq()), 0, 1);
+  const gap = hand.clone().addScaledVector(line, t).length() - radius - geometry.armRadii[limb][1];
+  const free = MathUtils.smoothstep(gap, .005, .14);
+  // Beyond the wrist the closest point stays fixed during a small swivel.
+  // For positive cosine c, .45 * smoothstep(c, 0, .54) <= c <= asin(c),
+  // so this extra allowance cannot swing the forearm past that endpoint.
+  const beyond = projection > 0 ? projection / Math.sqrt(hand.lengthSq() * line.lengthSq()) : 0;
+  return { free, crossing: Math.max(free, MathUtils.smoothstep(beyond, 0, .54)) };
 }
 
 /** Swivel free elbows downhill and carry crossing sleeves around the chest.
@@ -43,9 +50,9 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
     const forward = new Vector3(...frame.forearm).applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert())
       .applyQuaternion(new Quaternion().fromArray(pose, 57 + 4 * limb));
     const bend = wrist.clone().sub(elbow).angleTo(forward);
-    const free = crossingRoom(pose, geometry, limb, elbow, wrist);
+    const { free, crossing } = crossingRoom(pose, geometry, limb, elbow, wrist);
     const room = (1 - MathUtils.smoothstep(bend, 0, 1.02)) * free;
-    if (!room) continue;
+    if (!crossing || bend >= 1.02) continue;
     const side = limb ? 1 : -1;
     const across = MathUtils.smoothstep(-side * axis.dot(right) / (upper + lower), .06, .28);
     const tangent = axis.normalize().clone().cross(arm);
@@ -81,7 +88,7 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
       const lever = tangent.applyQuaternion(inverse).multiply(scale).dot(normal) * (1 - t);
       const away = Math.max(0, 1.12 - nearest) * lever / (.18 + lever * lever);
       const ease = 1 - MathUtils.smoothstep(bend, .77, .98);
-      swivel += MathUtils.clamp(outward + away, -.45, .45) * across * extension * free * ease;
+      swivel += MathUtils.clamp(outward + away, -.45, .45) * across * extension * crossing * ease;
     }
     arm.applyAxisAngle(axis, swivel).add(root).toArray(pose, i + 3);
   }

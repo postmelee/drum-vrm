@@ -252,21 +252,76 @@ impl PairClearance {
         self.arms.min(self.sticks).min(self.cross)
     }
 }
+fn arm_segments(profile: &RigProfile, limb: usize, hand: &HandSolution) -> [(Vec3, Vec3, f64); 3] {
+    let r = arm_radii(profile, limb);
+    [
+        (profile.roots[limb], hand.middle, r[0]),
+        (hand.middle, hand.end, r[1]),
+        hand_volume(profile, limb, hand),
+    ]
+}
+
+// Each graph arm is paired with every opposite swivel. Precompute the
+// advisory capsule bounds once, without touching physical stick checks.
+struct Capsule {
+    a: Vec3,
+    b: Vec3,
+    radius: f64,
+    min: Vec3,
+    max: Vec3,
+}
+impl Capsule {
+    fn new((a, b, radius): (Vec3, Vec3, f64)) -> Self {
+        Self {
+            a,
+            b,
+            radius,
+            min: std::array::from_fn(|i| a[i].min(b[i]) - radius),
+            max: std::array::from_fn(|i| a[i].max(b[i]) + radius),
+        }
+    }
+    fn to_margin(&self, other: &Self) -> f64 {
+        const GUARD: f64 = crate::posture::MARGIN + 1e-9;
+        for i in 0..3 {
+            if self.max[i] + GUARD < other.min[i] || other.max[i] + GUARD < self.min[i] {
+                return crate::posture::MARGIN;
+            }
+        }
+        segment_distance(self.a, self.b, other.a, other.b) - self.radius - other.radius
+    }
+}
+pub(crate) struct PairArm {
+    segments: [Capsule; 3],
+    wrist_to_tip: Capsule,
+}
+impl PairArm {
+    pub(crate) fn new(profile: &RigProfile, limb: usize, hand: &HandSolution) -> Self {
+        Self {
+            segments: arm_segments(profile, limb, hand).map(Capsule::new),
+            wrist_to_tip: Capsule::new((hand.end, hand.tip, 0.006)),
+        }
+    }
+    pub(crate) fn penalty(&self, right: &Self) -> f64 {
+        let mut gap = crate::posture::MARGIN;
+        for a in &self.segments {
+            for b in &right.segments {
+                gap = gap.min(a.to_margin(b));
+            }
+            gap = gap.min(right.wrist_to_tip.to_margin(a));
+        }
+        for b in &right.segments {
+            gap = gap.min(self.wrist_to_tip.to_margin(b));
+        }
+        body_penalty(gap)
+    }
+}
 pub fn pair_clearance(
     profile: &RigProfile,
     left: &HandSolution,
     right: &HandSolution,
 ) -> PairClearance {
-    let segments = |limb: usize, hand: &HandSolution| {
-        let r = arm_radii(profile, limb);
-        [
-            (profile.roots[limb], hand.middle, r[0]),
-            (hand.middle, hand.end, r[1]),
-            hand_volume(profile, limb, hand),
-        ]
-    };
-    let a = segments(0, left);
-    let b = segments(1, right);
+    let a = arm_segments(profile, 0, left);
+    let b = arm_segments(profile, 1, right);
     let mut arms = f64::INFINITY;
     for (start, end, r) in a {
         for (other_start, other_end, other_r) in b {
@@ -384,6 +439,36 @@ pub fn inspect(profile: &RigProfile, pose: &[f32]) -> PoseInspection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn graph_body_penalty_matches_full_crossings_and_arm_clearance() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
+        let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+        let mut seed = 181u32;
+        let mut value = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed as i32) as f64 / i32::MAX as f64
+        };
+        let mut hand = || HandSolution {
+            middle: [value() * 0.4, 1. + value() * 0.2, 0.25],
+            end: [value() * 0.35, 1. + value() * 0.2, 0.45],
+            tip: [value() * 0.4, 1. + value() * 0.2, 0.65],
+            rotation: [0., 0., 0., 1.],
+            reachable: true,
+        };
+        for p in [&profile, &RigProfile::primitive()] {
+            let mut overlaps = 0;
+            for _ in 0..2048 {
+                let (a, b) = (hand(), hand());
+                let pair = pair_clearance(p, &a, &b);
+                let actual = PairArm::new(p, 0, &a).penalty(&PairArm::new(p, 1, &b));
+                assert_eq!(actual, body_penalty(pair.arms.min(pair.cross)));
+                overlaps += usize::from(actual > 0.);
+            }
+            assert!((1..2048).contains(&overlaps));
+        }
+    }
+
     #[test]
     fn torso_sweep_keeps_the_full_signed_minimum_and_every_deficit() {
         let fixture: serde_json::Value =

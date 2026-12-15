@@ -79,31 +79,99 @@ fn better(
     .then_some(candidate)
 }
 
-/// Adjacent fitted phases can still reverse sharply about their common
-/// impact. Relax corrections in the seed, then solve all
-/// degrees of freedom again with both impact poses locked.
+fn refit(
+    fitted: &Segment,
+    samples: &[Sample],
+    selected: &[Segment],
+    all: &[usize],
+    before: [f64; 2],
+    range: std::ops::Range<usize>,
+    scale: f64,
+) -> Option<Segment> {
+    let mut seed = fitted.clone();
+    for v in &mut seed.parameters[range] {
+        *v *= scale;
+    }
+    let initial = initial_constraints(&seed, samples, selected);
+    let candidate = fit_segment(seed, samples, selected, &initial, None, false)?;
+    better(candidate, fitted, before, samples, selected, all)
+}
+
+// The plane offset is weight * (p0 + skew * p1). At the shared hit
+// skew goes from +1 to -1 and the weight derivative changes sign.
+// Large same-signed offsets on those two sides therefore reverse the
+// elbow even if neither phase alone reaches the fast-transfer trigger.
+fn reverses_plane(incoming: &[f64; 8], outgoing: &[f64; 8]) -> bool {
+    let a = incoming[0] + incoming[1];
+    let b = outgoing[0] - outgoing[1];
+    a * b > 0. && a.abs().min(b.abs()) >= 2. * PLANE_CORRECTION
+}
+
+pub(super) fn ease_reversals(selected: &mut [Segment], sample: impl Fn(&Segment) -> Vec<Sample>) {
+    for i in 1..selected.len() {
+        let (a, b) = (&selected[i - 1], &selected[i]);
+        if a.limb != b.limb
+            || a.end != b.start
+            || !(a.from.source && a.to.source && b.from.source && b.to.source)
+            || !reverses_plane(&a.parameters, &b.parameters)
+        {
+            continue;
+        }
+        let ease = |s: &Segment| {
+            let samples = sample(s);
+            let speeds = impact_speeds(s, &samples)?;
+            if speeds[0] < 3. {
+                return None;
+            }
+            let all: Vec<_> = (0..samples.len()).collect();
+            refit(s, &samples, selected, &all, speeds, 0..4, 0.5)
+        };
+        // They share only the immutable endpoint. Validate against the
+        // already chosen opposite arm, and replace both or neither.
+        if let Some(pair) = ease(a).and_then(|a| ease(b).map(|b| [a, b])) {
+            [selected[i - 1], selected[i]] = pair;
+        }
+    }
+}
+
+/// Relax corrections in the seed, then solve all degrees of freedom
+/// again with both impact poses locked.
 pub(super) fn relax_transfer(
     fitted: &Segment,
     samples: &[Sample],
     selected: &[Segment],
     all: &[usize],
 ) -> Option<Segment> {
+    let plane = fitted.parameters[0].abs() + fitted.parameters[1].abs();
+    let flex = &fitted.parameters[4..];
+    let wrist_only = plane < PLANE_CORRECTION;
     if !(fitted.from.source && fitted.to.source)
-        || fitted.parameters[0].abs() + fitted.parameters[1].abs() < PLANE_CORRECTION
+        || (wrist_only && !flex.iter().any(|v| v.abs() >= 0.3))
     {
         return None;
     }
     let before = impact_speeds(fitted, samples)?;
-    let retry = |range: std::ops::Range<usize>, scale: f64| {
-        let mut seed = fitted.clone();
-        for v in &mut seed.parameters[range] {
-            *v *= scale;
-        }
-        let initial = initial_constraints(&seed, samples, selected);
-        let candidate = fit_segment(seed, samples, selected, &initial, None, false)?;
-        better(candidate, fitted, before, samples, selected, all)
-    };
-    retry_transfer(before, &fitted.parameters[4..], retry)
+    let retry = |range, scale| refit(fitted, samples, selected, all, before, range, scale);
+    if wrist_only {
+        // A nearly stationary elbow can hide a sharp wrist-only return.
+        let [elbow, wrist] = before;
+        return if wrist >= 1.25 && wrist > 4. * elbow {
+            retry(0..8, 0.2)
+        } else {
+            None
+        };
+    }
+    retry_transfer(before, flex, retry)
+}
+
+#[test]
+fn paired_elbow_seed_uses_the_two_sides_of_the_same_impact() {
+    let incoming = [0.3, 0.25, 0., 0., 0., 0., 0., 0.];
+    let outgoing = [0.3, -0.25, 0., 0., 0., 0., 0., 0.];
+    assert!(reverses_plane(&incoming, &outgoing));
+    assert!(!reverses_plane(&outgoing, &incoming));
+    assert!(!reverses_plane(&incoming, &outgoing.map(|v| -v)));
+    assert!(!reverses_plane(&incoming, &outgoing.map(|v| 0.5 * v)));
 }
 
 fn retry_transfer<T>(

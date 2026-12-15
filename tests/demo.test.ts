@@ -240,10 +240,13 @@ function prepareNative(bytes: Uint8Array, selection: Selection, fitted = true) {
   return { rig, performance, plan, close() { performance.free(); rig.dispose(); } };
 }
 
-// Four hits at 120 BPM, 480 ticks to the first onset, 24 ticks of sustain.
-function snarePhrase(note: number | number[]) {
+// 120 BPM, 480 ticks to the first onset, 24 ticks of sustain.
+function snarePhrase(note: number | number[], spacing = 504) {
   const notes = typeof note === 'number' ? [note, note, note, note] : note;
-  const track = notes.flatMap(n => [0x83, 0x60, 0x99, n, 94, 24, 0x89, n, 0]);
+  const track = notes.flatMap((n, i) => {
+    const delay = i ? spacing - 24 : 480;
+    return [0x80 | (delay >> 7), delay & 0x7f, 0x99, n, 94, 24, 0x89, n, 0];
+  });
   return new Uint8Array([
     77, 84, 104, 100, 0, 0, 0, 6, 0, 0, 0, 1, 1, 224,
     77, 84, 114, 107, 0, 0, 0, track.length + 4, ...track, 0, 0xff, 47, 0,
@@ -279,8 +282,10 @@ it('slides a rigid tool through a supported cross-stick run and returns to match
         expect(butt.status).toBe('contact');
         expect(butt.gripFromTipMeters).toBeGreaterThan(.07);
         expect(butt.gripFromTipMeters).toBeLessThan(butt.beadGripLimitMeters!);
-        expect(butt.distanceFromTipMeters - butt.gripFromTipMeters).toBeCloseTo(.04, 6);
+        expect(butt.distanceFromTipMeters - butt.gripFromTipMeters).toBeCloseTo(.05, 6);
         expect(butt.beadGripLimitMeters).toBeCloseTo(.235974, 5);
+        expect(butt.distanceFromTipMeters).toBeGreaterThan(.23);
+        expect(butt.distanceFromTipMeters).toBeLessThan(butt.beadGripLimitMeters!);
         expect(Math.abs(butt.gapMeters)).toBeLessThan(1e-6);
         expect(butt.gapMeters).toBeCloseTo(gapMeters, 8);
         const gap = Math.hypot(...butt.stickPoint.map((value, i) => value - butt.hoopPoint[i]));
@@ -320,12 +325,26 @@ it('slides a rigid tool through a supported cross-stick run and returns to match
   }
 }, WASM_FULL_SCORE_MS);
 
-it('enters and leaves a cross-stick phrase between ordinary snare hits without carrying the grip across seeks', () => {
-  const { performance, plan, rig, close } = prepareNative(snarePhrase([38, 37, 37, 38]),
+it.each([504, 432])('eases into and out of cross-stick between ordinary snare hits spaced %i ticks apart', spacing => {
+  const { performance, plan, rig, close } = prepareNative(snarePhrase([38, 37, 37, 38], spacing),
     { tracks: [0], channel: 9, mappingProfile: 'logicDkdGm' });
   try {
     const profile = rig.getProfile();
     const frames = plan.hits.map(h => performance.evaluate_rig_at(h.time));
+    const side = plan.hits[1].limb!;
+    expect(plan.hits.every(h => h.limb === side)).toBe(true);
+    const rate = 240;
+    const slides = Array.from({ length: 3 * spacing / 4 + 1 }, (_, i) =>
+      stickGripSlide(performance.evaluate_rig_at(plan.hits[0].time + i / rate), profile, side));
+    const peak = Math.max(...slides);
+    expect(peak).toBeGreaterThan(.12);
+    expect(peak).toBeLessThan(.13);
+    expect(Math.max(...slides.slice(1).map((x, i) => Math.abs(x - slides[i]) * rate))).toBeLessThan(.7);
+    // Leave room for both normal strokes and settle before the first pivot.
+    expect(slides[20]).toBe(0);
+    expect(slides.at(-21)).toBe(0);
+    expect(slides[spacing / 4 - 14]).toBeCloseTo(peak, 6);
+    expect(slides[spacing / 2 + 14]).toBeCloseTo(peak, 6);
     for (const i of [3, 1, 2, 0, 2, 3]) {
       const hit = plan.hits[i], limb = hit.limb!;
       const frame = performance.evaluate_rig_at(hit.time);
@@ -342,6 +361,23 @@ it('enters and leaves a cross-stick phrase between ordinary snare hits without c
         expect(inspection.snareHoopContact).toBeUndefined();
         expect(slide).toBe(0);
         expect(Math.hypot(...legacyPositionToNative(hit.target).map((v,k) => v - hand.actual[k]))).toBeLessThan(1e-6);
+      }
+    }
+  } finally { close(); }
+}, WASM_FULL_SCORE_MS);
+
+it('retains the ordinary grip when a dense mixed phrase cannot support a safe slide', () => {
+  const { performance, plan, rig, close } = prepareNative(snarePhrase([38, 37, 37, 38], 240),
+    { tracks: [0], channel: 9, mappingProfile: 'logicDkdGm',
+      handOverrides: { '0:0': 0, '0:2': 0, '0:4': 0, '0:6': 0 } });
+  try {
+    const profile = rig.getProfile();
+    expect(plan.hits.every(h => h.limb === 0)).toBe(true);
+    for (const h of plan.hits) {
+      expect(stickGripSlide(performance.evaluate_rig_at(h.time), profile, h.limb!)).toBe(0);
+      if (h.note === 37) {
+        const inspection = JSON.parse(performance.inspect_pose_at(h.time)) as PoseInspection;
+        expect(inspection.snareHoopContact?.dualContact).toBe(false);
       }
     }
   } finally { close(); }

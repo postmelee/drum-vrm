@@ -6,6 +6,7 @@
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
+[v43 arm and mixed-stroke checks](verification/paired-recovery-and-cross-stick.md),
 [v42 joint, sleeve, cross-stick and timing checks](verification/cross-stick-and-arm-transfers.md),
 [v41 arm recovery, sleeve and snare checks](verification/arm-recovery-and-flams.md),
 [v40 shoulder, seat, recovery and rimshot results](verification/shoulders-and-rimshots.md),
@@ -38,19 +39,21 @@ instruments and DAW integration follow this milestone.
    191.804 s and sleeve clearance at 92.988 s. Preserve the 102.824 and
    146.861 s recoveries and the snare clearances at 56.600 and 151.563 s.
    Protect the elbow at 106.267 s, wrist at 180.790 s, next tom at 181.050 s
-   and sleeve at 153.185 s. Check the right elbow at 149.131 s and right wrist
-   at 69.298 s. Recheck the 97.655 and 123.711 s clearance arcs after optimization.
+   and sleeve at 153.185 s. Protect the right elbow at 149.131 s and right wrist
+   at 69.298 s. Check the left elbow at 62.898 s and right wrist at 10.166 s.
+   Recheck the 97.655 and 123.711 s clearance arcs after optimization.
    Reduce arm, palm and equipment warnings. Check whether the open hat can
    keep a shoulder stroke at 176.135 s without losing the smoother transfer.
    Protect all 153 central and four edge rimshots, including the two flams.
    Keep the cross-stick regrip, butt contact and planted support together.
-   Inspect cuff clearance around the rear shaft and transitions in denser mixed phrases.
+   Protect the 450 and 525 ms mixed transitions. Inspect the cuff near the rear
+   shaft and idle-arm core at 1.015 s in the separate 450 ms single side-stick phrase.
    Keep [stick articulation and motion sources](research/stick-articulation-and-motion.md) separate from tuning constants.
    Review the arm and equipment proxy warnings near 153.5 and 162.6 s.
    Ease the long paired crash rest at 111–121 s without losing contact clearance.
    Keep the local right-hand waits near 74.985 and 153.185 s, the 45.056 s
    crash recovery and the fitted crossing at 93.28 s. Recheck sleeve clearance
-   at 178.280 and 61.572 s. Preserve the shoulder return near 41.78 s, tip reach
+   before 178.280 s and at 61.572 s. Preserve the shoulder return near 41.78 s, tip reach
    near 74.817 s, wrist recovery around 75.1 s and cold selection under 60 s.
    Keep the recovered index curl, the crossing at 173.020 s, the alternate
    rig elbow at 10.117 s and the fitted 3,840 Hz results. Protect the right elbow near 64 s and

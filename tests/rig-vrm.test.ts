@@ -162,6 +162,9 @@ describe('shared performance on an imported visual model', () => {
       const pitched = sample(.18, .4, .32, .05);
       expect(pitched.depth).toBeGreaterThan(sample(.18, .4, .32).depth + .03);
       expect(pitched.shaft[1]).toBeGreaterThan(lower.shaft[1]);
+      // When the opposing wrist itself rises, the crossing shaft can
+      // return from its low pass without waiting for another tip lift.
+      expect(sample(.18, .4, .32, .10).shaft[1]).toBeLessThan(lower.shaft[1]);
       expect(sample(.16, .4, .27, .05).depth).toBeCloseTo(lower.depth, 6);
       expect(sample(.18, .4, .32, .05)).toEqual(pitched);
       const level = sample(.19, .4, .32, .20, .15);
@@ -186,6 +189,12 @@ describe('shared performance on an imported visual model', () => {
       tip.z += garment + .03 - lower.depth;
       expect(sample(.16).depth).toBeCloseTo(garment + .03, 2);
       expect(sample(-.12, .5).depth).toBeGreaterThan(garment + .045);
+
+      // On a pitched rebound the tip is already above the shoulder,
+      // but the wrist still has to pass in front of the chest.
+      tip.set(root.x - side * .48, root.y + .14, root.z + .22);
+      angle.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -.52));
+      expect(sample(-.12, .5).depth).toBeGreaterThan(sample(.16, .5).depth + .05);
     } finally { shared.dispose(); }
   });
 
@@ -659,6 +668,31 @@ describe('VRM normalized-to-raw rest basis and actual tool attachments', () => {
     rig.applyPose(createRestRigPose(moved, DEFAULT_KIT)); expect(rig.getContactSamples().every(sample => sample.errorMeters < 1e-6)).toBe(true);
     rig.setCalibration(calibration); rig.applyPose(pose); expect(matrices(rig)).toEqual(before);
     expect(rig.getProfile().lengths).toEqual(profile.lengths); rig.dispose();
+  });
+  it.each([0, 1])('opens only the supporting fingers on side %i and restores the matched grip on seek', limb => {
+    const {vrm} = generatedVRM(1, true);
+    const rig = new VRMHumanoidRigAdapter(vrm, 'supported-grip');
+    const profile = rig.getProfile(), rest = createRestRigPose(profile);
+    const q = new Quaternion().fromArray(rest, 57 + 4 * limb);
+    const hand = (i: number) => i ? 'right' : 'left';
+    const index = (i: number) => vrm.humanoid.getNormalizedBoneNode(`${hand(i)}IndexIntermediate`)!.quaternion.clone();
+    const thumb = vrm.humanoid.getNormalizedBoneNode(`${hand(limb)}ThumbDistal`)!;
+    const opposed = thumb.quaternion.clone(), other = index(1 - limb);
+    const sample = (slide: number) => {
+      const pose = rest.slice(), tip = limb * 12 + 9;
+      new Vector3().fromArray(rest, tip).add(new Vector3(0, 0, -slide).applyQuaternion(q)).toArray(pose, tip);
+      rig.applyPose(pose);
+      expect(index(1 - limb)).toEqual(other);
+      expect(thumb.quaternion.equals(opposed)).toBe(true);
+      expect(rig.getContactSamples()[limb].errorMeters).toBeLessThan(1e-6);
+      return index(limb);
+    };
+    const matched = sample(0), open = sample(.125), midway = sample(.06);
+    expect(open.angleTo(matched)).toBeGreaterThan(.1);
+    expect(midway.angleTo(open)).toBeCloseTo(midway.angleTo(matched), 4);
+    expect(sample(.125)).toEqual(open);
+    expect(sample(0)).toEqual(matched);
+    rig.dispose();
   });
   it.each([.86, 1.12])('preserves %s proportions, nonidentity raw rest bases and node constraints through seeking', proportion => {
     const {vrm, helper, bones} = generatedVRM(proportion);

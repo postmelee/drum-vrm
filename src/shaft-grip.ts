@@ -1,5 +1,26 @@
 import { Object3D, Quaternion, Vector3 } from 'three';
 
+/** The thumb stays on the barrel. Guide the index along its opposite side,
+ * then fan the other pads towards the head instead of curling under the
+ * planted stick. Construct once in hand space using the measured links. */
+export function crossStickFinger(base: Vector3, centre: Vector3, shaft: Vector3, forward: Vector3,
+  palm: Vector3, lengths: number[], clearance: number, finger: number): Vector3[] {
+  const reach = forward.clone().addScaledVector(shaft, -forward.dot(shaft)).normalize();
+  const side = reach.clone().sub(palm).normalize();
+  const up = reach.add(palm).normalize().negate();
+  const radial = base.clone().sub(centre);
+  // At the supported roll the palm faces diagonally into the head.
+  // Keep neighbouring fingertips separate as they extend along the stick.
+  const spread = clearance * (1 + .9 * finger);
+  return lengths.map((length, i) => {
+    const target = side.clone().multiplyScalar(spread + (i === 0 ? clearance * .28 : 0))
+      .addScaledVector(up, clearance * [.66, .26, .02][i]);
+    const delta = target.sub(radial).clampLength(0, length * .88);
+    radial.add(delta);
+    return delta.addScaledVector(shaft, Math.sqrt(Math.max(0, length ** 2 - delta.lengthSq()))).normalize();
+  });
+}
+
 /** Successive fixed-length phalanges clear the cylinder along tangents.
  * Checking only the two joints would allow the chord between them to cut the shaft. */
 export function wrapFinger(base: Vector3, centre: Vector3, shaft: Vector3, forward: Vector3,

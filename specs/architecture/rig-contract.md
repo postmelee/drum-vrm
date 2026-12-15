@@ -40,13 +40,13 @@ Apply [clavicle and torso motion](performance-expression.md#shared-shoulder-moti
   and any forward Z offset of the resting torso centre from the shoulder. Cap the sum at 290 mm.
   With lateral lever x toward the other side (metres, floored at zero), clamp
   the depth deficit times x / (0.01 + x²) to 0–0.39 rad. Weight by smoothsteps for cross-body reach
-  (0.50–1.02 arm lengths), tip height above shoulder (inverse, −0.16–0.40 arm lengths), tip gap
+  (0.50–1.02 arm lengths), lower of tip and unadjusted wrist height above shoulder (inverse, −0.16–0.40 arm lengths), tip gap
   (140–420 mm), source shaft midpoint gap (shaft diameter to 80 mm, preserving count-in contact)
   and the strongest crossing weight. In mm, rise is other tip Y minus own Y, lead is
   other tip Z minus own Z + 0.2 × rise, and h is own wrist Y minus other wrist Y. Compare h (−150 to −25)
-  times inverse lead (130–300), rise (160–340) times lead (260–400), rise (80–160) times lead (310–390)
+  times inverse lead (150–300), rise (160–340) times lead (260–400), rise (80–160) times lead (310–390)
   times rise + h (0–110), and −h (20–230) times other wrist Z minus own Z (0–200) times lead (120–380).
-  Use the normalized axis up + k × torso forward, where k = −0.2 + 0.4 × lead (280–300) × inverse rise (160–260) keeps the lower shaft under the opposite butt.
+  Use the normalized axis up + k × torso forward, where k = −0.2 + 0.4 × lead (280–300) × inverse rise (160–260) × inverse weight of −h (30–90) keeps the lower shaft under the opposite butt.
   Add 0.3 outward and 0.3 + 0.75 × crossing weight forward to the straight-wrist bias. Fade forward over 0.44–0.98 arm lengths of wrist depth. Cap total bias at 0.85.
 - With the same natural grip and mesh estimates, spread the grips for adjacent opposite-hand hits on one snare or tom (0 < Δt < 240 ms).
   Per hand sum smoothstep products for inward and downward target offsets from the resting shoulder (0.08–0.36 and 0.25–0.55 arm lengths)

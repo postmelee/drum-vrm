@@ -140,19 +140,23 @@ choice of contact. The thresholds and angles below are engineering choices.
   at ≥4,000 Hz for 3 mm stick separation and both sticks clear of the hoop.
 * A [cross-stick grip](../../crates/drum-engine/src/cross_stick.rs) can replace the ordinary side-stick pivots.
   Group consecutive same-hand side sticks on one snare when targets agree
-  within 1 µm and spacing is 90–650 ms. Reserve 49% of the adjacent same-hand
-  gap on each side, capped at 360 ms. Require at least 180 ms on both sides.
-  Use an axial tool with a tip extension of at least 200 mm. Rotate the support
-  sector 45° toward the opposite hand. Keep the hit target and MIDI time,
-  and record the actual support as the primary `stickBead` contact point.
-  Try inward headings at 1.12, 1.17 or 1.22 rad from the inward radius.
-  Place the grip 40 mm ahead of the hoop contact, 80–180 mm from the tip.
-  Check the taper at contact and at maximum lift. Reserve 60 ms on either
-  side of the run for the planted bead. Across the remaining approach and
-  exit, smoothstep the slide, forearm pole, grip orientation and wrist.
-  Lift by `0.055 × p × (2 − p)` rad around the bead, where p is time to the
-  nearest hit divided by the smaller of 65 ms and half the inter-hit gap,
-  capped at one. Before and after the run use 65 ms. Check the impacts, the
+  within 1 µm and spacing is 90–650 ms. For an adjacent ordinary same-hand hit reserve
+  the gap minus 90 ms, capped at 420 ms. For another side-stick run reserve
+  49% of the gap up to 360 ms. Use 360 ms at a free end. Require at least
+  180 ms on both sides and an axial tip extension of at least 200 mm.
+  Retain the hit target and MIDI time. Record the actual support as the primary
+  `stickBead` point. First rotate the support 52.5° toward the other hand,
+  turn 0.93 rad from the inward radius and leave 50 mm from grip to hoop.
+  With an adjacent ordinary hit also try 80% of the radial distance, 60° and
+  0.97 rad. Finally try full radial distance, 45° and 1.12, 1.17 or 1.22 rad.
+  All alternatives use 40 mm from grip to hoop. Require 80–190 mm from tip
+  to grip and a slide of at least 120 mm. Check taper clearance at impact
+  and maximum lift. Reserve 60 ms before and after the run for bead support.
+  Smoothstep the slide, forearm pole, grip orientation and wrist in the remaining
+  time. Let w be half the inter-hit gap in ms, or 65 ms outside the run.
+  Divide time to the nearest hit by w and cap at one to obtain p. With a = p(2−p),
+  pivot by `min(0.08, 0.055w/65) × a × (1 + clamp(w/130 − 1, 0, 0.8) × (1−a))` rad.
+  Check the impacts, the
   inspection grid and at least 400 Hz, including both arms, the other hand,
   equipment, hoop, 1 mm core and 3 mm stick separation. Reject active cues.
   The rig derives slide from the wrist-to-tip vector in tool space. Require
@@ -160,6 +164,7 @@ choice of contact. The thresholds and angles below are engineering choices.
   of remaining grip distance within 1 µm. Move the full stick and tip marker
   together. Shared attachment fades out ordinary heading changes over the
   first 120 mm of slide. Recompute the socket at every seek.
+  Over the same 120 mm, smoothstep between matched and open finger rotations for complete finger chains. Keep the thumb opposed, guide the index along the shaft and fan the remaining fingers over the head. Compute both poses at attachment from measured links. They do not guarantee skin or cloth clearance.
 * For the fallback side stick, the shaft from tip to butt must rise by 0–0.42 rad.
   Keep the routed angle if hoop clearance is at least 0.8 mm. Otherwise
   try raising the shaft to 0.025 rad above tangency with a 0.065 rad limit.
@@ -262,6 +267,7 @@ along the support normal times (1 − t). Add `max(0, 1.12 − ρ) × L / (0.18 
 Clamp the sum to ±0.45 rad. Weight by inward wrist travel (0.06–0.28 arm
 lengths), reach, opposite hand clearance and inverse wrist bend (0.77–0.98 rad).
 The shoulder and wrist remain fixed during the swivel.
+Only for the crossing correction, take the larger of the opposite hand weight and smoothstep(c, 0, 0.54). Here c is the cosine between the elbow-to-wrist vector and the vector from the wrist to the opposite hand capsule centre. Use zero for a degenerate vector.
 
 ## Meaning of 0–100
 

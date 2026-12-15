@@ -1284,6 +1284,9 @@ pub(crate) fn plan(
             break;
         }
     }
+    recovery::ease_reversals(&mut selected, |s| {
+        samples(s.start, s.end, &shared_times, swivels, orientations, &input)
+    });
     selected
 }
 pub(crate) fn validate(

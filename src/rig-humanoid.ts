@@ -1,5 +1,5 @@
 import { msg } from './i18n';
-import { fitThumbToShaft, wrapFinger } from './shaft-grip';
+import { crossStickFinger, fitThumbToShaft, wrapFinger } from './shaft-grip';
 import { createStickGeometry, STICK_PROFILE } from './stick-geometry';
 import { DEFAULT_KIT, DEFAULT_PEDALS, NATIVE_REFERENCE_SEAT } from './kit-default';
 import { pedalForwardDirection, pedalToolRotation } from './pedal-frame';
@@ -11,6 +11,7 @@ import { disposeModelSource } from './model-procedural';
 import { measureBodyGeometry } from './body-geometry';
 
 export const NATIVE_RIG_ID = 'humanoid-native-v1';
+export const CROSS_STICK_SLIDE = .12;
 const ANKLE_TO_SOLE = .025;
 const TOE_TO_SOLE = .015;
 
@@ -170,7 +171,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
   private readonly baseCalibration: HumanoidCalibration;
   private pedals: [Vec3, Vec3] = pedalTargets();
   private pedalKit: readonly KitPiece[] = DEFAULT_KIT;
-  private readonly fingerPose: { node: THREE.Object3D; rotation: THREE.Quaternion }[] = [];
+  private readonly fingerPose: { node: THREE.Object3D; rotation: THREE.Quaternion; open?: THREE.Quaternion }[][] = [[], []];
   private readonly handFrames: HandFrame[];
   private readonly handMounts: THREE.Quaternion[] = [];
   private readonly referenceWrists: THREE.Vector3[] = [];
@@ -264,7 +265,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     this.profile.bendPoles[2] = pedalForwardDirection(this.pedalKit.find(piece => piece.id === 'pedalHat'));
     // Measure the same prepared grip that will render, not the source's spread
     // fingers. Sync normalized rotations to raw skin bones before sampling.
-    this.applyMatchedGrip(); humanoid.update(); source.updateMatrixWorld(true);
+    this.applyGrip(0, 0); this.applyGrip(1, 0); humanoid.update(); source.updateMatrixWorld(true);
     const measurementRotations = (['left', 'right'] as const).map((side, limb) => legacyQuaternionToNative(
       required(`${side}Hand`).getWorldQuaternion(new THREE.Quaternion()).multiply(this.handMounts[limb]).toArray())) as [Quat, Quat];
     this.profile.bodyGeometry = measureBodyGeometry(source, humanoid, this.profile,
@@ -423,7 +424,9 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
       else {
         // Keep the entire mesh and its marker together. Reset both from
         // calibration on every seek, including the return to matched grip.
-        const z = this.profile.gripOffsets[limb][2] - stickGripSlide(pose, this.profile, limb);
+        const slide = stickGripSlide(pose, this.profile, limb);
+        this.applyGrip(limb, slide);
+        const z = this.profile.gripOffsets[limb][2] - slide;
         chain.stick!.position.z = z;
         chain.contact.position.z = z + this.profile.tipOffsets[limb][2];
       }
@@ -444,7 +447,6 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
       this.setWorldRotation(chain.nodes[2], hand);
       this.expected[limb].copy(toVector(pose.subarray(limb * 12 + 9, limb * 12 + 12)));
     }
-    this.applyMatchedGrip();
     const head = this.humanoid.getNormalizedBoneNode('head')!;
     const nod = THREE.MathUtils.clamp((this.profile.head[1] - pose[55]) * 8, -.15, .15); head.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), nod);
     this.root.updateMatrixWorld(true);
@@ -498,8 +500,12 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     const parent = node.parent?.getWorldQuaternion(new THREE.Quaternion()) ?? new THREE.Quaternion();
     node.quaternion.copy(parent.invert().multiply(rotation)); node.updateWorldMatrix(false, true);
   }
-  private applyMatchedGrip(): void {
-    for (const { node, rotation } of this.fingerPose) node.quaternion.copy(rotation);
+  private applyGrip(limb: number, slide: number): void {
+    const weight = THREE.MathUtils.smoothstep(slide, 0, CROSS_STICK_SLIDE);
+    for (const { node, rotation, open } of this.fingerPose[limb]) {
+      node.quaternion.copy(rotation);
+      if (weight && open) node.quaternion.slerp(open, weight);
+    }
   }
   private handOrientation(limb: number, root: THREE.Vector3, wrist: THREE.Vector3, lengths: [number, number], pole: THREE.Vector3, mode: PalmOrientation) {
     const frame = this.handFrames[limb], forward = wrist.clone().sub(referenceElbow(root, wrist, lengths, pole)).normalize();
@@ -520,12 +526,12 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     };
     return { rotation, mount, grip: frame.grip.clone().applyQuaternion(mount.clone().invert()), controlFrame };
   }
-  /** Prepare one deterministic pose from semantic finger joints. No skin names,
+  /** Prepare two deterministic poses from semantic finger joints. No skin names,
    * avatar IDs or per-model exceptions are involved. The shaft runs across the
    * closed fingers; the thumb opposes their measured centre. */
   private prepareMatchedGrip(): HandFrame[] {
     const frames: HandFrame[] = [];
-    for (const side of ['left', 'right'] as const) {
+    for (const [limb, side] of (['left', 'right'] as const).entries()) {
       const hand = this.humanoid.getNormalizedBoneNode(`${side}Hand`)!;
       const fingers: THREE.Object3D[][] = [];
       for (const finger of ['Index', 'Middle', 'Ring', 'Little'] as const) {
@@ -562,18 +568,26 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
         base.clone().sub(grip).dot(palm) + shaftRadius + padRadii[i]));
       grip.addScaledVector(palm, palmDepth).addScaledVector(forward, -fingerLength * .08);
       frames.push({forward, palm, shaft, grip});
+      const opened = new Map<THREE.Object3D, THREE.Quaternion>();
       fingers.forEach((nodes, index) => {
         const p = points[index], centre = grip.clone().addScaledVector(shaft, p[0].clone().sub(grip).dot(shaft));
         const a = p[0].distanceTo(p[1]), b = p[1].distanceTo(p[2]);
-        const directions = wrapFinger(p[0], centre, shaft, forward, [a, b, .7 * b], shaftRadius + padRadii[index]);
-        for (let joint = 0; joint < 3; joint++) {
+        const lengths = [a, b, .7 * b], clearance = shaftRadius + padRadii[index];
+        const pose = (directions: THREE.Vector3[]) => nodes.forEach((node, joint) => {
           const rest = p[Math.min(joint + 1, 2)].clone().sub(p[Math.min(joint, 1)]).normalize();
           // Bend from the previous phalanx. A fresh swing from the open hand
           // at every joint can twist the fingertip as it curls back around.
-          const inherited = nodes[joint].getWorldQuaternion(new THREE.Quaternion());
+          const inherited = node.getWorldQuaternion(new THREE.Quaternion());
           const bend = new THREE.Quaternion().setFromUnitVectors(rest.applyQuaternion(inherited), directions[joint]);
-          this.setWorldRotation(nodes[joint], bend.multiply(inherited));
-        }
+          this.setWorldRotation(node, bend.multiply(inherited));
+        });
+        const initial = nodes.map(node => node.quaternion.clone());
+        pose(crossStickFinger(p[0], centre, shaft, forward, palm, lengths, clearance, index));
+        nodes.forEach((node, i) => {
+          opened.set(node, node.quaternion.clone());
+          node.quaternion.copy(initial[i]);
+        });
+        pose(wrapFinger(p[0], centre, shaft, forward, lengths, clearance));
       });
       const thumb = ['Metacarpal', 'Proximal', 'Distal'].map(segment => this.humanoid.getNormalizedBoneNode(`${side}Thumb${segment}` as VRMHumanBoneName));
       if (thumb.every(node => node !== null)) {
@@ -595,7 +609,10 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
         end.removeFromParent();
       }
       for (const bone of Object.entries(this.humanoid.normalizedHumanBones)) {
-        if (bone[0].startsWith(side) && /Thumb|Index|Middle|Ring|Little/.test(bone[0])) this.fingerPose.push({ node: bone[1].node, rotation: bone[1].node.quaternion.clone() });
+        if (bone[0].startsWith(side) && /Thumb|Index|Middle|Ring|Little/.test(bone[0])) {
+          const { node } = bone[1];
+          this.fingerPose[limb].push({ node, rotation: node.quaternion.clone(), open: opened.get(node) });
+        }
       }
     }
     this.humanoid.resetNormalizedPose(); this.humanoid.normalizedHumanBonesRoot.updateWorldMatrix(true, true);

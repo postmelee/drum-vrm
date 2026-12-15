@@ -4,6 +4,19 @@ use super::*;
 use crate::clearance;
 
 const REBOUND: f64 = 0.055;
+const REBOUND_TIME: f64 = 0.065;
+const MAX_LIFT: f64 = 0.08;
+
+// Keep the shaft moving between taps. A slow phrase has time for a
+// higher arc. Ease out of the impact without parking at the top while
+// preserving the quick release before ordinary snare strokes.
+fn lift(distance_to_hit: f64, half_gap: f64) -> f64 {
+    let p = (distance_to_hit / half_gap).min(1.);
+    let arc = p * (2. - p);
+    let height = (REBOUND * half_gap / REBOUND_TIME).min(MAX_LIFT);
+    let extra = (half_gap / (2. * REBOUND_TIME) - 1.).clamp(0., 0.8);
+    height * arc * (1. + extra * (1. - arc))
+}
 
 // The rear shaft gets longer during the slide. The player's own hand is
 // the attachment, but neither forearm nor the opposite hand may cross it.
@@ -44,12 +57,11 @@ impl CrossStick {
         let (distance_to_hit, window) = match (k.checked_sub(1), self.times.get(k)) {
             (Some(i), Some(&next)) => (
                 (time - self.times[i]).min(next - time),
-                ((next - self.times[i]) * 0.5).min(0.065),
+                (next - self.times[i]) * 0.5,
             ),
-            _ => ((first - time).max(time - last), 0.065),
+            _ => ((first - time).max(time - last), REBOUND_TIME),
         };
-        let phase = (distance_to_hit / window).min(1.);
-        let q = turn(self.rotation, self.pivot, REBOUND * phase * (2. - phase));
+        let q = turn(self.rotation, self.pivot, lift(distance_to_hit, window));
         let direction = rotate(q, [0., 0., -1.]);
         let tip = add(self.support, self.hoop.bead_offset(direction));
         let wrist = sub(
@@ -135,6 +147,7 @@ impl Motion {
         start: f64,
         end: f64,
         indices: &[usize],
+        mixed: bool,
         times: &[f64],
     ) -> Option<CrossStick> {
         let first = &self.plan.hits[indices[0]];
@@ -149,16 +162,31 @@ impl Motion {
         let side = if limb == 0 { -1. } else { 1. };
         let center = crate::contact::surface(piece).0;
         let identity = [0., 0., 0., 1.];
-        let sector = turn(identity, hoop.up, side * PI / 4.);
-        let support = add(center, rotate(sector, sub(first.target, center)));
-        let toward = normalized(sub(center, support));
         let strikes: Vec<_> = indices.iter().map(|&j| self.plan.hits[j].time).collect();
         let i = times.partition_point(|&t| t <= start);
         let j = times.partition_point(|&t| t < end);
         let count = ((end - start) * 400.).ceil() as usize;
-        // Point inward from the opposite edge sector. Keep at least
-        // 40 mm of shaft between the fulcrum and the ringing point.
-        for yaw in [1.12, 1.17, 1.22] {
+        let mut blocked_at = None;
+        // Approach the far edge on a longer chord first. More shaft
+        // over the head allows a shorter slide without putting the
+        // player's fingers on the rim. Keep the old, shorter chords
+        // available when reach or taper clearance is limiting.
+        for (radius, sector, yaw, gap) in [
+            (1., 7. * PI / 24., 0.93, 0.05),
+            (0.8, PI / 3., 0.97, 0.04),
+            (1., PI / 4., 1.12, 0.04),
+            (1., PI / 4., 1.17, 0.04),
+            (1., PI / 4., 1.22, 0.04),
+        ] {
+            // A neighbouring normal stroke can leave the upper arm
+            // against the torso. Allow an inward support for that
+            // transfer while keeping isolated runs at the edge.
+            if radius < 1. && !mixed {
+                continue;
+            }
+            let spin = turn(identity, hoop.up, side * sector);
+            let support = add(center, mul(rotate(spin, sub(first.target, center)), radius));
+            let toward = normalized(sub(center, support));
             let heading = rotate(turn(identity, hoop.up, side * yaw), toward);
             let Some((pivot, pitch, shift)) = hoop.central_pitch(support, heading, length) else {
                 continue;
@@ -167,9 +195,9 @@ impl Motion {
             // Check every taper station at maximum rebound. At a
             // shallower angle the limiting station is behind the bead
             // and was already checked by central_pitch at contact.
-            let raised = rotate(turn(identity, pivot, pitch + REBOUND), heading);
+            let raised = rotate(turn(identity, pivot, pitch + MAX_LIFT), heading);
             let height = dot(hoop.bead_offset(raised), hoop.up);
-            let (sin, cos) = (pitch + REBOUND).sin_cos();
+            let (sin, cos) = (pitch + MAX_LIFT).sin_cos();
             if crate::stick_geometry::profile()
                 .terminal
                 .iter()
@@ -178,8 +206,8 @@ impl Motion {
                 continue;
             }
             let contact = hoop.contact(add(support, shift), direction, length);
-            let grip = contact.back - 0.04;
-            if !(0.08..=0.18).contains(&grip) {
+            let grip = contact.back - gap;
+            if !(0.08..=0.19).contains(&grip) || extension - grip < 0.12 {
                 continue;
             }
             let back = [0., 0., -1.];
@@ -191,7 +219,7 @@ impl Motion {
             );
             for roll in [1.125, 1., 0.875, 1.25] {
                 let rotation = turn(aligned, direction, -side * roll);
-                for swivel in [-0.15, 0., 0.15, 0.30, -0.30] {
+                for swivel in [0., -0.15, 0.15, 0.30, -0.30] {
                     let s = CrossStick {
                         start,
                         end,
@@ -203,8 +231,19 @@ impl Motion {
                         grip,
                         swivel: -side * swivel,
                     };
-                    let safe = |t| self.cross_stick_safe(&s, limb, t);
-                    if strikes.iter().copied().all(safe)
+                    // A bad return path is often common to several
+                    // swivels. Probe the last failed frame first. Every
+                    // accepted candidate still visits every sample.
+                    let retry = blocked_at;
+                    let mut safe = |t| {
+                        let valid = self.cross_stick_safe(&s, limb, t);
+                        if !valid {
+                            blocked_at = Some(t);
+                        }
+                        valid
+                    };
+                    if retry.is_none_or(&mut safe)
+                        && strikes.iter().copied().all(&mut safe)
                         && (1..count)
                             .all(|k| safe(start + (end - start) * (k as f64 / count as f64)))
                         && times[i..j].iter().copied().all(safe)
@@ -243,7 +282,15 @@ impl Motion {
                 }
                 let duration = |k: usize, t: f64| {
                     lane.get(k).map_or(0.36, |&id| {
-                        ((t - self.plan.hits[id].time).abs() * 0.49).min(0.36)
+                        let hit = &self.plan.hits[id];
+                        let gap = (t - hit.time).abs();
+                        // Preserve the other stroke's attack/rebound.
+                        // Separate side-stick runs reserve both slides.
+                        if hit.articulation == "sideStick" {
+                            (gap * 0.49).min(0.36)
+                        } else {
+                            (gap - 0.09).min(0.42)
+                        }
                     })
                 };
                 let (pre, post) = (
@@ -251,11 +298,16 @@ impl Motion {
                     duration(j, last.time),
                 );
                 if pre.min(post) >= 0.18 {
+                    let mixed = [lane.get(i.wrapping_sub(1)), lane.get(j)]
+                        .into_iter()
+                        .flatten()
+                        .any(|&id| self.plan.hits[id].articulation != "sideStick");
                     if let Some(s) = self.find_cross_stick(
                         limb,
                         first.time - pre,
                         last.time + post,
                         &lane[i..j],
+                        mixed,
                         times,
                     ) {
                         let piece = self
@@ -278,6 +330,26 @@ impl Motion {
                 }
                 i = j;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rebound_keeps_rising_until_the_shared_apex_and_respects_the_taper_limit() {
+        for gap in [0.09, 0.13, 0.26, 0.525, 0.65] {
+            let half = 0.5 * gap;
+            let mut previous = lift(0., half);
+            assert_eq!(previous, 0.);
+            for i in 1..=100 {
+                let angle = lift(half * i as f64 / 100., half);
+                assert!(previous < angle && angle <= MAX_LIFT);
+                previous = angle;
+            }
+            assert!(lift(half, half) - lift(half - 1e-5, half) < 1e-8);
         }
     }
 }

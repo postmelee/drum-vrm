@@ -80,5 +80,23 @@ it.each([0, 1])('clears a crossing sleeve at both heights without moving the sti
     expect(after.distanceTo(wrist)).toBeCloseTo(body.lengths[limb][1], 6);
     expect(pose.slice(0, i + 3)).toEqual(before.slice(0, i + 3));
     expect(pose.slice(i + 6)).toEqual(before.slice(i + 6));
+    if (high) continue;
+
+    // Same small hand-to-arm gap, but only the point beyond the wrist
+    // lets the elbow swivel without sweeping through the other hand.
+    const other = 12 * (1 - limb) + 6;
+    const blocked = before.slice(), distal = before.slice();
+    const direction = wrist.clone().sub(elbow).normalize();
+    const hand = wrist.clone().addScaledVector(direction, .09);
+    hand.toArray(distal, other);
+    elbow.clone().lerp(wrist, .5).addScaledVector(new Vector3(1, 0, 0).cross(direction).normalize(), .09)
+      .toArray(blocked, other);
+    lowerElbows(blocked, body, new Quaternion());
+    lowerElbows(distal, body, new Quaternion());
+    expect(new Vector3().fromArray(blocked, i + 3).distanceTo(elbow)).toBeLessThan(1e-6);
+    const cleared = new Vector3().fromArray(distal, i + 3);
+    expect(cleared.z).toBeGreaterThan(elbow.z + .01);
+    expect(wrist.clone().sub(cleared).dot(hand.sub(wrist))).toBeGreaterThan(0);
+    expect(distal.slice(i + 6, i + 12)).toEqual(before.slice(i + 6, i + 12));
   }
 });

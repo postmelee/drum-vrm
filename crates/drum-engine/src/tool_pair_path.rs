@@ -65,12 +65,13 @@ fn measure_hand(input: &Input, path: &[PathSample], limb: usize) -> HandMeasurem
     let mut violation = f64::INFINITY;
     let mut equipment = -1.;
     let mut score = f64::INFINITY;
+    let solve = equipment_motion::HandEnvironment {
+        equipment: Some(&input.equipment),
+        intended_piece: input.intended[limb].as_deref(),
+    }
+    .solver(&input.profile, limb, target, angle, false);
     for swivel in angles {
-        let Some(hand) = equipment_motion::HandEnvironment {
-            equipment: Some(&input.equipment),
-            intended_piece: input.intended[limb].as_deref(),
-        }
-        .solve(&input.profile, limb, target, angle, swivel, false) else {
+        let Some(hand) = solve(swivel) else {
             continue;
         };
         let hand = input.cue_orientation.map_or(hand, |cue| {
