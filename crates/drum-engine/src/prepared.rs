@@ -466,7 +466,7 @@ impl Motion {
             return Err("준비된 연주의 물리 팔 경로가 유효하지 않습니다.".into());
         }
         let hand_pose_segments = p.hand_pose_segments;
-        let mut motion = Self::assemble_with_tracks(
+        let mut motion = Self::initialize_with_tracks(
             p.plan,
             p.profile,
             Some((
@@ -682,6 +682,42 @@ mod tests {
             piece.geometry = Some(crate::equipment::local_geometry(piece));
         }
         Motion::with_profile(plan, original.profile.unwrap()).unwrap()
+    }
+    #[test]
+    fn equipment_slices_preserve_prepared_bytes_and_reject_invalid_choices() {
+        let original = sample_equipment();
+        let start = || {
+            Motion::initialize_grip(
+                original.plan.clone(),
+                original.profile.clone().unwrap(),
+                false,
+            )
+            .unwrap()
+        };
+        let motion = start();
+        assert!(motion.equipment_slice(0, 0).is_err());
+        assert!(motion.equipment_slice(4, 4).is_err());
+        assert!(motion.equipment_slice(0, 5).is_err());
+        let times = equipment_times(&motion.plan).unwrap();
+        let mut merged = vec![u8::MAX; times.len() * 2];
+        for offset in (0..3).rev() {
+            let part = motion.equipment_slice(offset, 3).unwrap();
+            for (i, pair) in part.chunks_exact(2).enumerate() {
+                let index = 2 * (i * 3 + offset);
+                merged[index..index + 2].copy_from_slice(pair);
+            }
+        }
+        let parallel = motion.finish_planning(Some(&merged)).unwrap();
+        let serial = start().finish_planning(None).unwrap();
+        assert_eq!(parallel.prepared_json(), serial.prepared_json());
+        assert!(start().finish_planning(Some(&merged[2..])).is_err());
+        let hit = serial.plan.hits.iter().find(|h| h.limb.is_some()).unwrap();
+        let time = times.iter().position(|&time| time == hit.time).unwrap();
+        let index = 2 * time + hit.limb.unwrap();
+        for invalid in [u8::MAX, crate::equipment_motion::PITCH_OFFSETS.len() as u8] {
+            merged[index] = invalid;
+            assert!(start().finish_planning(Some(&merged)).is_err());
+        }
     }
     fn sample_orientations(mixed: bool) -> Motion {
         let fixture: serde_json::Value =

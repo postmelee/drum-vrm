@@ -26,7 +26,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v44";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v45";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -160,6 +160,42 @@ fn profile_contact_reachable(
 struct LimbState {
     time: f64,
     target: Vec3,
+    last: Option<usize>,
+}
+
+impl LimbState {
+    fn struck(index: usize, hit: &Hit) -> Self {
+        Self {
+            time: hit.time,
+            target: hit.target,
+            last: Some(index),
+        }
+    }
+}
+
+/// A short, quiet snare roll uses the small rebound already routed for
+/// same-target repeats. Require an actual intervening opposite-hand stroke
+/// in this candidate so a free-standing double cannot claim the exception.
+fn roll_rebound(limb: usize, states: &[LimbState; 4], hits: &[Hit], hit: &Hit) -> bool {
+    if limb >= 2 || hit.time - states[limb].time < 0.035 - 1e-9 {
+        return false;
+    }
+    let Some(previous) = states[limb].last else {
+        return false;
+    };
+    let Some(other) = states[1 - limb].last else {
+        return false;
+    };
+    let between = &hits[other];
+    between.time - states[limb].time >= 0.012 - 1e-9
+        && hit.time - between.time >= 0.012 - 1e-9
+        && [&hits[previous], between, hit].iter().all(|h| {
+            h.instrument == Instrument::Snare
+                && h.articulation == "center"
+                && h.velocity <= 48
+                && h.piece_id == hit.piece_id
+                && h.target == hit.target
+        })
 }
 
 #[derive(Clone)]
@@ -194,16 +230,20 @@ impl Candidate {
 fn assignment_cost(
     limb: usize,
     hit: &Hit,
-    state: LimbState,
+    states: &[LimbState; 4],
+    hits: &[Hit],
     contact_reachable: bool,
     preferred: usize,
 ) -> Option<f64> {
     if !contact_reachable {
         return None;
     }
+    let state = states[limb];
     let dt = hit.time - state.time;
     let dist = distance(state.target, hit.target);
-    if dt < MIN_INTERVAL - 1e-9 || dist > MAX_TIP_SPEED * dt {
+    if dist > MAX_TIP_SPEED * dt
+        || (dt < MIN_INTERVAL - 1e-9 && !roll_rebound(limb, states, hits, hit))
+    {
         return None;
     }
     let preference = if preferred == limb {
@@ -228,35 +268,6 @@ fn assignment_cost(
     Some(preference + dist * 0.6 + 0.02 / dt.min(2.0) + transfer_effort)
 }
 
-/// A two-cymbal chord has an outward ownership preference, independent of MIDI
-/// event order or kit IDs. A groove's right hand preference for a single left
-/// crash must not turn a simultaneous pair into crossed forearms. Feasibility
-/// and explicit hand overrides still take precedence over this role preference.
-fn dual_crash_hands(plan: &PerformancePlan, profile: Option<&RigProfile>) -> Vec<Option<usize>> {
-    let shoulders = profile.map_or(ARM_ROOTS, |p| [p.roots[0], p.roots[1]]);
-    let right_axis = normalized(sub(shoulders[1], shoulders[0]));
-    let mut result = vec![None; plan.hits.len()];
-    let mut start = 0;
-    while start < plan.hits.len() {
-        let mut end = start + 1;
-        while end < plan.hits.len() && plan.hits[end].time_us == plan.hits[start].time_us {
-            end += 1;
-        }
-        let crashes: Vec<_> = (start..end)
-            .filter(|&index| plan.hits[index].instrument == Instrument::Crash)
-            .collect();
-        if let [a, b] = crashes.as_slice() {
-            let difference = dot(sub(plan.hits[*b].target, plan.hits[*a].target), right_axis);
-            if difference.abs() > 1e-4 {
-                result[*a] = Some(usize::from(difference < 0.0));
-                result[*b] = Some(usize::from(difference > 0.0));
-            }
-        }
-        start = end;
-    }
-    result
-}
-
 /// Receding-horizon beam search spans up to 24 events / two local quarter notes,
 /// bounded to 0.35–1.2 seconds. Sticking candidates include both lead hands.
 /// Future hits consume limbs in each candidate, unlike independent forecasts.
@@ -265,9 +276,76 @@ pub fn assign(plan: &mut PerformancePlan) {
     assign_for_profile(plan, None);
 }
 
+/// Two nearly simultaneous hits can both be reachable only by the same hand.
+/// For an isolated tom/cymbal pair, try the inner side of the tom head before
+/// declaring the pair impossible. Keep the cymbal sector and source timing.
+fn paired_tom_contacts(
+    plan: &mut PerformancePlan,
+    profile: &RigProfile,
+    equipment: &crate::equipment_motion::EquipmentContext,
+) {
+    use Instrument::*;
+    let hands: Vec<_> = plan
+        .hits
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| !matches!(h.instrument, Kick | PedalHat))
+        .map(|(i, h)| (i, h.time))
+        .collect();
+    for group in hands.chunk_by(|a, b| b.1 - a.1 < MIN_INTERVAL - 1e-9) {
+        let &[(a, _), (b, _)] = group else { continue };
+        let (tom, cymbal) = match (plan.hits[a].instrument, plan.hits[b].instrument) {
+            (TomLow | TomMid | TomHigh, Ride | Crash) => (a, b),
+            (Ride | Crash, TomLow | TomMid | TomHigh) => (b, a),
+            _ => continue,
+        };
+        let hit = &plan.hits[tom];
+        if hit.articulation != "center"
+            || group.iter().any(|&(i, _)| {
+                plan.hand_overrides
+                    .contains_key(&plan.hits[i].source_event_id)
+            })
+        {
+            continue;
+        }
+        let Some(piece) = plan
+            .kit
+            .iter()
+            .find(|p| p.id == hit.piece_id && p.geometry.is_some())
+        else {
+            continue;
+        };
+        let fits =
+            |limb, h: &Hit| profile_contact_reachable(profile, limb, h, Some(equipment), &plan.kit);
+        let Some(offhand) = (0..2).find(|&limb| {
+            !fits(limb, hit)
+                && !fits(limb, &plan.hits[cymbal])
+                && fits(1 - limb, hit)
+                && fits(1 - limb, &plan.hits[cymbal])
+        }) else {
+            continue;
+        };
+        // Bisect the inward shoulder axis and the line to the free shoulder
+        // in the drum's own plane. Leave a tenth of the head radius to the rim.
+        let (center, normal, radius) = crate::contact::surface(piece);
+        let shoulder = profile.roots[offhand];
+        let in_plane = |v| normalized(sub(v, mul(normal, dot(normal, v))));
+        let direction = normalized(add(
+            in_plane(sub(shoulder, profile.roots[1 - offhand])),
+            in_plane(sub(shoulder, center)),
+        ));
+        let mut candidate = hit.clone();
+        candidate.target = add(center, mul(direction, radius * 0.90));
+        if crate::contact::valid_target(piece, candidate.target) && fits(offhand, &candidate) {
+            plan.hits[tom].target = candidate.target;
+        }
+    }
+}
+
 fn assign_for_profile(plan: &mut PerformancePlan, profile: Option<&RigProfile>) {
     let mut states = std::array::from_fn(|limb| LimbState {
         time: -PRE_ROLL,
+        last: None,
         target: profile.map_or_else(
             || rest_tip(limb),
             |p| {
@@ -279,9 +357,21 @@ fn assign_for_profile(plan: &mut PerformancePlan, profile: Option<&RigProfile>) 
             },
         ),
     });
-    let contexts = sticking::contexts(plan);
-    let dual_crash_hands = dual_crash_hands(plan, profile);
     let equipment = crate::equipment_motion::EquipmentContext::for_kit(&plan.kit);
+    let mut contexts = sticking::contexts(plan);
+    if let (Some(p), Some(eq)) = (
+        profile.filter(|p| p.hand_frames.is_some()),
+        equipment.as_deref(),
+    ) {
+        paired_tom_contacts(plan, p, eq);
+        sticking::hat_pickups(plan, p, eq, &mut contexts);
+    }
+    let shoulders = profile.map_or(ARM_ROOTS, |p| [p.roots[0], p.roots[1]]);
+    sticking::route_accents(
+        plan,
+        normalized(sub(shoulders[1], shoulders[0])),
+        &mut contexts,
+    );
     // Reach/clearance depends on the physical contact and body, not the current
     // beam history. Cache it before expanding candidates so wrist solving does
     // not multiply with every lookahead branch.
@@ -403,7 +493,8 @@ fn assign_for_profile(plan: &mut PerformancePlan, profile: Option<&RigProfile>) 
                     if let Some(cost) = assignment_cost(
                         limb,
                         hit,
-                        candidate.states[limb],
+                        &candidate.states,
+                        &plan.hits,
                         contact_reachable[limb],
                         context.preferred,
                     ) {
@@ -411,19 +502,15 @@ fn assign_for_profile(plan: &mut PerformancePlan, profile: Option<&RigProfile>) 
                         if limb < 2 && !body_witnesses[limb] {
                             next.unwitnessed_body_contacts += 1;
                         }
-                        let role = dual_crash_hands[start + offset].or(context.role);
                         if !plan.hand_overrides.contains_key(&hit.source_event_id)
-                            && role.is_some_and(|owner| owner != limb)
+                            && context.role.is_some_and(|owner| owner != limb)
                         {
                             next.role_changes += 1;
                         }
                         next.cost += cost
                             + candidate.history.cost(limb, hit, context)
                             + if limb < 2 { clearance[limb] } else { 0.0 };
-                        next.states[limb] = LimbState {
-                            time: hit.time,
-                            target: hit.target,
-                        };
+                        next.states[limb] = LimbState::struck(start + offset, hit);
                         next.history.record(limb, hit);
                         next.choices.push(Some(limb));
                         expanded.push(next);
@@ -444,10 +531,7 @@ fn assign_for_profile(plan: &mut PerformancePlan, profile: Option<&RigProfile>) 
         for (offset, hit) in plan.hits[start..end].iter_mut().enumerate() {
             hit.limb = best.choices.get(offset).copied().flatten();
             if let Some(limb) = hit.limb {
-                states[limb] = LimbState {
-                    time: hit.time,
-                    target: hit.target,
-                };
+                states[limb] = LimbState::struck(start + offset, hit);
                 history.record(limb, hit);
             }
             if hit.limb.is_none() {
@@ -695,7 +779,7 @@ impl Motion {
         }
         validate_plan(&plan)?;
         crate::contact::apply(&mut plan, &RigProfile::primitive());
-        Self::assemble(plan, None)
+        Self::initialize_with_tracks(plan, None, None, None)?.finish_planning(None)
     }
 
     pub fn with_profile(mut plan: PerformancePlan, profile: RigProfile) -> Result<Self, String> {
@@ -725,7 +809,7 @@ impl Motion {
         Ok(fallback)
     }
 
-    pub(crate) fn grip_candidate(
+    pub(crate) fn initialize_grip(
         plan: PerformancePlan,
         profile: RigProfile,
         conservative: bool,
@@ -736,9 +820,9 @@ impl Motion {
             let closed = profile
                 .conservative_grip()
                 .ok_or("비교 가능한 그립이 없습니다.")?;
-            Self::plan_for_grip(plan, closed, Some(profile))
+            Self::initialize_for_grip(plan, closed, Some(profile))
         } else {
-            Self::plan_for_grip(plan, profile, None)
+            Self::initialize_for_grip(plan, profile, None)
         }
     }
 
@@ -795,6 +879,14 @@ impl Motion {
     }
 
     fn plan_for_grip(
+        plan: PerformancePlan,
+        profile: RigProfile,
+        requested: Option<RigProfile>,
+    ) -> Result<Self, String> {
+        Self::initialize_for_grip(plan, profile, requested)?.finish_planning(None)
+    }
+
+    fn initialize_for_grip(
         mut plan: PerformancePlan,
         profile: RigProfile,
         requested: Option<RigProfile>,
@@ -856,13 +948,10 @@ impl Motion {
         crate::contact::apply(&mut plan, &profile);
         assign_for_profile(&mut plan, Some(&profile));
         plan.calibration_id.clone_from(&profile.id);
-        Self::assemble_with_tracks(plan, Some(profile), None, requested)
+        Self::initialize_with_tracks(plan, Some(profile), None, requested)
     }
 
-    fn assemble(plan: PerformancePlan, profile: Option<RigProfile>) -> Result<Self, String> {
-        Self::assemble_with_tracks(plan, profile, None, None)
-    }
-    fn assemble_with_tracks(
+    fn initialize_with_tracks(
         mut plan: PerformancePlan,
         profile: Option<RigProfile>,
         tracks: Option<PreparedTracks>,
@@ -875,6 +964,7 @@ impl Motion {
         let mut limbs: [Vec<usize>; 4] = std::array::from_fn(|_| Vec::new());
         let mut states: [LimbState; 4] = std::array::from_fn(|limb| LimbState {
             time: -PRE_ROLL,
+            last: None,
             target: profile.as_ref().map_or_else(
                 || rest_tip(limb),
                 |p| {
@@ -897,7 +987,8 @@ impl Motion {
                     || assignment_cost(
                         limb,
                         hit,
-                        states[limb],
+                        &states,
+                        &plan.hits,
                         profile.as_ref().map_or_else(
                             || reachable(limb, hit.target),
                             |p| {
@@ -930,10 +1021,7 @@ impl Motion {
                 {
                     return Err("같은 손발에 동시 타격이 배정되어 있습니다.".into());
                 }
-                states[limb] = LimbState {
-                    time: hit.time,
-                    target: hit.target,
-                };
+                states[limb] = LimbState::struck(index, hit);
                 limbs[limb].push(index);
             }
         }
@@ -981,9 +1069,13 @@ impl Motion {
             if let Some(equipment) = &motion.equipment {
                 equipment.clear_hand_cache();
             }
-            return Ok(motion);
         }
-        let provisional_source_pitches = motion.prepare_equipment_path()?;
+        Ok(motion)
+    }
+
+    pub(crate) fn finish_planning(self, choices: Option<&[u8]>) -> Result<Self, String> {
+        let mut motion = self;
+        let provisional_source_pitches = motion.prepare_equipment_path(choices)?;
         if let Some(profile) = &motion.profile {
             if profile.torso_pivot.is_some() {
                 let count = ((motion.plan.duration + PRE_ROLL + TAIL) / crate::body_motion::STEP)
@@ -1456,30 +1548,75 @@ impl Motion {
             self.plan.diagnostics.push(d);
         }
     }
-    fn prepare_equipment_path(&mut self) -> Result<[Vec<f64>; 2], String> {
+    fn equipment_impact(&self, limb: usize, time: f64) -> bool {
+        self.limbs[limb]
+            .binary_search_by(|id| self.plan.hits[*id].time.total_cmp(&time))
+            .is_ok()
+    }
+
+    fn equipment_choice(
+        &self,
+        profile: &RigProfile,
+        ctx: &crate::equipment_motion::EquipmentContext,
+        limb: usize,
+        time: f64,
+        impact: bool,
+    ) -> u8 {
+        let (tip, pitch) = self.raw_stroke_at(limb, time);
+        crate::equipment_motion::correction(
+            profile,
+            ctx,
+            limb,
+            tip,
+            -pitch,
+            impact,
+            self.contact_piece_at(limb, time),
+        )
+    }
+
+    /// Only the provisional knots are independent. Interleave them to spread
+    /// expensive passages over all slices, keeping each pair of hands together.
+    pub(crate) fn equipment_slice(&self, offset: usize, stride: usize) -> Result<Vec<u8>, String> {
+        let error = "장비 경로 분할 요청이 유효하지 않습니다.";
+        let (Some(ctx), Some(profile)) = (&self.equipment, &self.profile) else {
+            return Err(error.into());
+        };
+        if !(2..=4).contains(&stride) || offset >= stride {
+            return Err(error.into());
+        }
+        let times = prepared::equipment_times(&self.plan)?;
+        let mut choices = Vec::with_capacity(2 * times.len().div_ceil(stride));
+        for time in times.into_iter().skip(offset).step_by(stride) {
+            for limb in 0..2 {
+                let impact = self.equipment_impact(limb, time);
+                choices.push(self.equipment_choice(profile, ctx, limb, time, impact));
+            }
+        }
+        Ok(choices)
+    }
+
+    fn prepare_equipment_path(&mut self, choices: Option<&[u8]>) -> Result<[Vec<f64>; 2], String> {
         let (Some(ctx), Some(profile)) = (&self.equipment, &self.profile) else {
             return Ok([Vec::new(), Vec::new()]);
         };
         let times = prepared::equipment_times(&self.plan)?;
-        let make_sample = |time| {
+        let error = "장비 경로 분할 결과가 유효하지 않습니다.";
+        if choices.is_some_and(|v| v.len() != 2 * times.len()) {
+            return Err(error.into());
+        }
+        let make_sample = |time, pair: Option<&[u8]>| {
             let mut lift = [0.; 2];
             let mut pitch = [0.; 2];
             for limb in 0..2 {
-                let (tip, p) = self.raw_stroke_at(limb, time);
-                let impact = self.limbs[limb]
-                    .binary_search_by(|id| self.plan.hits[*id].time.total_cmp(&time))
-                    .is_ok();
-                (lift[limb], pitch[limb]) = crate::equipment_motion::correction(
-                    profile,
-                    ctx,
-                    limb,
-                    tip,
-                    -p,
-                    impact,
-                    self.contact_piece_at(limb, time),
+                let impact = self.equipment_impact(limb, time);
+                let choice = pair.map_or_else(
+                    || self.equipment_choice(profile, ctx, limb, time, impact),
+                    |v| v[limb],
                 );
+                (lift[limb], pitch[limb]) =
+                    crate::equipment_motion::decode_choice(choice, impact).ok_or(error)?;
             }
-            crate::equipment_motion::PathSample { time, lift, pitch }
+            Ok::<_, &str>(crate::equipment_motion::PathSample { time, lift, pitch })
         };
         let impacts = std::array::from_fn(|limb| {
             self.limbs[limb]
@@ -1493,7 +1630,10 @@ impl Motion {
                 .map(|&i| &self.plan.hits[i])
                 .collect()
         });
-        let mut proposed: Vec<_> = times.into_iter().map(make_sample).collect();
+        let mut proposed = Vec::with_capacity(times.len());
+        for (i, time) in times.into_iter().enumerate() {
+            proposed.push(make_sample(time, choices.map(|v| &v[2 * i..2 * i + 2]))?);
+        }
         let mut track;
         let mut unsupported = [Vec::new(), Vec::new()];
         // A safe knot does not certify the interpolated shaft. Refine only
@@ -1561,7 +1701,9 @@ impl Motion {
                 self.equipment_path = track;
                 break;
             }
-            proposed.extend(additional.into_iter().take(available).map(make_sample));
+            for time in additional.into_iter().take(available) {
+                proposed.push(make_sample(time, None)?);
+            }
             proposed.sort_by(|a, b| a.time.total_cmp(&b.time));
         }
         Ok(unsupported)

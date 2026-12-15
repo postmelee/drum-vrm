@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { canSplitGrips, planInWorker, type GripInput } from '../src/parallel-grip';
+import { equipmentSlices, planGrip } from '../src/equipment-slices';
 import type { EngineRequest } from '../src/engine-protocol';
 import type { PerformancePlan, RigProfile } from '../src/types';
 
@@ -43,6 +44,41 @@ it('bounds speculative work by device and score size', () => {
   for (const [hits, cores, memory] of [[511, 8], [4097, 8], [1720, 2], [1720, 8, 2]]) {
     expect(canSplitGrips(hits, cores, memory)).toBe(false);
   }
+});
+
+it('limits extra equipment workers to long scores on larger devices', () => {
+  expect(equipmentSlices(1024, 8, 8)).toBe(3);
+  expect(equipmentSlices(4096, 10, 8)).toBe(4);
+  expect(equipmentSlices(1720, 12)).toBe(0);
+  for (const [hits, cores, memory] of [[1023, 10, 8], [4097, 10, 8], [1720, 6, 8], [1720, 12, 4]]) {
+    expect(equipmentSlices(hits, cores, memory)).toBe(0);
+  }
+});
+
+it('reassembles both hands by source index even when the last slice finishes first', async () => {
+  const children = [child(), child(), child()];
+  const input = { plan: '{}', profile: '{}', slices: 3 };
+  let next = 0;
+  const job = planGrip(input, true, () => children[next++] as unknown as Worker);
+  children[2].send(Uint8Array.of(4, 5));
+  children[0].send(Uint8Array.of(0, 1, 6, 7));
+  children[1].send(Uint8Array.of(2, 3));
+  expect(await job).toBe(open);
+  expect(wasm.from_grip_candidate).toHaveBeenCalledWith('{}', '{}', true, Uint8Array.of(0, 1, 2, 3, 4, 5, 6, 7));
+  children.forEach((child, offset) => {
+    expect(child.postMessage).toHaveBeenCalledWith({ plan: '{}', profile: '{}', conservative: true, offset, stride: 3 });
+    expect(child.terminate).toHaveBeenCalledOnce();
+  });
+});
+
+it('releases all sample workers and solves the same grip locally when one fails', async () => {
+  const children = [child(), child(), child()];
+  let next = 0;
+  const job = planGrip({ plan: '{}', profile: '{}', slices: 3 }, false, () => children[next++] as unknown as Worker);
+  children[1].send(null);
+  expect(await job).toBe(open);
+  expect(wasm.from_grip_candidate).toHaveBeenCalledWith('{}', '{}', false, undefined);
+  children.forEach(child => expect(child.terminate).toHaveBeenCalledOnce());
 });
 
 it('waits for the second WASM instance before blocking the parent and delegates ranking to Rust', async () => {

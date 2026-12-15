@@ -1,8 +1,9 @@
 import { Performance } from './wasm/drum_engine';
 import { executeEngineRequest, preparedResponse, sourceForPlanning } from './engine-worker-actions';
 import type { EngineRequest } from './engine-protocol';
+import { equipmentSlices, planGrip } from './equipment-slices';
 
-export interface GripInput { plan: string; profile: string }
+export interface GripInput { plan: string; profile: string; slices?: number }
 export interface GripResult { comparison: string; response: string }
 
 // Bound speculative work and peak memory. A missing CPU hint keeps serial planning.
@@ -46,10 +47,11 @@ export async function planInWorker(
   let open: Performance | undefined;
   try {
     worker = makeWorker();
-    const input = { plan: JSON.stringify(plan), profile };
+    const slices = equipmentSlices(plan.hits.length, hardware.hardwareConcurrency, hardware.deviceMemory);
+    const input = { plan: JSON.stringify(plan), profile, slices };
     const pending = runFallback(worker, input);
     if (await pending.ready) {
-      open = Performance.from_grip_candidate(input.plan, profile, false);
+      open = await planGrip(input, false);
       if (open.prefers_open_grip()) return preparedResponse(open);
       const fallback = await pending.result;
       if (fallback) {

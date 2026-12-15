@@ -17,6 +17,8 @@ mod radial_clearance;
 pub const PITCH_OFFSETS: [f64; 9] = [0., -0.15, 0.15, -0.30, 0.30, -0.45, 0.45, -0.60, 0.60];
 pub(crate) const LIFT_RATE: f64 = 1.2;
 pub(crate) const MAX_LIFT: f64 = 0.20;
+const LIFTS: [f64; 6] = [0., 0.025, 0.05, 0.09, 0.14, MAX_LIFT];
+const _: () = assert!(LIFTS.len() * PITCH_OFFSETS.len() <= 256);
 pub(crate) const PITCH_RATE: f64 = 2.0;
 const APPROACH_FRACTION: f64 = 0.96;
 const TERMINAL_CONTACT_HEIGHT: f64 = 0.012;
@@ -920,6 +922,14 @@ pub fn sample(track: &[PathSample], time: f64, limb: usize) -> (f64, f64) {
         a.pitch[limb] * (1. - w) + b.pitch[limb] * w,
     )
 }
+/// Workers return only indices into the same bounded search. Neither source
+/// time nor a free lift/pitch value can be supplied by a worker.
+pub(crate) fn decode_choice(code: u8, impact: bool) -> Option<(f64, f64)> {
+    let index = code as usize;
+    let lift = *LIFTS.get(index / PITCH_OFFSETS.len())?;
+    (!impact || lift == 0.).then_some((lift, PITCH_OFFSETS[index % PITCH_OFFSETS.len()]))
+}
+
 /// Bounded preparation search. Impact lift is always zero: source timing and
 /// musical contact survive a failed route, which is reported by inspection.
 pub fn correction(
@@ -930,7 +940,7 @@ pub fn correction(
     pitch: f64,
     impact: bool,
     intended_piece: Option<&str>,
-) -> (f64, f64) {
+) -> u8 {
     correction_search::<true>(profile, ctx, limb, tip, pitch, impact, intended_piece)
 }
 
@@ -944,15 +954,11 @@ fn correction_search<const PRUNE: bool>(
     pitch: f64,
     impact: bool,
     intended_piece: Option<&str>,
-) -> (f64, f64) {
-    let mut best = (f64::INFINITY, 0., 0.);
-    let lifts = if impact {
-        &[0.][..]
-    } else {
-        &[0., 0.025, 0.05, 0.09, 0.14, MAX_LIFT][..]
-    };
-    for &lift in lifts {
-        for delta in PITCH_OFFSETS {
+) -> u8 {
+    let mut best = (f64::INFINITY, 0);
+    let lifts = if impact { &LIFTS[..1] } else { &LIFTS[..] };
+    for (l, &lift) in lifts.iter().enumerate() {
+        for (p, delta) in PITCH_OFFSETS.into_iter().enumerate() {
             // Collision and comfort terms are nonnegative. A candidate whose
             // fixed cost cannot beat the current strict-< winner cannot change
             // the result, including exact ties. No geometry check is weakened.
@@ -985,7 +991,7 @@ fn correction_search<const PRUNE: bool>(
                 let body = clearance::hand_clearance_to_limit(profile, limb, &hand, limit);
                 let cost = hard_cost + clearance::body_penalty(body);
                 if cost < best.0 {
-                    best = (cost, lift, delta);
+                    best = (cost, (l * PITCH_OFFSETS.len() + p) as u8);
                 }
                 (penalty == 0., cost == 0.)
             };
@@ -1005,7 +1011,7 @@ fn correction_search<const PRUNE: bool>(
                 let (safe, zero) = consider(hand, !coarse_safe);
                 coarse_safe |= safe;
                 if zero {
-                    return (0., 0.);
+                    return 0;
                 }
             }
             // Wrist-first solving can change shaft heading with swivel. An
@@ -1020,13 +1026,13 @@ fn correction_search<const PRUNE: bool>(
                     environment,
                 ) {
                     if consider(hand, false).1 {
-                        return (0., 0.);
+                        return 0;
                     }
                 }
             }
         }
     }
-    (best.1, best.2)
+    best.1
 }
 
 #[cfg(test)]
@@ -2110,9 +2116,9 @@ mod tests {
                     actual, expected,
                     "{id}, limb {limb}, impact {impact}, intended {intended:?}, bounded {bounded}"
                 );
-                    non_neutral += usize::from(expected != (0.0, 0.0));
+                    non_neutral += usize::from(expected != 0);
                     if impact {
-                        assert_eq!(actual.0, 0.0);
+                        assert_eq!(decode_choice(actual, impact).unwrap().0, 0.0);
                     }
                 }
             }

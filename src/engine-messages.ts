@@ -31,6 +31,14 @@ export function diagnosticTitle(code: string): string {
  * engine exposes structured diagnostic arguments at this boundary. */
 export const ENGINE_MESSAGE_TEMPLATES: readonly (readonly [string, string])[] = [
   [
+    'The equipment path slice request is invalid.',
+    '장비 경로 분할 요청이 유효하지 않습니다.'
+  ],
+  [
+    'The equipment path slice result is invalid.',
+    '장비 경로 분할 결과가 유효하지 않습니다.'
+  ],
+  [
     'This grip has no alternative to compare.',
     '비교 가능한 그립이 없습니다.'
   ],

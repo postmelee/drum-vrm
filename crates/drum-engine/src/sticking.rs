@@ -107,6 +107,183 @@ pub(super) fn contexts(plan: &PerformancePlan) -> Vec<Context> {
         .collect()
 }
 
+/// Give both lead candidates the destination before beam pruning. Consecutive
+/// strokes on one surface may use a double or alternate. Reserve the far hand
+/// for the exit, leaving its approach free of the last stroke on the near head.
+pub(super) fn route_accents(plan: &PerformancePlan, right: [f64; 3], contexts: &mut [Context]) {
+    use Instrument::*;
+    let hands: Vec<_> = plan
+        .hits
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| !matches!(h.instrument, Kick | PedalHat))
+        .map(|(i, _)| i)
+        .collect();
+    let spread = |a: usize, b: usize| {
+        super::dot(super::sub(plan.hits[b].target, plan.hits[a].target), right)
+    };
+    let mut groups = hands
+        .chunk_by(|&a, &b| plan.hits[a].time_us == plan.hits[b].time_us)
+        .peekable();
+    let mut run = Vec::new();
+    while let Some(group) = groups.next() {
+        if let &[a, b] = group {
+            let pair = [plan.hits[a].instrument, plan.hits[b].instrument];
+            let dx = spread(a, b);
+            // An immediate return to a solo hat is a continuation of the
+            // crossed groove. Let its normal cost and reach tests decide
+            // the snare/crash pair, especially after a two-handed fill.
+            let returns_to_hat = pair.contains(&Snare)
+                && groups.peek().is_some_and(|group| {
+                    matches!(**group, [i] if matches!(plan.hits[i].instrument, Hihat | OpenHat)
+                    && plan.hits[i].time - plan.hits[b].time <= contexts[b].horizon)
+                });
+            if pair.contains(&Crash)
+                && !returns_to_hat
+                && pair.iter().all(|&i| i == Crash || head(i))
+                && dx.abs() > 1e-4
+            {
+                contexts[a].role = Some(usize::from(dx < 0.));
+                contexts[b].role = Some(usize::from(dx > 0.));
+            }
+        }
+        let &[i] = group else {
+            run.clear();
+            continue;
+        };
+        let hit = &plan.hits[i];
+        if !head(hit.instrument) && hit.instrument != Crash {
+            run.clear();
+            continue;
+        }
+        if let Some(&last) = run.last() {
+            let previous: &Hit = &plan.hits[last];
+            let window = (0.4 * contexts[i].quarter).clamp(0.08, 0.15);
+            if hit.time - previous.time > window {
+                run.clear();
+            } else if hit.piece_id != previous.piece_id {
+                let dx = spread(last, i);
+                if dx.abs() >= 0.18 {
+                    let exit = usize::from(dx > 0.);
+                    contexts[i].role = Some(exit);
+                    contexts[last].role = Some(1 - exit);
+                    // Alternating would send the penultimate hand to the
+                    // exit. At high transfer effort leave room for a double
+                    // instead of biasing every stroke in the roll.
+                    if let Some(&j) = run.iter().rev().nth(1) {
+                        let travel = super::distance(plan.hits[j].target, hit.target);
+                        if travel <= 3.0 * (hit.time - plan.hits[j].time) {
+                            for (step, &j) in run.iter().rev().take(8).enumerate() {
+                                contexts[j].preferred = (1 - exit + step) % 2;
+                            }
+                        }
+                    }
+                }
+                run.clear();
+            }
+        }
+        run.push(i);
+    }
+}
+
+/// A dense hat run into a simultaneous hat and crash can leave the snare
+/// stick trapped below a crossed arm. Work back from the accent so the free
+/// hand is already on the cymbal side. Keep the original bow radius and
+/// mechanism height. Only use a second sector with a physical approach.
+pub(super) fn hat_pickups(
+    plan: &mut PerformancePlan,
+    profile: &super::RigProfile,
+    equipment: &crate::equipment_motion::EquipmentContext,
+    contexts: &mut [Context],
+) {
+    use super::{add, dot, mul, sub};
+    use Instrument::*;
+    let [right, forward] = crate::clearance::body_axes(profile);
+    let shoulders = mul(add(profile.roots[0], profile.roots[1]), 0.5);
+    let hands: Vec<_> = plan
+        .hits
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| !matches!(h.instrument, Kick | PedalHat))
+        .map(|(i, _)| i)
+        .collect();
+    let mut run = Vec::new();
+    let hits = &mut plan.hits;
+    let chords: Vec<_> = hands
+        .chunk_by(|&a, &b| hits[a].time_us == hits[b].time_us)
+        .collect();
+    for group in chords {
+        if let &[i] = group {
+            if hits[i].instrument == Hihat {
+                run.push(i);
+                continue;
+            }
+        }
+        let pickup = std::mem::take(&mut run);
+        let &[a, b] = group else { continue };
+        let (hat, crash) = match (hits[a].instrument, hits[b].instrument) {
+            (Hihat, Crash) => (a, b),
+            (Crash, Hihat) => (b, a),
+            _ => continue,
+        };
+        if pickup.len() < 3
+            || dot(sub(hits[crash].target, shoulders), right) >= 0.
+            || dot(sub(hits[hat].target, shoulders), right) >= 0.
+            || group
+                .iter()
+                .any(|&j| plan.hand_overrides.contains_key(&hits[j].source_event_id))
+        {
+            continue;
+        }
+        let mut next = hat;
+        let mut burst = Vec::new();
+        for &i in pickup.iter().rev().take(8) {
+            let dt = hits[next].time - hits[i].time;
+            if !(super::MIN_INTERVAL..=0.11).contains(&dt)
+                || hits[i].piece_id != hits[hat].piece_id
+                || hits[i].articulation != hits[hat].articulation
+                || hits[i].target != hits[hat].target
+                || plan.hand_overrides.contains_key(&hits[i].source_event_id)
+            {
+                break;
+            }
+            burst.push(i);
+            next = i;
+        }
+        if burst.len() < 3 {
+            continue;
+        }
+        let Some(piece) = plan
+            .kit
+            .iter()
+            .find(|p| p.id == hits[hat].piece_id && p.geometry.is_some())
+        else {
+            continue;
+        };
+        let side = sub(sub(piece.position, right), mul(forward, 0.5));
+        let mut candidate = hits[hat].clone();
+        let static_target = crate::contact::target(piece, &candidate.articulation, side);
+        let opening = sub(
+            candidate.target,
+            crate::contact::target(piece, &candidate.articulation, shoulders),
+        );
+        candidate.target = add(static_target, opening);
+        let fits =
+            |l, h| super::profile_contact_reachable(profile, l, h, Some(equipment), &plan.kit);
+        if !fits(0, &candidate) || !fits(0, &hits[crash]) || !fits(1, &hits[hat]) {
+            continue;
+        }
+        contexts[crash].role = Some(0);
+        for (step, i) in burst.into_iter().enumerate() {
+            if step % 2 == 0 {
+                hits[i].target = candidate.target;
+                contexts[i].role = Some(0);
+                contexts[i].preferred = 0;
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct HandEvent {
     limb: usize,

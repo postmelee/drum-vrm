@@ -4,6 +4,36 @@ use crate::motion::inspection_tests::two_strokes;
 
 const EPS: f64 = 1e-10;
 
+#[test]
+fn rebound_keeps_an_outward_socket_exit_without_moving_the_wrist_or_stick() {
+    let p = RigProfile::primitive().turned(0.37);
+    let [right, forward] = crate::clearance::body_axes(&p);
+    for limb in 0..2 {
+        let root = p.roots[limb];
+        let side = mul(right, if limb == 0 { -1. } else { 1. });
+        let elbow = add(root, [0., -p.lengths[limb][0], 0.]);
+        let end = add(elbow, mul(forward, p.lengths[limb][1]));
+        let h = HandSolution {
+            middle: elbow,
+            end,
+            rotation: p.contact_rotations[limb],
+            tip: add(end, p.offset(limb, p.contact_rotations[limb])),
+            reachable: true,
+        };
+        let sign = if limb == 0 { -1. } else { 1. };
+        let before = h.swivel_elbow(root, sign * 0.02);
+        let inward = h.swivel_elbow(root, -sign * 0.01);
+        assert!(dot(sub(inward.middle, root), side) < 0.);
+        let fixed = preserve_exit(&p, limb, before.middle, inward);
+        assert!(dot(sub(fixed.middle, root), side) > 0.);
+        assert!((distance(root, fixed.middle) - p.lengths[limb][0]).abs() < EPS);
+        assert!((distance(fixed.middle, end) - p.lengths[limb][1]).abs() < EPS);
+        assert_eq!(fixed.end, h.end);
+        assert_eq!(fixed.rotation, h.rotation);
+        assert_eq!(fixed.tip, h.tip);
+    }
+}
+
 fn hat(tilt: f64, scale: f64) -> KitPiece {
     let mut piece = default_kit().into_iter().find(|p| p.id == "hihat").unwrap();
     let mut geometry = local_geometry(&piece);

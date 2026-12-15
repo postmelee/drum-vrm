@@ -5,8 +5,8 @@
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
 motion change against [independent songs and human takes](research/drummer-midi.md).
-Use timestamps for reproduction only. The [v44 comparison](verification/phrase-motion.md)
-identifies open issues across the different inputs.
+Use timestamps for reproduction only. The [v45 comparison](verification/lead-hand-and-rest.md)
+tracks lead hands, torso clearance, fast rolls and preparation against [v44](verification/phrase-motion.md).
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
@@ -38,11 +38,13 @@ instruments and DAW integration follow this milestone.
 2. [#18](https://github.com/postmelee/drum-vrm/issues/18) and
    [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
    physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
-   Next, isolate the body intersections in Andromeda and Tunnel. Check
-   assignment of tight tom and snare combinations in punk and 5/8 time.
-   Preserve the improved funk elbow release and compare the soft rock strokes.
-   Review how the elbows settle and the torso anticipates re-entry after long
-   rests. Keep the source velocity, track and onset in each case.
+   Keep the open crash/snare chords in Tunnel and the two-handed hat pickup
+   in Andromeda. Review the left elbow at 19.200 s in Andromeda and the
+   right elbow at 58.286 s in Tunnel. Check the wrist at 69.298 s in the
+   demo and the left snare recovery after the first soft roll in 5/8.
+   Keep the punk tom and ride on their original onsets and pieces.
+   Watch the long rest entry and exit on broad sleeves. Profile the remaining
+   grip solver and evaluator installation separately against 40 s to Play.
    Preserve moving upper-plate contact at 150.915 s and the crash at 92.988 s.
    Protect the 168.184 s roll, elbow release at 170.650 s, wrist recovery at
    191.804 s and sleeve clearance at 92.988 s. Preserve the 102.824 and

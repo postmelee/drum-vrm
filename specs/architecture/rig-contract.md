@@ -6,15 +6,10 @@ For detailed reasoning, see [calibration](calibration.md) and [rig compatibility
 
 ## Semantic body boundary
 
-The built-in skeleton, VRM 0.0/1.0 and mapped FBX imports share
-[NormalizedHumanoidRigAdapter](../../src/rig-humanoid.ts). Measure semantic rest joints
-and actual segment lengths; do not branch animation on an avatar's name, model
-filename or creator. Source-specific drum extraction belongs in appearance adapters.
-
-Use normalized humanoid bones for solving and explicit normalized-to-raw conversion.
-Attach sticks and contact markers to actual raw hands. Reject negative/nonuniform
-skeletal transforms rather than silently stretching a character to reach a target.
-Missing optional fingers reduce grip detail without rejecting a valid body.
+The built-in skeleton, VRM 0.0/1.0 and mapped FBX imports share [NormalizedHumanoidRigAdapter](../../src/rig-humanoid.ts).
+Measure semantic rest joints and actual segment lengths. Never branch on avatar name, filename or creator. Appearance adapters handle source-specific drum extraction.
+Solve on normalized bones, convert explicitly to raw bones and attach sticks and contact markers to the raw hands.
+Reject negative or nonuniform skeletal scale and never stretch to reach. Missing optional fingers reduce grip detail without invalidating the body.
 
 ## Shared skeleton
 
@@ -78,6 +73,10 @@ Apply [clavicle and torso motion](performance-expression.md#shared-shoulder-moti
   inverse post-roll wrist bend (0.60–0.90 rad). Fixed palms skip both corrections.
 - Once both wrists are solved, [settle free elbows](performance-expression.md#shared-elbow-posture)
   on mesh-estimated natural grips without moving either wrist, shoulder or stick.
+- During [hand rests](../../src/rig-rest.ts) of at least 2 s, reserve 650 ms at both ends. Paired stick clicks interrupt a rest. Pedals do not.
+  Only high, uncrossed waits with mesh estimates, two natural grips, both clavicles and a torso pivot qualify. Ease in over 700 ms and out over 600 ms using song time.
+  Tilt the chest back up to 0.10 rad and return before the next attack. Lower the clavicles by up to 0.10 rad. Pivot each grip about its fixed tip by up to 0.085 rad down, 0.12 rad inward or 0.24 rad outward.
+  Aim each wrist at torso half-width plus forearm radius and 70 mm from the midline. Add up to 0.50 rad of downward elbow swivel, fading as clearance falls or wrist bend rises from 0.76 to 0.98 rad.
 - Preserve measured shoe depth. Otherwise use ankle-to-toe drop plus 15 mm, clamped to 25–250 mm,
   or 25 mm without toes. Native ankle and toe centres sit 25 and 15 mm above the sole plane with
   a 12 mm marker radius. Segment length and pedal socket stay fixed.
@@ -414,7 +413,7 @@ the elbow. All preserve segment lengths, grip and source contacts.
 [The engine contract](engine-contract.md) defines the inspection grid,
 correction limits and residual diagnostics.
 
-Planner v44 / internal prepared format 11 stores one unit quaternion per selected
+Planner v45 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

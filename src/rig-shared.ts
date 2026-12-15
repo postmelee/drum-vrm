@@ -2,6 +2,7 @@ import { MathUtils, Quaternion, Vector3 } from 'three';
 import { resolveContactEvent, stickSurfaceOffset } from './contact-events';
 import { STICK_PROFILE } from './stick-geometry';
 import { lowerElbows } from './rig-elbow';
+import { handBreaks, restGrip, restMotion } from './rig-rest';
 import { sharedModelSeat } from './rig-seat';
 import { shoulderReach } from './rig-shoulder';
 import { carryBeadPitch, carryRimPitch } from './rig-snare';
@@ -164,7 +165,7 @@ function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion,
 }
 
 interface HeadStroke { hit: Hit; alternating: boolean }
-const gripLanes = new WeakMap<PerformancePlan, { hands: Hit[]; heads: HeadStroke[] }>();
+const gripLanes = new WeakMap<PerformancePlan, { hands: Hit[]; heads: HeadStroke[]; breaks: [number, number][] }>();
 const GRIP_WINDOW = .155;
 
 function gripHits(plan: PerformancePlan) {
@@ -179,7 +180,7 @@ function gripHits(plan: PerformancePlan) {
         && hit.time !== other.time && Math.abs(hit.time - other.time) < .24);
       heads.push({ hit, alternating });
     }
-    lanes = { hands, heads };
+    lanes = { hands, heads, breaks: handBreaks(plan, hands) };
     gripLanes.set(plan, lanes);
   }
   return lanes;
@@ -433,8 +434,9 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   if (![73, RIG_POSE_FLOATS].includes(pose.length) || !pose.every(Number.isFinite)) throw new Error('Humanoid pose requires 73 or 77 finite floats.');
   const result = pose.slice();
   const torso = pose.length === 77 ? new Quaternion().fromArray(pose, 73) : new Quaternion();
-  const shoulders = plan && pose.length === 77 && body.torsoPivot && clavicles
-    ? shoulderReach(body, clavicles, gripHits(plan).hands, time) : undefined;
+  const lanes = plan && pose.length === 77 && body.torsoPivot && clavicles ? gripHits(plan) : undefined;
+  const rest = lanes && clavicles?.[0] && clavicles[1] ? restMotion(lanes.breaks, time, pose, body) : undefined;
+  const shoulders = lanes && clavicles && shoulderReach(body, clavicles, lanes.hands, time, rest?.weight);
   if (pose.length === 77) {
     const facing = new Vector3(0, 0, 1).applyQuaternion(torso);
     const yaw = Math.atan2(facing.x, facing.z), lean = leans[yaw < 0 ? 0 : 1];
@@ -443,6 +445,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     const turn = lean.clone().multiplyScalar(MathUtils.smoothstep(Math.abs(yaw), 0, .16));
     if (cross) turn.add(cross);
     if (shoulders) turn.y += shoulders.yaw;
+    if (rest) turn.x += rest.tilt;
     const angle = Math.min(.4, turn.length());
     if (angle > 0) torso.premultiply(new Quaternion().setFromAxisAngle(turn.normalize(), angle));
     torso.toArray(result, 73);
@@ -490,6 +493,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
       const anchor = plan && surfaceAnchor(plan, limb, time);
       const before = anchor?.offset(tool);
       if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, opening, shaftRoom, plan, time, pass);
+      if (rest) restGrip(body, limb, target, offset, tool, rest.weight);
       if (natural && plan && body.bodyGeometry?.source === 'mesh-estimate') {
         carryRimPitch(gripHits(plan).hands, plan.kit, limb, time, pose, tool, offset);
       }
@@ -537,7 +541,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     root.toArray(result, i); middle.toArray(result, i + 3); end.toArray(result, i + 6);
     tool.toArray(result, q);
   }
-  lowerElbows(result, body, torso, shoulders?.offsets);
+  lowerElbows(result, body, torso, shoulders?.offsets, rest?.weight);
   return result;
 }
 

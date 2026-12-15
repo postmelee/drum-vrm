@@ -62,6 +62,57 @@ fn turn(q: Quat, axis: Vec3, angle: f64) -> Quat {
     [x, y, z, c * q[3] - s * dot(axis, v)]
 }
 
+/// Keep the routed upper arm outside the shoulder through wrist roll and
+/// rebound. Only swivel around the shoulder–wrist axis. Neither tool endpoint,
+/// the wrist, nor either segment length changes.
+fn preserve_exit(
+    profile: &RigProfile,
+    limb: usize,
+    before: Vec3,
+    mut hand: HandSolution,
+) -> HandSolution {
+    let root = profile.roots[limb];
+    let outward = mul(
+        crate::clearance::body_axes(profile)[0],
+        if limb == 0 { -1. } else { 1. },
+    );
+    let margin = dot(sub(before, root), outward).min(0.002);
+    if margin <= 0. {
+        return hand;
+    }
+    let lateral = dot(sub(hand.middle, root), outward);
+    if lateral >= 0.012 {
+        return hand;
+    }
+    // Near tangency a very small lateral loss can put the elbow itself in
+    // the torso. Leave a tenth of a millimetre for interpolation and packing.
+    let radius = crate::clearance::core_arm_radii(profile, limb)[0];
+    let gap = crate::clearance::core_torso_clearance(profile, hand.middle, hand.middle, radius);
+    let target = margin.max(lateral + (0.0001 - gap).clamp(0., 0.001));
+    if lateral >= target {
+        return hand;
+    }
+    let axis = normalized(sub(hand.end, root));
+    let mut remaining = 0.10_f64;
+    // Refine the tangent estimate once on the actual elbow circle.
+    for _ in 0..2 {
+        let upper = sub(hand.middle, root);
+        let lost = target - dot(upper, outward);
+        let slope = dot(cross(axis, upper), outward);
+        if lost <= 0. || slope.abs() <= 1e-6 {
+            break;
+        }
+        let angle = (lost / slope).clamp(-remaining, remaining);
+        let candidate = hand.swivel_elbow(root, angle);
+        if dot(sub(candidate.middle, hand.middle), outward) <= 0. {
+            break;
+        }
+        hand = candidate;
+        remaining -= angle.abs();
+    }
+    hand
+}
+
 impl Stroke {
     fn apply(
         &self,
@@ -250,7 +301,7 @@ impl Motion {
                 Some(s) if s.start < time => s.apply(time, p, limb, h),
                 _ => h,
             });
-        self.cross_stick_at(limb, time, p, base)
+        preserve_exit(p, limb, h.middle, self.cross_stick_at(limb, time, p, base))
     }
 
     fn accepts_stroke(&self, limb: usize, stroke: &Stroke) -> bool {
@@ -266,7 +317,12 @@ impl Motion {
             }
             let p = profile.turned(crate::body_motion::at(&self.body_turns, time));
             let mut hands = pose_hands(&self.evaluate_rig(time));
-            let h = stroke.apply(time, &p, limb, hands[limb]);
+            let h = preserve_exit(
+                &p,
+                limb,
+                hands[limb].middle,
+                stroke.apply(time, &p, limb, hands[limb]),
+            );
             if !h.reachable
                 || !policy.hand_orientation_policy_valid(limb, h.rotation)
                 || !crate::posture::anatomical_violation_valid(

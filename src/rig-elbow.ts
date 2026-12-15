@@ -28,7 +28,7 @@ function crossingRoom(pose: Float32Array, geometry: BodyGeometry, limb: number, 
 
 /** Swivel free elbows downhill and carry crossing sleeves around the chest.
  * Solve after both wrists so this cannot steer the tool or depend on order. */
-export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quaternion, shoulders?: readonly Vector3[]): void {
+export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quaternion, shoulders?: readonly Vector3[], rest = 0): void {
   const geometry = body.bodyGeometry;
   if (geometry?.source !== 'mesh-estimate') return;
   const inverse = torso.clone().invert();
@@ -57,7 +57,9 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
     const across = MathUtils.smoothstep(-side * axis.dot(right) / (upper + lower), .06, .28);
     const tangent = axis.normalize().clone().cross(arm);
     const slope = tangent.y / upper;
-    const angle = -MathUtils.clamp(slope, -.66, .66) * height * extension * room;
+    const gravity = MathUtils.clamp(1.6 * slope, -.50, .50) * (1 - MathUtils.smoothstep(bend, .76, .98));
+    const angle = -MathUtils.clamp(slope, -.66, .66) * height * extension * room
+      - gravity * free * rest;
 
     // In the torso plane the expanded elliptical chest becomes a unit
     // circle. Use the nearest point along the forearm as a support normal.

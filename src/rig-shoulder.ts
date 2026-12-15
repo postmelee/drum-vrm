@@ -24,7 +24,7 @@ function crossingPass(hits: readonly Hit[], i: number, dt: number, side: number)
 
 /** Start the shoulder before the wrist, let it follow through the rebound.
  * Use only the score around this instant so seeks need no pose history. */
-export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[], hits: readonly Hit[], time: number) {
+export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[], hits: readonly Hit[], time: number, release = 0) {
   const advance = [0, 0], lift = [0, 0];
   let yaw = 0, pass = 0;
   let lo = 0, hi = hits.length;
@@ -59,7 +59,7 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
   const offsets = [0, 1].map(limb => {
     const lever = levers[limb];
     if (!lever) return new Vector3();
-    const axis = new Vector3(0, -advance[limb], lift[limb]).multiplyScalar(limb ? 1 : -1);
+    const axis = new Vector3(0, -advance[limb], lift[limb] - .10 * release).multiplyScalar(limb ? 1 : -1);
     const angle = .35 * Math.tanh(axis.length() / .35);
     const rest = new Vector3(...lever);
     return rest.clone().applyAxisAngle(axis.normalize(), angle).sub(rest);

@@ -54,7 +54,7 @@ absolute-time mechanism state across motion, feedback and separate actual-marker
 inspection. The [equipment contact contract](equipment-contact.md#shared-contact-records-and-hi-hat-state)
 owns their fields, regeneration and capability limits.
 
-Planner `phrase-beam-8-beat-horizon-24-posture-v44` uses an eight-candidate beam with lookahead
+Planner `phrase-beam-8-beat-horizon-24-posture-v45` uses an eight-candidate beam with lookahead
 up to 24 events and two local quarter notes, with the time horizon clamped to
 0.35–1.20 s. The current simultaneous
 group can extend that horizon, capped at 32 events. Future hits consume limbs in each
@@ -80,11 +80,9 @@ crash-hand preference. A simultaneous backbeat and hat do not break the groove.
 Post-fill candidates retain both hands and compare their previous contacts and the
 next destination; a left crash may use the left hand while the right prepares the
 hat. Do not change a source left crash into a right crash to shorten a path.
-A simultaneous two-crash chord prefers outward spatial ownership (left hand to the
-left target, right hand to the right), independently of event order and kit names.
-Original times and physical targets stay unchanged. The default roles are not a
-universal prohibition on two-handed hi-hat or open-handed playing; explicit style
-selection remains future work. [Instructional rationale](../../docs/research/ergonomics-and-sticking.md#groove-ownership-and-post-fill-crashes).
+For a pair of crashes or a crash with a snare or tom, prefer the leftmost target for the left hand along the shoulder axis. Ignore feet and MIDI order. A snare/crash going directly to a solo hat inside the lookahead keeps the normal groove choice. For single head or crash strokes separated laterally by at least 180 mm within 0.4 quarters (80–150 ms), favor an open approach to the next instrument. Bias up to eight preceding repeats toward alternating leads when the penultimate hand can reach the exit at ≤3 m/s. Otherwise keep doubles available without that bias.
+A left crash with a simultaneous left-side hat can end a two-handed pickup. With measured approaches, work back over 3–8 identical closed-hat targets 45–110 ms apart. The right hand stays on the final hat. The left uses the outside sector of the same bow radius with the original opening. Preserve explicit edits, source times, pieces and articulation. Style selection remains future work.
+[Instructional rationale](../../docs/research/ergonomics-and-sticking.md#groove-ownership-and-post-fill-crashes).
 
 The body-witness tier searches the existing pitch/swivel families at impact and
 both preparation probes, including alternatives beyond the first valid arm pose.
@@ -96,11 +94,9 @@ inspection still owns acceptance; a neutral witness is not a trajectory certific
 Measured costume-clearance cost remains advisory at candidate contacts. Events
 outside the candidate cap retain sound/diagnostics. This is a bounded heuristic,
 not a globally optimal arrangement or a guarantee of clear motion paths.
-Minimum re-strike interval (45 ms) and maximum target-chord speed (12 m/s) are
-assignment heuristics, not physiological research measurements. The speed is the
-straight-line distance between successive assigned targets divided by their source
-time interval; it does not bound the final curved stick-tip path or joint speed.
-Reach uses the supplied body.
+The usual 45 ms re-strike interval and 12 m/s straight-line target speed are assignment heuristics. Curved tip and joint speeds can differ. Use the supplied body for reach.
+For three alternating center strokes on the same snare point, all at velocity ≤48, allow a 35 ms return when both gaps are at least 12 ms. Require the actual intervening opposite hand during planning and restore.
+For an isolated, unedited tom and ride or crash less than 45 ms apart, if only the same hand can reach both, try the other hand at 90% of the measured head radius. Bisect the inward shoulder axis and the direction to the free shoulder in the head plane. Keep the cymbal point fixed and require a valid playable point and approach.
 Unsupported notes and supported-but-unassigned hits are different diagnostics.
 
 ## WASM API and pose buffers
@@ -114,7 +110,7 @@ Unsupported notes and supported-but-unassigned hits are different diagnostics.
 | `Performance(bytes, selectionJson)` | Build the retained legacy performance path |
 | `Performance.from_json(planJson)` | Load the legacy primitive comparison path |
 | `Performance.from_json_with_profile(planJson, profileJson)` | Reassign and evaluate for a measured numeric body |
-| `Performance.compares_grips`, `Performance.from_grip_candidate`, `grip_comparison`, `prefers_open_grip` | Internal worker calls for eligibility, solving one grip, reporting fallback coverage and ranking both paths in Rust |
+| `Performance.compares_grips`, `Performance.equipment_slice`, `Performance.from_grip_candidate`, `grip_comparison`, `prefers_open_grip` | Internal worker calls for eligibility, solving one grip, reporting fallback coverage and ranking both paths in Rust |
 | `prepared_json()` | Serialize validated plan/profile and precomputed motion tracks for a Worker handoff |
 | `Performance.from_prepared_json(json, expectedMidiHash, expectedProfileJson)` | Validate and install a prepared runtime without repeating planning |
 | `plan_json()` | Return the validated resulting plan |
@@ -174,6 +170,7 @@ data require preparation again.
 For 512–4,096 hits and a comparable grip, the planner can start one [child worker](../../src/parallel-grip.ts) on devices reporting at least four logical processors and at least 4 GB of memory if reported.
 It waits for the child's WASM startup, then solves the open and conservative paths concurrently. A valid open path with complete contacts and no failures can finish early. Otherwise Rust compares the same per-class counts, depths, source assignments, contact diagnostics and palm policy as sequential planning. Completion order does not affect ranking. The parent terminates the child and uses sequential planning on worker failure.
 
+With 1,024–4,096 hits, ≥8 reported GB and ≥8 logical processors, each grip can split the preliminary equipment search at 30 Hz plus exact strikes across three workers (four with ≥10 processors). [Interleave both hands by time index](../../src/equipment-slices.ts). Only pitch and lift choice indices cross this boundary. Rust checks length and allowed choices and retains the original routing and validation. On worker failure solve that grip locally.
 Rust validates each worker transfer when constructing a WASM evaluator. During
 audio or project preflight, one inactive evaluator can remain beside the active
 one. An exact match transfers ownership at commit without a second motion search
@@ -209,7 +206,7 @@ the same packed solve as full replay.
 
 [prepared.rs](../../crates/drum-engine/src/prepared.rs) owns internal transfer format
 11, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,
-and an FNV-1a integrity checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v44` identifies
+and an FNV-1a integrity checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v45` identifies
 coupled count-in transitions, ordinary-body-aware hand assignment and selected
 fixed-bone hand curves; earlier prepared candidates must be rebuilt. If the open grip has missing contacts or sampled path failures, the planner also tries the previous grip with identical equipment and body geometry. It retains the conservative plan for the song when opening the grip loses contacts or worsens a sampled failure count or depth in any class. Prepared data binds the requested profile and the selected grip.
 After a rigid plane and tool repair, measure speed from each source impact to the first sample at least 1/480 s inside the segment. If either joint exceeds 8 m/s, [retry with wrist flex](../../crates/drum-engine/src/physical_hand_recovery.rs) once. Both peak endpoint speeds (elbow and wrist) and the dense motion cost must decrease under the same physical checks. For repeated contacts on the same target, phase refinement tests a wrist-flex curve measured at the rebound apex against the existing paired-path and equipment checks. Long transfers can approach the destination rim diagonally, reaching clearance height near the rim.
@@ -315,7 +312,7 @@ Remaining torso penetration contributes 16 times its square to the cost
 alongside extra squared arm and costume proxy overlap. Advisory overlaps
 can increase. Failed searches leave the original route in place.
 
-The transfer shape remains format 11. Planner v44 rebuilds [articulation, wrist and elbow timing, rebound and accents](performance-expression.md#stroke-articulation) after routing. Rebuild v43 and older buffers. The [saved project](project-format.md)
+The transfer shape remains format 11. Planner v45 rebuilds [articulation, wrist and elbow timing, rebound and accents](performance-expression.md#stroke-articulation) after routing. Rebuild v44 and older buffers. The [saved project](project-format.md)
 also checks the exact engine module hash. Reopen an old project with its matching
 build or prepare a new performance from the original MIDI.
 

@@ -343,6 +343,79 @@ fn assert_phrase_sources_unchanged(source: &PerformancePlan, planned: &Performan
 }
 
 #[test]
+fn quiet_alternating_center_roll_keeps_short_rebounds_on_restore() {
+    // At 120 BPM and 480 PPQ a hand repeats after 38.54 ms.
+    let events = [(0, 38, 40), (18, 38, 48), (19, 38, 35), (18, 38, 42)];
+    let (source, profile) = reference_native_phrase(&events);
+    let mut planned = source.clone();
+    crate::motion::assign_measured_contacts_for_test(&mut planned, &profile);
+    assert_phrase_sources_unchanged(&source, &planned);
+    for pair in planned.hits.windows(2) {
+        assert_ne!(pair[0].limb.unwrap(), pair[1].limb.unwrap());
+        assert_eq!(pair[0].target, pair[1].target);
+    }
+    let raw = authored_sequence(&events);
+    assert!(raw.hits.iter().all(|h| h.limb.is_some()));
+    assert!(load_motion(&serde_json::to_string(&raw).unwrap(), None).is_ok());
+}
+
+#[test]
+fn short_rebound_requires_quiet_interleaved_center_strokes_in_both_planner_and_loader() {
+    for events in [
+        [(0, 38, 40), (16, 38, 40), (16, 38, 40)], // shorter than 35 ms
+        [(0, 38, 40), (6, 38, 40), (31, 38, 40)],  // near-simultaneous lead
+        [(0, 38, 40), (18, 38, 49), (19, 38, 40)],
+        [(0, 38, 40), (18, 40, 40), (19, 38, 40)],
+        [(0, 38, 40), (18, 42, 40), (19, 38, 40)],
+    ] {
+        let mut plan = authored_sequence(&events);
+        assert!(plan.hits.iter().any(|h| h.limb.is_none()), "{events:?}");
+        for (h, limb) in plan.hits.iter_mut().zip([0, 1, 0]) {
+            h.limb = Some(limb);
+        }
+        assert!(load_motion(&serde_json::to_string(&plan).unwrap(), None).is_err());
+    }
+}
+
+#[test]
+fn isolated_tom_and_ride_share_the_kit_without_moving_the_cymbal_contact() {
+    // Include a pedal between the two near-simultaneous hand strikes.
+    for (first, last) in [(43, 51), (51, 43)] {
+        let (source, profile) =
+            reference_native_phrase(&[(0, first, 100), (2, 36, 95), (6, last, 92)]);
+        let mut planned = source.clone();
+        crate::motion::assign_measured_contacts_for_test(&mut planned, &profile);
+        assert_phrase_sources_unchanged(&source, &planned);
+        for (original, hit) in source.hits.iter().zip(&planned.hits) {
+            if hit.note == 43 {
+                let piece = planned.kit.iter().find(|p| p.id == hit.piece_id).unwrap();
+                assert_eq!(hit.limb, Some(0));
+                assert_ne!(hit.target, original.target);
+                assert!(crate::contact::valid_target(piece, hit.target));
+            } else {
+                assert_eq!(hit.limb, Some(if hit.note == 51 { 1 } else { 3 }));
+                assert_eq!(hit.target, original.target);
+            }
+        }
+    }
+}
+
+#[test]
+fn tom_contact_stays_put_for_spaced_notes_and_explicit_hands() {
+    for (gap, forced) in [(160, false), (0, true)] {
+        let (mut source, profile) = reference_native_phrase(&[(0, 43, 100), (gap, 51, 92)]);
+        if forced {
+            source
+                .hand_overrides
+                .insert(source.hits[0].source_event_id.clone(), 1);
+        }
+        let target = source.hits[0].target;
+        crate::motion::assign_measured_contacts_for_test(&mut source, &profile);
+        assert_eq!(source.hits[0].target, target);
+    }
+}
+
+#[test]
 fn a_clear_body_approach_takes_priority_over_fast_fill_alternation() {
     let (source, profile) = authored_cross_body_floor_phrase();
     let target = source.hits[0].target;
@@ -550,6 +623,109 @@ fn simultaneous_hat_crash_and_dual_crash_keep_both_original_impacts() {
     assert_eq!(motion.plan.hits[2].limb, Some(0));
     assert_eq!(motion.plan.hits[3].limb, Some(0));
     assert_eq!(motion.plan.hits[4].limb, Some(1));
+}
+
+#[test]
+fn crash_and_head_chords_open_outward_across_a_groove_and_ignore_the_kick() {
+    for head in [38, 48, 45] {
+        for notes in [[head, 49], [49, head]] {
+            let mut plan = authored_sequence(&[
+                (0, 42, 75),
+                (240, notes[0], 105),
+                (0, 36, 96),
+                (0, notes[1], 110),
+                (120, 45, 92),
+            ]);
+            reachable_crashes(&mut plan);
+            let source = plan.clone();
+            crate::motion::assign_measured_contacts_for_test(&mut plan, &RigProfile::primitive());
+            for (before, after) in source.hits.iter().zip(&plan.hits) {
+                assert_eq!(before.time_us, after.time_us);
+                if after.tick == 240 {
+                    assert_eq!(
+                        after.limb,
+                        Some(match after.note {
+                            49 => 0,
+                            36 => 3,
+                            _ => 1,
+                        })
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fast_pickup_changes_its_lead_when_the_destination_switches_sides() {
+    for (crash, lead) in [(49, 1), (57, 0)] {
+        let mut plan = authored_sequence(&[(0, 38, 88), (0, 36, 98), (96, crash, 110)]);
+        reachable_crashes(&mut plan);
+        crate::motion::assign_measured_contacts_for_test(&mut plan, &RigProfile::primitive());
+        assert_eq!(plan.hits[0].limb, Some(lead));
+        assert_eq!(plan.hits[2].limb, Some(1 - lead));
+        plan.hand_overrides
+            .insert(plan.hits[0].source_event_id.clone(), 1 - lead);
+        crate::motion::assign_measured_contacts_for_test(&mut plan, &RigProfile::primitive());
+        assert_eq!(plan.hits[0].limb, Some(1 - lead));
+    }
+}
+
+#[test]
+fn snare_crash_between_a_tom_chord_and_a_solo_hat_can_resume_the_groove() {
+    let mut plan = authored_sequence(&[
+        (0, 43, 96),
+        (0, 49, 110),
+        (300, 38, 102),
+        (0, 49, 108),
+        (300, 46, 85),
+        (0, 36, 98),
+    ]);
+    reachable_crashes(&mut plan);
+    crate::motion::assign_measured_contacts_for_test(&mut plan, &RigProfile::primitive());
+    let hand = |note, tick| {
+        plan.hits
+            .iter()
+            .find(|h| h.note == note && h.tick == tick)
+            .unwrap()
+            .limb
+    };
+    assert_eq!(hand(49, 0), Some(0));
+    assert_eq!(hand(43, 0), Some(1));
+    assert_eq!(hand(38, 300), Some(0));
+    assert_eq!(hand(49, 300), Some(1));
+    assert_eq!(hand(46, 600), Some(1));
+}
+
+#[test]
+fn fast_hat_pickup_alternates_into_the_crash_without_changing_the_bow_radius() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/native-natural-grip30.json")).unwrap();
+    let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+    for (interval, expected) in [(72, [0, 1, 0, 1]), (180, [1; 4])] {
+        let (mut plan, _) = reference_native_phrase(&[
+            (0, 42, 85),
+            (0, 38, 95),
+            (interval, 42, 80),
+            (interval, 42, 91),
+            (0, 36, 96),
+            (interval, 42, 85),
+            (interval, 49, 110),
+            (0, 42, 90),
+        ]);
+        crate::motion::assign_measured_contacts_for_test(&mut plan, &profile);
+        assert!(plan.hits.iter().all(|h| h.limb.is_some()));
+        let hats: Vec<_> = plan.hits.iter().filter(|h| h.note == 42).collect();
+        let piece = plan.kit.iter().find(|p| p.id == hats[0].piece_id).unwrap();
+        let center = crate::contact::radial_frame(piece)
+            .map_or_else(|| crate::contact::surface(piece).0, |(_, origin, _)| origin);
+        let radius = crate::motion::distance(center, hats[0].target);
+        for (h, hand) in hats.iter().skip(1).zip(expected) {
+            assert_eq!(h.limb, Some(hand));
+            assert!((crate::motion::distance(center, h.target) - radius).abs() < 1e-6);
+            assert_eq!(h.target != hats[0].target, hand == 0);
+        }
+    }
 }
 
 #[test]

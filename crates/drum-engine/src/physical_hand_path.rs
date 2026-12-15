@@ -352,13 +352,20 @@ fn evaluated(s: &Sample, selected: &[Segment]) -> [HandSolution; 2] {
     })
 }
 fn constraints(s: &Sample, hands: &[HandSolution; 2], limb: usize) -> [f64; 5] {
-    probe_constraints(s, hands, limb, [true; 5])
+    probe_constraints(
+        s,
+        hands,
+        limb,
+        [true; 5],
+        &clearance::CoreQuery::new(&s.input.profile, limb),
+    )
 }
 fn probe_constraints(
     s: &Sample,
     hands: &[HandSolution; 2],
     limb: usize,
     measure: [bool; 5],
+    core: &clearance::CoreQuery<'_>,
 ) -> [f64; 5] {
     let p = &s.input.profile;
     let h = &hands[limb];
@@ -388,7 +395,7 @@ fn probe_constraints(
             0.
         },
         if measure[2] {
-            10. * clearance::core_penetration(p, limb, h)
+            10. * core.penetration(h)
         } else {
             0.
         },
@@ -775,6 +782,12 @@ fn fit_segment(
                 ))
             })
             .collect();
+        // A row's torso frame and socket stay fixed across all Jacobian probes.
+        // Penetration is still measured for each requested candidate hand.
+        let cores: Vec<_> = active
+            .iter()
+            .map(|&i| clearance::CoreQuery::new(&samples[i].input.profile, current.limb))
+            .collect();
         let probe = |row: usize, s: &Sample, c: &Segment| {
             let (mut hands, basis) = fixed[row]?;
             hands[c.limb] = basis.solve(&s.input.profile, c, s.targets[c.limb])?;
@@ -799,7 +812,9 @@ fn fit_segment(
                     residual(i)
                 } else {
                     let s = &samples[i];
-                    probe(row, s, &c).map_or([1.; 5], |h| probe_constraints(s, &h, c.limb, measure))
+                    probe(row, s, &c).map_or([1.; 5], |h| {
+                        probe_constraints(s, &h, c.limb, measure, &cores[row])
+                    })
                 };
                 rows.extend_from_slice(&values);
                 if query.rejects(&mut score, &values) {

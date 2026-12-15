@@ -216,6 +216,7 @@ choice of contact. The thresholds and angles below are engineering choices.
   damping scale, then solve the arm with fixed bone lengths. The offset
   crosses zero at impact with matching speeds even for unequal windows.
   The relative timing scales with the gap between hits.
+* If an outward upper arm approaches within 12 mm of the shoulder plane, retain up to 2 mm of its earlier outward margin during roll and rebound. Aim for 0.1 mm elbow clearance with at most 1 mm of additional outward correction. Refine the elbow swivel twice at most, within 0.10 rad total. Keep both arm lengths, the wrist and the stick fixed. Final clearance still requires inspection.
 * Overlapping head gestures begin
   105 ms before the accent, peak 35 ms after it and end at 246 ms. Saturate
   the combined displacement below 13 mm without moving the shoulder roots.

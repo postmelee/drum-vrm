@@ -112,6 +112,18 @@ pub struct Performance {
     motion: Motion,
 }
 
+fn initialize_grip(
+    plan_json: &str,
+    profile_json: &str,
+    conservative: bool,
+) -> Result<Motion, String> {
+    Motion::initialize_grip(
+        read_plan(plan_json)?,
+        RigProfile::from_json(profile_json)?,
+        conservative,
+    )
+}
+
 #[wasm_bindgen]
 impl Performance {
     /// Only the planning workers split a long performance. Both candidates
@@ -124,13 +136,23 @@ impl Performance {
         plan_json: &str,
         profile_json: &str,
         conservative: bool,
+        choices: Option<Vec<u8>>,
     ) -> Result<Performance, JsValue> {
-        let result = (|| {
-            let plan = read_plan(plan_json)?;
-            Motion::grip_candidate(plan, RigProfile::from_json(profile_json)?, conservative)
-        })();
-        result
+        initialize_grip(plan_json, profile_json, conservative)
+            .and_then(|motion| motion.finish_planning(choices.as_deref()))
             .map(|motion| Self { motion })
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    pub fn equipment_slice(
+        plan_json: &str,
+        profile_json: &str,
+        conservative: bool,
+        offset: usize,
+        stride: usize,
+    ) -> Result<Vec<u8>, JsValue> {
+        initialize_grip(plan_json, profile_json, conservative)
+            .and_then(|motion| motion.equipment_slice(offset, stride))
             .map_err(|e| JsValue::from_str(&e))
     }
 
