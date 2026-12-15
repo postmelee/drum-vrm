@@ -393,6 +393,7 @@ static candidates, natural grip softly prefers 30° roll toward palm-up and limi
 global-optimum guarantee. The independent actual wrist-swing limit stays 0.60 rad. Shared anatomical acceptance uses a numeric norm tolerance of `1e−10`, above optimizer roundoff but far below a visible angle; the squared violation remains measurable and no joint bound changes. The shared grip does not guarantee thumb-up at every hit or a clear whole performance; high contacts can still require pronation.
 During playback the natural grip rolls toward an inward palm, with slight pronation proportional to cross-body reach. The forearm rotation preserves the routed tip and the authored finger grip. The fixed-length arm seeks the original stroke’s wrist flexion around the new neutral bend, with bounded elbow swivel. Equipment, torso, paired limbs and anatomical checks limit the roll along the sampled path. Paired count-in contacts retain their authored grip.
 During a change of surface, the grip blends the two normals at the current tip with normalized smoothstep interpolation over 40–60% of the transfer. The intended piece still switches at halfway. Repeats and actual impacts retain their own normal.
+For a free roll, ease the elbow as its solutions merge. For half-angle cosine c use π below −1.2 and `acos((c+1.2)²/0.8−1)` between −1.2 and −0.8. Elsewhere and for both hands of a constrained approach search, retain the original clamped inverse cosine. Keep the wrist and target fixed.
 At ±π the two elbow solutions exchange which is nearer. Ease the swivel to zero
 without moving the wrist or tool. As the projected elbow lever divided by forearm
 length decreases from 0.12 to 0.04, smoothstep widens the blend from 0.12 to
@@ -413,7 +414,7 @@ the elbow. All preserve segment lengths, grip and source contacts.
 [The engine contract](engine-contract.md) defines the inspection grid,
 correction limits and residual diagnostics.
 
-Planner v42 / internal prepared format 11 stores one unit quaternion per selected
+Planner v44 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

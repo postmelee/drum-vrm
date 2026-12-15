@@ -1,7 +1,7 @@
 //! Join different playing surfaces in the free interval between actual contacts.
 //! Contact poses, the stick socket and both segment lengths stay fixed.
 use super::{add, distance, lerp, mul, smooth, sub, two_bone_lengths, Motion};
-use crate::rig::{HandSolution, RigProfile};
+use crate::rig::{GripApproach, HandSolution, RigProfile};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Transfer {
@@ -295,8 +295,13 @@ impl Motion {
                 let normal = self.forearm_normal(start, 1, ends[0].tip);
                 for offset in [-1.5, -0.75, 0., 0.75, 1.5] {
                     for pitch in [-0.45, 0., 0.45] {
-                        let r =
-                            ref_profile.approached_grip(1, best, 1., normal, Some([offset, pitch]));
+                        let r = ref_profile.approached_grip(
+                            1,
+                            best,
+                            1.,
+                            normal,
+                            GripApproach::Constrained(Some([offset, pitch])),
+                        );
                         if r.rotation != best.rotation {
                             references.push(r);
                         }

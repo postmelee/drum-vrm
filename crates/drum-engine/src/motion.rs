@@ -26,7 +26,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v43";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v44";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -1225,11 +1225,7 @@ impl Motion {
             hand,
             weight,
             self.forearm_normal(time, limb, hand.tip),
-            if limb == 1 {
-                self.forearm_approach
-            } else {
-                Some([0.; 2])
-            },
+            self.grip_approach(limb),
         );
         let output = if limb == 1 {
             self.transfer_hand(time, grip, rolled.swivel_elbow(profile.roots[limb], settle))

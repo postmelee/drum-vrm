@@ -239,6 +239,18 @@ yaw `−s 0.23 c smoothstep(h, 0.5, 0.98) w` across hands. Apply
 Apply the spine rotation, swing each clavicle toward its resulting shoulder
 position and solve the arm with its measured lengths.
 
+When both clavicles and shaft-heading grips are available with a mesh estimate,
+anticipate the other hand passing underneath a cross-body strike. Require 160 ms
+free of prior hand hits and a single opposite-hand destination. Fade in with
+100–150 ms between hits and out at 210–320 ms. Weight the cross-body target
+22–38 cm beyond center and the next target 30–40 cm farther forward using
+smoothsteps. Ramp from −160 to −60 ms, hold to impact and release by +100 ms.
+At full weight add 0.07 advance and −0.04 lift to the passing shoulder, blend
+the two grip openings toward 0.34 and 0.30 rad respectively and add a lateral
+axis component of 1.3 to tilt the passing shaft. Reduce its axial roll by 46%.
+Keep the same routed tips. Combine overlapping weights with opposite signs
+for each crossing side and clamp the result to ±1 for the grips.
+
 ## Shared elbow posture
 
 After [shared attachment](rig-contract.md) solves both wrists, natural grips with

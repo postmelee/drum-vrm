@@ -38,6 +38,7 @@ pub struct ArmPosture {
     pub elbow: f64,
     pub forearm_slope: f64,
 }
+#[inline(always)]
 fn arm_cosines(profile: &RigProfile, limb: usize, hand: &HandSolution) -> [f64; 2] {
     let upper = crate::motion::sub(hand.middle, profile.roots[limb]);
     let lower = crate::motion::sub(hand.end, hand.middle);
@@ -119,6 +120,7 @@ impl<'a> AnatomicalQuery<'a> {
             limit: (70.0 + 45.0 * elevation_allowance(profile, limb, target)).to_radians(),
         }
     }
+    #[inline(always)]
     pub(crate) fn violation(&self, hand: &HandSolution) -> f64 {
         self.with_wrist_cosine(hand, hand.wrist_cosine(self.profile, self.limb))
     }
@@ -127,6 +129,7 @@ impl<'a> AnatomicalQuery<'a> {
     pub(crate) fn arm_valid(&self, hand: &HandSolution) -> bool {
         anatomical_violation_valid(self.with_wrist_cosine(hand, 1.))
     }
+    #[inline(always)]
     fn with_wrist_cosine(&self, hand: &HandSolution, wrist: f64) -> f64 {
         let Self {
             profile,
@@ -175,7 +178,10 @@ impl<'a> AnatomicalQuery<'a> {
         if values.iter().any(|v| !v.is_finite()) {
             return f64::INFINITY;
         }
-        values.into_iter().map(|v| v.max(0.).powi(2)).sum::<f64>()
+        values
+            .into_iter()
+            .map(|v| if v > 0. { v * v } else { 0. })
+            .sum::<f64>()
             + if hand.reachable { 0. } else { 1. }
     }
 }

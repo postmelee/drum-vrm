@@ -2,7 +2,11 @@
 
 ## Next version goal
 
-**Finish one full performance of Transparent Girl 1, including the last sound.**
+**Prioritize human playing motion through a complete performance of Transparent Girl 1.**
+Review the gesture before and after each hit at normal speed. Check every
+motion change against [independent songs and human takes](research/drummer-midi.md).
+Use timestamps for reproduction only. The [v44 comparison](verification/phrase-motion.md)
+identifies open issues across the different inputs.
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
@@ -34,13 +38,18 @@ instruments and DAW integration follow this milestone.
 2. [#18](https://github.com/postmelee/drum-vrm/issues/18) and
    [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
    physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
+   Next, isolate the body intersections in Andromeda and Tunnel. Check
+   assignment of tight tom and snare combinations in punk and 5/8 time.
+   Preserve the improved funk elbow release and compare the soft rock strokes.
+   Review how the elbows settle and the torso anticipates re-entry after long
+   rests. Keep the source velocity, track and onset in each case.
    Preserve moving upper-plate contact at 150.915 s and the crash at 92.988 s.
    Protect the 168.184 s roll, elbow release at 170.650 s, wrist recovery at
    191.804 s and sleeve clearance at 92.988 s. Preserve the 102.824 and
    146.861 s recoveries and the snare clearances at 56.600 and 151.563 s.
    Protect the elbow at 106.267 s, wrist at 180.790 s, next tom at 181.050 s
    and sleeve at 153.185 s. Protect the right elbow at 149.131 s and right wrist
-   at 69.298 s. Check the left elbow at 62.898 s and right wrist at 10.166 s.
+   at 69.298 s. Protect the left elbow at 62.898 s and right wrist at 10.166 s.
    Recheck the 97.655 and 123.711 s clearance arcs after optimization.
    Reduce arm, palm and equipment warnings. Check whether the open hat can
    keep a shoulder stroke at 176.135 s without losing the smoother transfer.
@@ -50,7 +59,7 @@ instruments and DAW integration follow this milestone.
    shaft and idle-arm core at 1.015 s in the separate 450 ms single side-stick phrase.
    Keep [stick articulation and motion sources](research/stick-articulation-and-motion.md) separate from tuning constants.
    Review the arm and equipment proxy warnings near 153.5 and 162.6 s.
-   Ease the long paired crash rest at 111–121 s without losing contact clearance.
+   Preserve the lowered paired crash rest at 111–121 s and the shorter-arm fallback.
    Keep the local right-hand waits near 74.985 and 153.185 s, the 45.056 s
    crash recovery and the fitted crossing at 93.28 s. Recheck sleeve clearance
    before 178.280 s and at 61.572 s. Preserve the shoulder return near 41.78 s, tip reach

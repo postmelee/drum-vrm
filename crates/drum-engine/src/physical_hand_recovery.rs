@@ -135,7 +135,7 @@ pub(super) fn ease_reversals(selected: &mut [Segment], sample: impl Fn(&Segment)
 }
 
 /// Relax corrections in the seed, then solve all degrees of freedom
-/// again with both impact poses locked.
+/// again with both endpoints locked.
 pub(super) fn relax_transfer(
     fitted: &Segment,
     samples: &[Sample],
@@ -145,13 +145,22 @@ pub(super) fn relax_transfer(
     let plane = fitted.parameters[0].abs() + fitted.parameters[1].abs();
     let flex = &fitted.parameters[4..];
     let wrist_only = plane < PLANE_CORRECTION;
-    if !(fitted.from.source && fitted.to.source)
-        || (wrist_only && !flex.iter().any(|v| v.abs() >= 0.3))
-    {
+    if !fitted.to.source || (wrist_only && !flex.iter().any(|v| v.abs() >= 0.3)) {
         return None;
     }
     let before = impact_speeds(fitted, samples)?;
     let retry = |range, scale| refit(fitted, samples, selected, all, before, range, scale);
+    if !fitted.from.source {
+        // A free approach has only one impact. Start near neutral when
+        // both the arm and the wrist have been wound up for that impact.
+        return if before[0].min(before[1]) >= TRANSFER_SPEED
+            && flex.iter().any(|v| v.abs() >= STRONG_FLEX)
+        {
+            retry(0..8, 0.05)
+        } else {
+            None
+        };
+    }
     if wrist_only {
         // A nearly stationary elbow can hide a sharp wrist-only return.
         let [elbow, wrist] = before;
@@ -161,7 +170,31 @@ pub(super) fn relax_transfer(
             None
         };
     }
-    retry_transfer(before, flex, retry)
+    let first = retry_transfer(before, flex, retry);
+    // A transfer can become elbow-led after the first correction. Test
+    // the resulting stroke, including its remaining wrist flex, once.
+    let stroke = first.as_ref().unwrap_or(fitted);
+    if (stroke.parameters[0] - stroke.parameters[1]).abs() >= 2. * PLANE_CORRECTION
+        && stroke.parameters[4..].iter().any(|&v| v != 0.)
+    {
+        // Do not hide a reversal at the shared hit by fixing just the
+        // outgoing phase. The paired pass needs both original turns.
+        if selected.iter().rev().any(|prev| {
+            prev.limb == stroke.limb
+                && prev.end == stroke.start
+                && prev.from.source
+                && prev.to.source
+                && reverses_plane(&prev.parameters, &stroke.parameters)
+        }) {
+            return first;
+        }
+        if let Some(peaks) = impact_speeds(stroke, samples) {
+            if peaks[0] >= 3. && peaks[1] < 0.75 * peaks[0] {
+                return refit(stroke, samples, selected, all, peaks, 0..8, 0.5).or(first);
+            }
+        }
+    }
+    first
 }
 
 #[test]

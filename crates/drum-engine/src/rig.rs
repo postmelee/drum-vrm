@@ -7,6 +7,15 @@ use serde::{Deserialize, Serialize};
 mod hand_solver;
 pub use hand_solver::HandSolution;
 
+/// A free inward roll may soften its elbow tangent. An explicitly searched
+/// grip must keep the exact elbow geometry used to select its approach,
+/// even when the selected offset happens to be zero.
+#[derive(Clone, Copy)]
+pub(crate) enum GripApproach {
+    Free,
+    Constrained(Option<[f64; 2]>),
+}
+
 pub type Quat = [f64; 4]; // xyzw, local tool frame -> legacy world frame
 
 /// One actual tool orientation relative to the current contact approach.
@@ -163,7 +172,7 @@ impl RigProfile {
         hand: HandSolution,
         weight: f64,
         normal: Vec3,
-        approach: Option<[f64; 2]>,
+        approach: GripApproach,
     ) -> HandSolution {
         hand_solver::approached_grip(self, limb, hand, weight, normal, approach)
     }

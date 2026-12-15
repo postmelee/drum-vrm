@@ -17,6 +17,13 @@ which identifies the deployed release separately from development work.
 
 ## Next version completion goal
 
+Human playing motion is the primary quality goal. Review preparation, impact,
+rebound, rest and re-entry at normal speed in context. Preserve the timing and
+dynamics of the source. Check movement changes on independent full arrangements
+and [recorded drummer performances](../docs/research/drummer-midi.md) across
+tempos and meters. Use song timestamps to reproduce issues, never to choose
+an engine correction.
+
 Complete one performance from source to the final audio fade. Use the
 [reviewed full song](../public/demos/transparent-girl-1-provenance.json)
 and a matching, privately relinked DAW mix. Preserve the 1,720 arranged hits,

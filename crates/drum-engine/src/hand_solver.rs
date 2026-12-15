@@ -2,7 +2,7 @@
 //! from measured tool markers, and solve an ordinary two-bone arm. A bounded
 //! refinement reduces wrist swing without changing the grip. Static bounded
 //! palm witnesses are replayed through separately prepared tool orientations.
-use super::{rotate, HandControlFrame, OrientationControl, Quat, RigProfile};
+use super::{rotate, GripApproach, HandControlFrame, OrientationControl, Quat, RigProfile};
 use crate::model::Vec3;
 use crate::motion::{add, distance, sub};
 
@@ -148,6 +148,7 @@ impl RollArc {
     }
     /// Maximize forearm agreement over the arc, including both ends: clamping
     /// the unrestricted atan2 result alone is wrong across the branch cut.
+    #[inline(always)]
     fn best(&self, sine: f64, cosine: f64) -> f64 {
         use std::f64::consts::FRAC_PI_2;
         let [minimum, maximum] = self.angles;
@@ -247,6 +248,7 @@ fn approach_rotation_with_incline(
     normalize(multiply(axis_rotation(shaft, roll), multiply(swing, base)))
 }
 impl HandSolution {
+    #[inline(always)]
     pub(crate) fn wrist_cosine(&self, profile: &RigProfile, limb: usize) -> f64 {
         let Some(frame) = profile
             .hand_frames
@@ -743,6 +745,9 @@ struct RankedHand {
     style: std::cell::Cell<Option<f64>>,
 }
 impl RankedHand {
+    // Keep the hand and posture intermediates in the caller during the
+    // repeated yaw/roll ranking loop, especially on the WASM path.
+    #[inline(always)]
     fn new(
         query: &crate::posture::AnatomicalQuery<'_>,
         hand: HandSolution,
@@ -1040,7 +1045,7 @@ pub(super) fn inward_forearm(
     weight: f64,
     normal: Vec3,
 ) -> HandSolution {
-    approached_grip(profile, limb, hand, weight, normal, Some([0.; 2]))
+    approached_grip(profile, limb, hand, weight, normal, GripApproach::Free)
 }
 
 /// The two wrist-flex solutions exchange which is nearer at the ±π wrap.
@@ -1067,13 +1072,44 @@ fn grip_swivel(phase: f64, half: f64, projection: f64, low: f64, high: f64) -> f
     }
 }
 
+// The two solutions coalesce at the far tangent. Clamping the cosine
+// directly gives the added elbow rotation an infinite slope as the
+// solutions separate. Blend into the feasible cone with a quadratic
+// positive part. Only the optional swivel changes, never the wrist or tip.
+fn grip_half_angle(cosine: f64) -> f64 {
+    const WIDTH: f64 = 0.20;
+    let delta = 1. + cosine;
+    if delta <= -WIDTH {
+        std::f64::consts::PI
+    } else if delta < WIDTH {
+        ((delta + WIDTH).powi(2) / (4. * WIDTH) - 1.).acos()
+    } else {
+        cosine.min(1.).acos()
+    }
+}
+
+#[test]
+fn grip_tangent_has_bounded_slope_through_saturation() {
+    let mut last = grip_half_angle(-1.25);
+    assert_eq!(last, std::f64::consts::PI);
+    for i in 1..=500 {
+        let cosine = -1.25 + i as f64 * 0.001;
+        let angle = grip_half_angle(cosine);
+        assert!(angle <= last && last - angle < 0.003);
+        last = angle;
+    }
+    for ratio in [-0.75_f64, 0., 0.9, 1.] {
+        assert_eq!(grip_half_angle(ratio), ratio.acos());
+    }
+}
+
 pub(super) fn approached_grip(
     profile: &RigProfile,
     limb: usize,
     hand: HandSolution,
     weight: f64,
     normal: Vec3,
-    approach: Option<[f64; 2]>,
+    approach: GripApproach,
 ) -> HandSolution {
     let Some(reference) = profile.hand_frames.as_ref().and_then(|f| f.get(limb)) else {
         return hand;
@@ -1096,7 +1132,11 @@ pub(super) fn approached_grip(
     let tangent = projected(shaft, normal);
     let toward = projected(reach, normal);
     let yaw = dot(normal, cross(tangent, toward)).atan2(dot(tangent, toward));
-    let (aim, swing) = if let Some(offset) = approach {
+    let direction = match approach {
+        GripApproach::Free => Some([0.; 2]),
+        GripApproach::Constrained(direction) => direction,
+    };
+    let (aim, swing) = if let Some(offset) = direction {
         let aim = rotate(axis_rotation(normal, weight * (yaw + offset[0])), shaft);
         let cross_axis = unit([aim[2], 0., -aim[0]]);
         let aim = rotate(
@@ -1147,7 +1187,11 @@ pub(super) fn approached_grip(
     let required = dot(sub(end, center), direction) - profile.lengths[limb][1] * flex.cos();
     let phase = b.atan2(a);
     let lever = a.hypot(b);
-    let half = (required / lever.max(1e-12)).clamp(-1., 1.).acos();
+    let cosine = required / lever.max(1e-12);
+    let half = match approach {
+        GripApproach::Free => grip_half_angle(cosine),
+        GripApproach::Constrained(_) => cosine.clamp(-1., 1.).acos(),
+    };
     // Across the torso, let the elbow carry part of the pronation. Limit
     // variation about that plane so wrist rebound does not pump the elbow.
     let neutral_plane = (roll * crossing).clamp(-diagonal.min(0.5), diagonal.min(0.5));
@@ -1529,6 +1573,7 @@ struct WristFrame {
     reachable: bool,
 }
 impl WristFrame {
+    #[inline(always)]
     fn solve(&self, (s, c): (f64, f64)) -> HandSolution {
         let axis = self.axis;
         let bend = rotate([axis[0] * s, axis[1] * s, axis[2] * s, c], self.pole);

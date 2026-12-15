@@ -667,9 +667,19 @@ impl Transitions {
         });
         Self { steps, costs }
     }
-    fn cost(&self, limb: usize, previous: usize, current: usize) -> f64 {
+    /// The band excludes unused padding at both swivel limits.
+    fn band(&self, limb: usize, current: usize) -> (usize, &[f64]) {
         let width = (2 * self.steps + 1).min(AXIS_STATES);
-        self.costs[limb][current * width + previous - current.saturating_sub(self.steps)]
+        let start = current.saturating_sub(self.steps);
+        let count = (current + self.steps + 1).min(AXIS_STATES) - start;
+        (
+            start,
+            &self.costs[limb][current * width..current * width + count],
+        )
+    }
+    fn cost(&self, limb: usize, previous: usize, current: usize) -> f64 {
+        let (start, band) = self.band(limb, current);
+        band[previous - start]
     }
 }
 
@@ -701,37 +711,50 @@ fn graph_path_with_transitions(
         .map(|(s, &cost)| PathScore::new(source_failures[0][s] as u32, cost))
         .collect();
     let mut parents = vec![vec![0u16; STATES]; costs.len()];
+    // Every slot is overwritten at each knot, including unreachable rows.
+    let mut rows = vec![(PathScore::UNREACHABLE, 0usize); STATES];
+    let mut next = vec![PathScore::UNREACHABLE; STATES];
     for i in 1..costs.len() {
         let transitions = &bands[i - 1];
         let steps = transitions.steps;
-        let mut next = vec![PathScore::UNREACHABLE; STATES];
+
         // The base transition is separable. Nonnegative sparse edge penalties
         // cannot displace its winner unless that particular edge is penalized.
         // Keep the existing right-then-left addition and hierarchical tie order.
         debug_assert!(edges[i].values().all(|penalty| *penalty >= 0.));
-        let mut rows = vec![(PathScore::UNREACHABLE, 0usize); STATES];
-        for pl in 0..AXIS_STATES {
-            for r in 0..AXIS_STATES {
-                let slot = pl * AXIS_STATES + r;
-                for pr in r.saturating_sub(steps)..=(r + steps).min(AXIS_STATES - 1) {
-                    let before = pl * AXIS_STATES + pr;
-                    let value = previous[before].add(transitions.cost(1, pr, r));
-                    if value.better_than(rows[slot].0) {
-                        rows[slot] = (value, before);
+        // All left rows use the same right-hand band. Scan each pair
+        // of contiguous slices in the original predecessor order.
+        for r in 0..AXIS_STATES {
+            let (start, band) = transitions.band(1, r);
+            for pl in 0..AXIS_STATES {
+                let base = pl * AXIS_STATES + start;
+                let mut best = (PathScore::UNREACHABLE, 0);
+                for (index, (&score, &transition)) in previous[base..base + band.len()]
+                    .iter()
+                    .zip(band)
+                    .enumerate()
+                {
+                    let value = score.add(transition);
+                    if value.better_than(best.0) {
+                        best = (value, base + index);
                     }
                 }
+                rows[pl * AXIS_STATES + r] = best;
             }
         }
         for state in 0..STATES {
             let (l, r) = (state / AXIS_STATES, state % AXIS_STATES);
-            for pl in l.saturating_sub(steps)..=(l + steps).min(AXIS_STATES - 1) {
-                let (row, before) = rows[pl * AXIS_STATES + r];
-                let value = row.add(transitions.cost(0, pl, l));
-                if value.better_than(next[state]) {
-                    next[state] = value;
-                    parents[i][state] = before as u16;
+            let (start, band) = transitions.band(0, l);
+            let mut best = (PathScore::UNREACHABLE, 0);
+            for (delta, &transition) in band.iter().enumerate() {
+                let (row, before) = rows[(start + delta) * AXIS_STATES + r];
+                let value = row.add(transition);
+                if value.better_than(best.0) {
+                    best = (value, before);
                 }
             }
+            next[state] = best.0;
+            parents[i][state] = best.1 as u16;
             let selected = parents[i][state] as usize * STATES + state;
             if edges[i].get(&selected).is_some_and(|penalty| *penalty > 0.) {
                 next[state] = PathScore::UNREACHABLE;
@@ -760,7 +783,7 @@ fn graph_path_with_transitions(
             }
             next[state] = next[state].with_node(source_failures[i][state] as u32, costs[i][state]);
         }
-        previous = next;
+        std::mem::swap(&mut previous, &mut next);
     }
     let mut state = (0..STATES)
         .min_by(|&a, &b| previous[a].compare(previous[b]))
@@ -1605,6 +1628,44 @@ mod tests {
             state = parents[i][state];
         }
         result
+    }
+    #[test]
+    fn transition_bands_exclude_padding_and_keep_each_predecessor_cost() {
+        let nodes = |side: f64| -> NodeKinematics {
+            std::array::from_fn(|limb| {
+                (0..AXIS_STATES)
+                    .map(|i| {
+                        Some(HandKinematics {
+                            direction: None,
+                            rotation: [0., 0., 0., 1.],
+                            wrist: [side * (i + 1) as f64, limb as f64 * side, 0.],
+                        })
+                    })
+                    .collect()
+            })
+        };
+        let (before, after) = (nodes(-1.), nodes(1.));
+        for steps in 0..AXIS_STATES {
+            let duration = (steps as f64 + 0.5) * ANGLE_STEP / MAX_SAMPLE_RATE;
+            let transitions = Transitions::new(&before, &after, duration);
+            for limb in 0..2 {
+                for (current, &to) in after[limb].iter().enumerate() {
+                    let (start, band) = transitions.band(limb, current);
+                    let mut entries = band.iter().enumerate();
+                    for (previous, &from) in before[limb].iter().enumerate() {
+                        if current.abs_diff(previous) <= steps {
+                            let (index, &cost) = entries.next().unwrap();
+                            assert_eq!(start + index, previous);
+                            assert_eq!(
+                                cost.to_bits(),
+                                kinematic_change(from, to, duration).to_bits()
+                            );
+                        }
+                    }
+                    assert!(entries.next().is_none());
+                }
+            }
+        }
     }
     #[test]
     fn sparse_nonnegative_edges_match_exhaustive_graph_with_ties_and_boundaries() {

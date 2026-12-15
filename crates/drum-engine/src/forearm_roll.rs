@@ -3,7 +3,7 @@
 use super::Motion;
 use crate::{
     clearance, count_in, equipment_motion, posture,
-    rig::{HandSolution, RigProfile},
+    rig::{GripApproach, HandSolution, RigProfile},
 };
 
 pub(super) fn hand_limits(
@@ -75,6 +75,15 @@ fn safe<const N: usize>(before: [f64; N], after: [f64; N]) -> bool {
 }
 
 impl Motion {
+    pub(super) fn grip_approach(&self, limb: usize) -> GripApproach {
+        if self.requested_grip_profile.is_none() {
+            GripApproach::Free
+        } else if limb == 1 {
+            GripApproach::Constrained(self.forearm_approach)
+        } else {
+            GripApproach::Constrained(Some([0.; 2]))
+        }
+    }
     pub(super) fn forearm_normal(
         &self,
         time: f64,
@@ -177,7 +186,13 @@ impl Motion {
                     let pair = pair_limits(&p, &[left, right]);
                     for (i, dir) in directions.iter().enumerate() {
                         for w in [0.25, 0.5, 0.75, 1.] {
-                            let h = p.approached_grip(1, right, w, normal, *dir);
+                            let h = p.approached_grip(
+                                1,
+                                right,
+                                w,
+                                normal,
+                                GripApproach::Constrained(*dir),
+                            );
                             if !safe(before, limits(&h)) || !safe(pair, pair_limits(&p, &[left, h]))
                             {
                                 break;
@@ -199,7 +214,7 @@ impl Motion {
             approach = directions[best];
         }
         self.forearm_approach = approach;
-        let approach_for = |limb: usize| if limb == 1 { approach } else { Some([0.; 2]) };
+        let approach_for = |limb| self.grip_approach(limb);
         let mut times = self.inspection_times();
         // The regular lattice also checks gaps between sparse musical controls.
         let end = self.plan.duration + crate::model::TAIL;
@@ -354,7 +369,7 @@ impl Motion {
                     hands[1],
                     w[1] * cue,
                     self.forearm_normal(h.time, 1, hands[1].tip),
-                    approach,
+                    approach_for(1),
                 );
                 Some((h.time, &h.piece_id, hand.middle[1]))
             })

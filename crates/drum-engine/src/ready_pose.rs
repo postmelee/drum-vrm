@@ -65,6 +65,30 @@ impl ReadyPoses {
                     }
                     continue;
                 }
+                // A high cymbal makes a useful ready point for another
+                // stroke, but a poor place to hold both arms through a rest.
+                if next.time - hit.time >= 2.0
+                    && hit.target[1] - profile.rest_tips[limb][1] >= 0.18
+                    && other_hand_quiet(plan, &limbs[1 - limb], hit.time, next.time)
+                {
+                    let home = profile.rest_tips[limb];
+                    let mut rest = super::lerp(hit.target, home, 0.6);
+                    let root = profile.roots[limb];
+                    for axis in [0, 2] {
+                        rest[axis] += 0.2 * (root[axis] - rest[axis]);
+                    }
+                    // Avoid a second large reach through the kit for short
+                    // arms. A feasible rest alone cannot certify the entry
+                    // and exit from that posture.
+                    let budget = profile.lengths[limb].iter().sum::<f64>() * 2. / 3.;
+                    if super::distance(hit.target, rest).max(super::distance(rest, next.target))
+                        <= budget
+                        && valid(profile, equipment, limb, rest, &hit.piece_id)
+                    {
+                        cache.nearby[limb].insert(hit.id, rest);
+                        continue;
+                    }
+                }
                 cache.repeated[limb]
                     .entry(hit.piece_id.clone())
                     .or_default()
@@ -87,6 +111,11 @@ impl ReadyPoses {
             .copied()
             .flatten()
     }
+}
+
+fn other_hand_quiet(plan: &PerformancePlan, indices: &[usize], start: f64, end: f64) -> bool {
+    let after = indices.partition_point(|&i| plan.hits[i].time <= start);
+    indices.get(after).is_none_or(|&i| plan.hits[i].time >= end)
 }
 
 fn nearby_pair(hit: &Hit, next: &Hit, home: Vec3) -> bool {
@@ -184,6 +213,41 @@ mod tests {
         for gap in [0.25, 4.] {
             plan.hits[1].time = plan.hits[0].time + gap;
             assert!(make(&plan).nearby(1, &plan.hits[0]).is_none());
+        }
+    }
+
+    #[test]
+    fn high_repeats_lower_only_across_a_shared_break() {
+        let mut plan = plan();
+        let profile = RigProfile::primitive();
+        let limbs = [vec![0, 2], vec![1, 3], vec![], vec![]];
+        for (i, hit) in plan.hits.iter_mut().enumerate() {
+            let limb = i % 2;
+            hit.limb = Some(limb);
+            hit.time = if i < 2 { 0. } else { 2. };
+            hit.piece_id = ["crash", "crashRight"][limb].into();
+            hit.target = [if limb == 0 { -0.42 } else { 0.42 }, 1.3, 0.6];
+        }
+        let make = |p: &PerformancePlan| ReadyPoses::for_plan(p, &limbs, Some(&profile), None);
+        let relaxed = make(&plan);
+        for limb in 0..2 {
+            let hit = &plan.hits[limb];
+            let rest = relaxed.nearby(limb, hit).unwrap();
+            assert!(rest[1] < hit.target[1] && rest[1] > profile.rest_tips[limb][1]);
+            assert!(rest[0].signum() == hit.target[0].signum() && rest[2] < hit.target[2]);
+            assert!(profile.reachable(limb, rest));
+        }
+        // Changing only the returning target can also exceed the budget.
+        let mut wide = plan.clone();
+        wide.hits[2].target[0] += 0.8;
+        assert_eq!(make(&wide).nearby(0, &wide.hits[0]), None);
+        // The right hand keeps time while the left waits.
+        plan.hits[1].time = 1.;
+        let active = make(&plan);
+        for limb in 0..2 {
+            let hit = &plan.hits[limb];
+            assert_eq!(active.nearby(limb, hit), None);
+            assert!(active.repeated(limb, hit).unwrap()[1] > hit.target[1]);
         }
     }
 
