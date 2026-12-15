@@ -533,6 +533,7 @@ impl Motion {
         motion.prepare_forearm_roll();
         motion.prepare_grip_transfers(Some(&p.grip_choices))?;
         motion.prepare_rebound_path(Some(&p.rebound_choices))?;
+        motion.prepare_hat_releases();
         motion.prepare_clearance_arcs();
         motion.prepare_arm_continuity();
         motion.prepare_techniques();

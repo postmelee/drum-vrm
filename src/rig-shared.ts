@@ -5,6 +5,7 @@ import { lowerElbows } from './rig-elbow';
 import { handBreaks, restGrip, restMotion } from './rig-rest';
 import { sharedModelSeat } from './rig-seat';
 import { shoulderReach } from './rig-shoulder';
+import { easeWrist } from './rig-wrist';
 import { carryBeadPitch, carryRimPitch } from './rig-snare';
 import {
   CROSS_STICK_SLIDE, NativeHumanoidRigAdapter, solveBentChain, stickGripSlide,
@@ -318,7 +319,9 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const near = 1 - MathUtils.smoothstep((target.dot(front) - offset.dot(front)) / reach, .44, .98);
   // Carry the elbow forward with the crossing wrist, fading both over
   // the same range so the forearm does not sweep through the torso.
-  const room = .42 * elbow * MathUtils.smoothstep(geometry.torso.halfExtents[2], .12, .14)
+  const [upper, lower] = geometry.armRadii[limb];
+  const room = (.42 + .20 * MathUtils.smoothstep(upper - lower, 0, .016))
+    * elbow * MathUtils.smoothstep(geometry.torso.halfExtents[2], .12, .14)
     * MathUtils.smoothstep(overhang, .065, .11);
   return right.multiplyScalar(side * (.3 + .65 * sleeve + room)).addScaledVector(front, (.3 + .75 * weight) * near + room);
 }
@@ -529,6 +532,11 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
           target.toArray(result, i + 9);
         }
       } else accommodateGrip(delta, offset, tool, lengths[0] + lengths[1], natural, spread);
+      if (natural && frame && plan && !slide) {
+        const heading = new Vector3(...frame.forearm)
+          .applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert()).applyQuaternion(tool);
+        easeWrist(target.clone().sub(root), offset, tool, heading, lengths, gripHits(plan).hands, limb, time, gap, shaftGap);
+      }
       if (slide > 0) {
         // Fade ordinary yaw accommodation during a regrip. Keep the
         // planned hinge and shaft heading through the entire supported run.

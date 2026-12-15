@@ -390,7 +390,7 @@ The five coarse swivel states suppress the existing 28 finer states only if an
 anatomical, complete-shaft witness is clear. Shared `HandEnvironment` supplies the intended piece and `tool_clearance >= MARGIN` to the bounded solver, so an obstructed arm-preserving candidate continues through its existing alternatives. A valid arm alone is insufficient
 because the bounded wrist solver can change shaft heading with swivel. Nonnegative
 fixed/comfort and physical-penalty lower bounds skip candidates that cannot improve
-the winner; advisory body queries run only afterward. Exact ties retain their order. Joint routing memoizes one-hand witnesses/deficits/equipment clearance within one invocation using immutable input index, limb and exact effective target-Y/pitch float bits. The 16,384-entry limit clears the memo deterministically when full; pair clearance is recomputed with the current opposite hand. This changes neither candidate order, source times nor the 250,000-evaluation budget.
+the winner; advisory body queries run only afterward. Exact ties retain their order. Joint routing memoizes one-hand witnesses/deficits/equipment clearance within one invocation using immutable input index, limb and exact effective target-Y/pitch float bits. The 65,536-entry limit clears the memo deterministically when full; pair clearance is recomputed with the current opposite hand. This changes neither candidate order, source times nor the 250,000-evaluation budget.
 
 Impact pitch is scheduled before projecting the intervening samples onto the
 2 rad/s correction limit. A nine-state bounded search first maximizes the number

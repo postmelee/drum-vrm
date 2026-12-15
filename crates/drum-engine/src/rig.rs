@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 #[path = "hand_solver.rs"]
 mod hand_solver;
+pub(crate) use hand_solver::routed_grip;
 pub use hand_solver::HandSolution;
 
 /// A free inward roll may soften its elbow tangent. An explicitly searched
@@ -174,7 +175,7 @@ impl RigProfile {
         normal: Vec3,
         approach: GripApproach,
     ) -> HandSolution {
-        hand_solver::approached_grip(self, limb, hand, weight, normal, approach)
+        routed_grip(self, limb, hand, weight, normal, approach, 0.)
     }
     /// A supported subset of the open natural grip with an identical physical mount.
     pub(crate) fn conservative_grip(&self) -> Option<Self> {

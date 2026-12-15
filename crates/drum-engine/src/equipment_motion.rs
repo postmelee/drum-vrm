@@ -27,6 +27,7 @@ pub struct EquipmentContext {
     geometry: equipment::EquipmentGeometry,
     piece_indices: HashMap<String, usize>,
     sorted_supports: Vec<SupportBounds>,
+    body_planes: Vec<BoxPlanes>,
     hand_cache: Mutex<HandMemo>,
     surfaces: std::collections::HashMap<String, equipment::Surface>,
 }
@@ -44,6 +45,12 @@ impl EquipmentContext {
         Self {
             kit,
             sorted_supports: support_bounds(&geometry.supports),
+            body_planes: geometry
+                .bodies
+                .iter()
+                .chain(&geometry.pedals)
+                .map(BoxPlanes::new)
+                .collect(),
             geometry,
             surfaces,
             piece_indices,
@@ -609,18 +616,41 @@ pub fn tool_clearance(
     query_tool(profile, limb, hand, ctx, intended_piece).tool
 }
 
-/// Each box face supplies a lower bound on the *entire* segment, including
-/// the radial bow and tapered head queries, which max their own bounds with
-/// these same local planes. Use the largest shaft radius, not the tip radius.
-/// A box can be skipped only when it cannot lower the current signed minimum.
-fn separated(a: Vec3, b: Vec3, radius: f64, body: &equipment::EquipmentBox, best: f64) -> bool {
-    let local = |v| equipment::box_local_vector(body, sub(v, body.center));
-    let (a, b) = (local(a), local(b));
-    let padding = best + radius + 1e-9;
-    (0..3).any(|axis| {
-        let limit = body.half_extents[axis] + padding;
-        (a[axis] > limit && b[axis] > limit) || (a[axis] < -limit && b[axis] < -limit)
-    })
+/// Each box face bounds the entire segment, including tapered and radial
+/// queries that use the same local planes. Cache rows of the inverse rotation
+/// in height-first order to reject segments above or below a head quickly.
+struct BoxPlanes([Vec3; 3]);
+
+impl BoxPlanes {
+    fn new(body: &equipment::EquipmentBox) -> Self {
+        let cols = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
+            .map(|v| equipment::box_local_vector(body, v));
+        Self([1, 0, 2].map(|i| cols.map(|col| col[i])))
+    }
+
+    #[inline(always)]
+    fn separated(
+        &self,
+        a: Vec3,
+        b: Vec3,
+        r: f64,
+        body: &equipment::EquipmentBox,
+        best: f64,
+    ) -> bool {
+        let a = sub(a, body.center);
+        let b = sub(b, body.center);
+        // The extra nanometre keeps projection roundoff on the full solve.
+        let pad = best + r + 2e-9;
+        let side = |axis: Vec3, h: f64| {
+            let d = |p: Vec3| p[0] * axis[0] + p[1] * axis[1] + p[2] * axis[2];
+            let first = d(a);
+            let limit = h + pad;
+            (first > limit && d(b) > limit) || (first < -limit && d(b) < -limit)
+        };
+        side(self.0[0], body.half_extents[1])
+            || side(self.0[1], body.half_extents[0])
+            || side(self.0[2], body.half_extents[2])
+    }
 }
 
 fn body_clearance(
@@ -637,9 +667,15 @@ fn body_clearance(
         (hand.middle, hand.end, radii[1]),
         (hs, he, hr),
     ];
-    for body in ctx.geometry.bodies.iter().chain(&ctx.geometry.pedals) {
+    for (i, body) in ctx
+        .geometry
+        .bodies
+        .iter()
+        .chain(&ctx.geometry.pedals)
+        .enumerate()
+    {
         for &(a, b, r) in &arm {
-            if !separated(a, b, r, body, minimum) {
+            if !ctx.body_planes[i].separated(a, b, r, body, minimum) {
                 minimum = minimum.min(equipment::segment_box_clearance(a, b, r, body));
             }
         }
@@ -758,7 +794,7 @@ fn query_tool_ordered<const PRUNE: bool, const SHOULDER: bool>(
         let body = &bodies[index];
         // The planner score includes a nonnegative intended-contact bonus.
         // Its minimum upper-bounds the physical minimum even on approach.
-        if PRUNE && separated(butt, tip, shaft_radius, body, minimum) {
+        if PRUNE && ctx.body_planes[index].separated(butt, tip, shaft_radius, body, minimum) {
             continue;
         }
         // An intended striking surface permits physical tangent contact, while
@@ -864,8 +900,10 @@ fn query_tool_ordered<const PRUNE: bool, const SHOULDER: bool>(
                 },
         );
     }
-    for pedal in &ctx.geometry.pedals {
-        if PRUNE && separated(butt, tip, shaft_radius, pedal, minimum) {
+    for (i, pedal) in ctx.geometry.pedals.iter().enumerate() {
+        if PRUNE
+            && ctx.body_planes[bodies.len() + i].separated(butt, tip, shaft_radius, pedal, minimum)
+        {
             continue;
         }
         let physical = equipment::segment_box_clearance(butt, tip, shaft_radius, pedal);
@@ -1093,6 +1131,43 @@ fn correction_search<const PRUNE: bool>(
 mod tests {
     use super::*;
     use crate::posture;
+
+    #[test]
+    fn projected_planes_keep_near_tangencies_on_every_tilted_face() {
+        let body = equipment::EquipmentBox {
+            piece_id: "tilted".into(),
+            kind: "body",
+            center: [-0.45, 1.2, 0.56],
+            half_extents: [0.12, 0.05, 0.17],
+            rotation: Some([0.2, -0.4, 0.4, 0.8]),
+        };
+        let planes = BoxPlanes::new(&body);
+        for axis in 0..3 {
+            for sign in [-1., 1.] {
+                let point = |offset: f64, along: f64| {
+                    let mut local = [0.; 3];
+                    local[axis] = sign * (body.half_extents[axis] + 0.01 + offset);
+                    local[(axis + 1) % 3] = along;
+                    add(
+                        body.center,
+                        crate::rig::rotate(body.rotation.unwrap(), local),
+                    )
+                };
+                for best in [-0.02, 0., 0.02] {
+                    let a = point(best + 0.02, -0.01);
+                    for delta in [-1e-6, 0., 1e-9, 1e-6] {
+                        let b = point(best + delta, 0.01);
+                        for (start, end) in [(a, b), (b, a)] {
+                            assert_eq!(
+                                planes.separated(start, end, 0.01, &body, best),
+                                delta > 2e-9
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn endpoint_bounds_preserve_tied_and_interior_plane_minima() {

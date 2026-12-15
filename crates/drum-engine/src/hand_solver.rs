@@ -1059,7 +1059,7 @@ pub(super) fn inward_forearm(
     weight: f64,
     normal: Vec3,
 ) -> HandSolution {
-    approached_grip(profile, limb, hand, weight, normal, GripApproach::Free)
+    routed_grip(profile, limb, hand, weight, normal, GripApproach::Free, 0.)
 }
 
 /// The two wrist-flex solutions exchange which is nearer at the ±π wrap.
@@ -1091,12 +1091,15 @@ fn grip_swivel(phase: f64, half: f64, projection: f64, low: f64, high: f64) -> f
 // solutions separate. Blend into the feasible cone with a quadratic
 // positive part. Only the optional swivel changes, never the wrist or tip.
 fn grip_half_angle(cosine: f64) -> f64 {
-    const WIDTH: f64 = 0.20;
+    softened_half_angle(cosine, 0.20)
+}
+
+fn softened_half_angle(cosine: f64, width: f64) -> f64 {
     let delta = 1. + cosine;
-    if delta <= -WIDTH {
+    if delta <= -width {
         std::f64::consts::PI
-    } else if delta < WIDTH {
-        ((delta + WIDTH).powi(2) / (4. * WIDTH) - 1.).acos()
+    } else if delta < width {
+        ((delta + width).powi(2) / (4. * width) - 1.).acos()
     } else {
         cosine.min(1.).acos()
     }
@@ -1117,13 +1120,14 @@ fn grip_tangent_has_bounded_slope_through_saturation() {
     }
 }
 
-pub(super) fn approached_grip(
+pub(crate) fn routed_grip(
     profile: &RigProfile,
     limb: usize,
     hand: HandSolution,
     weight: f64,
     normal: Vec3,
     approach: GripApproach,
+    release: f64,
 ) -> HandSolution {
     let Some(reference) = profile.hand_frames.as_ref().and_then(|f| f.get(limb)) else {
         return hand;
@@ -1204,6 +1208,7 @@ pub(super) fn approached_grip(
     let cosine = required / lever.max(1e-12);
     let half = match approach {
         GripApproach::Free => grip_half_angle(cosine),
+        GripApproach::Constrained(_) if release > 0. => softened_half_angle(cosine, release / 64.),
         GripApproach::Constrained(_) => cosine.clamp(-1., 1.).acos(),
     };
     // Across the torso, let the elbow carry part of the pronation. Limit
@@ -1239,19 +1244,86 @@ pub(super) fn approached_grip(
             let lift = (h.middle[1] - hand.middle[1]).max(0.);
             100. * (core * core + outer * outer + violation) + lift * lift
         };
-        let mut cost = penalty(&best);
-        for step in -10..=10 {
-            let offset = f64::from(step) * 0.08 * weight;
-            let candidate = pose(swivel + offset);
-            let next = penalty(&candidate) + 0.0005 * offset * offset;
-            if next < cost {
-                best = candidate;
-                cost = next;
-            }
+        let offset = elbow_offset(weight, release, |offset| {
+            penalty(&pose(swivel + offset)) + 0.0005 * offset * offset
+        });
+        if offset != 0. {
+            best = pose(swivel + offset);
         }
     }
     best
 }
+
+// At a palm-down crossover a single 0.08 radian bin can move the elbow
+// more than a centimetre. Subdivide around the winning bin, retaining the
+// same costs and search limits and changing only the elbow DOF.
+fn elbow_offset(weight: f64, release: f64, cost: impl Fn(f64) -> f64) -> f64 {
+    let mut best = 0.;
+    let mut score = cost(best);
+    for step in -10..=10 {
+        if step == 0 {
+            continue;
+        }
+        let offset = f64::from(step) * 0.08 * weight;
+        let trial = cost(offset);
+        if trial < score {
+            best = offset;
+            score = trial;
+        }
+    }
+    if release == 0. || score == 0. {
+        return best;
+    }
+    let coarse = best;
+    let mut stride = weight * 0.04;
+    for _ in 0..5 {
+        for offset in [best - stride, best + stride] {
+            if offset.abs() > 0.8 * weight {
+                continue;
+            }
+            let trial = cost(offset);
+            if trial < score {
+                best = offset;
+                score = trial;
+            }
+        }
+        stride *= 0.5;
+    }
+    coarse + (best - coarse) * release
+}
+
+#[test]
+fn constrained_release_crosses_the_tangent_without_a_jump() {
+    let width = 1. / 64.;
+    let mut last = std::f64::consts::PI;
+    for i in -160..=160 {
+        let c = -1. + i as f64 * 0.0001;
+        let angle = softened_half_angle(c, width);
+        assert!(angle <= last && last - angle < 0.0006);
+        if (c + 1.).abs() >= width {
+            assert_eq!(angle, c.clamp(-1., 1.).acos());
+        }
+        last = angle;
+    }
+}
+
+#[test]
+fn release_refines_both_sides_of_a_clearance_bin_within_the_original_range() {
+    for weight in [0.35, 1.] {
+        for sign in [-1., 1.] {
+            let select = |target: f64, release| {
+                elbow_offset(weight, release, |x| (x - sign * target * weight).powi(2))
+            };
+            let coarse = select(0.5999, 0.);
+            assert!((select(0.6001, 0.) - coarse).abs() > 0.079 * weight);
+            let refined = select(0.5999, 1.);
+            assert!((select(0.6001, 1.) - refined).abs() < 0.003 * weight);
+            assert_eq!(select(0.5999, 0.5), coarse + (refined - coarse) * 0.5);
+            assert_eq!(select(1., 1.), sign * 0.8 * weight);
+        }
+    }
+}
+
 /// Swivel around the fixed shoulder–wrist line. The wrist and tool retain
 /// their complete routed transforms, including attack and rebound.
 impl HandSolution {

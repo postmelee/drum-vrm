@@ -235,7 +235,8 @@ impl Motion {
             .as_ref()
             .map_or(base, |p| p.turned(yaw));
         let hands = [left, right];
-        let before = [0, 1].map(|l| self.arc_limits(time, &profile, l, hands[l]));
+        // Sorting the original witnesses by gap needs their positive range.
+        let before = [0, 1].map(|l| self.arc_limits(time, &profile, l, hands[l], f64::INFINITY));
         let pair = forearm_roll::pair_limits(&profile, &hands.map(packed));
         Some(Sample {
             time,
@@ -251,21 +252,20 @@ impl Motion {
         p: &RigProfile,
         l: usize,
         hand: HandSolution,
+        limit: f64,
     ) -> [f64; 7] {
         // Clearance is measured in the render buffer, while angular constraints
         // must use the unrounded solve just like the engine's final inspection.
-        // Sorting witnesses by gap also needs the positive range.
-        let mut values = forearm_roll::hand_limits_to(
+        let [tool, body, shaft, skin, core] = forearm_roll::geometry_limits(
             p,
             l,
             &packed(hand),
             self.equipment.as_deref(),
             self.contact_piece_at(l, time),
-            f64::INFINITY,
+            limit,
         );
-        values[5] = -posture::anatomical_violation(p, l, hand.tip, &hand).sqrt();
-        values[6] = -p.hand_orientation_policy_deficit(l, hand.rotation);
-        values
+        let [anatomy, palm] = forearm_roll::pose_limits(p, l, &hand);
+        [tool, body, shaft, skin, core, anatomy, palm]
     }
     fn same_stroke(&self, obstacle: Obstacle, a: f64, b: f64) -> bool {
         match obstacle {
@@ -913,7 +913,8 @@ impl Motion {
                 {
                     return None;
                 }
-                let limits = self.arc_limits(s.time, &s.profile, l, moved[l]);
+                // Only negative gaps enter either rejection or the penalty.
+                let limits = self.arc_limits(s.time, &s.profile, l, moved[l], 0.);
                 let before = s.before[l];
                 if matches!(obstacle, Obstacle::Equipment(_)) && limits[0] < 0.
                     || matches!(obstacle, Obstacle::Core(_)) && limits[4] < 0.
@@ -1152,6 +1153,21 @@ mod tests {
                         assert_eq!(hand.tip, rendered[l].tip);
                         assert_eq!(hand.rotation, rendered[l].rotation);
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn capped_arc_checks_keep_all_deficits_on_the_rendered_path() {
+        let motion = crossed_swing(0.16);
+        for tick in -48..=0 {
+            let time = tick as f64 / 240.;
+            let sample = motion.arc_sample(time).unwrap();
+            for (l, hand) in sample.hands.into_iter().enumerate() {
+                let capped = motion.arc_limits(time, &sample.profile, l, hand, 0.);
+                for (full, limited) in sample.before[l].into_iter().zip(capped) {
+                    assert!((full.min(0.) - limited.min(0.)).abs() <= 1e-12);
                 }
             }
         }
@@ -1451,7 +1467,7 @@ mod tests {
             };
             let next = arc.at(t, sample.profile.roots[1], hand);
             assert_eq!(next.tip, hand.tip);
-            assert!(motion.arc_limits(t, &sample.profile, 1, next)[0] >= 0.);
+            assert!(motion.arc_limits(t, &sample.profile, 1, next, 0.)[0] >= 0.);
             Some(arc)
         };
         assert!(recover(shaft).is_some());
@@ -1666,10 +1682,16 @@ mod tests {
             },
             hand,
         ];
-        sample.before = [0, 1].map(|l| motion.arc_limits(sample.time, p, l, sample.hands[l]));
+        sample.before =
+            [0, 1].map(|l| motion.arc_limits(sample.time, p, l, sample.hands[l], f64::INFINITY));
         sample.pair = forearm_roll::pair_limits(p, &sample.hands.map(packed));
         let core = clearance::upper_body_core(p, 1, &hand);
         assert!(core.hand > 0. && core.tool < -0.001, "{core:?}");
+        let deficits = motion.arc_limits(sample.time, p, 1, hand, 0.);
+        assert!(deficits[4] < -0.001);
+        for (full, limited) in sample.before[1].into_iter().zip(deficits) {
+            assert!((full.min(0.) - limited.min(0.)).abs() <= 1e-12);
+        }
         let cost = |angle| {
             let arc = Arc {
                 start: -0.225,

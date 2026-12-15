@@ -33,7 +33,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v48";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v49";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -751,6 +751,7 @@ pub struct Motion {
     /// Time, per-hand grip roll weights and independent right elbow swivel in radians.
     rebound_path: Vec<rebound_path::Knot>,
     clearance_arcs: [Vec<clearance_arc::Arc>; 2],
+    hat_releases: Vec<arm_continuity::HatRelease>,
     arm_bridges: [Vec<arm_continuity::Bridge>; 2],
     strokes: [Vec<technique::Stroke>; 2],
     side_holds: [Vec<technique::Hold>; 2],
@@ -1059,6 +1060,7 @@ impl Motion {
             grip_transfers: Vec::new(),
             rebound_path: Vec::new(),
             clearance_arcs: Default::default(),
+            hat_releases: Vec::new(),
             arm_bridges: Default::default(),
             strokes: Default::default(),
             side_holds: Default::default(),
@@ -1193,6 +1195,7 @@ impl Motion {
         motion.prepare_forearm_roll();
         motion.prepare_grip_transfers(None)?;
         motion.prepare_rebound_path(None)?;
+        motion.prepare_hat_releases();
         motion.prepare_clearance_arcs();
         motion.prepare_arm_continuity();
         motion.prepare_techniques();
@@ -1332,12 +1335,14 @@ impl Motion {
         } else {
             profile
         };
-        let rolled = grip.approached_grip(
+        let rolled = crate::rig::routed_grip(
+            grip,
             limb,
             hand,
             weight,
             self.forearm_normal(time, limb, hand.tip),
             self.grip_approach(limb),
+            self.release_weight(time),
         );
         let output = if limb == 1 {
             self.transfer_hand(time, grip, rolled.swivel_elbow(profile.roots[limb], settle))

@@ -244,11 +244,33 @@ alone. They keep the tip path, grip length and both bone lengths.
 - For at least three quiet alternating center hits with gaps up to 70 ms
   and a side stick by the last hand within 350 ms, start up to 350 ms
   before the run and at most 500 ms before the last center hit.
-- Stop at the crash or first following rim target. For each hand whose
+- End the hat adjustment at the crash. After the isolated simultaneous
+  snare, also inspect the right elbow up to 200 ms past the crash or the
+  next right-hand strike, whichever comes first.
+- For a roll, stop at the first following rim target. For each hand whose
   next rim hit is within 350 ms of that first rim and whose next hit
   returns to the same head center within 350 ms, include 100 ms past
   the return. Leave 100 ms on each side for comparison. Skip windows
   overlapping the count-in.
+
+After choosing rebound and before clearance, mark the first 16 qualifying
+hat releases. Give each window weight one, taper to zero over 50 ms outside
+each end with smoothstep, and take the maximum on overlaps. Ease the
+[elbow tangent](rig-contract.md) on both arms. For palm-down crossings try
+both neighbors of the best 0.08 rad step at half spacing, halving five
+times. Scale spacing and angles by grip roll weight. Retain the same cost
+and bounds and blend the refined angle by release weight.
+
+For a roll, check wrists before elbows. Start 100 ms before the run or
+500 ms before the last center hit, whichever comes later. Stop at the
+first rim. On the 960 Hz grid rank changes between consecutive eight-tick
+wrist displacements of at least 6 mm. Try up to six per arm. Within 16 ms
+of a same-hand hit, use its time and wrist position. Otherwise guide the
+wrist toward the line between the endpoints. Skip points within 22 ms of
+another selection and corrections enclosing another same-hand impact.
+Try half-widths of 56, 48, 36, 24, 16 and 12 ticks and add quarter and
+three-quarter blends to the choices below. Apply the same effort and
+clearance tests.
 
 At 960 Hz rank combined elbow and wrist velocity changes over 1.2 m/s.
 Try up to ten points per arm, giving the receiving hat priority. Compare

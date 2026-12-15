@@ -58,7 +58,8 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
       // A narrow body can clear the crossing with the clavicle alone.
       // As the cuff overhang grows, share the reach with the torso.
       const flank = geo.torso.halfExtents[0] + geo.armRadii[limb][1] - side * (root[0] - geo.torso.center[0]);
-      const deep = MathUtils.smoothstep(depth, .19, .24);
+      const cuff = MathUtils.smoothstep(geo.armRadii[limb][1] - geo.armRadii[limb][0], 0, .015);
+      const deep = MathUtils.smoothstep(depth, .19 - .01 * cuff, .24);
       const sleeve = deep * wide * weight * (1 - high);
       advance[limb] += .45 * sleeve * MathUtils.smoothstep(flank, .03, .075);
       lean += sleeve * deep * MathUtils.smoothstep(flank, .06, .115);

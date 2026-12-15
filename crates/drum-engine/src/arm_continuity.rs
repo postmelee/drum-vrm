@@ -14,11 +14,27 @@ const HZ: f64 = 960.;
 const MAX_PHRASES: usize = 16;
 
 #[derive(Clone, Copy, Debug)]
+pub(super) struct HatRelease {
+    start: f64,
+    end: f64,
+    left: f64,
+    takes_hat: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Focus {
+    Elbow,
+    Hat,
+    RollContact,
+    RollTravel,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Bridge {
     start: f64,
     end: f64,
     poles: [Vec3; 2],
-    pivot: Option<Vec3>,
+    pivot: Option<[Vec3; 2]>,
     weight: f64,
     swivel: f64,
 }
@@ -32,7 +48,7 @@ impl Bridge {
         let ramp = if self.pivot.is_some() { 2. } else { 4. };
         let weight = self.weight * smooth(ramp * u.min(1. - u));
         let hand = if let Some(wrist) = self.pivot {
-            base.pivot_toward(wrist, weight)
+            base.pivot_toward(lerp(wrist[0], wrist[1], u), weight)
         } else {
             base
         };
@@ -88,7 +104,7 @@ impl Motion {
     }
 
     fn accepts_arm(&self, s: &Sample, l: usize, hand: HandSolution) -> bool {
-        let limits = self.arc_limits(s.time, &s.profile, l, hand);
+        let limits = self.arc_limits(s.time, &s.profile, l, hand, 0.);
         let mut hands = s.hands;
         hands[l] = hand;
         let pair = forearm_roll::pair_limits(&s.profile, &hands.map(packed));
@@ -99,7 +115,7 @@ impl Motion {
             .all(|(new, old)| new >= old.min(0.) - 1e-10)
     }
 
-    fn ease_arm(&mut self, l: usize, begin: f64, end: f64, hit: f64, pivot: bool) {
+    fn ease_arm(&mut self, l: usize, begin: f64, end: f64, hit: f64, focus: Focus) {
         let start = ((begin - hit) * HZ).floor() as i32 - 96;
         let stop = ((end - hit) * HZ).ceil() as i32 + 96;
         let Some(samples) = (start..=stop)
@@ -128,21 +144,40 @@ impl Motion {
             return;
         };
         let mut hands: Vec<_> = samples.iter().map(|s| s.hands[l]).collect();
-        let mut peaks: Vec<_> = (96..samples.len() - 96)
-            .filter_map(|i| {
+        let roll = matches!(focus, Focus::RollContact | Focus::RollTravel);
+        let mut peaks = Vec::new();
+        if !roll {
+            peaks.extend((96..samples.len() - 96).filter_map(|i| {
                 let dv = turn(hands[i - 1], hands[i], hands[i + 1]);
                 (dv > 1.2).then_some((i, dv))
-            })
-            .collect();
-        peaks.sort_by(|a, b| b.1.total_cmp(&a.1));
-        if pivot {
+            }));
+            peaks.sort_by(|a, b| b.1.total_cmp(&a.1));
+        }
+        if focus != Focus::Elbow {
             peaks.insert(0, ((-start) as usize, 0.));
         }
+        let radii: &[usize] = if roll {
+            &[56, 48, 36, 24, 16, 12]
+        } else {
+            &[80, 56, 36, 24, 16]
+        };
+        let choices: &[(f64, f64)] = if roll {
+            &[
+                (1., 0.),
+                (0.75, 0.),
+                (0.5, 0.),
+                (0.25, 0.),
+                (1., 0.05),
+                (1., -0.05),
+            ]
+        } else {
+            &[(1., 0.), (0.5, 0.), (1., 0.05), (1., -0.05)]
+        };
         for (i, _) in peaks.into_iter().take(10) {
             let mut best = None;
             let mut score = effort(&hands[i - 96..=i + 96]);
-            let wrist = (pivot && samples[i].time == hit).then_some(hands[i].end);
-            for radius in [80, 56, 36, 24, 16] {
+            let pivot = focus != Focus::Elbow && samples[i].time == hit;
+            for &radius in radii {
                 let a = i - radius;
                 let b = i + radius;
                 let from = samples[a].time;
@@ -153,10 +188,10 @@ impl Motion {
                 {
                     continue;
                 }
-                if wrist.is_some() && radius > 24 {
+                if pivot && !roll && radius > 24 {
                     continue;
                 }
-                if wrist.is_some() {
+                if pivot {
                     let ix = self.limbs[l].partition_point(|&id| self.plan.hits[id].time <= from);
                     if self.limbs[l][ix..]
                         .iter()
@@ -167,7 +202,14 @@ impl Motion {
                         continue;
                     }
                 }
-                for (weight, swivel) in [(1., 0.), (0.5, 0.), (1., 0.05), (1., -0.05)] {
+                // At an impact keep the wrist at its exact contact position.
+                // Between impacts let the wrist follow the transfer instead
+                // of stopping in space as the tip passes the rim.
+                let wrist = pivot.then(|| match focus {
+                    Focus::RollTravel => [hands[a].end, hands[b].end],
+                    _ => [hands[i].end; 2],
+                });
+                for &(weight, swivel) in choices {
                     let bridge = Bridge {
                         start: from,
                         end: to,
@@ -217,7 +259,56 @@ impl Motion {
         }
     }
 
-    pub(super) fn prepare_arm_continuity(&mut self) {
+    // Wrist reversals often straddle several solver ticks. Compare the
+    // incoming and outgoing displacements over 1/120 s on the 960 Hz grid.
+    fn ease_roll_wrists(&mut self, l: usize, begin: f64, end: f64) {
+        let count = ((end - begin) * HZ).ceil() as usize;
+        let Some(wrists) = (0..count)
+            .map(|i| {
+                self.arc_sample(begin + i as f64 / HZ)
+                    .map(|s| s.hands[l].end)
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            return;
+        };
+        let mut changes: Vec<_> = wrists
+            .windows(17)
+            .enumerate()
+            .filter_map(|(i, w)| {
+                let step = distance(add(w[0], w[16]), mul(w[8], 2.));
+                (step >= 0.006).then_some((begin + (i + 8) as f64 / HZ, step))
+            })
+            .collect();
+        changes.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut attempted = Vec::<f64>::new();
+        for (time, _) in changes {
+            let ids = &self.limbs[l];
+            let next = ids.partition_point(|&id| self.plan.hits[id].time <= time - 0.016);
+            let contact = ids
+                .get(next)
+                .map(|&id| self.plan.hits[id].time)
+                .filter(|&t| t < time + 0.016);
+            let t = contact.unwrap_or(time);
+            if attempted.iter().any(|&prev| (prev - t).abs() <= 0.022) {
+                continue;
+            }
+            let focus = if contact.is_some() {
+                Focus::RollContact
+            } else {
+                Focus::RollTravel
+            };
+            self.ease_arm(l, t, t, t, focus);
+            attempted.push(t);
+            if attempted.len() == 6 {
+                break;
+            }
+        }
+    }
+
+    // Identify both arms' shared travel before clearance is planned. Keep
+    // contact heading selection and rebound search independent of this pass.
+    pub(super) fn prepare_hat_releases(&mut self) {
         if self
             .profile
             .as_ref()
@@ -225,7 +316,7 @@ impl Motion {
         {
             return;
         }
-        let mut phrases: Vec<_> = self.limbs[1]
+        self.hat_releases = self.limbs[1]
             .windows(2)
             .filter_map(|w| {
                 let a = &self.plan.hits[w[0]];
@@ -254,9 +345,38 @@ impl Motion {
                 if !(hat || backbeat) {
                     return None;
                 }
-                Some((a.time - 0.15, b.time, left.time, hat))
+                Some(HatRelease {
+                    start: a.time - 0.15,
+                    end: b.time,
+                    left: left.time,
+                    takes_hat: hat,
+                })
             })
             .take(MAX_PHRASES)
+            .collect();
+    }
+    pub(super) fn release_weight(&self, time: f64) -> f64 {
+        const EDGE: f64 = 0.05;
+        let at = self.hat_releases.partition_point(|p| p.end + EDGE <= time);
+        self.hat_releases[at..]
+            .iter()
+            .take_while(|p| p.start < time + EDGE)
+            .map(|p| smooth(1. + (time - p.start).min(p.end - time) / EDGE))
+            .fold(0., f64::max)
+    }
+
+    pub(super) fn prepare_arm_continuity(&mut self) {
+        if self
+            .profile
+            .as_ref()
+            .is_none_or(|p| p.hand_frames.is_none())
+        {
+            return;
+        }
+        let mut phrases: Vec<_> = self
+            .hat_releases
+            .iter()
+            .map(|p| (p.start, p.end, p.left, p.takes_hat, None))
             .collect();
         // Include the approach into a quiet alternating run when the last
         // hand goes straight to the rim. Preserve the roll and rim targets.
@@ -305,13 +425,31 @@ impl Motion {
                     return_time,
                     last.time,
                     false,
+                    Some(((run[0].time - 0.1).max(last.time - 0.5), rim.time)),
                 ));
             }
         }
         phrases.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (a, b, t, hat) in phrases.into_iter().take(MAX_PHRASES) {
-            self.ease_arm(0, a, b, t, hat);
-            self.ease_arm(1, a, b, t, false);
+        for (a, b, t, hat, roll) in phrases.into_iter().take(MAX_PHRASES) {
+            if let Some((start, rim)) = roll {
+                for l in 0..2 {
+                    self.ease_roll_wrists(l, start, rim);
+                }
+            }
+            self.ease_arm(0, a, b, t, if hat { Focus::Hat } else { Focus::Elbow });
+            // With an isolated backbeat the right arm still has to return
+            // across the kit after the crash. Inspect its rebound up to the
+            // next right-hand stroke, without extending the grip adjustment.
+            let end = if roll.is_none() && !hat {
+                let right = &self.limbs[1];
+                let next = right.partition_point(|&id| self.plan.hits[id].time <= b);
+                right
+                    .get(next)
+                    .map_or(b + 0.2, |&id| self.plan.hits[id].time.min(b + 0.2))
+            } else {
+                b
+            };
+            self.ease_arm(1, a, end, t, Focus::Elbow);
         }
     }
 }
@@ -320,6 +458,27 @@ impl Motion {
 mod tests {
     use super::*;
     use crate::motion::inspection_tests::crossed_swing;
+
+    #[test]
+    fn release_windows_fade_only_at_outer_edges_and_allow_seeks() {
+        let mut motion = crossed_swing(0.);
+        let release = |start| HatRelease {
+            start,
+            end: start + 0.5,
+            left: start + 0.2,
+            takes_hat: true,
+        };
+        motion.hat_releases = vec![release(1.), release(1.48)];
+        for t in [1.5, 1.1, 1.95, 1.49, 1., 1.48] {
+            assert_eq!(motion.release_weight(t), 1.);
+        }
+        for t in [2.1, 0.8] {
+            assert_eq!(motion.release_weight(t), 0.);
+        }
+        for t in [0.975, 2.005] {
+            assert!((motion.release_weight(t) - 0.5).abs() < 1e-12);
+        }
+    }
 
     #[test]
     fn quiet_wrist_follows_the_same_tip_and_preserves_the_socket_on_seek() {
@@ -333,7 +492,7 @@ mod tests {
             start: path[0].time,
             end: path[48].time,
             poles: [path[0].hands[0].middle, path[48].hands[0].middle],
-            pivot: Some(wrist),
+            pivot: Some([wrist; 2]),
             weight: 1.,
             swivel: 0.,
         };
@@ -360,6 +519,33 @@ mod tests {
                 path[13].hands[0].end
             ) > 1e-6
         );
+    }
+
+    #[test]
+    fn travelling_wrist_follows_its_segment_without_moving_the_routed_tip() {
+        let motion = crossed_swing(0.04);
+        let [start, end] = [-0.165, -0.085];
+        let [a, b] = [start, end].map(|t| motion.arc_sample(t).unwrap().hands[0]);
+        let bridge = Bridge {
+            start,
+            end,
+            poles: [a.middle, b.middle],
+            pivot: Some([a.end, b.end]),
+            weight: 1.,
+            swivel: 0.,
+        };
+        assert!(distance(a.end, b.end) > 1e-4);
+        for u in [0., 0.25, 0.5, 0.75, 1.] {
+            let t = start + u * (end - start);
+            let sample = motion.arc_sample(t).unwrap();
+            let base = sample.hands[0];
+            let moved = bridge.at(0, t, &sample.profile, base).unwrap();
+            let expected = base.pivot_toward(lerp(a.end, b.end, u), smooth(2. * u.min(1. - u)));
+            assert!(distance(moved.end, expected.end) < 1e-9);
+            assert_eq!(moved.tip, base.tip);
+            let offset = sample.profile.offset(0, moved.rotation);
+            assert!(distance(add(moved.end, offset), moved.tip) < 1e-7);
+        }
     }
 
     #[test]

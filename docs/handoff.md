@@ -5,9 +5,9 @@
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
 motion change against [independent songs and human takes](research/drummer-midi.md).
-Use timestamps for reproduction only. The [v48 comparison](verification/whole-arm-movement.md)
-tracks both arms between hits, side-stick returns, sleeves and preparation
-against [v47](verification/phrase-continuity.md).
+Use timestamps for reproduction only. The [v49 comparison](verification/hat-release-and-roll-wrists.md)
+tracks elbow discontinuities, snare rolls, sleeves and preparation
+against [v48](verification/whole-arm-movement.md).
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
@@ -40,18 +40,21 @@ instruments and DAW integration follow this milestone.
    [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
    physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
    Keep the open crash/snare chords in Tunnel and the two-handed hat pickup
-   in Andromeda. Inspect the discontinuous elbow choices in Tunnel near
-   58.35 s and the right elbow in Andromeda near 107.67 s. Keep the
+   in Andromeda. Protect both elbows in Tunnel near 58.35 s and the right
+   elbow in Andromeda near 107.67 s. Check the wrist at 107.7 s and
+   the right elbow on the return around 108.1 s. Keep the
    receiving wrist at 58.286 s, the early release at 52.286 s and the
    left crash at 66.429 s. Keep the left elbow at 107.7, 19.2 and 69 s.
-   Review the wrist peaks near 33.2 s in 5/8 without losing the elbow
+   Preserve the softer wrist changes near 33.2 s in 5/8 and the elbow
    release at 130.809 s and return at 131.475 s. Check the right elbow at
-   31.304 s and wrist at 69.298 s in the demo.
+   31.304 s, the increased elbow turn near 36.493 s and the wrist at
+   69.298 s in the demo. Compare the 120 Hz change of direction and
+   the 3,840 Hz step on both the common and shared rigs.
    Keep the punk tom and ride on their original onsets and pieces.
-   Check the remaining cuff estimates around 31.628 s and the rise in
+   Check actual cuff surfaces around 31.628 and 86.918 s and reduce
    wrist angles above 60° on wide costumes. Preserve reach at 185.951 s.
-   Profile evaluator installation and the remaining grip solver under
-   concurrent load. Measure from demo selection to enabled playback.
+   Profile physical hand curve fitting and repeated clearance searches
+   during installation. Measure from demo selection to enabled playback.
    Preserve moving upper-plate contact at 150.915 s and the crash at 92.988 s.
    Protect the 168.184 s roll, elbow release at 170.650 s, wrist recovery at
    191.804 s and sleeve clearance at 92.988 s. Preserve the 102.824 and

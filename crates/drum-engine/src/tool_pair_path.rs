@@ -144,7 +144,7 @@ fn measure(input: &Input, path: &[PathSample]) -> Metrics {
     }
 }
 type HandMeasurement = (Option<HandSolution>, f64, f64, bool);
-const MAX_HAND_CACHE_ENTRIES: usize = 16_384;
+const MAX_HAND_CACHE_ENTRIES: usize = 65_536;
 
 /// Inputs/profiles/obstacles are immutable for one route invocation. Only the
 /// effective height and pitch vary. Cache the one-hand witness, never a pair
