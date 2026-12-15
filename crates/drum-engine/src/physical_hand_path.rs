@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 mod math;
 #[path = "phase_optimizer.rs"]
 mod optimizer;
+#[path = "physical_hand_recovery.rs"]
+mod recovery;
 
 pub(crate) const MAX_SEGMENTS: usize = hand_coordination::MAX_CONTROL_KNOTS * 6;
 const CHECK_HZ: f64 = 480.;
@@ -660,11 +662,20 @@ fn optimize_segment(
     }
     // A certified restart is shared by both nested search spaces. The simpler
     // search keeps measured wrist flex and adjusts only the arm plane and rigid
-    // tool lever. Full wrist-flex freedom is used only when that cannot pass.
+    // tool lever. Retry with wrist flex on failure or a fast impact recovery.
     // Both unseeded fits and the restart ranking use the same dense witnesses.
     // Changed parameters (rebound or certified seed) always get a fresh pass.
     let initial = initial_constraints(&segment, samples, selected);
     let worst = worst_sample(&initial)?;
+    let finish = |fitted: Segment, preserve_forearm: bool| {
+        let candidate = if preserve_forearm {
+            recovery::try_wrist_flex(&segment, &fitted, samples, selected, &initial, &all)
+                .unwrap_or(fitted)
+        } else {
+            fitted
+        };
+        improves(&candidate).then_some(candidate)
+    };
     let mut restart = None;
     for preserve_forearm in [true, false] {
         if let Some(fitted) = fit_segment(
@@ -675,7 +686,7 @@ fn optimize_segment(
             None,
             preserve_forearm,
         ) {
-            return improves(&fitted).then_some(fitted);
+            return finish(fitted, preserve_forearm);
         }
         let parameters =
             restart.get_or_insert_with(|| certified_seed(&segment, &samples[worst], selected));
@@ -694,7 +705,7 @@ fn optimize_segment(
                 Some(worst),
                 preserve_forearm,
             ) {
-                return improves(&fitted).then_some(fitted);
+                return finish(fitted, preserve_forearm);
             }
         }
     }

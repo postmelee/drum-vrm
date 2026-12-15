@@ -117,16 +117,30 @@ choice of contact. The thresholds and angles below are engineering choices.
   reserve 0.4 µm along the support normal for Float32 rounding. Rejected
   adjustments leave the earlier route available. Sampling does not prove
   continuous clearance.
-* The procedural acoustic snare can propose a separate `rimshotEdge` or
+* The procedural acoustic snare can propose a separate `rimshot`, `rimshotEdge` or
   `sideStick` correction even for a flam. Require 30 ms on both sides and
   check windows capped at 65, 50 and 35 ms in order. Keep the first safe
-  result. Central rimshots retain their point-tip target.
+  result with wrist shares of 0.28, 0.15 and 0 respectively.
+  For a [central rimshot](../../crates/drum-engine/src/snare_bead.rs), fix the head target under
+  the bead's 14 mm section. Preserve heading and bisect the tip-to-butt pitch
+  over 0–0.08 rad for 22 steps, aiming for 0.4 µm of shaft clearance above the hoop.
+  Require a turn of at most 0.42 rad, all taper stations clear of the head,
+  contact on the cylindrical shaft and less than 1 µm of gap. Otherwise keep the routed tip.
+  After a shared grip turns, preserve the pitch error relative to shaft tangency at
+  the new heading. Limit the correction to ±0.065 rad, weighted by the bead anchor.
   For a side stick, the shaft from tip to butt must rise by 0–0.42 rad.
   Keep the routed angle if hoop clearance is at least 0.8 mm. Otherwise
   try raising the shaft to 0.025 rad above tangency with a 0.065 rad limit.
   Keep the tip planted for the inner 20% of each accepted window. The
   butt lifts by up to 0.065 rad as the support fades out. Check the
   actual gap separately. This motion alone cannot establish a butt strike.
+  [Connect consecutive supports](../../crates/drum-engine/src/side_stick.rs) on the same hand and snare
+  if both pivots passed, the points match within 1 µm and the gap is 90–650 ms.
+  Interpolate the hand rotation and elbow pole with smoothstep. Lift by 0.065 rad
+  (retry at 0.035) over at most 120 ms or half the interval on each side.
+  Check at 400 Hz or finer and at inspection times. Require reach, orientation,
+  anatomy, 1 mm core and 3 mm tool-pair clearance, and clear equipment and hoop.
+  Keep the original travel if the support fails.
 * A shared grip can turn the shaft around the bead.
   [Rim pitch transfer](../../src/rig-snare.ts) uses the nearest same-hand hit
   within 65 ms of an edge rimshot. It computes tangency for the old and
@@ -138,7 +152,7 @@ choice of contact. The thresholds and angles below are engineering choices.
   clearance. Keep the tip fixed and rotate the wrist offset with the shaft.
   Check the resulting attachment independently because reach and grip
   adjustments still follow. A native contact alone cannot certify it.
-* Planner v39 uses the available time on each side of impact, capped at
+* Planner v40 uses the available time on each side of impact, capped at
   80 ms per side. For signed time `t` in seconds relative to impact, window
   `w` and phase `p = min(1, |t|/w)`, the lift envelope is
   `speed × |t| × (1 − p)³` metres. With `v = velocity/127`, speeds are
@@ -168,6 +182,25 @@ choice of contact. The thresholds and angles below are engineering choices.
 * Overlapping head gestures begin
   105 ms before the accent, peak 35 ms after it and end at 246 ms. Saturate
   the combined displacement below 13 mm without moving the shoulder roots.
+
+## Shared shoulder motion
+
+[Shoulder reach](../../src/rig-shoulder.ts) uses absolute score time. Require
+a shaft-heading grip and a directly mapped clavicle with a 10–300 mm lever
+pointing at least 40% outward. Leave unsupported sides unchanged. Weight each
+hit with two smoothsteps from 0 at −300 ms to 1 at −22 ms and 0 at +280 ms.
+Let `w` be this weight, `e = w (0.60 + 0.40 velocity/127)` and `s` be −1 for left or +1 for right.
+Divide target displacement from the resting shoulder by arm length. Apply smoothstep
+to height (−0.48 to 0.16), inward distance (0.70–1.15) and forward distance
+(0.28–0.95) to obtain h, c and f.
+
+Sum advance `e (0.09 h f + 0.28 h c + 0.09 (1−h))` and lift
+`e (0.10 h + 0.16 h c − 0.0432 (1−h))` per side. Rotate the lever about
+`s (0, −advance, lift)` by `0.35 tanh(axisLength/0.35)` rad. Sum additional
+yaw `−s 0.23 c smoothstep(h, 0.5, 0.98) w` across hands. Apply
+`0.30 tanh(sum/0.30)` rad before the existing 0.4 rad torso limit.
+Apply the spine rotation, swing each clavicle toward its resulting shoulder
+position and solve the arm with its measured lengths.
 
 ## Shared elbow posture
 

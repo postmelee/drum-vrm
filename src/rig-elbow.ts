@@ -21,7 +21,7 @@ function crossingRoom(pose: Float32Array, geometry: BodyGeometry, limb: number, 
 
 /** One downhill swivel on the elbow circle. Evaluate after both wrists have
  * been solved so this cannot steer the tool, change reach or depend on order. */
-export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quaternion): void {
+export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quaternion, shoulders?: readonly Vector3[]): void {
   const geometry = body.bodyGeometry;
   if (geometry?.source !== 'mesh-estimate') return;
   const inverse = torso.clone().invert();
@@ -48,6 +48,7 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
     // In the torso plane the expanded elliptical chest becomes a unit
     // circle. Use the nearest point along the forearm as a support normal.
     const shift = new Vector3(...body.roots[limb]).sub(new Vector3(...geometry.torso.center));
+    if (shoulders) shift.add(shoulders[limb]);
     const [rx, , rz] = geometry.torso.halfExtents;
     const radius = Math.max(...geometry.armRadii[limb]) * 1.09;
     if (rx + radius <= 0 || rz + radius <= 0) continue;

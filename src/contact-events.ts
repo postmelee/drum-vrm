@@ -62,9 +62,8 @@ export function measurePlannedContact(event: ContactEvent, kit: readonly KitPiec
     scope: 'actual-marker-to-planned-contact' as const };
 }
 
-/** From the shoulder surface marker to the bead, in one consistent basis.
- * Project the lip normal onto the ACTUAL cross-section of the stick. */
-export function shoulderOffset(axis: Vec3, normal: Vec3): Vec3 | null {
+/** From the supported cross-section to the physical tip, in one consistent basis. */
+export function stickSurfaceOffset(axis: Vec3, normal: Vec3, part: 'stickBead' | 'stickShoulder'): Vec3 | null {
   const length = Math.hypot(...axis);
   if (!(length > 1e-8)) return null;
   const d = axis.map(v => v / length) as Vec3;
@@ -72,22 +71,30 @@ export function shoulderOffset(axis: Vec3, normal: Vec3): Vec3 | null {
   const transverse = normal.map((v, k) => v - along * d[k]);
   const size = Math.hypot(...transverse);
   if (!(size > 1e-8)) return null;
-  const [back, radius] = STICK_PROFILE.terminal.at(-1)!;
+  const [back, radius] = STICK_PROFILE.terminal.at(part === 'stickBead' ? STICK_PROFILE.beadStation : -1)!;
   return d.map((v, k) => back * v + radius * transverse[k] / size) as Vec3;
 }
 
+export function shoulderOffset(axis: Vec3, normal: Vec3): Vec3 | null {
+  return stickSurfaceOffset(axis, normal, 'stickShoulder');
+}
+
 /** Rig samples are reflected display coordinates, the event is in planner coordinates. */
-export function shoulderContact(event: ContactEvent, sample?: { actual: Vec3; shaftDirection?: Vec3 }): Vec3 | null {
-  if (!sample?.shaftDirection || !event.localNormal || event.toolPart !== 'stickShoulder') return null;
+function surfaceContact(event: ContactEvent, sample?: { actual: Vec3; shaftDirection?: Vec3 }): Vec3 | null {
+  if (!sample?.shaftDirection || !event.localNormal || (event.toolPart !== 'stickShoulder' && event.toolPart !== 'stickBead')) return null;
   const [x,y,z] = event.localNormal;
-  const offset = shoulderOffset(sample.shaftDirection, [-x,y,z]);
+  const offset = stickSurfaceOffset(sample.shaftDirection, [-x,y,z], event.toolPart);
   return offset && sample.actual.map((v,k) => v - offset[k]) as Vec3;
+}
+
+export function shoulderContact(event: ContactEvent, sample?: { actual: Vec3; shaftDirection?: Vec3 }): Vec3 | null {
+  return event.toolPart === 'stickShoulder' ? surfaceContact(event, sample) : null;
 }
 
 /** Signed shaft elevation above the instrument plane, independent of the
  * contact normal on a curved bow or the supporting normal at a sharp lip. */
 export function shaftElevationDegrees(event: ContactEvent, kit: readonly KitPiece[], displayAxis?: Vec3): number | null {
-  if (!displayAxis || (event.toolPart !== 'stickTip' && event.toolPart !== 'stickShoulder')) return null;
+  if (!displayAxis || (event.toolPart !== 'stickTip' && event.toolPart !== 'stickShoulder' && event.toolPart !== 'stickBead')) return null;
   const surface = kit.find(p => p.id === event.pieceId)?.geometry?.surface;
   if (!surface) return null;
   const q = surface.radialProfile?.rotation;
@@ -107,7 +114,7 @@ export function rigContactMarker(event: ContactEvent, samples: readonly {
   if (event.toolPart === 'beater' || event.limb === null || event.status !== 'planned') return null;
   if (event.toolPart === 'stickShaft') return pairedShaftContact(samples, event.limb);
   const sample = samples.find(s => s.limb === event.limb);
-  return event.toolPart === 'stickShoulder' ? shoulderContact(event, sample) : sample?.actual ?? null;
+  return event.toolPart === 'stickShoulder' || event.toolPart === 'stickBead' ? surfaceContact(event, sample) : sample?.actual ?? null;
 }
 
 /** Surface marker at the actual full-shaft midpoint, using both rendered axes.

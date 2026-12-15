@@ -1,6 +1,11 @@
-//! Measured snare hoop and taper contact. The primary tip and original hit
-//! time stay fixed. No part of the hoop replaces the head clearance test.
+//! Measured snare hoop and taper contact. The primary head marker and
+//! original time stay fixed. Hoop checks supplement the head clearance test.
 use super::*;
+
+#[path = "snare_bead.rs"]
+mod bead;
+#[path = "side_stick.rs"]
+pub(super) mod side_stick;
 
 #[derive(Clone, Copy)]
 struct Hoop {
@@ -219,12 +224,21 @@ impl Motion {
         let hand = pose_hands(pose)[limb];
         let (axis, length) = stick(self.profile.as_ref()?, limb, &hand);
         let c = hoop.contact(hand.tip, axis, length);
-        let error = distance(hand.tip, hit.target);
+        let bead = bead::primary(&self.plan, hit)
+            .is_some_and(|i| self.plan.contact_events[i].tool_part == ToolPart::StickBead);
+        let marker = if bead {
+            sub(hand.tip, hoop.bead_offset(axis))
+        } else {
+            hand.tip
+        };
+        let error = distance(marker, hit.target);
         Some(serde_json::json!({
             "hitId":hit.id,"limb":limb,"articulation":hit.articulation,
+            "headPoint":marker, "headMarker":if bead {"stickBead"} else {"stickTip"},
             "tipErrorMeters":error,"gapMeters":c.gap,"distanceFromTipMeters":c.back,
             "hoopPoint":c.hoop,"stickPoint":c.stick,"normal":c.normal,
             "dualContact":error<=1e-6 && c.gap.abs()<=1e-6 && c.back>=0.020
+                && (hit.articulation!="rimshot" || bead)
                 && (hit.articulation!="sideStick" || c.back>=length-crate::stick_geometry::profile().butt_length)
         }))
     }
@@ -234,8 +248,9 @@ impl Motion {
             for (i, &idx) in self.limbs[limb].iter().enumerate() {
                 let hit = &self.plan.hits[idx];
                 let planted = hit.articulation == "sideStick";
+                let central = hit.articulation == "rimshot";
                 if hit.instrument != Instrument::Snare
-                    || (!planted && hit.articulation != "rimshotEdge")
+                    || (!planted && !central && hit.articulation != "rimshotEdge")
                 {
                     continue;
                 }
@@ -270,10 +285,15 @@ impl Motion {
                         return None;
                     }
                     let (direction, length) = stick(profile, limb, &hand);
-                    let (axis, radians) = if planted {
-                        hoop.plant_pitch(hand.tip, direction, length)?
+                    let (axis, radians, shift) = if central {
+                        hoop.central_pitch(hand.tip, direction, length)?
                     } else {
-                        hoop.pitch(hand.tip, direction, length)?
+                        let (a, angle) = if planted {
+                            hoop.plant_pitch(hand.tip, direction, length)?
+                        } else {
+                            hoop.pitch(hand.tip, direction, length)?
+                        };
+                        (a, angle, [0.; 3])
                     };
                     // A nearby transfer can leave the long recovery window
                     // outside a valid wrist or reach envelope. Keep the same
@@ -286,7 +306,7 @@ impl Motion {
                             axis,
                             radians,
                             velocity: hit.velocity,
-                            shift: [0.; 3],
+                            shift,
                             wrist_share,
                             pivot_rate: [0.; 3],
                             planted_tip: planted.then_some(hit.target),
@@ -308,10 +328,15 @@ impl Motion {
                             }
                             let (d, len) = stick(&p, limb, &h);
                             let c = hoop.contact(h.tip, d, len);
+                            let marker = if central {
+                                sub(h.tip, hoop.bead_offset(d))
+                            } else {
+                                h.tip
+                            };
                             c.gap >= 0.
                                 && (t != time
                                     || ((planted || c.gap < 1e-6)
-                                        && distance(h.tip, hit.target) < 1e-6))
+                                        && distance(marker, hit.target) < 1e-6))
                         };
                         if !safe(time) {
                             return None;
@@ -331,7 +356,14 @@ impl Motion {
                         .into_iter()
                         .find_map(attempt)
                 };
-                if let Some(s) = candidate().or(old) {
+                let primary = bead::primary(&self.plan, hit);
+                let accepted = candidate().and_then(|s| {
+                    if central {
+                        self.plan.contact_events[primary?].tool_part = ToolPart::StickBead;
+                    }
+                    Some(s)
+                });
+                if let Some(s) = accepted.or(old) {
                     self.strokes[limb].insert(k, s);
                 }
             }

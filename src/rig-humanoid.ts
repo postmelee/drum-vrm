@@ -38,6 +38,8 @@ export interface RigContactSample {
   shaftMidpoint?: Vec3; shaftDirection?: Vec3;
 }
 export interface HumanoidRigAdapter extends RigAdapter {
+  /** Rest vector from each mapped clavicle pivot to the upper-arm root, in planning axes. */
+  readonly sharedClavicles?: readonly (Vec3 | null)[];
   /** Shared mode can use a toe-aware sole on skeletons without shoe geometry. */
   readonly sharedSoleDepths?: readonly [number, number];
   applyPose(pose: Float32Array, sharedSoles?: boolean): void;
@@ -132,6 +134,7 @@ export function createRestRigPose(profile: RigProfile, kit?: readonly KitPiece[]
  * parent's local basis. Rendered effectors remain children of the actual hand
  * and foot, so retargeting/constraint errors remain visible and measurable. */
 export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
+  readonly sharedClavicles: readonly (Vec3 | null)[];
   readonly root = new THREE.Group();
   readonly humanoid: VRMHumanoid;
   readonly profile: RigProfile;
@@ -178,6 +181,14 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     const hips = required('hips'), head = required('head'); required('spine');
     const chest = humanoid.getNormalizedBoneNode('upperChest') ?? humanoid.getNormalizedBoneNode('chest') ?? required('spine');
     const restPelvis = hips.getWorldPosition(new THREE.Vector3());
+    this.sharedClavicles = (['left', 'right'] as const).map((side, limb) => {
+      const shoulder = humanoid.getNormalizedBoneNode(`${side}Shoulder`);
+      const arm = required(`${side}UpperArm`);
+      if (!shoulder || arm.parent !== shoulder) return null;
+      const lever = arm.getWorldPosition(new THREE.Vector3()).sub(shoulder.getWorldPosition(new THREE.Vector3()));
+      if (lever.length() < .01 || lever.length() > .3 || (limb ? -1 : 1) * lever.x < .4 * lever.length()) return null;
+      return legacyPositionToNative(lever.toArray());
+    });
     // Derive seat height from the actual legs and the canonical pedal targets.
     // Keep a small bend reserve rather than forcing shorter avatars' knees to
     // full extension, and retain all torso/limb rest distances unchanged.
@@ -380,6 +391,18 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     }
     for (let limb = 0; limb < 4; limb++) {
       const chain = this.chains[limb], points = [0, 3, 6].map(offset => toVector(pose.subarray(limb * 12 + offset, limb * 12 + offset + 3)));
+      if (sharedSoles && pose.length === 77 && this.sharedClavicles[limb]) {
+        // Resolve the shoulder first. A world-space swing leaves the measured
+        // clavicle length intact while following the already rotated spine.
+        const shoulder = chain.nodes[0].parent!;
+        const origin = shoulder.getWorldPosition(new THREE.Vector3());
+        const from = chain.nodes[0].getWorldPosition(new THREE.Vector3()).sub(origin);
+        const to = points[0].clone().sub(origin);
+        if (from.distanceToSquared(to) > 1e-14 && to.lengthSq() > 1e-8) {
+          const swing = new THREE.Quaternion().setFromUnitVectors(from.normalize(), to.normalize());
+          this.setWorldRotation(shoulder, swing.multiply(shoulder.getWorldQuaternion(new THREE.Quaternion())));
+        }
+      }
       // The marker follows the exact sole used for this pose, even when
       // returning to fitted playback on the same model.
       if (limb >= 2) chain.contact.position.y = sharedSoles ? -this.sharedSoleDepths[limb - 2] : this.profile.gripOffsets[limb][1];

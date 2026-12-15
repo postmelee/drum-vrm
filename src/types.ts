@@ -102,7 +102,7 @@ export interface HihatControl { kind: 'hihatClose'; sourceEventId: string; openS
 export interface ContactEvent {
   version: 1; id: string; sourceEventId: string; hitId: number | null;
   time: number; timeUs: number; velocity: number; limb: number | null;
-  toolPart: 'stickTip' | 'stickShoulder' | 'stickShaft' | 'sole' | 'beater'; role: 'primary' | 'mechanism' | 'pairedTool';
+  toolPart: 'stickTip' | 'stickBead' | 'stickShoulder' | 'stickShaft' | 'sole' | 'beater'; role: 'primary' | 'mechanism' | 'pairedTool';
   pieceId: string | null; surfaceId: string; frame: 'pieceReference' | 'world';
   localPoint: Vec3; localNormal: Vec3 | null; mechanismOffset: Vec3;
   status: 'planned' | 'unassigned';
@@ -119,6 +119,7 @@ export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export interface PoseInspection {
   snareHoopContact?: {
     hitId: number; limb: 0 | 1; articulation: 'rimshot' | 'rimshotEdge' | 'sideStick';
+    headPoint: Vec3; headMarker: 'stickBead' | 'stickTip';
     tipErrorMeters: number; gapMeters: number; distanceFromTipMeters: number;
     hoopPoint: Vec3; stickPoint: Vec3; normal: Vec3; dualContact: boolean;
   };

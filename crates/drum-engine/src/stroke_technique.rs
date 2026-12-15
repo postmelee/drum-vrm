@@ -6,6 +6,7 @@ use crate::rig::{rotate, HandSolution, Quat};
 
 #[path = "snare_hoop.rs"]
 mod snare_hoop;
+pub(super) use snare_hoop::side_stick::Hold;
 
 #[derive(Clone, Copy)]
 pub(super) struct Stroke {
@@ -235,6 +236,9 @@ impl Motion {
         p: &RigProfile,
         h: HandSolution,
     ) -> HandSolution {
+        if let Some(hold) = self.side_hold(limb, time, p) {
+            return hold;
+        }
         let track = &self.strokes[limb];
         let index = track.partition_point(|s| s.end <= time);
         match track.get(index) {
@@ -443,6 +447,7 @@ impl Motion {
             event.local_normal = Some(edge.normal);
         }
         self.prepare_snare_hoops(&times);
+        self.prepare_side_holds(&times);
     }
 }
 

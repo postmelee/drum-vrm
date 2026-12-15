@@ -18,14 +18,14 @@ Missing optional fingers reduce grip detail without rejecting a valid body.
 
 ## Shared skeleton
 
-The default [shared adapter](../../src/rig-shared.ts) uses the native profile, seat, kit and poses while showing only the selected VRM or mapped FBX.
-With unchanged profile and layout, a swap pauses and checks the pose without fitting, planning, restoring the evaluator or synthesizing audio.
-`fitted` fits and plans for the measured body. Switching back prepares the native setup. [Projects](project-format.md) retain mode and model reference.
-The adapter measures each body once and adjusts a pose copy, preserving the plan, assignments, times and bone lengths.
-Within 45 ms of a shoulder hit it smoothly compensates grip swing by the change in [shoulder-to-tip offset](equipment-contact.md), keeping the shoulder anchored at impact.
+The default [shared adapter](../../src/rig-shared.ts) uses the native profile, seat, kit and poses. It measures the displayed VRM or mapped FBX once, adjusting a pose copy while preserving the plan, assignments, timing and bone lengths.
+With unchanged profile and layout, a swap pauses and checks the pose without fitting, planning, restoring the evaluator or synthesizing audio. `fitted` fits and plans for the measured body. Switching back prepares the native setup. [Projects](project-format.md) retain mode and model reference.
+Apply [clavicle and torso motion](performance-expression.md#shared-shoulder-motion) before arm IK. For the nearest stick shoulder or bead hit, compensate grip swing with the [surface offset](equipment-contact.md). Fade to zero within 45 ms or halfway to the adjacent such hit on this hand, whichever comes first.
 
-- Advance the displayed pelvis by half the mean arm length difference plus the pelvis-relative shoulder depth difference
-  (native minus model). Limit the advance to 0–120 mm and the resulting seat depth to 0.50 m.
+- [Advance the displayed pelvis](../../src/rig-seat.ts) by half the mean arm length difference plus the pelvis-relative shoulder depth difference (native minus model). Limit advance to 0–120 mm and resulting depth to 0.50 m.
+  With mesh estimates and both pedals, raise by 5% of the pelvis-relative shoulder height deficit (up to 10 mm and 1.20 m seat height). Reduce the advance by 12.5% of the arm length deficit, capped at 22 mm and at the advance itself.
+  Apply both changes together only if positive. Limit their combined displacement by the smaller leg reserve. Use the flat pedal's ankle distance with sole depth and board yaw, between the absolute segment length difference plus 1 µm and 97% of leg length.
+  Deduct the maximum ankle displacement over 0.18 rad of board travel from both margins. If either knee lacks room, retain the original advance.
 - Per side, cap the largest shoulder swing needed to reach hand-played kit centres within 90% of arm plus wrist-to-tip length
   at 0.32 rad. Apply it by smoothstep over 0–0.16 rad of native turn.
 - Index hand hits once, ignoring pedals. Ease toward opposite-side targets beyond 98.5% of extended reach.
@@ -81,11 +81,9 @@ Within 45 ms of a shoulder hit it smoothly compensates grip swing by the change 
   or 25 mm without toes. Native ankle and toe centres sit 25 and 15 mm above the sole plane with
   a 12 mm marker radius. Segment length and pedal socket stay fixed.
 
-These limits are visual heuristics. The planner's posture and clearance checks
-apply to its reference body. Model markers and displayed wrist angles are
-measured on the actual selected rig. Contact can be accurate while a wrist
-exceeds a planned bound or clothing overlaps equipment. Check the rendered
-model and use fitted mode when necessary.
+These visual heuristics apply to the selected rig. The planner checks posture and clearance on the reference body.
+Measure markers and wrist angles on the selected rig. Accurate contact can coexist with excessive wrist angles
+or clothing overlap. Check the rendered model and use fitted mode when necessary.
 
 ## Coordinate and tool contract
 
@@ -414,7 +412,7 @@ the elbow. All preserve segment lengths, grip and source contacts.
 [The engine contract](engine-contract.md) defines the inspection grid,
 correction limits and residual diagnostics.
 
-Planner v39 / internal prepared format 11 stores one unit quaternion per selected
+Planner v40 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

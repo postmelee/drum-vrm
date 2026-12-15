@@ -500,3 +500,37 @@ fn safe_but_reversing_witness_motion_prefers_lower_motion_endpoint_path() {
         }
     }
 }
+
+#[test]
+fn abrupt_plane_turn_retries_wrist_flex_without_moving_the_impact_or_breaking_clearance() {
+    let inputs = |time: f64| {
+        let mut i = input(time);
+        i.tips = [i.profile.rest_tips[0], i.profile.rest_tips[1]];
+        i.pitches = [0.; 2];
+        i
+    };
+    let controls = controls();
+    let duration = 0.08;
+    let times: Vec<_> = (1..39).map(|i| i as f64 / CHECK_HZ).collect();
+    let samples = samples(0., duration, &times, &controls, &[], &inputs);
+    let all: Vec<_> = (0..samples.len()).collect();
+    for impact in [0., duration] {
+        let neutral = make_segment(0, 0., duration, &[impact], &controls, &[], &inputs).unwrap();
+        let initial = initial_constraints(&neutral, &samples, &[]);
+        let retry = |s| recovery::try_wrist_flex(&neutral, s, &samples, &[], &initial, &all);
+        assert!(retry(&neutral).is_none());
+        let mut fast = neutral.clone();
+        fast.parameters[0] = 0.45;
+        let eased = retry(&fast).expect("the stationary wrist is a valid low-speed alternative");
+        for sample in &samples {
+            let hands = candidate_hands(sample, &eased, &[]).unwrap();
+            assert!(physical_valid(sample, &hands, 0));
+            assert!(distance(hands[0].tip, sample.targets[0]) < 1e-12);
+            if sample.input.time == impact {
+                let original = candidate_hands(sample, &fast, &[]).unwrap()[0];
+                assert!(distance(hands[0].middle, original.middle) < 1e-12);
+                assert!(distance(hands[0].end, original.end) < 1e-12);
+            }
+        }
+    }
+}

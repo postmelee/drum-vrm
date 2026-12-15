@@ -26,7 +26,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v39";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v40";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -657,6 +657,7 @@ pub struct Motion {
     rebound_path: Vec<rebound_path::Knot>,
     clearance_arcs: [Vec<clearance_arc::Arc>; 2],
     strokes: [Vec<technique::Stroke>; 2],
+    side_holds: [Vec<technique::Hold>; 2],
     grip_transfers: Vec<grip_transfer::Transfer>,
     forearm_approach: Option<[f64; 2]>,
     forearm_roll: Vec<(f64, [f64; 2], f64)>,
@@ -958,6 +959,7 @@ impl Motion {
             rebound_path: Vec::new(),
             clearance_arcs: Default::default(),
             strokes: Default::default(),
+            side_holds: Default::default(),
             forearm_approach: Some([0.; 2]),
             path_failures: Default::default(),
             body_turns: Vec::new(),

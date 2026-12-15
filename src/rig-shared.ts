@@ -1,22 +1,15 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
-import { resolveContactEvent, shoulderOffset } from './contact-events';
+import { resolveContactEvent, stickSurfaceOffset } from './contact-events';
 import { STICK_PROFILE } from './stick-geometry';
 import { lowerElbows } from './rig-elbow';
-import { carryRimPitch } from './rig-snare';
+import { sharedModelSeat } from './rig-seat';
+import { shoulderReach } from './rig-shoulder';
+import { carryBeadPitch, carryRimPitch } from './rig-snare';
 import {
   NativeHumanoidRigAdapter, solveBentChain,
   type HumanoidCalibration, type HumanoidRigAdapter,
 } from './rig-humanoid';
 import { RIG_POSE_FLOATS, type ContactEvent, type Vec3, type Hit, type KitPiece, type PerformancePlan, type RigProfile } from './types';
-
-/** Bring a shorter model a little closer without moving the planned kit,
- * changing the stored seat, rescaling the character or searching the score. */
-function modelSeat(seat: HumanoidCalibration, source: RigProfile, body: RigProfile): HumanoidCalibration {
-  const armReach = (p: RigProfile) => (p.lengths[0][0] + p.lengths[0][1] + p.lengths[1][0] + p.lengths[1][1]) / 2;
-  const shoulderDepth = (p: RigProfile) => (p.roots[0][2] + p.roots[1][2]) / 2 - p.pelvis[2];
-  const advance = .5 * (armReach(source) - armReach(body)) + shoulderDepth(source) - shoulderDepth(body);
-  return { ...seat, seatForward: Math.min(.5, seat.seatForward + MathUtils.clamp(advance, 0, .12)) };
-}
 
 /** Smallest rotation of a link around its root to put its end within the
  * given distance of the target. The returned vector encodes axis × radians. */
@@ -365,41 +358,46 @@ function settleElbow(root: Vector3, middle: Vector3, end: Vector3, forward: Vect
   middle.copy(arm.applyAxisAngle(axis, angle)).add(root);
 }
 
-const shoulderHits = new WeakMap<PerformancePlan, ContactEvent[][]>();
+const surfaceHits = new WeakMap<PerformancePlan, ContactEvent[][]>();
 
-/** Before/after a lip strike the shared rig may adjust its grip for reach.
+/** Before/after a lip or bead strike the shared rig may adjust its grip for reach.
  * Transfer the fixed point on the shaft across that swing, fading to the
  * ordinary tip anchor outside the contact. No per-avatar plan or IK search. */
-function shoulderAnchor(plan: PerformancePlan, limb: number, time: number) {
-  let lanes = shoulderHits.get(plan);
+function surfaceAnchor(plan: PerformancePlan, limb: number, time: number) {
+  let lanes = surfaceHits.get(plan);
   if (!lanes) {
     lanes = [0, 1].map(hand => (plan.contactEvents ?? []).filter(event =>
-      event.limb === hand && event.status === 'planned' && event.toolPart === 'stickShoulder'
+      event.limb === hand && event.status === 'planned' && (event.toolPart === 'stickShoulder' || event.toolPart === 'stickBead')
     ).sort((a, b) => a.time - b.time));
-    shoulderHits.set(plan, lanes);
+    surfaceHits.set(plan, lanes);
   }
   const events = lanes[limb];
   let low = 0, high = events.length;
   while (low < high) {
     const mid = (low + high) >>> 1;
-    if (events[mid].time < time - .045) low = mid + 1;
+    if (events[mid].time < time) low = mid + 1;
     else high = mid;
   }
-  const event = events[low];
-  if (!event?.localNormal || event.time >= time + .045) return;
-  return { normal: event.localNormal, weight: 1 - MathUtils.smoothstep(Math.abs(time - event.time), 0, .045) };
-}
-
-function shoulderVector(tool: Quaternion, normal: Vec3) {
-  return shoulderOffset(new Vector3(0, 0, 1).applyQuaternion(tool).toArray(), normal);
+  const prev = events[low - 1], next = events[low];
+  const event = prev && (!next || time - prev.time <= next.time - time) ? prev : next;
+  if (!event?.localNormal || Math.abs(event.time - time) >= .045) return;
+  const part = event.toolPart, normal = event.localNormal;
+  if (part !== 'stickBead' && part !== 'stickShoulder') return;
+  const window = prev && next ? Math.min(.045, .5 * (next.time - prev.time)) : .045;
+  const weight = 1 - MathUtils.smoothstep(Math.abs(time - event.time), 0, window);
+  const offset = (tool: Quaternion) => stickSurfaceOffset(new Vector3(0, 0, 1).applyQuaternion(tool).toArray(), normal, part);
+  return { weight, offset, bead: part === 'stickBead' ? event : undefined };
 }
 
 /** Adapt the presentation only. Physical anchors remain fixed even if
  * the chain saturates, so attached-marker inspection reports the residual. */
-function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, leans: Vector3[], cross?: Vector3, plan?: PerformancePlan | null, time = 0) {
+function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, leans: Vector3[], cross?: Vector3,
+  plan?: PerformancePlan | null, time = 0, clavicles?: readonly (Vec3 | null)[]) {
   if (![73, RIG_POSE_FLOATS].includes(pose.length) || !pose.every(Number.isFinite)) throw new Error('Humanoid pose requires 73 or 77 finite floats.');
   const result = pose.slice();
   const torso = pose.length === 77 ? new Quaternion().fromArray(pose, 73) : new Quaternion();
+  const shoulders = plan && pose.length === 77 && body.torsoPivot && clavicles
+    ? shoulderReach(body, clavicles, gripHits(plan).hands, time) : undefined;
   if (pose.length === 77) {
     const facing = new Vector3(0, 0, 1).applyQuaternion(torso);
     const yaw = Math.atan2(facing.x, facing.z), lean = leans[yaw < 0 ? 0 : 1];
@@ -407,6 +405,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     // throw the shoulders to full extension on a small change in facing.
     const turn = lean.clone().multiplyScalar(MathUtils.smoothstep(Math.abs(yaw), 0, .16));
     if (cross) turn.add(cross);
+    if (shoulders) turn.y += shoulders.yaw;
     const angle = Math.min(.4, turn.length());
     if (angle > 0) torso.premultiply(new Quaternion().setFromAxisAngle(turn.normalize(), angle));
     torso.toArray(result, 73);
@@ -433,6 +432,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     const i = limb * 12, q = 57 + limb * 4;
     const root = new Vector3(...body.roots[limb]);
     if (limb < 2 && body.torsoPivot) {
+      if (shoulders) root.add(shoulders.offsets[limb]);
       const pivot = new Vector3(...body.torsoPivot);
       root.sub(pivot).applyQuaternion(torso).add(pivot);
     }
@@ -445,21 +445,27 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     let bias: Vector3 | undefined;
     if (limb < 2) {
       const delta = target.clone().sub(root), natural = frame?.palmReference === 'shaftHeading';
-      const anchor = plan && shoulderAnchor(plan, limb, time);
-      const before = anchor && shoulderVector(tool, anchor.normal);
+      const anchor = plan && surfaceAnchor(plan, limb, time);
+      const before = anchor?.offset(tool);
       if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, opening, plan, time);
       if (natural && plan && body.bodyGeometry?.source === 'mesh-estimate') {
         carryRimPitch(gripHits(plan).hands, plan.kit, limb, time, pose, tool, offset);
       }
-      const current = anchor && shoulderVector(tool, anchor.normal);
+      const current = anchor?.offset(tool);
       if (anchor && before && current) {
         // Swing about the supported section, using its shorter wrist lever.
         // Rotating about the bead first could leave a short arm overextended.
         const pivot = new Vector3(...before).multiplyScalar(anchor.weight);
         const link = offset.clone().addScaledVector(new Vector3(...current), -anchor.weight);
         accommodateGrip(delta.sub(pivot), link, tool, lengths[0] + lengths[1], natural, spread);
+        const bead = anchor.bead;
+        if (plan && bead) {
+          const piece = plan.kit.find(p => p.id === bead.pieceId);
+          const head = resolveContactEvent(bead, plan.kit);
+          if (piece && head) carryBeadPitch(piece, head.position, new Quaternion().fromArray(pose, q), tool, anchor.weight);
+        }
         offset.set(...body.gripOffsets[limb]).add(new Vector3(...body.tipOffsets[limb])).applyQuaternion(tool);
-        const after = shoulderVector(tool, anchor.normal);
+        const after = anchor.offset(tool);
         if (after) {
           target.sub(pivot).addScaledVector(new Vector3(...after), anchor.weight);
           target.toArray(result, i + 9);
@@ -481,7 +487,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     root.toArray(result, i); middle.toArray(result, i + 3); end.toArray(result, i + 6);
     tool.toArray(result, q);
   }
-  lowerElbows(result, body, torso);
+  lowerElbows(result, body, torso, shoulders?.offsets);
   return result;
 }
 
@@ -508,7 +514,7 @@ export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
   }
   setCalibration(value: HumanoidCalibration, kit?: readonly KitPiece[]) {
     const profile = this.reference.setCalibration(value, kit);
-    const seat = modelSeat(this.reference.getCalibration(), profile, this.model.getProfile());
+    const seat = sharedModelSeat(this.reference.getCalibration(), profile, this.model.getProfile(), kit, this.model.sharedSoleDepths);
     const body = this.model.setCalibration(seat, kit);
     this.model.sharedSoleDepths?.forEach((depth, i) => { body.gripOffsets[i + 2][1] = -depth; });
     this.body = body;
@@ -521,7 +527,7 @@ export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
   applyAt(pose: Float32Array, plan: PerformancePlan | null, songTime: number, present?: (attached: Float32Array) => Float32Array) {
     if (!this.body) this.setCalibration(this.getCalibration());
     const reach = plan ? handReach(this.body!, plan, songTime) : undefined;
-    const attached = attachPose(pose, this.reference.profile, this.body!, this.leans, reach, plan, songTime);
+    const attached = attachPose(pose, this.reference.profile, this.body!, this.leans, reach, plan, songTime, this.model.sharedClavicles);
     this.model.applyPose(present ? present(attached) : attached, true);
   }
   getContactSamples() { return this.model.getContactSamples(); }

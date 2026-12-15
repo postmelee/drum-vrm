@@ -10,7 +10,7 @@ import { STICK_PROFILE } from '../src/stick-geometry';
 import type { PerformancePlan, Vec3 } from '../src/types';
 
 /** Authored bone-only fixture. No downloaded model, texture, skin, or motion. */
-function generatedVRM(proportion = 1, withFingers = false) {
+function generatedVRM(proportion = 1, withFingers = false, withShoulders = false) {
   const source = new Group(), bones: Partial<Record<VRMHumanBoneName, Bone>> = {};
   const add = (name: VRMHumanBoneName, parent: VRMHumanBoneName | null, world: [number, number, number]) => {
     const node = new Bone(), ancestor = parent ? bones[parent]! : source;
@@ -25,7 +25,8 @@ function generatedVRM(proportion = 1, withFingers = false) {
   add('chest', 'spine', [0, 1.23, 0]); add('neck', 'chest', [0, 1.37, 0]); add('head', 'neck', [0, 1.48, 0]);
   for (const side of ['left', 'right'] as const) {
     const sign = side === 'left' ? 1 : -1;
-    add(`${side}UpperArm`, 'chest', [sign * .14, 1.27, 0]);
+    if (withShoulders) add(`${side}Shoulder`, 'chest', [sign * .06, 1.29, 0]);
+    add(`${side}UpperArm`, withShoulders ? `${side}Shoulder` : 'chest', [sign * .14, 1.27, 0]);
     add(`${side}LowerArm`, `${side}UpperArm`, [sign * .39, 1.27, 0]);
     add(`${side}Hand`, `${side}LowerArm`, [sign * .61, 1.27, 0]);
     if (withFingers) {
@@ -62,6 +63,44 @@ function matrices(rig: VRMHumanoidRigAdapter): number[] {
 }
 
 describe('shared performance on an imported visual model', () => {
+  it.each([0, 1])('leads a high cross-body stroke with the spine and mapped clavicle on side %i', limb => {
+    const { vrm, bones } = generatedVRM(.92, true, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'mapped-shoulders');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const reference = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const pose = createRestRigPose(reference, DEFAULT_KIT), saved = pose.slice();
+      const body = model.getProfile(), side = limb ? 'right' : 'left';
+      const target = new Vector3(...body.roots[limb]).add(new Vector3(limb ? -.51 : .51, .02, .36));
+      const hit = { id: 1, time: 1, limb, instrument: 'crash', pieceId: 'crash', target: target.toArray(),
+        tick: 480, track: 1, channel: 9, note: 49, velocity: 108 } as const;
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [],
+        kit: DEFAULT_KIT, hits: [hit] };
+      const world = (bone: Bone) => bone.getWorldPosition(new Vector3());
+      const measure = (t: number) => {
+        shared.applyAt(pose, plan, t);
+        const shoulder = world(bones[`${side}Shoulder`]!);
+        const upper = world(bones[`${side}UpperArm`]!);
+        const elbow = world(bones[`${side}LowerArm`]!);
+        const wrist = world(bones[`${side}Hand`]!);
+        expect(upper.distanceTo(shoulder)).toBeCloseTo(Math.hypot(...model.sharedClavicles[limb]!), 6);
+        expect(elbow.distanceTo(upper)).toBeCloseTo(body.lengths[limb][0], 6);
+        expect(elbow.distanceTo(wrist)).toBeCloseTo(body.lengths[limb][1], 6);
+        expect(shared.getContactSamples()[limb].errorMeters).toBeLessThan(1e-6);
+        return { spine: bones.spine!.quaternion.clone(), clavicle: bones[`${side}Shoulder`]!.quaternion.clone(),
+          pelvis: world(bones.hips!), upper };
+      };
+      const neutral = measure(.5), early = measure(.88), stroke = measure(1);
+      expect(early.spine.angleTo(neutral.spine)).toBeGreaterThan(.04);
+      expect(early.clavicle.angleTo(neutral.clavicle)).toBeGreaterThan(.04);
+      expect(stroke.upper.z).toBeGreaterThan(neutral.upper.z + .01);
+      expect(stroke.pelvis).toEqual(neutral.pelvis);
+      expect(measure(1.4)).toEqual(neutral);
+      expect(measure(.88)).toEqual(early);
+      expect(pose).toEqual(saved);
+    } finally { shared.dispose(); }
+  });
+
   it.each([0, 1])('keeps the crossing wrist in front of a measured torso on side %i', limb => {
     const { vrm, bones } = generatedVRM(.86, true);
     const model = new VRMHumanoidRigAdapter(vrm, 'crossing');

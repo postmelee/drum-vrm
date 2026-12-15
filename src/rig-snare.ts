@@ -1,6 +1,6 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import { STICK_PROFILE } from './stick-geometry';
-import type { Hit, KitPiece } from './types';
+import type { Hit, KitPiece, Vec3 } from './types';
 
 const WINDOW = .065;
 const [s0, r0] = STICK_PROFILE.terminal.at(-2)!;
@@ -8,6 +8,35 @@ const [s1, r1] = STICK_PROFILE.terminal.at(-1)!;
 const taper = (r1 - r0) / (s1 - s0), k = 1 + taper * taper;
 const [a, ra] = STICK_PROFILE.terminal.at(-3)!;
 const minimumPitch = Math.asin((ra + (.020 - a) * (r0 - ra) / (s0 - a)) / .020);
+
+/** A yaw change at a central rimshot must preserve the slope from the
+ * supported bead section to the cylindrical shaft over the near hoop.
+ * The measured head centre can be slightly off the hoop's symmetry axis. */
+export function carryBeadPitch(piece: KitPiece, point: Vec3, source: Quaternion, tool: Quaternion, weight: number) {
+  const g = piece.geometry, hoop = g?.hoop;
+  if (!g || !hoop || g.source !== 'procedural') return;
+  const scale = piece.radius / g.referenceRadius, radius = hoop.radius * scale;
+  const up = new Vector3(...g.surface.normal).normalize();
+  const delta = new Vector3(...piece.position).addScaledVector(new Vector3(...hoop.center), scale)
+    .sub(new Vector3(...point));
+  const drop = -delta.dot(up);
+  const height = hoop.tubeRadius * scale + r1 - STICK_PROFILE.terminal[STICK_PROFILE.beadStation][1];
+  const difference = (axis: Vector3) => {
+    const heading = axis.clone().addScaledVector(up, -axis.dot(up)).normalize();
+    const along = delta.dot(heading), across = delta.dot(heading.cross(up));
+    const reach = along + Math.sqrt(Math.max(0, radius * radius - across * across));
+    if (reach <= s1 || height >= reach) return;
+    const pitch = Math.asin(height / Math.hypot(reach, drop)) - Math.atan2(drop, reach);
+    return Math.asin(MathUtils.clamp(axis.dot(up), -1, 1)) - pitch;
+  };
+  const axis = new Vector3(0, 0, -1).applyQuaternion(tool);
+  const before = difference(new Vector3(0, 0, -1).applyQuaternion(source));
+  const after = difference(axis);
+  if (before === undefined || after === undefined) return;
+  const correction = MathUtils.clamp(before - after, -.065, .065) * weight;
+  const pivot = axis.cross(up);
+  if (pivot.lengthSq() > 1e-8) tool.premultiply(new Quaternion().setFromAxisAngle(pivot.normalize(), correction));
+}
 
 /** On the last taper segment the distance from a point of the hoop's
  * centreline to the stick equals the tube radius when radial = m*axial+h.

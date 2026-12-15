@@ -1165,7 +1165,7 @@ function currentReviewMeasurement() {
     msg('Whole sticks: equipment {0} mm / other stick {1} mm. Body overlaps are advisory.', '스틱 전체: 악기 {0} mm / 반대 스틱 {1} mm. 신체 겹침은 참고 경고입니다.',(proxy.toolEquipmentClearanceMeters*1000).toFixed(1),(proxy.toolPairClearanceMeters*1000).toFixed(1))
   ]));
   const impacts=scene.getImpactMeasurements();
-  const parts = { stickTip: msg('stick tip','스틱 끝'), stickShoulder: msg('stick shoulder','스틱 숄더'),
+  const parts = { stickTip: msg('stick tip','스틱 끝'), stickBead: msg('bead surface','팁 옆면'), stickShoulder: msg('stick shoulder','스틱 숄더'),
     stickShaft: msg('stick shaft','스틱 몸통'), sole: msg('pedal / sole','페달 · 발바닥'), beater: msg('beater','비터') };
   bindText(get('review-impact'), impacts.length ? msg('Impact marker → planned surface: {0}', '타격 기준점 → 계획 표면: {0}',
     joinMessages(impacts.map(impact => {

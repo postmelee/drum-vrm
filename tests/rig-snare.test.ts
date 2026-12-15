@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { carryRimPitch } from '../src/rig-snare';
+import { carryBeadPitch, carryRimPitch } from '../src/rig-snare';
 import type { Hit, KitPiece } from '../src/types';
 
 const radius = .1778, tube = .007, reach = .86 * (radius - tube);
@@ -45,6 +45,23 @@ function gap(tool: Quaternion) {
   }
   return best;
 }
+
+it('carries the bead pitch residual to the opposite side of an off-centre hoop', () => {
+  // Radial approaches have a closed-form tangent to the circular rim tube.
+  const tangent = (distance: number) =>
+    Math.asin((tube + .006 - .00465) / Math.hypot(distance, .003)) - Math.atan2(.003, distance);
+  const forward = new Vector3(0, 0, -1);
+  const orientation = (angle: number, sign: number) => new Quaternion().setFromUnitVectors(
+    forward, new Vector3(sign * Math.cos(angle), Math.sin(angle), 0));
+  const x = .00028, residual = .000002;
+  const source = orientation(tangent(radius - x) + residual, 1);
+  const tool = orientation(tangent(radius - x) + .025, -1);
+  const initial = tool.clone();
+  carryBeadPitch(kit[0], [x, 0, 0], source, tool, 0);
+  expect(tool.equals(initial)).toBe(true);
+  carryBeadPitch(kit[0], [x, 0, 0], source, tool, 1);
+  expect(Math.asin(forward.applyQuaternion(tool).y)).toBeCloseTo(tangent(radius + x) + residual, 8);
+});
 
 it('retains measured taper contact through a yawed shared grip without changing stick length', () => {
   const { pose, tool, grip, offset } = fixture(.00001);

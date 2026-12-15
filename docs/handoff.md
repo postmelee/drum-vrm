@@ -6,6 +6,7 @@
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
+[v40 shoulder, seat, recovery and rimshot results](verification/shoulders-and-rimshots.md),
 [v39 posture, wrist and snare checks](verification/shared-elbow-and-snare.md),
 [v38 moving contact and joint checks](verification/moving-cymbal-contact.md),
 [v37 stick and cymbal checks](verification/stroke-articulation.md),
@@ -31,12 +32,13 @@ instruments and DAW integration follow this milestone.
    [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
    physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
    Preserve moving upper-plate contact at 150.915 s and the crash at 92.988 s.
-   Protect the 168.184 s roll and the elbow release at 170.650 s. Review the
-   left wrist reversal at 191.804 s, the sleeve at 92.988 s and the snare at
-   56.600 s. Check the palm and arm limits before expanding motion.
-   Preserve the four edge rimshots. For [central rimshots](verification/snare-rimshot-feasibility.md)
-   model a rounded bead. For cross-stick, plan a separate grip, a sustained
-   support and an independent butt strike. Verify each contact on the model.
+   Protect the 168.184 s roll, elbow release at 170.650 s, wrist recovery at
+   191.804 s and sleeve clearance at 92.988 s. Review the new peak changes at
+   102.824 and 146.861 s and the snare at 56.600 s. Reduce arm, palm and
+   equipment warnings before expanding the shoulder or seat range.
+   Preserve four edge and 147 central rimshots. Review the six head-only
+   fallbacks. For cross-stick, add a separate grip and independent butt strike
+   while preserving planted support. Verify each contact on the model.
    Keep [stick articulation and motion sources](research/stick-articulation-and-motion.md) separate from tuning constants.
    Review the arm and equipment proxy warnings near 153.5 and 162.6 s.
    Ease the long paired crash rest at 111–121 s without losing contact clearance.

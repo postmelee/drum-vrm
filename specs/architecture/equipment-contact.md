@@ -233,7 +233,7 @@ motion targets, then supply feedback and inspection through
 | Contact field | Contract |
 | --- | --- |
 | `sourceEventId`, `hitId`, `timeUs`, `time`, `velocity` | Original event identity and timing; count-in has no invented hit ID |
-| `limb`, `toolPart`, `role` | Assigned limb, tool part (`stickTip`, `stickShoulder`, `stickShaft`, `sole` or `beater`) and role (primary, mechanism or paired tool) |
+| `limb`, `toolPart`, `role` | Assigned limb, tool part (`stickTip`, `stickBead`, `stickShoulder`, `stickShaft`, `sole` or `beater`) and role (primary, mechanism or paired tool) |
 | `pieceId`, `surfaceId` | Physical piece and intended head, bow, bell, edge, pedal or batter surface; paired tools have no instrument |
 | `frame`, `localPoint`, `localNormal` | Reference-scaled piece point and unit normal, or a world point for paired tools; paired tools do not invent an instrument surface normal |
 | `mechanismOffset` | Full translation vector already included at impact, in absolute metres |
@@ -304,9 +304,9 @@ contact only, a separating plane per tapered section can certify zero clearance 
 The entire tool must pass, including the tip.
 
 The procedural acoustic snare supplies optional `geometry.hoop` in reference metres. Its center lies 3 mm below the anchor along the head normal and its 7 mm tube meets the head radius. Fitting scales the entire torus. Imported bodies and electronic pads supply no hoop.
-[Snare constraints](../../crates/drum-engine/src/snare_hoop.rs) keep the original tip and time. For `rimshotEdge`, solve pitch against the tapered stick and hoop, then check the approach and release, reach, anatomy, both tools and equipment. Failed candidates keep the routed stroke.
-For `sideStick`, a safe candidate can plant the tip through the inner fifth of each window and pivot the stick. The current grip cannot guarantee a butt strike or a continuous hold between notes. [Central rimshots](../../docs/verification/snare-rimshot-feasibility.md) retain the normal head constraint.
-At these exact hits, `inspect_pose_at.snareHoopContact` reports the native tip error, signed gap, closest points and distance from the tip. `dualContact` requires both errors within 1 µm, at least 20 mm back and, for a side stick, the butt segment. This numerical model excludes mesh faceting and avatar retargeting.
+[Snare constraints](../../crates/drum-engine/src/snare_hoop.rs) keep the original head point and time. Match head and hoop with the tip and taper for `rimshotEdge`, or the bead surface (`stickBead`) and shaft for `rimshot`. Keep the routed stroke if approach, release, reach, anatomy, tool or equipment checks fail.
+For `sideStick`, a safe candidate can plant the tip through the inner fifth of each window and [hold it between strokes](performance-expression.md#stroke-articulation). Check butt contact independently.
+At these exact hits, `inspect_pose_at.snareHoopContact` reports native `headMarker` and `headPoint`, signed gap, closest points and distance from the tip. The existing field `tipErrorMeters` measures the selected head marker's error. `dualContact` requires both errors within 1 µm, at least 20 mm back and, for a side stick, the butt segment. This numerical model excludes mesh faceting and avatar retargeting.
 
 ## Complete-tool approach and motion
 
@@ -317,11 +317,11 @@ stick/equipment result is a hard candidate condition; arm/hand/equipment and
 stick/body envelopes are advisory costs and warnings. A large sleeve cannot veto
 an otherwise valid tool contact. The raw combined query is retained for inspection.
 The executable [shared stick profile](../../shared/stick-profile.json) owns both
-rendering and queries. The butt extends 105 mm behind the grip; the terminal
-radius is 0, 3, 4 and 6 mm at 0, 8, 25 and 70 mm back from the contact marker,
-then remains 6 mm through the shaft and butt. This piecewise taper is an
-engineering approximation, not a measured commercial stick. The actual rendered
-endpoint coincides with the marker. Own hand/tool attachment is permitted;
+rendering and queries. The butt extends 105 mm behind the grip. At 0, 8, 12, 14, 16, 20, 25 and 70 mm
+back from the axial endpoint the radii are 0, 3, 4.42, 4.65, 4.36, about 3.706, 4 and 6 mm,
+then 6 mm through the butt. This piecewise taper is an engineering approximation.
+The rendered endpoint coincides with the ordinary tip marker. The bead marker is
+the point nearest the head on the 14 mm section. Own hand/tool attachment is permitted;
 other equipment is still an obstacle.
 
 Only the terminal 20 mm can enter the explicitly intended approximate playing

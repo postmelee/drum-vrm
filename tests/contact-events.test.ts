@@ -14,6 +14,18 @@ const piece: KitPiece = { id: 'snare', label: 'Snare', position: [.2, .7, .5], r
     body: { center: [0, -.06, 0], halfExtents: [.2, .06, .2] }, surface: { center: [0, 0, 0], normal: [0, 1, 0], radius: .2 } } };
 const plan = (events: ContactEvent[]): PerformancePlan => ({ schemaVersion: 2, duration: 2, hits: [], contactEvents: events, kit: [piece], diagnostics: [], tempoCount: 1 });
 
+it('measures the supported bead section from the actual shaft and reflected head normal', () => {
+  const e = event({ toolPart: 'stickBead', localNormal: [.6, .8, 0] });
+  const sample = { limb: 0, actual: [.2, .8, .5] as [number, number, number], shaftDirection: [0, 0, 1] as [number, number, number] };
+  const bead = rigContactMarker(e, [sample])!;
+  expect(bead[0]).toBeCloseTo(.2 + .6 * .00465, 9);
+  expect(bead[1]).toBeCloseTo(.8 - .8 * .00465, 9);
+  expect(bead[2]).toBeCloseTo(.5 - .014, 9);
+  expect(rigContactMarker(e, [{ ...sample, shaftDirection: undefined }])).toBeNull();
+  expect(rigContactMarker({ ...e, localNormal: null }, [sample])).toBeNull();
+  expect(shaftElevationDegrees(e, [piece], [0, 0, 1])).toBe(0);
+});
+
 describe('semantic contact display boundary', () => {
   it('uses the resolved region and reference scaling instead of the piece center', () => {
     const result = resolveContactEvent(event(), [piece])!;
