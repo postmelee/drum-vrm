@@ -166,7 +166,7 @@ function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion,
 
 interface HeadStroke { hit: Hit; alternating: boolean }
 const gripLanes = new WeakMap<PerformancePlan, { hands: Hit[]; heads: HeadStroke[]; breaks: [number, number][] }>();
-const GRIP_WINDOW = .155;
+const GRIP_WINDOW = .20;
 
 function gripHits(plan: PerformancePlan) {
   let lanes = gripLanes.get(plan);
@@ -198,7 +198,7 @@ function headGrip(plan: PerformancePlan, body: RigProfile, limb: number, time: n
     else hi = mid;
   }
   const root = body.roots[limb], reach = body.lengths[limb][0] + body.lengths[limb][1];
-  let spread = 0, lowHead = 0;
+  let spread = 0, lowHead = 0, elbow = 0;
   for (let i = lo; i < hits.length && hits[i].hit.time <= time + GRIP_WINDOW; i++) {
     const { hit, alternating } = hits[i];
     if (hit.limb !== limb) continue;
@@ -211,10 +211,14 @@ function headGrip(plan: PerformancePlan, body: RigProfile, limb: number, time: n
     }
     if (hit.articulation === 'center' || hit.articulation === 'rimshot') {
       lowHead += (1 - MathUtils.smoothstep(Math.abs(across), .17, .45)) * MathUtils.smoothstep(low, .20, .50)
-        * (1 - MathUtils.smoothstep(elapsed, .065, GRIP_WINDOW));
+        * (1 - MathUtils.smoothstep(elapsed, .065, .155));
+      // Carry the elbow through successive strokes. The sleeve may graze
+      // the flank even if the wrist already has room in front of the body.
+      elbow += MathUtils.smoothstep(low, 0, .36) * (1 - MathUtils.smoothstep(across, .55, .90))
+        * (1 - MathUtils.smoothstep(elapsed, .04, GRIP_WINDOW));
     }
   }
-  return { alternating: Math.min(1, spread), lowHead: Math.min(1, lowHead) };
+  return { alternating: Math.min(1, spread), lowHead: Math.min(1, lowHead), elbow: Math.min(1, elbow) };
 }
 
 /** A small model sits closer to the kit. On a low cross-body stroke the
@@ -271,9 +275,10 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   // The lateral lever is the derivative of forward wrist travel under yaw.
   // Damping keeps the correction finite for a nearly forward-pointing shaft.
   const lever = Math.max(0, -side * offset.dot(right));
-  const limit = .39 + .06 * MathUtils.smoothstep(clearance, .20, .24);
+  const depthStart = .20 - .04 * MathUtils.smoothstep(geometry.torso.halfExtents[2], .108, .116);
+  const limit = .39 + .06 * MathUtils.smoothstep(clearance, depthStart, .24);
   const crossing = weight * MathUtils.clamp((margin - depth) * lever / (.01 + lever * lever), 0, limit);
-  const { alternating, lowHead } = plan ? headGrip(plan, body, limb, time) : { alternating: 0, lowHead: 0 };
+  const { alternating, lowHead, elbow } = plan ? headGrip(plan, body, limb, time) : { alternating: 0, lowHead: 0, elbow: 0 };
   // Expand the horizontal torso ellipse by the sleeve radius. Fade the
   // turn as the wrist clears that envelope or approaches full extension.
   let sleeve = 0;
@@ -313,7 +318,9 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const near = 1 - MathUtils.smoothstep((target.dot(front) - offset.dot(front)) / reach, .44, .98);
   // Carry the elbow forward with the crossing wrist, fading both over
   // the same range so the forearm does not sweep through the torso.
-  return right.multiplyScalar(side * (.3 + .65 * sleeve)).addScaledVector(front, (.3 + .75 * weight) * near);
+  const room = .42 * elbow * MathUtils.smoothstep(geometry.torso.halfExtents[2], .12, .14)
+    * MathUtils.smoothstep(overhang, .065, .11);
+  return right.multiplyScalar(side * (.3 + .65 * sleeve + room)).addScaledVector(front, (.3 + .75 * weight) * near + room);
 }
 
 /** Transport the native elbow/knee bend instead of choosing a new plane from

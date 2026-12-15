@@ -221,6 +221,50 @@ choice of contact. The thresholds and angles below are engineering choices.
   105 ms before the accent, peak 35 ms after it and end at 246 ms. Saturate
   the combined displacement below 13 mm without moving the shoulder roots.
 
+## Movement between hits
+
+When a quiet alternating snare roll ends toward a side stick, the
+[rim return](../../crates/drum-engine/src/snare_roll.rs) can separate
+one or two successive rim strokes within 350 ms of the first. Keep the
+radius and normalize the radial direction plus 0.25 times the outward
+unit shoulder axis projected onto the head. Each hand must come from
+a center hit within 700 ms and return to center within 350 ms on the
+same drum. Require unedited strokes, valid contacts, reach and the
+existing tip speed limit. Reject the whole change on failure. Repeated
+side sticks on one hand keep their planted target.
+
+After rebound and clearance, [check both arm paths](../../crates/drum-engine/src/arm_continuity.rs)
+in up to 16 phrases in time order. Recompute the same checks when
+restoring a prepared performance. The sampled corrections use song time
+alone. They keep the tip path, grip length and both bone lengths.
+
+- For a right-hand hat to crash in 120–350 ms, start 150 ms before the
+  hat. The first left stroke during the transfer must be another hat
+  or a simultaneous snare at least 400 ms from its own neighbors.
+- For at least three quiet alternating center hits with gaps up to 70 ms
+  and a side stick by the last hand within 350 ms, start up to 350 ms
+  before the run and at most 500 ms before the last center hit.
+- Stop at the crash or first following rim target. For each hand whose
+  next rim hit is within 350 ms of that first rim and whose next hit
+  returns to the same head center within 350 ms, include 100 ms past
+  the return. Leave 100 ms on each side for comparison. Skip windows
+  overlapping the count-in.
+
+At 960 Hz rank combined elbow and wrist velocity changes over 1.2 m/s.
+Try up to ten points per arm, giving the receiving hat priority. Compare
+the cost within 100 ms on either side. Sum squared changes at one and
+four ticks (half weight at four), add both squared peaks and 1.2 times
+the squared peak wrist speed. A candidate must reduce cost by at least
+1% against the current choice and preserve the existing geometry and
+posture limits at the interior samples and exact impacts.
+
+Aim the elbow between neighboring positions, then solve the measured
+arm again. Use half-widths of 80, 56, 36, 24 or 16 ticks, full or half
+blend, or a full blend with either sign of 0.05 rad swivel. Ease at both
+ends and avoid overlapping corrections on the same arm. At a receiving
+hat the grip can pivot toward the impact wrist for up to 24 ticks per
+side if no other same-hand hit intervenes. Keep the impact rotation.
+
 ## Shared shoulder motion
 
 [Shoulder reach](../../src/rig-shoulder.ts) uses absolute score time. Require

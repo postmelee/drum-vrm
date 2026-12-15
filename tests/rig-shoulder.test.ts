@@ -109,7 +109,10 @@ it.each([0, 1])('shares a deep and wide low crossing on side %i with the torso',
   geo.armRadii[limb][1] = .08;
   const crossing = at(1);
   expect(crossing.lean).toBeGreaterThan(.01);
-  expect(crossing.lean).toBeLessThan(.16);
+  expect(crossing.lean).toBeLessThan(.24);
+  geo.torso.halfExtents[2] = .12;
+  expect(at(1).lean).toBeLessThan(.16);
+  geo.torso.halfExtents[2] = .20;
   expect(at(2).lean).toBe(0);
   expect(at(1)).toEqual(crossing);
   const side = limb ? 1 : -1;
@@ -121,4 +124,24 @@ it.each([0, 1])('shares a deep and wide low crossing on side %i with the torso',
   for (const hit of hits) if (hit.limb === limb) hit.target[0] = -side * .42;
   levers[1 - limb] = null;
   expect(at(1).lean).toBe(0);
+});
+
+it.each([0, 1])('carries a wide sleeve between head strokes on side %i', limb => {
+  const { at, body, hits } = passage(limb);
+  body.bodyGeometry!.torso.halfExtents = [.28, .17, .15];
+  body.bodyGeometry!.armRadii[limb][1] = .08;
+  hits.pop();
+  for (const hit of hits) {
+    hit.target = [body.roots[limb][0], .84, .60];
+    hit.instrument = 'snare';
+    hit.articulation = 'rimshot';
+  }
+  const between = at(.92);
+  expect(at(.68).lean).toBeGreaterThan(0);
+  expect(between.lean).toBeGreaterThan(.15);
+  expect(between.lean).toBeLessThan(.24);
+  expect(at(1.30).lean).toBe(0);
+  expect(at(.92)).toEqual(between);
+  for (const hit of hits) hit.articulation = 'rimshotEdge';
+  expect(at(.92).lean).toBe(0);
 });

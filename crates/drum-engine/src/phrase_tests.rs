@@ -421,6 +421,52 @@ fn quiet_roll_prepares_only_the_finishing_hand_for_a_nearby_side_stick() {
 }
 
 #[test]
+fn side_sticks_between_a_roll_and_a_return_to_center_keep_their_radius_and_split_sides() {
+    use crate::motion::{distance, sub};
+    let (source, profile) = reference_native_phrase(&[
+        (0, 38, 38),
+        (30, 38, 34),
+        (24, 38, 37),
+        (25, 38, 42),
+        (20, 38, 36),
+        (80, 38, 82),
+        (160, 37, 91),
+        (140, 37, 82),
+        (120, 38, 42),
+        (48, 38, 89),
+    ]);
+    let mut plan = source.clone();
+    crate::motion::assign_measured_contacts_for_test(&mut plan, &profile);
+    assert_phrase_sources_unchanged(&source, &plan);
+    let snare = source.kit.iter().find(|p| p.id == "snare").unwrap();
+    let (center, _, _) = crate::contact::surface(snare);
+    let right = crate::clearance::body_axes(&profile)[0];
+    assert_ne!(plan.hits[6].limb, plan.hits[7].limb);
+    for i in [6, 7] {
+        let before = source.hits[i].target;
+        let after = plan.hits[i].target;
+        assert!((distance(after, center) - distance(before, center)).abs() < 1e-9);
+        let delta = sub(after, before);
+        let shift = delta
+            .into_iter()
+            .zip(right)
+            .map(|(a, b)| a * b)
+            .sum::<f64>();
+        assert!(shift.abs() > 1e-3);
+        assert_eq!(shift > 0., plan.hits[i].limb == Some(1));
+    }
+    let mut edited = source.clone();
+    edited.hand_overrides.insert(
+        source.hits[7].source_event_id.clone(),
+        plan.hits[7].limb.unwrap(),
+    );
+    crate::motion::assign_measured_contacts_for_test(&mut edited, &profile);
+    for i in [6, 7] {
+        assert_eq!(edited.hits[i].target, source.hits[i].target);
+    }
+}
+
+#[test]
 fn two_contact_roll_skips_accents_slow_taps_and_hand_edits() {
     for (step, velocity, edited) in [(30, 49, false), (80, 40, false), (30, 40, true)] {
         let (source, profile) =

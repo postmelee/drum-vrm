@@ -311,7 +311,7 @@ fn final_inspection_reports_an_interior_collision_between_clear_control_knots() 
     assert!(clearance(middle) < -0.001);
     let before = [start, middle, end].map(|time| motion.evaluate_rig(time));
     motion.plan.diagnostics.clear();
-    motion.inspect_equipment_path();
+    motion.inspect_final_path();
     let diagnostic = motion
         .plan
         .diagnostics
@@ -479,6 +479,49 @@ fn upward_palm_replay(time: f64) -> (Motion, RigProfile) {
 }
 
 #[test]
+fn packed_clearance_pass_keeps_torso_without_equipment_and_diagnostic_order() {
+    let t = -0.125;
+    for with_equipment in [false, true] {
+        let (mut motion, _) = upward_palm_replay(t);
+        let profile = motion.profile.as_mut().unwrap();
+        profile.rest_tips[0] = [0., 1.12, 0.1];
+        let base = profile.clone();
+        let pose = motion.evaluate_rig(t);
+        let hands = pose_hands(&pose);
+        let expected = hands
+            .iter()
+            .enumerate()
+            .map(|(limb, hand)| -crate::clearance::upper_body_core(&base, limb, hand).minimum())
+            .fold(0_f64, f64::max);
+        assert!(expected > 1e-6);
+        if with_equipment {
+            let mut geometry = crate::equipment::kit_geometry(&[]);
+            geometry.bodies.push(crate::equipment::EquipmentBox {
+                piece_id: "obstacle".into(),
+                center: hands[0].tip,
+                half_extents: [0.03; 3],
+                rotation: None,
+                kind: "body",
+            });
+            motion.equipment = Some(Arc::new(EquipmentContext::new(vec![], geometry)));
+        }
+        motion.inspect_final_path();
+        assert_eq!(motion.path_failures["torso"], (1, expected));
+        assert_eq!(
+            motion.path_failures.contains_key("equipment"),
+            with_equipment
+        );
+        let mut end = motion.plan.diagnostics.iter().rev();
+        assert_eq!(end.next().unwrap().code, "UPPER_BODY_PATH_CLEARANCE");
+        assert_eq!(end.next().unwrap().code, "POSTURE_LIMIT");
+        if with_equipment {
+            assert_eq!(end.next().unwrap().code, "EQUIPMENT_PATH_CLEARANCE");
+        }
+        assert_eq!(motion.evaluate_rig(t), pose);
+    }
+}
+
+#[test]
 fn final_posture_inspection_uses_requested_palm_range_and_preserves_pre_roll() {
     let time = -0.125;
     let (mut motion, requested) = upward_palm_replay(time);
@@ -519,7 +562,7 @@ fn clearance_arc_repairs_an_obstructed_pre_roll_and_preserves_the_endpoint() {
     });
     motion.equipment = Some(Arc::new(EquipmentContext::new(vec![], geometry)));
     let before = motion.evaluate_rig(0.);
-    motion.inspect_equipment_path();
+    motion.inspect_final_path();
     let diagnostic = motion
         .plan
         .diagnostics
@@ -578,7 +621,7 @@ fn clearance_arc_separates_crossed_shafts_during_a_free_swing() {
     let mut motion = crossed_swing(0.);
     let gap = |m: &Motion, t| m.pose_tool_pair_clearance(t, &m.evaluate_rig(t)).unwrap();
     assert!(gap(&motion, peak) < -0.005);
-    motion.inspect_equipment_path();
+    motion.inspect_final_path();
     let diagnostic = motion
         .plan
         .diagnostics

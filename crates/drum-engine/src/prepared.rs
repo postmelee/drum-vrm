@@ -534,6 +534,7 @@ impl Motion {
         motion.prepare_grip_transfers(Some(&p.grip_choices))?;
         motion.prepare_rebound_path(Some(&p.rebound_choices))?;
         motion.prepare_clearance_arcs();
+        motion.prepare_arm_continuity();
         motion.prepare_techniques();
         // Paired-tool cues are source contacts too, although they are not Hits.
         if let Some(profile) = &motion.profile {
@@ -710,6 +711,30 @@ mod tests {
         let parallel = motion.finish_planning(Some(&merged)).unwrap();
         let serial = start().finish_planning(None).unwrap();
         assert_eq!(parallel.prepared_json(), serial.prepared_json());
+        let mut owner = start();
+        let mut rounds = crate::motion::EquipmentRounds::new(&owner).unwrap();
+        assert!(owner.equipment_slice_at(&[f64::NAN], 0, 3).is_err());
+        assert!(owner.equipment_slice_at(&[-100.], 0, 3).is_err());
+        loop {
+            let mut values = vec![0; rounds.pending.len() * 2];
+            for offset in (0..4).rev() {
+                let part = owner
+                    .equipment_slice_at(&rounds.pending, offset, 4)
+                    .unwrap();
+                for (i, pair) in part.chunks_exact(2).enumerate() {
+                    let index = 2 * (i * 4 + offset);
+                    values[index..index + 2].copy_from_slice(pair);
+                }
+            }
+            assert!(owner
+                .advance_equipment(&mut rounds, Some(&values[2..]))
+                .is_err());
+            if let Some(done) = owner.advance_equipment(&mut rounds, Some(&values)).unwrap() {
+                let adaptive = owner.finish_with_equipment(done).unwrap();
+                assert_eq!(adaptive.prepared_json(), serial.prepared_json());
+                break;
+            }
+        }
         assert!(start().finish_planning(Some(&merged[2..])).is_err());
         let hit = serial.plan.hits.iter().find(|h| h.limb.is_some()).unwrap();
         let time = times.iter().position(|&time| time == hit.time).unwrap();

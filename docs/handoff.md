@@ -5,9 +5,9 @@
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
 motion change against [independent songs and human takes](research/drummer-midi.md).
-Use timestamps for reproduction only. The [v47 comparison](verification/phrase-continuity.md)
-tracks hat placement, isolated hits, roll exits, sleeves and preparation
-against [v46](verification/phrase-transfers.md).
+Use timestamps for reproduction only. The [v48 comparison](verification/whole-arm-movement.md)
+tracks both arms between hits, side-stick returns, sleeves and preparation
+against [v47](verification/phrase-continuity.md).
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
@@ -40,16 +40,18 @@ instruments and DAW integration follow this milestone.
    [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
    physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
    Keep the open crash/snare chords in Tunnel and the two-handed hat pickup
-   in Andromeda. Check both sides of the handoff in Tunnel around 58.286 s,
-   especially the left wrist at the hat and the right elbow after it.
-   Protect the early release at 52.286 s and the left crash at 66.429 s.
-   Inspect the elbow at 107.7 s in Andromeda while keeping 19.2 and 69 s.
-   Review the 5/8 roll exits near 33.2 and 131.27 s while preserving the
-   right elbow recovery at 130.809 s. Check the demo wrist at 69.298 s.
+   in Andromeda. Inspect the discontinuous elbow choices in Tunnel near
+   58.35 s and the right elbow in Andromeda near 107.67 s. Keep the
+   receiving wrist at 58.286 s, the early release at 52.286 s and the
+   left crash at 66.429 s. Keep the left elbow at 107.7, 19.2 and 69 s.
+   Review the wrist peaks near 33.2 s in 5/8 without losing the elbow
+   release at 130.809 s and return at 131.475 s. Check the right elbow at
+   31.304 s and wrist at 69.298 s in the demo.
    Keep the punk tom and ride on their original onsets and pieces.
-   Check the deep sleeve estimate near 185.951 s and abrupt wrist movements
-   on wide costumes. Leave more headroom below 40 s to Play by profiling
-   the grip solver and evaluator installation separately.
+   Check the remaining cuff estimates around 31.628 s and the rise in
+   wrist angles above 60° on wide costumes. Preserve reach at 185.951 s.
+   Profile evaluator installation and the remaining grip solver under
+   concurrent load. Measure from demo selection to enabled playback.
    Preserve moving upper-plate contact at 150.915 s and the crash at 92.988 s.
    Protect the 168.184 s roll, elbow release at 170.650 s, wrist recovery at
    191.804 s and sleeve clearance at 92.988 s. Preserve the 102.824 and

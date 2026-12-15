@@ -1,5 +1,5 @@
 import { startWorkerJob } from './wasm-runtime';
-import { Performance } from './wasm/drum_engine';
+import { EquipmentSearch, Performance } from './wasm/drum_engine';
 import type { GripInput } from './parallel-grip';
 
 export interface SliceInput extends GripInput {
@@ -15,7 +15,7 @@ export function equipmentSlices(hits: number, cores: number, memory?: number) {
   return cores >= 10 ? 4 : 3;
 }
 
-function sample(worker: Worker, input: SliceInput) {
+function sample(worker: Worker, input: SliceInput | Float64Array) {
   return new Promise<Uint8Array>((resolve, reject) => {
     worker.onmessage = ({ data }: MessageEvent<Uint8Array | null>) => {
       if (data instanceof Uint8Array && data.length % 2 === 0) resolve(data);
@@ -23,12 +23,26 @@ function sample(worker: Worker, input: SliceInput) {
     };
     worker.onerror = event => { event.preventDefault(); reject(); };
     worker.onmessageerror = () => reject();
-    startWorkerJob(worker, input);
+    if (input instanceof Float64Array) worker.postMessage(input);
+    else startWorkerJob(worker, input);
   });
 }
 
-// All workers are single-use, with the same immutable source, profile and grip.
 // Interleave pairs of choices by source index, never by completion order.
+function join(parts: Uint8Array[]) {
+  const joined = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  for (let i = 0; i < joined.length / 2; i++) {
+    const part = parts[i % parts.length];
+    const offset = 2 * Math.floor(i / parts.length);
+    if (offset + 1 >= part.length) throw new Error('Incomplete equipment slice');
+    joined[2 * i] = part[offset];
+    joined[2 * i + 1] = part[offset + 1];
+  }
+  return joined;
+}
+
+// Keep the same workers for this grip's successive adaptive rounds. Only
+// the owner constructs the next grid, applies the limits and validates it.
 export async function planGrip(
   input: GripInput,
   conservative: boolean,
@@ -37,24 +51,25 @@ export async function planGrip(
   const { plan, profile, slices = 0 } = input;
   if (!slices) return Performance.from_grip_candidate(plan, profile, conservative);
   const workers: Worker[] = [];
-  let choices: Uint8Array | undefined;
+  let owner: EquipmentSearch | undefined;
   try {
     for (let i = 0; i < slices; i++) workers.push(makeWorker());
-    const parts = await Promise.all(workers.map((worker, offset) =>
+    const first = Promise.all(workers.map((worker, offset) =>
       sample(worker, { plan, profile, conservative, offset, stride: slices })));
-    const joined = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
-    for (let i = 0; i < joined.length / 2; i++) {
-      const part = parts[i % slices];
-      const offset = 2 * Math.floor(i / slices);
-      if (offset + 1 >= part.length) throw new Error('Incomplete equipment slice');
-      joined[2 * i] = part[offset];
-      joined[2 * i + 1] = part[offset + 1];
+    const parts = await first;
+    owner = EquipmentSearch.start(plan, profile, conservative);
+    let times = owner.advance(join(parts));
+    while (times.length) {
+      const next = await Promise.all(workers.map(worker => sample(worker, times)));
+      times = owner.advance(join(next));
     }
-    choices = joined;
   } catch {
-    // An unavailable child only disables this stage of parallel preparation.
+    owner?.free();
+    owner = undefined;
   } finally {
     workers.forEach(worker => worker.terminate());
   }
-  return Performance.from_grip_candidate(plan, profile, conservative, choices);
+  // finish consumes the WASM owner. On failure discard partial refinements
+  // and reproduce the entire grip from the same immutable inputs.
+  return owner ? owner.finish() : Performance.from_grip_candidate(plan, profile, conservative, undefined);
 }

@@ -39,6 +39,14 @@ export const ENGINE_MESSAGE_TEMPLATES: readonly (readonly [string, string])[] = 
     '장비 경로 분할 결과가 유효하지 않습니다.'
   ],
   [
+    'The equipment path is already prepared.',
+    '이미 장비 경로가 준비되었습니다.'
+  ],
+  [
+    'The equipment path is not ready yet.',
+    '장비 경로 준비가 완료되지 않았습니다.'
+  ],
+  [
     'This grip has no alternative to compare.',
     '비교 가능한 그립이 없습니다.'
   ],

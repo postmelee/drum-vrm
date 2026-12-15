@@ -38,6 +38,20 @@ fn unit_with_norm(v: Vec3, n: f64) -> Vec3 {
     }
 }
 impl HandSolution {
+    /// Let the shaft turn around a quieter wrist during a rebound. Keep the
+    /// routed tip and transport the whole grip through the same rotation.
+    pub(crate) fn pivot_toward(self, wrist: Vec3, weight: f64) -> Self {
+        let lever = sub(self.end, self.tip);
+        let to = unit(sub(wrist, self.tip));
+        let aim = add(mul(unit(lever), 1. - weight), mul(to, weight));
+        let turn = shortest_arc(lever, aim, [0., 1., 0.]);
+        Self {
+            end: add(self.tip, rotate(turn, lever)),
+            rotation: normalize(multiply(turn, self.rotation)),
+            ..self
+        }
+    }
+
     pub(crate) fn turn_chain(self, joint: Vec3, axis: Vec3, angle: f64) -> Self {
         let q = axis_rotation(unit(axis), angle);
         let turn = |v| add(joint, rotate(q, sub(v, joint)));

@@ -81,7 +81,7 @@ fn axis_distance(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> f64 {
     // that bound instead of treating its endpoint approximation as exact.
     ((segment_distance([0.; 3], local(b), local(c), local(d)) - 1e-7) * scale).max(0.)
 }
-fn bound(a: Band, b: Band, depth: usize) -> f64 {
+fn bound(a: Band, b: Band, depth: usize, best: f64, tolerance: f64) -> f64 {
     let lower = axis_distance(a.start, a.end, b.start, b.end) - a.radius() - b.radius();
     let variation = a.variation() + b.variation();
     // Refining a clearly intersecting proxy cannot turn the bound into a safe
@@ -93,16 +93,21 @@ fn bound(a: Band, b: Band, depth: usize) -> f64 {
     {
         return lower;
     }
+    // Descendants have shorter axes inside these two segments and no
+    // larger radii. Preserve the full-axis tolerance for every descendant's
+    // normalized subtraction. Only prune against a completed sibling or
+    // band, never against an unrefined parent that could be too low.
+    if lower > best + tolerance {
+        return best;
+    }
     if a.variation() >= b.variation() {
-        a.split()
-            .into_iter()
-            .map(|part| bound(part, b, depth + 1))
-            .fold(f64::INFINITY, f64::min)
+        a.split().into_iter().fold(best, |v, part| {
+            v.min(bound(part, b, depth + 1, v, tolerance))
+        })
     } else {
-        b.split()
-            .into_iter()
-            .map(|part| bound(a, part, depth + 1))
-            .fold(f64::INFINITY, f64::min)
+        b.split().into_iter().fold(best, |v, part| {
+            v.min(bound(a, part, depth + 1, v, tolerance))
+        })
     }
 }
 /// For a pass/fail check, the first failing band settles the result.
@@ -117,7 +122,7 @@ pub(super) fn meets_margin(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> bool {
         right
             .iter()
             .rev()
-            .all(|&r| bound(l, r, 0) >= crate::posture::MARGIN)
+            .all(|&r| bound(l, r, 0, f64::INFINITY, f64::INFINITY) >= crate::posture::MARGIN)
     })
 }
 /// `trim` excludes only a named terminal length; callers own whether that
@@ -146,7 +151,7 @@ pub(super) fn clearance(a: (Vec3, Vec3), b: (Vec3, Vec3), trim: [f64; 2]) -> f64
             }) {
                 continue;
             }
-            best = best.min(bound(*l, *r, 0));
+            best = best.min(bound(*l, *r, 0, best, tolerance));
         }
     }
     best
@@ -176,7 +181,7 @@ mod tests {
             let mut expected = f64::INFINITY;
             for l in bands(a, trim[0]) {
                 for r in bands(b, trim[1]) {
-                    expected = expected.min(bound(l, r, 0));
+                    expected = expected.min(bound(l, r, 0, f64::INFINITY, f64::INFINITY));
                 }
             }
             assert_eq!(clearance(a, b, trim), expected);

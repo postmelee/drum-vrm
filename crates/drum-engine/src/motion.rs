@@ -3,8 +3,13 @@ use crate::model::*;
 use crate::rig::{pitch_rotation, RigProfile, RIG_POSE_FLOATS};
 use std::f64::consts::PI;
 
+#[path = "arm_continuity.rs"]
+mod arm_continuity;
 #[path = "clearance_arc.rs"]
 mod clearance_arc;
+#[path = "equipment_rounds.rs"]
+mod equipment_rounds;
+use equipment_rounds::EquipmentRounds;
 #[path = "forearm_roll.rs"]
 mod forearm_roll;
 #[path = "grip_transfer.rs"]
@@ -28,7 +33,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v47";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v48";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -746,6 +751,7 @@ pub struct Motion {
     /// Time, per-hand grip roll weights and independent right elbow swivel in radians.
     rebound_path: Vec<rebound_path::Knot>,
     clearance_arcs: [Vec<clearance_arc::Arc>; 2],
+    arm_bridges: [Vec<arm_continuity::Bridge>; 2],
     strokes: [Vec<technique::Stroke>; 2],
     side_holds: [Vec<technique::Hold>; 2],
     cross_sticks: [Vec<technique::CrossStick>; 2],
@@ -1053,6 +1059,7 @@ impl Motion {
             grip_transfers: Vec::new(),
             rebound_path: Vec::new(),
             clearance_arcs: Default::default(),
+            arm_bridges: Default::default(),
             strokes: Default::default(),
             side_holds: Default::default(),
             cross_sticks: Default::default(),
@@ -1082,6 +1089,14 @@ impl Motion {
     pub(crate) fn finish_planning(self, choices: Option<&[u8]>) -> Result<Self, String> {
         let mut motion = self;
         let provisional_source_pitches = motion.prepare_equipment_path(choices)?;
+        motion.finish_with_equipment(provisional_source_pitches)
+    }
+
+    fn finish_with_equipment(
+        self,
+        provisional_source_pitches: [Vec<f64>; 2],
+    ) -> Result<Self, String> {
+        let mut motion = self;
         if let Some(profile) = &motion.profile {
             if profile.torso_pivot.is_some() {
                 let count = ((motion.plan.duration + PRE_ROLL + TAIL) / crate::body_motion::STEP)
@@ -1179,15 +1194,14 @@ impl Motion {
         motion.prepare_grip_transfers(None)?;
         motion.prepare_rebound_path(None)?;
         motion.prepare_clearance_arcs();
+        motion.prepare_arm_continuity();
         motion.prepare_techniques();
         motion.reconcile_source_pitch_warnings(provisional_source_pitches);
         motion
             .plan
             .diagnostics
             .extend(motion.count_in.diagnostics.clone());
-        motion.inspect_equipment_path();
-        motion.inspect_posture_path();
-        motion.inspect_upper_body_path();
+        motion.inspect_final_path();
         // Assignment/reach success does not certify collision-free motion.
         // Aggregate remaining actual impact-pose proxy failures without changing
         // source notes or flooding the plan with one warning per mesh segment.
@@ -1343,14 +1357,23 @@ impl Motion {
             .profile
             .as_ref()?
             .turned(crate::body_motion::at(&self.body_turns, time));
+        Some(self.equipment_clearance_at(time, &profile, &pose_hands(pose), ctx))
+    }
+    fn equipment_clearance_at(
+        &self,
+        time: f64,
+        profile: &RigProfile,
+        hands: &[crate::rig::HandSolution; 2],
+        ctx: &crate::equipment_motion::EquipmentContext,
+    ) -> crate::equipment_motion::HandClearance {
         let mut minimum = crate::equipment_motion::HandClearance {
             tool: f64::INFINITY,
             physical_tool: f64::INFINITY,
             body: f64::INFINITY,
         };
-        for (limb, hand) in pose_hands(pose).iter().enumerate() {
+        for (limb, hand) in hands.iter().enumerate() {
             let clear = crate::equipment_motion::assess_stroke(
-                &profile,
+                profile,
                 limb,
                 hand,
                 ctx,
@@ -1361,22 +1384,27 @@ impl Motion {
             minimum.physical_tool = minimum.physical_tool.min(clear.physical_tool);
             minimum.body = minimum.body.min(clear.body);
         }
-        Some(minimum)
+        minimum
     }
     fn pose_tool_pair_clearance(&self, time: f64, pose: &[f32]) -> Option<f64> {
         let profile = self
             .profile
             .as_ref()?
             .turned(crate::body_motion::at(&self.body_turns, time));
-        let hands = pose_hands(pose);
+        Some(self.tool_pair_clearance_at(time, &profile, &pose_hands(pose)))
+    }
+    fn tool_pair_clearance_at(
+        &self,
+        time: f64,
+        profile: &RigProfile,
+        hands: &[crate::rig::HandSolution; 2],
+    ) -> f64 {
         let samples = [self.stroke_at(0, time), self.stroke_at(1, time)];
         let intended = self
             .count_in
             .sample(time, samples.map(|s| s.0), samples.map(|s| -s.1))
             .intended_stick_contact;
-        Some(crate::count_in::contact_tool_clearance(
-            &profile, &hands[0], &hands[1], intended,
-        ))
+        crate::count_in::contact_tool_clearance(profile, &hands[0], &hands[1], intended)
     }
     /// Inspect the final evaluated poses at the route's interior checks as well
     /// as cue/hand controls. With no equipment track, hand controls still retain
@@ -1461,67 +1489,62 @@ impl Motion {
             self.plan.diagnostics.push(diagnostic);
         }
     }
-    fn inspect_upper_body_path(&mut self) {
-        let Some(profile) = self.profile.as_ref().filter(|p| p.hand_frames.is_some()) else {
-            return;
-        };
-        let (mut failures, mut first, mut minimum) = (0usize, None, 0_f64);
-        for time in self.inspection_times() {
-            let turned = profile.turned(crate::body_motion::at(&self.body_turns, time));
-            let pose = self.evaluate_rig(time);
-            let clearance = pose_hands(&pose)
-                .iter()
-                .enumerate()
-                .map(|(limb, hand)| {
-                    crate::clearance::upper_body_core(&turned, limb, hand).minimum()
-                })
-                .fold(f64::INFINITY, f64::min);
-            // Float32 pose output is the inspection boundary; ignore only its
-            // sub-micrometre packing noise, never a garment-dependent margin.
-            if clearance < -1e-6 {
-                failures += 1;
-                minimum = minimum.min(clearance);
-                first.get_or_insert(time);
+    /// Both clearance checks consume the same packed pose. Keep the separate
+    /// pre-packing posture solve and its original position in the diagnostics.
+    fn inspect_final_path(&mut self) {
+        if let Some(ctx) = &self.equipment {
+            if !ctx.geometry().unresolved_piece_ids.is_empty() {
+                self.plan.diagnostics.push(Diagnostic::new("EQUIPMENT_LAYOUT_CLEARANCE",format!("악기·받침대 배치 확인 필요: {}. 표시된 배치는 충돌 없음이 확인되지 않았습니다.",ctx.geometry().unresolved_piece_ids.join(", "))));
             }
         }
-        if failures > 0 {
-            self.path_failures.insert("torso", (failures, -minimum));
-            let mut diagnostic = Diagnostic::new("UPPER_BODY_PATH_CLEARANCE", format!("{failures} sampled arm/tool paths intersect the ordinary torso core (minimum signed clearance {:.1} mm). Clothing is advisory; inspect the marked interval.", minimum * 1000.));
-            diagnostic.time = first;
-            self.plan.diagnostics.push(diagnostic);
-        }
-    }
-    fn inspect_equipment_path(&mut self) {
-        let Some(ctx) = &self.equipment else {
+        let Some(profile) = &self.profile else {
             return;
         };
-        if !ctx.geometry().unresolved_piece_ids.is_empty() {
-            self.plan.diagnostics.push(Diagnostic::new("EQUIPMENT_LAYOUT_CLEARANCE",format!("악기·받침대 배치 확인 필요: {}. 표시된 배치는 충돌 없음이 확인되지 않았습니다.",ctx.geometry().unresolved_piece_ids.join(", "))));
+        if self.equipment.is_none() && profile.hand_frames.is_none() {
+            return;
         }
+        let (mut torso_failures, mut torso_first, mut torso_minimum) = (0usize, None, 0_f64);
         let times = self.inspection_times();
         let (mut failures, mut worst, mut first) = (0, 0.0f64, None);
         let (mut tool_failures, mut tool_worst, mut tool_first) = (0, 0.0f64, None);
         let (mut pair_failures, mut pair_worst, mut pair_first) = (0, 0.0f64, None);
         for time in times {
             let pose = self.evaluate_rig(time);
-            if let Some(clear) = self.pose_equipment_clearance(time, &pose) {
-                if clear.minimum() < -0.00001 {
-                    failures += 1;
-                    worst = worst.max(-clear.minimum());
-                    first.get_or_insert(time);
-                }
-                if clear.physical_tool < -0.00001 {
-                    tool_failures += 1;
-                    tool_worst = tool_worst.max(-clear.physical_tool);
-                    tool_first.get_or_insert(time);
+            let hands = pose_hands(&pose);
+            let turned = profile.turned(crate::body_motion::at(&self.body_turns, time));
+            if profile.hand_frames.is_some() {
+                // Only negative distances contribute. The core query retains
+                // the full solver's signed depth and its numerical reserve.
+                let clearance = hands
+                    .iter()
+                    .enumerate()
+                    .map(|(limb, hand)| -crate::clearance::core_penetration(&turned, limb, hand))
+                    .fold(0_f64, f64::min);
+                if clearance < -1e-6 {
+                    torso_failures += 1;
+                    torso_minimum = torso_minimum.min(clearance);
+                    torso_first.get_or_insert(time);
                 }
             }
-            if let Some(clear) = self.pose_tool_pair_clearance(time, &pose) {
-                if clear < -0.00001 {
-                    pair_failures += 1;
-                    pair_worst = pair_worst.max(-clear);
-                    pair_first.get_or_insert(time);
-                }
+            let Some(ctx) = &self.equipment else {
+                continue;
+            };
+            let clear = self.equipment_clearance_at(time, &turned, &hands, ctx);
+            if clear.minimum() < -0.00001 {
+                failures += 1;
+                worst = worst.max(-clear.minimum());
+                first.get_or_insert(time);
+            }
+            if clear.physical_tool < -0.00001 {
+                tool_failures += 1;
+                tool_worst = tool_worst.max(-clear.physical_tool);
+                tool_first.get_or_insert(time);
+            }
+            let clear = self.tool_pair_clearance_at(time, &turned, &hands);
+            if clear < -0.00001 {
+                pair_failures += 1;
+                pair_worst = pair_worst.max(-clear);
+                pair_first.get_or_insert(time);
             }
         }
         for (code, count, worst, first, obstacle) in [
@@ -1553,6 +1576,14 @@ impl Motion {
             d.time = first;
             self.plan.diagnostics.push(d);
         }
+        self.inspect_posture_path();
+        let (failures, first, minimum) = (torso_failures, torso_first, torso_minimum);
+        if failures > 0 {
+            self.path_failures.insert("torso", (failures, -minimum));
+            let mut diagnostic = Diagnostic::new("UPPER_BODY_PATH_CLEARANCE", format!("{failures} sampled arm/tool paths intersect the ordinary torso core (minimum signed clearance {:.1} mm). Clothing is advisory; inspect the marked interval.", minimum * 1000.));
+            diagnostic.time = first;
+            self.plan.diagnostics.push(diagnostic);
+        }
     }
     fn equipment_impact(&self, limb: usize, time: f64) -> bool {
         self.limbs[limb]
@@ -1583,6 +1614,15 @@ impl Motion {
     /// Only the provisional knots are independent. Interleave them to spread
     /// expensive passages over all slices, keeping each pair of hands together.
     pub(crate) fn equipment_slice(&self, offset: usize, stride: usize) -> Result<Vec<u8>, String> {
+        self.equipment_slice_at(&prepared::equipment_times(&self.plan)?, offset, stride)
+    }
+
+    fn equipment_slice_at(
+        &self,
+        times: &[f64],
+        offset: usize,
+        stride: usize,
+    ) -> Result<Vec<u8>, String> {
         let error = "장비 경로 분할 요청이 유효하지 않습니다.";
         let (Some(ctx), Some(profile)) = (&self.equipment, &self.profile) else {
             return Err(error.into());
@@ -1590,9 +1630,15 @@ impl Motion {
         if !(2..=4).contains(&stride) || offset >= stride {
             return Err(error.into());
         }
-        let times = prepared::equipment_times(&self.plan)?;
+        if times.len() > prepared::MAX_EQUIPMENT_SAMPLES
+            || times.iter().any(|&t| {
+                !t.is_finite() || t < -PRE_ROLL || t > self.plan.duration + TAIL + 1. / 30.
+            })
+        {
+            return Err(error.into());
+        }
         let mut choices = Vec::with_capacity(2 * times.len().div_ceil(stride));
-        for time in times.into_iter().skip(offset).step_by(stride) {
+        for &time in times.iter().skip(offset).step_by(stride) {
             for limb in 0..2 {
                 let impact = self.equipment_impact(limb, time);
                 choices.push(self.equipment_choice(profile, ctx, limb, time, impact));
@@ -1602,11 +1648,30 @@ impl Motion {
     }
 
     fn prepare_equipment_path(&mut self, choices: Option<&[u8]>) -> Result<[Vec<f64>; 2], String> {
-        let (Some(ctx), Some(profile)) = (&self.equipment, &self.profile) else {
+        if self.equipment.is_none() || self.profile.is_none() {
             return Ok([Vec::new(), Vec::new()]);
-        };
-        let times = prepared::equipment_times(&self.plan)?;
+        }
+        let mut rounds = EquipmentRounds::new(self)?;
+        let mut first = choices;
+        loop {
+            if let Some(unsupported) = self.advance_equipment(&mut rounds, first.take())? {
+                return Ok(unsupported);
+            }
+        }
+    }
+
+    // The serial and parallel solvers both build and validate the entire track
+    // at every step. Only the independent lift and pitch choices may be delegated.
+    fn advance_equipment(
+        &mut self,
+        rounds: &mut EquipmentRounds,
+        choices: Option<&[u8]>,
+    ) -> Result<Option<[Vec<f64>; 2]>, String> {
         let error = "장비 경로 분할 결과가 유효하지 않습니다.";
+        let (Some(ctx), Some(profile)) = (&self.equipment, &self.profile) else {
+            return Err(error.into());
+        };
+        let times = &rounds.pending;
         if choices.is_some_and(|v| v.len() != 2 * times.len()) {
             return Err(error.into());
         }
@@ -1636,83 +1701,77 @@ impl Motion {
                 .map(|&i| &self.plan.hits[i])
                 .collect()
         });
-        let mut proposed = Vec::with_capacity(times.len());
-        for (i, time) in times.into_iter().enumerate() {
-            proposed.push(make_sample(time, choices.map(|v| &v[2 * i..2 * i + 2]))?);
+        let mut added = Vec::with_capacity(times.len());
+        for (i, &time) in times.iter().enumerate() {
+            added.push(make_sample(time, choices.map(|v| &v[2 * i..2 * i + 2]))?);
         }
-        let mut track;
+        rounds.proposed.extend(added);
+        rounds.proposed.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let mut track = rounds.proposed.clone();
         let mut unsupported = [Vec::new(), Vec::new()];
         // A safe knot does not certify the interpolated shaft. Refine only
         // failing interiors, retaining exact source times and the same rate,
         // geometry and total sample budgets. This is bounded sampled validation,
         // not a continuous collision certificate.
-        for refinement in 0..=3 {
-            track = proposed.clone();
-            let ceilings: Vec<_> = track
-                .iter()
-                .map(|sample| {
-                    std::array::from_fn(|limb| {
-                        crate::equipment_motion::lift_ceiling(
-                            ctx,
-                            self.raw_stroke_at(limb, sample.time).0,
-                            self.contact_piece_at(limb, sample.time),
-                        )
-                    })
-                })
-                .collect();
-            crate::equipment_motion::limit_rates_with_caps(&mut track, &impacts, &ceilings);
-            for limb in 0..2 {
-                unsupported[limb] = crate::contact_feasibility::preserve_impact_pitches(
-                    &mut track,
-                    profile,
-                    ctx,
-                    &hits[limb],
-                    limb,
-                );
-            }
-            if refinement == 3 {
-                self.equipment_path = track;
-                break;
-            }
-            let mut additional = Vec::new();
-            for window in track.windows(2) {
-                if window[1].time - window[0].time < 1.0 / 240.0 {
-                    continue;
-                }
-                let time = (window[0].time + window[1].time) * 0.5;
-                let unsafe_interpolation = (0..2).any(|limb| {
-                    let (mut tip, pitch) = self.raw_stroke_at(limb, time);
-                    let (lift, offset) = crate::equipment_motion::sample(&track, time, limb);
-                    tip[1] += lift;
-                    crate::contact_feasibility::at_pitch(
-                        profile,
-                        limb,
-                        tip,
-                        -pitch + offset,
-                        Some(ctx),
-                        self.contact_piece_at(limb, time),
+
+        let ceilings: Vec<_> = track
+            .iter()
+            .map(|sample| {
+                std::array::from_fn(|limb| {
+                    crate::equipment_motion::lift_ceiling(
+                        ctx,
+                        self.raw_stroke_at(limb, sample.time).0,
+                        self.contact_piece_at(limb, sample.time),
                     )
-                    .is_none()
-                });
-                if unsafe_interpolation {
-                    additional.push(time);
-                }
-            }
-            if additional.is_empty() {
-                self.equipment_path = track;
-                break;
-            }
-            let available = prepared::MAX_EQUIPMENT_SAMPLES.saturating_sub(proposed.len());
-            if available == 0 {
-                self.equipment_path = track;
-                break;
-            }
-            for time in additional.into_iter().take(available) {
-                proposed.push(make_sample(time, None)?);
-            }
-            proposed.sort_by(|a, b| a.time.total_cmp(&b.time));
+                })
+            })
+            .collect();
+        crate::equipment_motion::limit_rates_with_caps(&mut track, &impacts, &ceilings);
+        for limb in 0..2 {
+            unsupported[limb] = crate::contact_feasibility::preserve_impact_pitches(
+                &mut track,
+                profile,
+                ctx,
+                &hits[limb],
+                limb,
+            );
         }
-        Ok(unsupported)
+        if rounds.refinement == 3 {
+            self.equipment_path = track;
+            return Ok(Some(unsupported));
+        }
+        let mut additional = Vec::new();
+        for window in track.windows(2) {
+            if window[1].time - window[0].time < 1.0 / 240.0 {
+                continue;
+            }
+            let time = (window[0].time + window[1].time) * 0.5;
+            let unsafe_interpolation = (0..2).any(|limb| {
+                let (mut tip, pitch) = self.raw_stroke_at(limb, time);
+                let (lift, offset) = crate::equipment_motion::sample(&track, time, limb);
+                tip[1] += lift;
+                crate::contact_feasibility::at_pitch(
+                    profile,
+                    limb,
+                    tip,
+                    -pitch + offset,
+                    Some(ctx),
+                    self.contact_piece_at(limb, time),
+                )
+                .is_none()
+            });
+            if unsafe_interpolation {
+                additional.push(time);
+            }
+        }
+        additional.truncate(prepared::MAX_EQUIPMENT_SAMPLES.saturating_sub(track.len()));
+        if additional.is_empty() {
+            self.equipment_path = track;
+            return Ok(Some(unsupported));
+        }
+        rounds.pending = additional;
+        rounds.refinement += 1;
+        Ok(None)
     }
     /// A neutral pitch witness is provisional: coordinated facing and the
     /// selected hand graph may resolve it. Check the actual retained source

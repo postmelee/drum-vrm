@@ -9,7 +9,8 @@ const wasm = vi.hoisted(() => ({
   from_grip_candidate: vi.fn(),
   from_json_with_profile: vi.fn(),
 }));
-vi.mock('../src/wasm/drum_engine', () => ({ Performance: wasm }));
+const search = vi.hoisted(() => ({ start: vi.fn(), advance: vi.fn(), finish: vi.fn(), free: vi.fn() }));
+vi.mock('../src/wasm/drum_engine', () => ({ Performance: wasm, EquipmentSearch: search }));
 
 const hardware = { hardwareConcurrency: 4 };
 const request: EngineRequest = {
@@ -26,6 +27,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   wasm.from_grip_candidate.mockReturnValue(open);
   wasm.from_json_with_profile.mockReturnValue(serial);
+  search.start.mockReturnValue(search);
+  search.advance.mockReturnValue(new Float64Array());
+  search.finish.mockReturnValue(open);
 });
 
 function child() {
@@ -64,11 +68,33 @@ it('reassembles both hands by source index even when the last slice finishes fir
   children[0].send(Uint8Array.of(0, 1, 6, 7));
   children[1].send(Uint8Array.of(2, 3));
   expect(await job).toBe(open);
-  expect(wasm.from_grip_candidate).toHaveBeenCalledWith('{}', '{}', true, Uint8Array.of(0, 1, 2, 3, 4, 5, 6, 7));
+  expect(search.start).toHaveBeenCalledWith('{}', '{}', true);
+  expect(search.advance).toHaveBeenCalledWith(Uint8Array.of(0, 1, 2, 3, 4, 5, 6, 7));
+  expect(search.finish).toHaveBeenCalledOnce();
+  expect(search.free).not.toHaveBeenCalled();
   children.forEach((child, offset) => {
     expect(child.postMessage).toHaveBeenCalledWith({ plan: '{}', profile: '{}', conservative: true, offset, stride: 3 });
     expect(child.terminate).toHaveBeenCalledOnce();
   });
+});
+
+it.each([false, true])('reuses the same workers for sparse refinement, failure=%s', async fail => {
+  const children = [child(), child(), child()];
+  const times = Float64Array.of(.23, .73);
+  search.advance.mockReturnValueOnce(times);
+  let next = 0;
+  const job = planGrip({ plan: '{}', profile: '{}', slices: 3 }, false, () => children[next++] as unknown as Worker);
+  children.forEach(c => c.send(Uint8Array.of(1, 2)));
+  await vi.waitFor(() => expect(children[0].postMessage).toHaveBeenLastCalledWith(times));
+  children[2].send(new Uint8Array());
+  children[1].send(fail ? null : Uint8Array.of(5, 6));
+  children[0].send(Uint8Array.of(3, 4));
+  expect(await job).toBe(open);
+  expect(search.free).toHaveBeenCalledTimes(fail ? 1 : 0);
+  expect(search.finish).toHaveBeenCalledTimes(fail ? 0 : 1);
+  if (fail) expect(wasm.from_grip_candidate).toHaveBeenCalledWith('{}', '{}', false, undefined);
+  else expect(search.advance).toHaveBeenLastCalledWith(Uint8Array.of(3, 4, 5, 6));
+  children.forEach(c => expect(c.terminate).toHaveBeenCalledOnce());
 });
 
 it('releases all sample workers and solves the same grip locally when one fails', async () => {

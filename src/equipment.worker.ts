@@ -1,12 +1,19 @@
 import { initializeWasm, type WithModule } from './wasm-runtime';
-import { Performance } from './wasm/drum_engine';
+import { EquipmentSearch } from './wasm/drum_engine';
 import type { SliceInput } from './equipment-slices';
 
-self.onmessage = async ({ data: { wasmModule, ...data } }: MessageEvent<WithModule<SliceInput>>) => {
+let search: EquipmentSearch | undefined;
+let offset: number, stride: number;
+self.onmessage = async ({ data }: MessageEvent<WithModule<SliceInput> | Float64Array>) => {
   try {
-    await initializeWasm(wasmModule);
-    const { plan, profile, conservative, offset, stride } = data;
-    self.postMessage(Performance.equipment_slice(plan, profile, conservative, offset, stride));
+    if (data instanceof Float64Array) {
+      self.postMessage(search?.sample(offset, stride, data) ?? null);
+      return;
+    }
+    await initializeWasm(data.wasmModule);
+    ({ offset, stride } = data);
+    search = EquipmentSearch.start(data.plan, data.profile, data.conservative);
+    self.postMessage(search.sample(offset, stride));
   } catch {
     self.postMessage(null);
   }

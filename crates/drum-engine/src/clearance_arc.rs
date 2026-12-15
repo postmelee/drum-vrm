@@ -165,7 +165,7 @@ impl Arc {
     }
 }
 
-fn packed(hand: HandSolution) -> HandSolution {
+pub(super) fn packed(hand: HandSolution) -> HandSolution {
     let f = |x: f64| (x as f32) as f64;
     HandSolution {
         middle: hand.middle.map(f),
@@ -176,12 +176,12 @@ fn packed(hand: HandSolution) -> HandSolution {
     }
 }
 
-struct Sample {
-    time: f64,
-    profile: RigProfile,
-    hands: [HandSolution; 2],
-    before: [[f64; 7]; 2],
-    pair: [f64; 4],
+pub(super) struct Sample {
+    pub(super) time: f64,
+    pub(super) profile: RigProfile,
+    pub(super) hands: [HandSolution; 2],
+    pub(super) before: [[f64; 7]; 2],
+    pub(super) pair: [f64; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -211,11 +211,12 @@ impl Motion {
     ) -> HandSolution {
         let track = &self.clearance_arcs[limb];
         let i = track.partition_point(|arc| arc.end <= time);
-        track
+        let routed = track
             .get(i)
-            .map_or(hand, |arc| arc.at(time, profile.roots[limb], hand))
+            .map_or(hand, |arc| arc.at(time, profile.roots[limb], hand));
+        self.bridge_arm(limb, time, profile, routed)
     }
-    fn arc_sample(&self, time: f64) -> Option<Sample> {
+    pub(super) fn arc_sample(&self, time: f64) -> Option<Sample> {
         let yaw = body_motion::at(&self.body_turns, time);
         let base = self.profile.as_ref()?.turned(yaw);
         let controls = hand_coordination::at_with_orientations(
@@ -244,7 +245,13 @@ impl Motion {
             pair,
         })
     }
-    fn arc_limits(&self, time: f64, p: &RigProfile, l: usize, hand: HandSolution) -> [f64; 7] {
+    pub(super) fn arc_limits(
+        &self,
+        time: f64,
+        p: &RigProfile,
+        l: usize,
+        hand: HandSolution,
+    ) -> [f64; 7] {
         // Clearance is measured in the render buffer, while angular constraints
         // must use the unrounded solve just like the engine's final inspection.
         // Sorting witnesses by gap also needs the positive range.

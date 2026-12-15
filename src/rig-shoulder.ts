@@ -62,6 +62,12 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
       const sleeve = deep * wide * weight * (1 - high);
       advance[limb] += .45 * sleeve * MathUtils.smoothstep(flank, .03, .075);
       lean += sleeve * deep * MathUtils.smoothstep(flank, .06, .115);
+      // Give the elbow room before a close head strike on a broad torso.
+      // Use the shoulder envelope so the rebound cannot reverse the lean.
+      if (hit.articulation === 'center' || hit.articulation === 'rimshot') {
+        lean += 1.2 * weight * MathUtils.smoothstep(flank, .115, .155)
+          * (1 - MathUtils.smoothstep(across, .65, .95)) * (1 - MathUtils.smoothstep(high, .60, .85));
+      }
       const amount = crossingPass(hits, i, dt, side);
       advance[other] += .07 * amount;
       lift[other] -= .04 * amount;
@@ -76,5 +82,6 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
     const rest = new Vector3(...lever);
     return rest.clone().applyAxisAngle(axis.normalize(), angle).sub(rest);
   });
-  return { offsets, lean: .16 * Math.tanh(lean), yaw: .30 * Math.tanh(yaw / .30), pass: MathUtils.clamp(pass, -1, 1) };
+  const limit = .16 + .08 * MathUtils.smoothstep(body.bodyGeometry?.torso.halfExtents[2] ?? 0, .12, .14);
+  return { offsets, lean: limit * Math.tanh(lean), yaw: .30 * Math.tanh(yaw / .30), pass: MathUtils.clamp(pass, -1, 1) };
 }
