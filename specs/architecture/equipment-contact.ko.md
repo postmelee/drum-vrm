@@ -307,9 +307,11 @@ velocity가 80 미만일 때 스네어는 α = 0.07, 탐은 0.035를 씁니다. 
 크기 조정은 링 전체에 적용합니다. 가져온 모델과 전자 패드에는 림 정보를 부여하지 않습니다.
 [스네어 제약](../../crates/drum-engine/src/snare_hoop.rs)은 원래 헤드 타점과 시각을 유지합니다. `rimshotEdge`는 팁과 테이퍼를, `rimshot`은 둥근 팁의 옆면(`stickBead`)과 스틱 몸통을 각각 헤드와 림에 맞춥니다.
 접근·이탈 경로, 도달 거리, 관절, 양손의 스틱과 장비 검사를 통과하지 못하면 기존 타격을 유지합니다.
-`sideStick`은 통과한 경우 타격 전후 각 구간의 안쪽 20% 동안 팁을 고정하며 [연타 사이에도 지지](performance-expression.ko.md#타법과-스틱-각도)할 수 있습니다. 뒤끝 타격은 별도 판정합니다.
+`sideStick`은 통과한 경우 타격 전후 각 구간의 안쪽 20% 동안 팁을 고정하며 [연타 사이에도 지지](performance-expression.ko.md#타법과-스틱-각도)할 수 있습니다.
 정확한 타격 시각의 `inspect_pose_at.snareHoopContact`는 기본 리그의 `headMarker`와 `headPoint`, 부호 있는 간격, 두 최근접점과 팁에서의 거리를 제공합니다. 기존 필드 `tipErrorMeters`는 선택한 헤드 마커의 오차입니다.
-`dualContact`는 두 오차가 1µm 이내이고 팁에서 20mm 이상 떨어져야 하며, 사이드스틱은 그립 뒤쪽이 닿아야 합니다.
+`dualContact`는 헤드와 림 오차가 각각 1µm 이내이고 팁에서 20mm 이상 떨어진 지점이 림에 닿아야 합니다. 사이드스틱은 그립 위치(`gripFromTipMeters`)에서 뒤끝 단면까지의 `butt` 검사도 통과해야 합니다. 이 구간만의 간격과 최근접점을 별도로 기록합니다.
+`butt.status`는 `headMiss`, `hoopOverlap`, `buttClear`, `tooNearTip`, `contact` 순으로 판정합니다.
+둥근 팁 옆면으로 헤드를 짚고 스틱 숄더가 헤드 위에 있을 때 `butt.beadGripLimitMeters`에 팁부터 그립까지 거리의 상한을 기록합니다. 림 돌출 높이가 H mm일 때 현재 스틱의 상한은 `70 + H / sin(atan((6 − 4.65) / (70 − 14)))`mm입니다. 반지름이 증가하지 않거나 H가 음수이면 null입니다. 이 추정치는 자세를 바꾸거나 도달을 보장하지 않습니다.
 이 수치 모델은 메시의 각진 단면이나 아바타에 동작을 옮긴 결과까지 검증하지 않습니다.
 
 ## 스틱 전체의 접근과 동작

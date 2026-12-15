@@ -19,6 +19,7 @@ pub(super) struct Stroke {
     velocity: u8,
     wrist_share: f64,
     pivot_rate: Vec3,
+    clearance_rate: [Vec3; 2],
     planted_tip: Option<Vec3>,
     shoulder: bool,
 }
@@ -86,6 +87,10 @@ impl Stroke {
         };
         let delta = time - self.time;
         let phase = sticking::impact_phase(delta, window);
+        // An optional snare approach or flam release borrows the same
+        // envelope as the rebound. It vanishes exactly at both contacts.
+        let rate = self.clearance_rate[usize::from(delta >= 0.)];
+        let tip = add(tip, mul(rate, delta.abs() * (1. - phase).powi(3)));
         let lift = sticking::impact_lift(delta, window, self.velocity);
         // A smooth route keeps the fast reversal in the stick. On a downward
         // corner, the wrist can take a bounded share to soften that corner.
@@ -411,6 +416,7 @@ impl Motion {
                 velocity: hit.velocity,
                 wrist_share: share,
                 pivot_rate: corner_pivot(sub(hand.tip, hand.end), jump),
+                clearance_rate: [[0.; 3]; 2],
                 planted_tip: None,
                 shoulder: false,
             };

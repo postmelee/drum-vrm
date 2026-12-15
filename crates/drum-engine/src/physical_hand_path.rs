@@ -474,45 +474,32 @@ fn motion_cost_with(
     segment: &Segment,
     hands: impl Fn(usize, &Sample) -> Option<[HandSolution; 2]>,
 ) -> f64 {
-    let mut total = 0.;
-    let mut previous = None;
+    let mut cost = hand_coordination::MotionCost::default();
     for (row, &index) in active.iter().enumerate() {
         let s = &samples[index];
         let Some(h) = hands(row, s) else {
             return f64::INFINITY;
         };
-        if let Some((prior, profile, time)) = previous {
-            total += hand_coordination::physical_motion_cost(
-                profile,
-                &s.input.profile,
-                segment.limb,
-                &prior,
-                &h[segment.limb],
-                s.input.time - time,
-            );
-        }
-        previous = Some((h[segment.limb], &s.input.profile, s.input.time));
+        cost.push(
+            s.input.time,
+            &s.input.profile,
+            segment.limb,
+            &h[segment.limb],
+        );
     }
-    total
+    cost.total
 }
 fn original_motion_cost(samples: &[Sample], selected: &[Segment], limb: usize) -> f64 {
-    let mut total = 0.;
-    let mut previous = None;
+    let mut cost = hand_coordination::MotionCost::default();
     for s in samples {
-        let hand = evaluated(s, selected)[limb];
-        if let Some((prior, profile, time)) = previous {
-            total += hand_coordination::physical_motion_cost(
-                profile,
-                &s.input.profile,
-                limb,
-                &prior,
-                &hand,
-                s.input.time - time,
-            );
-        }
-        previous = Some((hand, &s.input.profile, s.input.time));
+        cost.push(
+            s.input.time,
+            &s.input.profile,
+            limb,
+            &evaluated(s, selected)[limb],
+        );
     }
-    total
+    cost.total
 }
 fn shared_sample_times(
     spans: &[Vec<[f64; 2]>; 2],
@@ -596,6 +583,8 @@ fn optimize_segment(
             .all(|s| physical_valid(s, &evaluated(s, selected), segment.limb))
     });
     let all: Vec<_> = (0..samples.len()).collect();
+    let ease_transfer =
+        |fitted| recovery::relax_transfer(&fitted, samples, selected, &all).unwrap_or(fitted);
     let original_cost =
         already_valid.then(|| original_motion_cost(samples, selected, segment.limb));
     let improves = |candidate: &Segment| {
@@ -638,7 +627,7 @@ fn optimize_segment(
                         if let Some(fitted) =
                             fit_segment(rebound.clone(), samples, selected, &initial, None, true)
                         {
-                            return Some(fitted);
+                            return Some(ease_transfer(fitted));
                         }
                     }
                 }
@@ -674,6 +663,7 @@ fn optimize_segment(
         } else {
             fitted
         };
+        let candidate = ease_transfer(candidate);
         improves(&candidate).then_some(candidate)
     };
     let mut restart = None;

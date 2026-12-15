@@ -122,6 +122,12 @@ export interface PoseInspection {
     headPoint: Vec3; headMarker: 'stickBead' | 'stickTip';
     tipErrorMeters: number; gapMeters: number; distanceFromTipMeters: number;
     hoopPoint: Vec3; stickPoint: Vec3; normal: Vec3; dualContact: boolean;
+    butt?: {
+      status: 'headMiss' | 'hoopOverlap' | 'buttClear' | 'tooNearTip' | 'contact';
+      gripFromTipMeters: number; beadGripLimitMeters: number | null;
+      gapMeters: number; distanceFromTipMeters: number;
+      hoopPoint: Vec3; stickPoint: Vec3; normal: Vec3;
+    };
   };
   equipmentClearanceMeters?:number; toolEquipmentClearanceMeters?:number; toolPairClearanceMeters?:number; intentionalStickContact?:boolean; countIn?:{sourceEventId:string;time:number;contactPoint:Vec3}; scope: "skeletal-proxies"; torsoClearanceMeters: number; upperBodyCoreClearanceMeters?: number; armClearanceMeters: number; stickClearanceMeters: number; crossClearanceMeters?: number; geometrySource?: string; boneLengthErrorMeters: number; poseFloats: number;
 }

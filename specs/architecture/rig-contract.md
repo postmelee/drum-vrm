@@ -26,12 +26,10 @@ Apply [clavicle and torso motion](performance-expression.md#shared-shoulder-moti
   With mesh estimates and both pedals, raise by 5% of the pelvis-relative shoulder height deficit (up to 10 mm and 1.20 m seat height). Reduce the advance by 12.5% of the arm length deficit, capped at 22 mm and at the advance itself.
   Apply both changes together only if positive. Limit their combined displacement by the smaller leg reserve. Use the flat pedal's ankle distance with sole depth and board yaw, between the absolute segment length difference plus 1 µm and 97% of leg length.
   Deduct the maximum ankle displacement over 0.18 rad of board travel from both margins. If either knee lacks room, retain the original advance.
-- Per side, cap the largest shoulder swing needed to reach hand-played kit centres within 90% of arm plus wrist-to-tip length
-  at 0.32 rad. Apply it by smoothstep over 0–0.16 rad of native turn.
+- Per side, cap the largest shoulder swing needed to reach hand-played kit centres within 90% of arm plus wrist-to-tip length at 0.32 rad. Apply it by smoothstep over 0–0.16 rad of native turn.
 - Index hand hits once, ignoring pedals. Ease toward opposite-side targets beyond 98.5% of extended reach.
-  For same-side shoulder hits lean toward the lip beyond 95.6% of the shortened reach (70 mm back). For ordinary same-side hits beyond 91%, weight by smoothstep of the preceding hand gap (320–500 ms, zero without
-  a predecessor, shared by simultaneous hits). Ease over 220 ms on each side, adding up to 80 ms before
-  impact by smoothstep of shoulder-to-target distance (105–108% of extended reach).
+  For same-side shoulder hits lean toward the lip beyond 95.6% of the shortened reach (70 mm back). For ordinary same-side hits beyond 91%, weight by smoothstep of the preceding hand gap (320–500 ms, zero without a predecessor, shared by simultaneous hits).
+  Ease over 220 ms on each side, adding up to 80 ms before impact by smoothstep of shoulder-to-target distance (105–108% of extended reach).
   After a single natural-grip crossing, weight backward lean by smoothsteps of shoulder-relative width
   (0.75–1.15 arm lengths), height (−0.30–0.12) and time to the next hand hit (320–500 ms, zero if absent).
   Limit this rotation to 0.22 rad and 35 mm of arc at the resting shoulder's YZ radius about the torso pivot.
@@ -53,8 +51,11 @@ Apply [clavicle and torso motion](performance-expression.md#shared-shoulder-moti
 - With the same natural grip and mesh estimates, spread the grips for adjacent opposite-hand hits on one snare or tom (0 < Δt < 240 ms).
   Per hand sum smoothstep products for inward and downward target offsets from the resting shoulder (0.08–0.36 and 0.25–0.55 arm lengths)
   and inverse time distance (25–140 ms). Cap this weight w at 1. Let L be torso half-width + forearm radius − outward shoulder offset from torso centre.
-  Use metres and floor wrist-to-tip length R at 10⁻⁶. Take the larger of the crossing angle and w × clamp(min(L / R, 4.5 × (target wrist depth − 0.16)), 0, 0.4) rad.
-  Multiply k by 1 − w before normalization to preserve strike pitch at full spread.
+  Use metres and floor wrist-to-tip length R at 10⁻⁶. The alternating angle is w × clamp(min(L / R, 4.5 × (target wrist depth − 0.16)), 0, 0.4) rad.
+- For snare or tom `center` and `rimshot`, sum weights per hand up to 1. The low-head weight H sums the products of downward offset (0.20–0.50 arm lengths), inverse absolute lateral offset (0.17–0.45) and inverse time distance (65–155 ms) per hit.
+  Estimate wrist position in the torso plane from the rest shoulder, using the same forward offset as above. Expand both torso radii by forearm radius. The gap is the smaller expanded radius times (normalized elliptical radius − 1).
+  Multiply H by the shaft midpoint weight, inverse gap (−25 to 70 mm) and inverse wrist extension (74–95% of arm length) to get sleeve weight S. Add 0.65 × S to the outward elbow bias before the existing cap.
+  Use the largest of crossing, alternating and 0.23 × S rad. Multiply k by 1 − max(w, H) before normalization to keep a level turn at full spread.
 - Turn the wrist-to-tip vector toward the target, aiming for a shoulder-to-wrist distance within 98.5% of arm length.
   Natural grip subtracts the largest of three reserves, with smoothstep weights computed before the turn.
   Reserve up to 10 percentage points as the wrist rises from shoulder level to 54% of arm length above it.
@@ -412,7 +413,7 @@ the elbow. All preserve segment lengths, grip and source contacts.
 [The engine contract](engine-contract.md) defines the inspection grid,
 correction limits and residual diagnostics.
 
-Planner v40 / internal prepared format 11 stores one unit quaternion per selected
+Planner v41 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

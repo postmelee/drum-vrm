@@ -183,10 +183,37 @@ fn isolated_stroke() -> (RigProfile, HandSolution, Stroke) {
         velocity: 120,
         wrist_share: 0.,
         pivot_rate: [0.; 3],
+        clearance_rate: [[0.; 3]; 2],
         planted_tip: None,
         shoulder: false,
     };
     (p, hand, stroke)
+}
+
+#[test]
+fn snare_clearance_keeps_the_attack_and_release_independent() {
+    let (p, hand, stroke) = isolated_stroke();
+    let lifted = Stroke {
+        clearance_rate: [[0., 0.75, 0.], [0.; 3]],
+        ..stroke
+    };
+    let flam = Stroke {
+        start: stroke.time,
+        clearance_rate: [[0.; 3], [-1., 0., -1.]],
+        ..stroke
+    };
+    let tip = |s: Stroke, time| s.apply(time, &p, 0, hand).tip;
+    for t in [stroke.start, stroke.time, stroke.end] {
+        assert_eq!(tip(lifted, t), tip(stroke, t));
+        assert!(distance(tip(flam, t), hand.tip) < EPS);
+    }
+    let before = stroke.time - 0.02;
+    let after = stroke.time + 0.02;
+    assert_eq!(tip(flam, before), hand.tip);
+    assert!(tip(lifted, before)[1] > tip(stroke, before)[1]);
+    assert_eq!(tip(lifted, after), tip(stroke, after));
+    let delta = sub(tip(flam, after), tip(stroke, after));
+    assert!(delta[0] < 0. && delta[1].abs() < EPS && delta[2] < 0.);
 }
 
 #[test]

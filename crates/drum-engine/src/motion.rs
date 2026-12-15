@@ -26,7 +26,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v40";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v41";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -1165,27 +1165,42 @@ impl Motion {
         tip: Vec3,
         pitch: f64,
     ) -> Option<crate::rig::HandSolution> {
-        let original = profile.solve_hand_with_swivel_and_orientation(
-            limb,
-            tip,
-            -pitch,
-            controls.angles[limb],
-            controls.orientations[limb],
-        )?;
         let cue = self.count_in.orientation(time);
-        let original = cue.map_or(original, |cue| {
-            cue.apply(profile, limb, tip, controls.angles[limb], original)
-        });
-        let target = crate::physical_hand_path::effective_target(tip, cue.is_some(), &original);
-        let hand = crate::physical_hand_path::at(
-            &self.hand_pose_segments,
-            profile,
-            limb,
-            time,
-            controls.angles[limb],
-            target,
-        )
-        .unwrap_or(original);
+        let original = || {
+            profile.solve_hand_with_swivel_and_orientation(
+                limb,
+                tip,
+                -pitch,
+                controls.angles[limb],
+                controls.orientations[limb],
+            )
+        };
+        let curve = |target| {
+            crate::physical_hand_path::at(
+                &self.hand_pose_segments,
+                profile,
+                limb,
+                time,
+                controls.angles[limb],
+                target,
+            )
+        };
+        // A cue owns a transformed tip. Otherwise a fitted curve takes the
+        // routed target directly, so avoid a second full IK solve per sample.
+        let hand = if let Some(cue) = cue {
+            let base = cue.apply(profile, limb, tip, controls.angles[limb], original()?);
+            curve(base.tip).unwrap_or(base)
+        } else if let Some(hand) = curve(tip) {
+            // Preserve the original solver's missing/invalid control semantics.
+            let frame = profile.hand_frames.as_ref()?.get(limb)?;
+            match (frame.palm_roll_range, controls.orientations[limb]) {
+                (None, None) => hand,
+                (Some(_), Some(q)) if crate::rig::valid_orientation(q, 1e-6) => hand,
+                _ => return None,
+            }
+        } else {
+            original()?
+        };
         let (roll, settle) = self.forearm_controls(time, limb);
         let weight = roll * cue.map_or(1., |cue| 1. - cue.weight);
         if weight <= 0. && (limb != 1 || settle == 0.) {

@@ -8,7 +8,7 @@ import { fittedCalibration } from '../src/automatic-fit';
 import { DEFAULT_KIT } from '../src/kit-default';
 import { fit_kit, initSync, inspect_midi, plan_midi, Performance } from '../src/wasm/drum_engine';
 import { createRestRigPose, legacyPositionToNative, NativeHumanoidRigAdapter } from '../src/rig-humanoid';
-import { outputFrameCount, pieceInstrument, type Hit, type KitFitProposal, type MidiInfo, type PerformancePlan, type Selection } from '../src/types';
+import { outputFrameCount, pieceInstrument, type Hit, type KitFitProposal, type MidiInfo, type PerformancePlan, type PoseInspection, type Selection } from '../src/types';
 import { WASM_FULL_SCORE_MS } from './wasm-integration';
 
 beforeAll(() => {
@@ -250,8 +250,11 @@ it('keeps repeated side-stick supports across seeks and distinguishes them from 
     const { performance, plan, close } = prepareNative(snarePhrase(note), selection);
     try {
       expect(plan.hits.map(h => h.time)).toEqual([.5, 1.025, 1.55, 2.075]);
-      const dual = plan.hits.filter(h => JSON.parse(performance.inspect_pose_at(h.time)).snareHoopContact?.dualContact);
+      const contacts = plan.hits.map(h =>
+        (JSON.parse(performance.inspect_pose_at(h.time)) as PoseInspection).snareHoopContact!);
+      const dual = plan.hits.filter((_, i) => contacts[i].dualContact);
       if (note === 40) {
+        expect(contacts.every(c => c.butt === undefined)).toBe(true);
         expect(dual.length).toBeGreaterThan(0);
         for (const hit of dual) {
           expect(plan.contactEvents!.find(e => e.hitId === hit.id && e.role === 'primary')?.toolPart).toBe('stickBead');
@@ -259,6 +262,16 @@ it('keeps repeated side-stick supports across seeks and distinguishes them from 
         continue;
       }
       expect(dual).toHaveLength(0);
+      for (const { butt, gapMeters } of contacts) {
+        if (!butt) throw new Error('Missing cross-stick measurement');
+        expect(butt.status).toBe('buttClear');
+        expect(butt.gripFromTipMeters).toBeCloseTo(.310, 6);
+        expect(butt.distanceFromTipMeters).toBeGreaterThanOrEqual(butt.gripFromTipMeters);
+        expect(butt.beadGripLimitMeters).toBeCloseTo(.235974, 5);
+        expect(butt.gapMeters).toBeGreaterThan(gapMeters + .20);
+        const gap = Math.hypot(...butt.stickPoint.map((value, i) => value - butt.hoopPoint[i]));
+        expect(gap).toBeCloseTo(butt.gapMeters, 8);
+      }
       const first = plan.hits[0], start = first.limb! * 12 + 9;
       expect(plan.hits.every(h => h.limb === first.limb && h.articulation === 'sideStick')).toBe(true);
       for (const t of [1.82, .7625, 1.2875, .55, 2.04]) {

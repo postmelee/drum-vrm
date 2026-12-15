@@ -163,46 +163,57 @@ function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion,
   offset.applyQuaternion(swing);
 }
 
-const gripLanes = new WeakMap<PerformancePlan, { hands: Hit[]; alternating: Hit[] }>();
-const GRIP_WINDOW = .14;
+interface HeadStroke { hit: Hit; alternating: boolean }
+const gripLanes = new WeakMap<PerformancePlan, { hands: Hit[]; heads: HeadStroke[] }>();
+const GRIP_WINDOW = .155;
 
 function gripHits(plan: PerformancePlan) {
   let lanes = gripLanes.get(plan);
   if (!lanes) {
     const hands = plan.hits.filter(h => h.limb === 0 || h.limb === 1).sort((a, b) => a.time - b.time);
-    const alternating = hands.filter((hit, i) => {
-      if (!['snare', 'tomHigh', 'tomMid', 'tomLow'].includes(hit.instrument)) return false;
-      return [hands[i - 1], hands[i + 1]].some(other => other && other.limb !== hit.limb
+    const heads: HeadStroke[] = [];
+    for (const [i, hit] of hands.entries()) {
+      if (!['snare', 'tomHigh', 'tomMid', 'tomLow'].includes(hit.instrument)) continue;
+      const alternating = [hands[i - 1], hands[i + 1]].some(other => other && other.limb !== hit.limb
         && (other.pieceId ?? other.instrument) === (hit.pieceId ?? hit.instrument)
         && hit.time !== other.time && Math.abs(hit.time - other.time) < .24);
-    });
-    lanes = { hands, alternating };
+      heads.push({ hit, alternating });
+    }
+    lanes = { hands, heads };
     gripLanes.set(plan, lanes);
   }
   return lanes;
 }
 
-/** Close tips are normal when alternating on one head. Time the outward
- * turn from the score so each rebound does not pull the wrist back in. */
-function alternatingGrip(plan: PerformancePlan, body: RigProfile, limb: number, time: number) {
-  const hits = gripHits(plan).alternating;
+/** A low head directly ahead of one shoulder can trap that wrist against
+ * the chest even on an isolated backbeat. Time both this opening and the
+ * wider spread for alternating hands from the score. */
+function headGrip(plan: PerformancePlan, body: RigProfile, limb: number, time: number) {
+  const hits = gripHits(plan).heads;
   let lo = 0, hi = hits.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (hits[mid].time < time - GRIP_WINDOW) lo = mid + 1;
+    if (hits[mid].hit.time < time - GRIP_WINDOW) lo = mid + 1;
     else hi = mid;
   }
   const root = body.roots[limb], reach = body.lengths[limb][0] + body.lengths[limb][1];
-  let weight = 0;
-  for (let i = lo; i < hits.length && hits[i].time <= time + GRIP_WINDOW; i++) {
-    const hit = hits[i];
+  let spread = 0, lowHead = 0;
+  for (let i = lo; i < hits.length && hits[i].hit.time <= time + GRIP_WINDOW; i++) {
+    const { hit, alternating } = hits[i];
     if (hit.limb !== limb) continue;
     const across = (limb ? 1 : -1) * (root[0] - hit.target[0]) / reach;
     const low = (root[1] - hit.target[1]) / reach;
-    weight += MathUtils.smoothstep(across, .08, .36) * MathUtils.smoothstep(low, .25, .55)
-      * (1 - MathUtils.smoothstep(Math.abs(hit.time - time), .025, GRIP_WINDOW));
+    const elapsed = Math.abs(hit.time - time);
+    if (alternating) {
+      spread += MathUtils.smoothstep(across, .08, .36) * MathUtils.smoothstep(low, .25, .55)
+        * (1 - MathUtils.smoothstep(elapsed, .025, .14));
+    }
+    if (hit.articulation === 'center' || hit.articulation === 'rimshot') {
+      lowHead += (1 - MathUtils.smoothstep(Math.abs(across), .17, .45)) * MathUtils.smoothstep(low, .20, .50)
+        * (1 - MathUtils.smoothstep(elapsed, .065, GRIP_WINDOW));
+    }
   }
-  return Math.min(1, weight);
+  return { alternating: Math.min(1, spread), lowHead: Math.min(1, lowHead) };
 }
 
 /** A small model sits closer to the kit. On a low cross-body stroke the
@@ -210,7 +221,8 @@ function alternatingGrip(plan: PerformancePlan, body: RigProfile, limb: number, 
  * Turn about the fixed tip and give the elbow a lateral and forward bias.
  * Read both hands from the source pose, including when seeking backwards. */
 function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Quaternion,
-  target: Vector3, offset: Vector3, tool: Quaternion, opening: number, plan: PerformancePlan | null | undefined, time: number) {
+  target: Vector3, offset: Vector3, tool: Quaternion, opening: number, shaftRoom: number,
+  plan: PerformancePlan | null | undefined, time: number) {
   const geometry = body.bodyGeometry;
   if (geometry?.source !== 'mesh-estimate') return;
   const side = limb ? 1 : -1, i = limb * 12, other = (1 - limb) * 12;
@@ -255,19 +267,33 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   // Damping keeps the correction finite for a nearly forward-pointing shaft.
   const lever = Math.max(0, -side * offset.dot(right));
   const crossing = weight * MathUtils.clamp((margin - depth) * lever / (.01 + lever * lever), 0, .36);
-  const alternating = plan ? alternatingGrip(plan, body, limb, time) : 0;
+  const { alternating, lowHead } = plan ? headGrip(plan, body, limb, time) : { alternating: 0, lowHead: 0 };
+  // Expand the horizontal torso ellipse by the sleeve radius. Fade the
+  // turn as the wrist clears that envelope or approaches full extension.
+  let sleeve = 0;
+  if (lowHead) {
+    const r = geometry.armRadii[limb][1];
+    const rx = geometry.torso.halfExtents[0] + r, rz = geometry.torso.halfExtents[2] + r;
+    const wrist = target.clone().sub(offset);
+    const x = wrist.dot(right) + body.roots[limb][0] - geometry.torso.center[0];
+    if (rx > 0 && rz > 0) {
+      const gap = (Math.hypot(x / rx, (depth - advance) / rz) - 1) * Math.min(rx, rz);
+      sleeve = lowHead * shaftRoom * (1 - MathUtils.smoothstep(gap, -.025, .070))
+        * (1 - MathUtils.smoothstep(wrist.length() / reach, .74, .95));
+    }
+  }
   // For a low roll, estimate the lateral distance from the shoulder to
   // the outside of the sleeve. Limit the turn on a shallow chest.
   const overhang = geometry.torso.halfExtents[0] + geometry.armRadii[limb][1]
     - side * (body.roots[limb][0] - geometry.torso.center[0]);
   const spread = MathUtils.clamp(Math.min(overhang / Math.max(1e-6, offset.length()), (margin - .16) * 4.5), 0, .4);
-  const angle = -side * Math.max(crossing, alternating * spread);
+  const angle = -side * Math.max(crossing, alternating * spread, .23 * sleeve);
   if (angle) {
     // Lift the upper hand, but keep the lower shaft below the opposing
     // butt until the tips have enough vertical separation.
     const lowPass = MathUtils.smoothstep(lead, .28, .30) * (1 - MathUtils.smoothstep(rise, .16, .26));
     // On a shared head, yaw alone preserves the planned strike pitch.
-    const axis = new Vector3(0, 1, 0).addScaledVector(front, (-.2 + .4 * lowPass) * (1 - alternating)).normalize();
+    const axis = new Vector3(0, 1, 0).addScaledVector(front, (-.2 + .4 * lowPass) * (1 - Math.max(alternating, lowHead))).normalize();
     const swing = new Quaternion().setFromAxisAngle(axis, angle);
     tool.premultiply(swing);
     offset.applyQuaternion(swing);
@@ -275,7 +301,7 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const near = 1 - MathUtils.smoothstep((target.dot(front) - offset.dot(front)) / reach, .44, .98);
   // Carry the elbow forward with the crossing wrist, fading both over
   // the same range so the forearm does not sweep through the torso.
-  return right.multiplyScalar(side * .3).addScaledVector(front, (.3 + .45 * weight) * near);
+  return right.multiplyScalar(side * (.3 + .65 * sleeve)).addScaledVector(front, (.3 + .45 * weight) * near);
 }
 
 /** Transport the native elbow/knee bend instead of choosing a new plane from
@@ -427,7 +453,8 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   };
   const shaftGap = midpoint(left, 0).distanceTo(midpoint(right, 1));
   const diameter = 2 * STICK_PROFILE.terminal.at(-1)![1];
-  const opening = MathUtils.smoothstep(gap, .14, .42) * MathUtils.smoothstep(shaftGap, diameter, .08);
+  const shaftRoom = MathUtils.smoothstep(shaftGap, diameter, .08);
+  const opening = MathUtils.smoothstep(gap, .14, .42) * shaftRoom;
   for (let limb = 0; limb < 4; limb++) {
     const i = limb * 12, q = 57 + limb * 4;
     const root = new Vector3(...body.roots[limb]);
@@ -447,7 +474,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
       const delta = target.clone().sub(root), natural = frame?.palmReference === 'shaftHeading';
       const anchor = plan && surfaceAnchor(plan, limb, time);
       const before = anchor?.offset(tool);
-      if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, opening, plan, time);
+      if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, opening, shaftRoom, plan, time);
       if (natural && plan && body.bodyGeometry?.source === 'mesh-estimate') {
         carryRimPitch(gripHits(plan).hands, plan.kit, limb, time, pose, tool, offset);
       }

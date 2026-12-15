@@ -4,6 +4,8 @@ use super::*;
 
 // Engineering trigger in m/s. It is not a physical limit on an impact.
 const FAST_JOINT: f64 = 8.;
+const TRANSFER_SPEED: f64 = 3.5;
+const PLANE_CORRECTION: f64 = 0.25;
 
 /// Sample one lattice interval in from an immutable impact. Other controls
 /// can lie arbitrarily close to that time, so skip very short differences.
@@ -55,9 +57,60 @@ pub(super) fn try_wrist_flex(
         return None;
     }
     let flex = fit_segment(neutral.clone(), samples, selected, initial, None, false)?;
-    let after = impact_speeds(&flex, samples)?;
+    better(flex, rigid, before, samples, selected, all)
+}
+
+fn better(
+    candidate: Segment,
+    current: &Segment,
+    before: [f64; 2],
+    samples: &[Sample],
+    selected: &[Segment],
+    all: &[usize],
+) -> Option<Segment> {
+    let after = impact_speeds(&candidate, samples)?;
     (after[0] < before[0]
         && after[1] < before[1]
-        && motion_cost(samples, all, &flex, selected) < motion_cost(samples, all, rigid, selected))
-    .then_some(flex)
+        && motion_cost(samples, all, &candidate, selected)
+            < motion_cost(samples, all, current, selected))
+    .then_some(candidate)
+}
+
+/// Adjacent fitted phases can still reverse sharply about their common
+/// impact. Relax corrections in the seed, then solve all
+/// degrees of freedom again with both impact poses locked.
+pub(super) fn relax_transfer(
+    fitted: &Segment,
+    samples: &[Sample],
+    selected: &[Segment],
+    all: &[usize],
+) -> Option<Segment> {
+    if !(fitted.from.source && fitted.to.source)
+        || fitted.parameters[0].abs() + fitted.parameters[1].abs() < PLANE_CORRECTION
+    {
+        return None;
+    }
+    let before = impact_speeds(fitted, samples)?;
+    if before[0].max(before[1]) < TRANSFER_SPEED {
+        return None;
+    }
+    let retry = |range: std::ops::Range<usize>, scale: f64| {
+        let mut seed = fitted.clone();
+        for v in &mut seed.parameters[range] {
+            *v *= scale;
+        }
+        let initial = initial_constraints(&seed, samples, selected);
+        let candidate = fit_segment(seed, samples, selected, &initial, None, false)?;
+        better(candidate, fitted, before, samples, selected, all)
+    };
+    // Try less plane/twist while retaining wrist motion. For a fast wrist
+    // also try less flex, then a smaller reduction across both groups.
+    // These are independent starts, never cumulative easing of the result.
+    retry(0..4, 0.5).or_else(|| {
+        if before[1] >= TRANSFER_SPEED && fitted.parameters[4..].iter().any(|v| *v != 0.) {
+            retry(4..8, 0.5).or_else(|| retry(0..8, 0.7))
+        } else {
+            None
+        }
+    })
 }

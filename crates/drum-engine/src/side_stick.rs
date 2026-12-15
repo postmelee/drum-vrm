@@ -2,6 +2,66 @@
 use super::*;
 use crate::rig::HandSolution;
 
+/// The closest point on the entire stick can be near the tip, several
+/// hundred millimetres from the part that must produce a cross-stick.
+pub(super) struct ButtContact {
+    contact: Contact,
+    grip: f64,
+    bead_limit: Option<f64>,
+}
+
+impl Hoop {
+    pub(super) fn butt_contact(
+        &self,
+        head: Vec3,
+        tip: Vec3,
+        axis: Vec3,
+        length: f64,
+    ) -> ButtContact {
+        let stick = crate::stick_geometry::profile();
+        let grip = (length - stick.butt_length).max(0.);
+        let [bead, r0] = stick.terminal[stick.bead_station];
+        let [shaft, r1] = *stick.terminal.last().unwrap();
+        // If the bead supports the tool and the shoulder lies over the
+        // head, the underside must rise by at least r1-r0 across shaft-bead.
+        // Past the shoulder it rises at sin(pitch) per axial metre. Even
+        // the *top* of the hoop cannot reach beyond this station. This
+        // conditional bound does not certify hand clearance or change a pose.
+        let lip = self.tube + dot(sub(self.center, head), self.up);
+        let min_sine = (r1 - r0) / (shaft - bead).hypot(r1 - r0);
+        let bead_limit = (min_sine > 0. && lip >= 0.).then(|| shaft + lip / min_sine);
+        ButtContact {
+            contact: self.contact_from(tip, axis, length, grip),
+            grip,
+            bead_limit,
+        }
+    }
+}
+
+impl ButtContact {
+    pub(super) fn inspect(&self, head_error: f64, whole_gap: f64) -> (bool, serde_json::Value) {
+        let c = &self.contact;
+        let status = if head_error > 1e-6 {
+            "headMiss"
+        } else if whole_gap < -1e-6 || c.gap < -1e-6 {
+            "hoopOverlap"
+        } else if c.gap > 1e-6 || whole_gap > 1e-6 {
+            "buttClear"
+        } else if c.back < 0.020 {
+            "tooNearTip"
+        } else {
+            "contact"
+        };
+        let details = serde_json::json!({
+            "status": status, "gripFromTipMeters": self.grip,
+            "beadGripLimitMeters": self.bead_limit,
+            "gapMeters": c.gap, "distanceFromTipMeters": c.back,
+            "hoopPoint": c.hoop, "stickPoint": c.stick, "normal": c.normal,
+        });
+        (status == "contact", details)
+    }
+}
+
 pub(crate) struct Hold {
     start: f64,
     end: f64,
@@ -142,6 +202,63 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn snare() -> Hoop {
+        Hoop {
+            center: [0., -0.003, 0.],
+            up: [0., 1., 0.],
+            radius: 0.1778,
+            tube: 0.007,
+        }
+    }
+
+    #[test]
+    fn the_same_bead_and_hoop_tangency_can_fall_on_either_side_of_the_grip() {
+        let rim = snare();
+        let head = [-0.034, 0., 0.];
+        // Independent 2D tangency from the supported bead to the far lip.
+        let span = rim.radius - head[0];
+        let angle =
+            ((rim.tube + 0.006 - 0.00465) / span.hypot(0.003)).asin() - 0.003_f64.atan2(span);
+        let axis = [angle.cos(), angle.sin(), 0.];
+        let tip = add(head, rim.bead_offset(axis));
+        let expected_back = 0.014 + span * angle.cos() - 0.003 * angle.sin();
+        let whole = rim.contact(tip, axis, 0.415);
+        assert!(whole.gap.abs() < 1e-8);
+        let fixed = rim.butt_contact(head, tip, axis, 0.415);
+        assert!((fixed.bead_limit.unwrap() - 0.23597413).abs() < 1e-8);
+        assert!(fixed.contact.gap > 0.07);
+        assert!((fixed.contact.back - 0.310).abs() < 1e-8);
+        let (dual, details) = fixed.inspect(0., whole.gap);
+        assert!(!dual);
+        assert_eq!(details["status"], "buttClear");
+
+        // A different physical tool can have the grip ahead of that contact.
+        let short = rim.butt_contact(head, tip, axis, 0.305);
+        assert!(short.contact.gap.abs() < 1e-8);
+        assert!((short.contact.back - expected_back).abs() < 1e-8);
+        assert!(short.inspect(0., whole.gap).0);
+        assert_eq!(short.inspect(0.001, whole.gap).1["status"], "headMiss");
+        assert_eq!(short.inspect(0., -0.001).1["status"], "hoopOverlap");
+    }
+
+    #[test]
+    fn butt_query_includes_the_end_cap_and_excludes_a_near_tip_approach() {
+        let rim = snare();
+        let tip = [0.1469, 0., 0.];
+        let axis = [0.26_f64.cos(), 0.26_f64.sin(), 0.];
+        let whole = rim.contact(tip, axis, 0.415);
+        let butt = rim.butt_contact(tip, tip, axis, 0.415);
+        assert!(whole.back < 0.04 && whole.gap.abs() < 0.002);
+        assert!(butt.contact.gap > 0.25);
+        assert!((distance(butt.contact.stick, butt.contact.hoop) - butt.contact.gap).abs() < 1e-8);
+
+        // The cap faces down and spans the top of the hoop.
+        let tip = [rim.radius + 0.002, 0.28, 0.];
+        let cap = rim.butt_contact(tip, tip, [0., -1., 0.], 0.26);
+        assert!((cap.contact.back - 0.26).abs() < 1e-8);
+        assert!((cap.contact.gap - 0.016).abs() < 1e-8);
+    }
 
     #[test]
     fn pivot_keeps_the_tip_still_and_follows_the_elbow_arc_in_either_direction() {

@@ -7,6 +7,10 @@ mod bead;
 #[path = "side_stick.rs"]
 pub(super) mod side_stick;
 
+fn stroke_window(interval: f64) -> f64 {
+    (interval.abs() * 0.49).min(0.065)
+}
+
 #[derive(Clone, Copy)]
 struct Hoop {
     center: Vec3,
@@ -43,7 +47,17 @@ impl Hoop {
     /// stick. For each hoop azimuth project onto the actual linear taper in
     /// the stick's axial/radial plane, including the cylindrical shaft.
     fn contact(&self, tip: Vec3, axis: Vec3, length: f64) -> Contact {
+        self.contact_from(tip, axis, length, 0.)
+    }
+
+    /// Clip the exterior to a station along the tool. The grip is not a cap.
+    fn contact_from(&self, tip: Vec3, axis: Vec3, length: f64, from: f64) -> Contact {
         let profile = &crate::stick_geometry::profile().terminal;
+        let first = profile.partition_point(|p| p[0] <= from);
+        let [a, r] = profile[first - 1];
+        let start_radius = profile
+            .get(first)
+            .map_or(r, |[b, s]| r + (from - a) * (s - r) / (b - a));
         let x = normalized(cross(
             self.up,
             if self.up[0].abs() < 0.9 {
@@ -63,9 +77,12 @@ impl Hoop {
             let mut best = f64::INFINITY;
             let mut back = 0.;
             let mut radius = 0.;
-            let mut start = profile[0];
+            let mut start = [from, start_radius];
             let width = profile.last().unwrap()[1];
-            for &[b, rb] in profile[1..].iter().chain(&[[length, width], [length, 0.]]) {
+            for &[b, rb] in profile[first..]
+                .iter()
+                .chain(&[[length, width], [length, 0.]])
+            {
                 let [a, ra] = start;
                 let (ds, dr) = (b - a, rb - ra);
                 let t =
@@ -232,15 +249,21 @@ impl Motion {
             hand.tip
         };
         let error = distance(marker, hit.target);
-        Some(serde_json::json!({
+        let mut inspection = serde_json::json!({
             "hitId":hit.id,"limb":limb,"articulation":hit.articulation,
             "headPoint":marker, "headMarker":if bead {"stickBead"} else {"stickTip"},
             "tipErrorMeters":error,"gapMeters":c.gap,"distanceFromTipMeters":c.back,
             "hoopPoint":c.hoop,"stickPoint":c.stick,"normal":c.normal,
             "dualContact":error<=1e-6 && c.gap.abs()<=1e-6 && c.back>=0.020
                 && (hit.articulation!="rimshot" || bead)
-                && (hit.articulation!="sideStick" || c.back>=length-crate::stick_geometry::profile().butt_length)
-        }))
+        });
+        if hit.articulation == "sideStick" {
+            let butt = hoop.butt_contact(hit.target, hand.tip, axis, length);
+            let (dual, details) = butt.inspect(error, c.gap);
+            inspection["dualContact"] = dual.into();
+            inspection["butt"] = details;
+        }
+        Some(inspection)
     }
 
     pub(super) fn prepare_snare_hoops(&mut self, times: &[f64]) {
@@ -265,9 +288,9 @@ impl Motion {
                 };
                 let time = hit.time;
                 let span = |j: usize| {
-                    self.limbs[limb].get(j).map_or(0.065, |&k| {
-                        ((time - self.plan.hits[k].time).abs() * 0.49).min(0.065)
-                    })
+                    self.limbs[limb]
+                        .get(j)
+                        .map_or(0.065, |&k| stroke_window(time - self.plan.hits[k].time))
                 };
                 let (pre, post) = (span(i.wrapping_sub(1)), span(i + 1));
                 if pre.min(post) < 0.030 {
@@ -278,9 +301,9 @@ impl Motion {
                 // solved against the routed pose once. Recover it on failure.
                 let old = (self.strokes[limb].get(k).is_some_and(|s| s.time == time))
                     .then(|| self.strokes[limb].remove(k));
-                let candidate = || {
-                    let profile = self.profile.as_ref()?;
-                    let hand = pose_hands(&self.evaluate_rig(time))[limb];
+                let candidate = |motion: &Motion| {
+                    let profile = motion.profile.as_ref()?;
+                    let hand = pose_hands(&motion.evaluate_rig(time))[limb];
                     if distance(hand.tip, hit.target) > 1e-6 {
                         return None;
                     }
@@ -298,7 +321,12 @@ impl Motion {
                     // A nearby transfer can leave the long recovery window
                     // outside a valid wrist or reach envelope. Keep the same
                     // contact but try a shorter recovery before giving up.
-                    let attempt = |(window, wrist_share): (f64, f64)| {
+                    let attempt = |(window, wrist_share): (f64, f64), lift: f64, outward: bool| {
+                        let (axis, radians, shift) = if outward {
+                            hoop.outward_pitch(hand.tip, direction, length, limb)?
+                        } else {
+                            (axis, radians, shift)
+                        };
                         let stroke = Stroke {
                             time,
                             start: time - pre.min(window),
@@ -309,15 +337,16 @@ impl Motion {
                             shift,
                             wrist_share,
                             pivot_rate: [0.; 3],
+                            clearance_rate: [[0., lift, 0.], [0.; 3]],
                             planted_tip: planted.then_some(hit.target),
                             shoulder: false,
                         };
                         // Flams have no ordinary independent bias. Recheck both
                         // hands, anatomy and equipment before inserting one.
-                        let stroke = self.checked_stroke(limb, stroke, times)?;
+                        let stroke = motion.checked_stroke(limb, stroke, times)?;
                         let safe = |t: f64| {
-                            let p = profile.turned(crate::body_motion::at(&self.body_turns, t));
-                            let mut hands = pose_hands(&self.evaluate_rig(t));
+                            let p = profile.turned(crate::body_motion::at(&motion.body_turns, t));
+                            let mut hands = pose_hands(&motion.evaluate_rig(t));
                             let h = stroke.apply(t, &p, limb, hands[limb]);
                             hands[limb] = h;
                             if !h.reachable
@@ -352,12 +381,43 @@ impl Motion {
                         }
                         Some(stroke)
                     };
-                    [(0.065, 0.28), (0.050, 0.15), (0.035, 0.0)]
-                        .into_iter()
-                        .find_map(attempt)
+                    let windows = [(0.065, 0.28), (0.050, 0.15), (0.035, 0.0)];
+                    let direct = windows.into_iter().find_map(|w| attempt(w, 0., false));
+                    if direct.is_some() || !central {
+                        return direct;
+                    }
+                    // If the stick arrives too flat over the near hoop, raise
+                    // the approach only. Keep the release and target intact.
+                    for lift in [0.25, 0.50, 0.75] {
+                        if let Some(s) = windows[..2].iter().find_map(|&w| attempt(w, lift, false))
+                        {
+                            return Some(s);
+                        }
+                    }
+                    attempt(windows[0], 0., true)
                 };
                 let primary = bead::primary(&self.plan, hit);
-                let accepted = candidate().and_then(|s| {
+                let mut solved = candidate(self);
+                if central && solved.is_none() && primary.is_some() {
+                    let other = 1 - limb;
+                    if let Some((j, mut release)) = self.flam_release(other, hit) {
+                        let side = if other == 0 { -1. } else { 1. };
+                        for (across, back) in [(1., 1.), (1.5, 1.75), (2.1, 1.)] {
+                            release.clearance_rate[1] = [side * across, 0., -back];
+                            let Some(stroke) = self.checked_stroke(other, release, times) else {
+                                continue;
+                            };
+                            self.strokes[other].insert(j, stroke);
+                            solved = candidate(self)
+                                .filter(|s| self.flam_pair_valid(limb, s, &stroke, &hoop));
+                            if solved.is_some() {
+                                break;
+                            }
+                            self.strokes[other].remove(j);
+                        }
+                    }
+                }
+                let accepted = solved.and_then(|s| {
                     if central {
                         self.plan.contact_events[primary?].tool_part = ToolPart::StickBead;
                     }
@@ -469,6 +529,7 @@ mod tests {
             pivot_rate: [0.; 3],
             shoulder: false,
             planted_tip: Some(tip),
+            clearance_rate: [[0.; 3]; 2],
         };
         let at = |t: f64| {
             let hand = HandSolution {

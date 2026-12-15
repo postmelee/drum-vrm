@@ -502,6 +502,49 @@ fn safe_but_reversing_witness_motion_prefers_lower_motion_endpoint_path() {
 }
 
 #[test]
+fn transfer_retry_reduces_both_joint_peaks_and_preserves_both_impacts() {
+    let inputs = |time: f64| {
+        let mut i = input(time);
+        i.tips = [i.profile.rest_tips[0], i.profile.rest_tips[1]];
+        i.pitches = [0.; 2];
+        i
+    };
+    let controls = controls();
+    let duration = 0.125;
+    let times: Vec<_> = (1..60).map(|i| i as f64 / CHECK_HZ).collect();
+    let samples = samples(0., duration, &times, &controls, &[], &inputs);
+    let all: Vec<_> = (0..samples.len()).collect();
+    let retry = |segment: &Segment| recovery::relax_transfer(segment, &samples, &[], &all);
+    let mut fast = make_segment(0, 0., duration, &[0., duration], &controls, &[], &inputs).unwrap();
+    assert!(retry(&fast).is_none());
+    fast.parameters = [0.36, 0.24, 0.04, 0., 0.04, 0.08, 0., 0.];
+    let smooth = retry(&fast).expect("relax a fast plane change between two hits");
+    let peaks = |segment: &Segment| {
+        let [start, first, last, end] = [0, 1, samples.len() - 2, samples.len() - 1]
+            .map(|i| candidate_hands(&samples[i], segment, &[]).unwrap()[0]);
+        [
+            distance(start.middle, first.middle).max(distance(last.middle, end.middle)),
+            distance(start.end, first.end).max(distance(last.end, end.end)),
+        ]
+    };
+    let [elbow, wrist] = peaks(&smooth);
+    assert!(elbow < peaks(&fast)[0] && wrist < peaks(&fast)[1]);
+    assert!(motion_cost(&samples, &all, &smooth, &[]) < motion_cost(&samples, &all, &fast, &[]));
+    for s in &samples {
+        let hands = candidate_hands(s, &smooth, &[]).unwrap();
+        assert!(physical_valid(s, &hands, 0));
+        assert!(distance(hands[0].tip, s.targets[0]) < 1e-12);
+        if s.input.time == 0. || s.input.time == duration {
+            let old = candidate_hands(s, &fast, &[]).unwrap()[0];
+            assert!(distance(old.middle, hands[0].middle) < 1e-12);
+            assert!(distance(old.end, hands[0].end) < 1e-12);
+        }
+    }
+    fast.to.source = false;
+    assert!(retry(&fast).is_none());
+}
+
+#[test]
 fn abrupt_plane_turn_retries_wrist_flex_without_moving_the_impact_or_breaking_clearance() {
     let inputs = |time: f64| {
         let mut i = input(time);

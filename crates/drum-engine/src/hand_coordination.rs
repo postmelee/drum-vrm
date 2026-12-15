@@ -101,20 +101,27 @@ fn kinematic_change(a: Option<HandKinematics>, b: Option<HandKinematics>, durati
             + 0.1 * crate::motion::distance(a.wrist, b.wrist).powi(2) / duration.max(1e-9)
     })
 }
-/// Use the same actual-motion objective when choosing a continuous arm curve.
-pub(crate) fn physical_motion_cost(
-    before_profile: &RigProfile,
-    after_profile: &RigProfile,
-    limb: usize,
-    before: &crate::rig::HandSolution,
-    after: &crate::rig::HandSolution,
-    duration: f64,
-) -> f64 {
-    kinematic_change(
-        Some(hand_kinematics(before_profile, limb, before)),
-        Some(hand_kinematics(after_profile, limb, after)),
-        duration,
-    )
+/// An interior sample contributes to both adjacent intervals. Compute its
+/// torso-relative elbow direction once per cost evaluation.
+#[derive(Default)]
+pub(crate) struct MotionCost {
+    previous: Option<(f64, HandKinematics)>,
+    pub(crate) total: f64,
+}
+impl MotionCost {
+    pub(crate) fn push(
+        &mut self,
+        time: f64,
+        profile: &RigProfile,
+        limb: usize,
+        hand: &crate::rig::HandSolution,
+    ) {
+        let current = hand_kinematics(profile, limb, hand);
+        if let Some((previous_time, before)) = self.previous {
+            self.total += kinematic_change(Some(before), Some(current), time - previous_time);
+        }
+        self.previous = Some((time, current));
+    }
 }
 /// An animation preference on integrated squared actual angular velocity, not
 /// an anatomical limit. The old relative-swivel bound remains a control bound.

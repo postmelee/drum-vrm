@@ -128,6 +128,16 @@ choice of contact. The thresholds and angles below are engineering choices.
   contact on the cylindrical shaft and less than 1 µm of gap. Otherwise keep the routed tip.
   After a shared grip turns, preserve the pitch error relative to shaft tangency at
   the new heading. Limit the correction to ±0.065 rad, weighted by the bead anchor.
+  For a rejected central stroke, retry the first two windows at each additional
+  upward approach rate of 0.25, 0.50 and 0.75 m/s. Finally try a 0.02 rad
+  outward heading change on the first window with the same shortest-swing limit.
+  For a flam preceded by an opposite-hand centre hit on the same snare and
+  point (within 1 µm) by 12–45 ms, try a [paired release](../../crates/drum-engine/src/snare_bead.rs).
+  Reserve 65 ms after the leading hit, excluding any existing stroke correction
+  or next approach. Use a 0.15 wrist share and try outward/backward speed pairs
+  (1, 1), (1.5, 1.75), (2.1, 1) m/s in order. Extra displacements use each
+  rate times `|t| × (1−p)³`. Require both strokes to pass and sample the release
+  at ≥4,000 Hz for 3 mm stick separation and both sticks clear of the hoop.
   For a side stick, the shaft from tip to butt must rise by 0–0.42 rad.
   Keep the routed angle if hoop clearance is at least 0.8 mm. Otherwise
   try raising the shaft to 0.025 rad above tangency with a 0.065 rad limit.
@@ -152,7 +162,7 @@ choice of contact. The thresholds and angles below are engineering choices.
   clearance. Keep the tip fixed and rotate the wrist offset with the shaft.
   Check the resulting attachment independently because reach and grip
   adjustments still follow. A native contact alone cannot certify it.
-* Planner v40 uses the available time on each side of impact, capped at
+* Planner v41 uses the available time on each side of impact, capped at
   80 ms per side. For signed time `t` in seconds relative to impact, window
   `w` and phase `p = min(1, |t|/w)`, the lift envelope is
   `speed × |t| × (1 − p)³` metres. With `v = velocity/127`, speeds are
