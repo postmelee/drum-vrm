@@ -1,3 +1,4 @@
+import { startWorkerJob } from './wasm-runtime';
 import { Performance } from './wasm/drum_engine';
 import { executeEngineRequest, preparedResponse, sourceForPlanning } from './engine-worker-actions';
 import type { EngineRequest } from './engine-protocol';
@@ -25,7 +26,7 @@ function runFallback(worker: Worker, input: GripInput) {
     worker.onmessageerror = fail;
     worker.onerror = event => { event.preventDefault(); fail(); };
   });
-  worker.postMessage(input);
+  startWorkerJob(worker, input);
   return { ready, result };
 }
 

@@ -10,10 +10,20 @@ const PLANE_CORRECTION: f64 = 0.25;
 const WRIST_TRANSFER_SPEED: f64 = 3.;
 const STRONG_FLEX: f64 = 0.5;
 
-/// Sample one lattice interval in from an immutable impact. Other controls
-/// can lie arbitrarily close to that time, so skip very short differences.
-fn impact_speeds(segment: &Segment, samples: &[Sample]) -> Option<[f64; 2]> {
-    let mut speeds = [0_f64; 2];
+/// Signed velocity at the source end of a segment. Skip controls that can
+/// lie arbitrarily close to the impact. Use the same lattice on both sides.
+fn impact_velocity(segment: &Segment, samples: &[Sample], start: bool) -> Option<[Vec3; 2]> {
+    let (at, near) = if start {
+        let i = samples.partition_point(|s| s.input.time < segment.start + 1. / CHECK_HZ);
+        (samples.first()?, samples.get(i)?)
+    } else {
+        let i = samples.partition_point(|s| s.input.time <= segment.end - 1. / CHECK_HZ);
+        (samples.last()?, samples.get(i.checked_sub(1)?)?)
+    };
+    let dt = near.input.time - at.input.time;
+    if dt.abs() <= 1e-9 {
+        return None;
+    }
     let pose = |s: &Sample| {
         segment.at(
             &s.input.profile,
@@ -22,24 +32,23 @@ fn impact_speeds(segment: &Segment, samples: &[Sample]) -> Option<[f64; 2]> {
             s.targets[segment.limb],
         )
     };
-    let mut measure = |at: &Sample, near: &Sample| {
-        let dt = (near.input.time - at.input.time).abs();
-        if dt <= 1e-9 {
-            return None;
+    let a = pose(at)?;
+    let b = pose(near)?;
+    Some([
+        mul(sub(b.middle, a.middle), 1. / dt),
+        mul(sub(b.end, a.end), 1. / dt),
+    ])
+}
+
+fn impact_speeds(segment: &Segment, samples: &[Sample]) -> Option<[f64; 2]> {
+    let mut speeds = [0_f64; 2];
+    for (start, source) in [(true, segment.from.source), (false, segment.to.source)] {
+        if source {
+            let v = impact_velocity(segment, samples, start)?;
+            for joint in 0..2 {
+                speeds[joint] = speeds[joint].max(distance(v[joint], [0.; 3]));
+            }
         }
-        let a = pose(at)?;
-        let b = pose(near)?;
-        speeds[0] = speeds[0].max(distance(a.middle, b.middle) / dt);
-        speeds[1] = speeds[1].max(distance(a.end, b.end) / dt);
-        Some(())
-    };
-    if segment.from.source {
-        let next = samples.partition_point(|s| s.input.time < segment.start + 1. / CHECK_HZ);
-        measure(samples.first()?, samples.get(next)?)?;
-    }
-    if segment.to.source {
-        let prev = samples.partition_point(|s| s.input.time <= segment.end - 1. / CHECK_HZ);
-        measure(samples.last()?, samples.get(prev.checked_sub(1)?)?)?;
     }
     Some(speeds)
 }
@@ -107,6 +116,46 @@ fn reverses_plane(incoming: &[f64; 8], outgoing: &[f64; 8]) -> bool {
     a * b > 0. && a.abs().min(b.abs()) >= 2. * PLANE_CORRECTION
 }
 
+// On a rigid forearm a large change of twist can compound a reversal of
+// the elbow plane. The exit alone may be slow enough to pass the usual
+// speed gate. Check the two signed velocities at their shared impact.
+fn reverses_twist(a: &[f64; 8], b: &[f64; 8]) -> bool {
+    let incoming = a[2] + a[3];
+    let outgoing = b[2] - b[3];
+    incoming * outgoing > 0.
+        && incoming.abs().min(outgoing.abs()) >= 1.
+        && a[4..].iter().chain(&b[4..]).all(|v| *v == 0.)
+}
+
+fn ease_rigid_pair(
+    pair: [&Segment; 2],
+    samples: &[Vec<Sample>; 2],
+    selected: &[Segment],
+) -> Option<[Segment; 2]> {
+    let jump = |[a, b]: [&Segment; 2]| {
+        let v = impact_velocity(a, &samples[0], false)?;
+        let w = impact_velocity(b, &samples[1], true)?;
+        Some([distance(v[0], w[0]), distance(v[1], w[1])])
+    };
+    let before = jump(pair)?;
+    if before[0] < 4. || before[1] < 3. {
+        return None;
+    }
+    let relax = |index: usize| {
+        let s = pair[index];
+        let rows = &samples[index];
+        let speeds = impact_speeds(s, rows)?;
+        let all: Vec<_> = (0..rows.len()).collect();
+        // Keep most of the clearance detour first. If infeasible, preserve
+        // the bend plane in the seed and release the twist independently.
+        refit(s, rows, selected, &all, speeds, 0..4, 0.75)
+            .or_else(|| refit(s, rows, selected, &all, speeds, 2..4, 0.65))
+    };
+    let candidate = [relax(0)?, relax(1)?];
+    let after = jump(candidate.each_ref())?;
+    (after[0] < before[0] && after[1] < before[1]).then_some(candidate)
+}
+
 pub(super) fn ease_reversals(selected: &mut [Segment], sample: impl Fn(&Segment) -> Vec<Sample>) {
     for i in 1..selected.len() {
         let (a, b) = (&selected[i - 1], &selected[i]);
@@ -116,6 +165,12 @@ pub(super) fn ease_reversals(selected: &mut [Segment], sample: impl Fn(&Segment)
             || !reverses_plane(&a.parameters, &b.parameters)
         {
             continue;
+        }
+        if reverses_twist(&a.parameters, &b.parameters) {
+            if let Some(pair) = ease_rigid_pair([a, b], &[sample(a), sample(b)], selected) {
+                [selected[i - 1], selected[i]] = pair;
+                continue;
+            }
         }
         let ease = |s: &Segment| {
             let samples = sample(s);
@@ -205,6 +260,17 @@ fn paired_elbow_seed_uses_the_two_sides_of_the_same_impact() {
     assert!(!reverses_plane(&outgoing, &incoming));
     assert!(!reverses_plane(&incoming, &outgoing.map(|v| -v)));
     assert!(!reverses_plane(&incoming, &outgoing.map(|v| 0.5 * v)));
+}
+
+#[test]
+fn rigid_twist_uses_opposite_skew_signs_and_skips_existing_wrist_flex() {
+    let mut a = [0., 0., 0.3, 0.8, 0., 0., 0., 0.];
+    let b = [0., 0., 0.3, -0.8, 0., 0., 0., 0.];
+    assert!(reverses_twist(&a, &b));
+    assert!(!reverses_twist(&b, &a));
+    assert!(!reverses_twist(&a, &b.map(|v| -v)));
+    a[6] = 0.1;
+    assert!(!reverses_twist(&a, &b));
 }
 
 fn retry_transfer<T>(

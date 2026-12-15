@@ -1,7 +1,7 @@
 import { engineMessage } from './engine-messages';
 import { msg } from './i18n';
 import { Performance, ready_pose } from './wasm/drum_engine';
-import { initializeWasm } from './wasm-runtime';
+import { initializeWasm, startWorkerJob } from './wasm-runtime';
 import type { PoseInspection, KitPiece, KitFitProposal, MidiInfo, PerformancePlan, RigProfile, Selection } from './types';
 import { applyKitLayout, validateKitLayout } from './kit-calibration';
 import { FitClient } from './fit-client';
@@ -92,6 +92,7 @@ export class EngineClient {
     this.assertCurrent(generation);
     const requestId=++this.requestId;
     return new Promise((resolve,reject)=>{
+      const firstRequest = !this.worker;
       const worker=this.worker??this.createWorker();this.worker=worker;this.reject=reject;
       const done=()=>{if(this.worker===worker)this.reject=null;};
       const fail=(error:Error)=>{if(this.worker!==worker)return;worker.terminate();this.worker=null;this.reject=null;reject(error);};
@@ -103,7 +104,11 @@ export class EngineClient {
       };
       worker.onerror=()=>fail(new Error(msg("The analysis engine could not run. Try again.", "분석 엔진을 실행하지 못했습니다. 다시 시도해 주세요.")));
       worker.onmessageerror=()=>fail(new Error(msg("The analysis engine response could not be read. Try again.", "분석 엔진 응답을 읽지 못했습니다. 다시 시도해 주세요.")));
-      try{worker.postMessage({...payload,requestId});}catch(error){fail(error instanceof Error?error:new Error(String(error)));}
+      try {
+        const job = {...payload, requestId};
+        if (firstRequest) startWorkerJob(worker, job);
+        else worker.postMessage(job);
+      } catch(error) { fail(error instanceof Error ? error : new Error(String(error))); }
     });
   }
   inspect(bytes:Uint8Array){return this.request<MidiInfo>({kind:'inspect',bytes},this.begin());}

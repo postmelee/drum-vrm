@@ -18,6 +18,8 @@ mod prepared;
 mod ready_pose;
 #[path = "rebound_path.rs"]
 mod rebound_path;
+#[path = "snare_roll.rs"]
+mod snare_roll;
 #[path = "sticking.rs"]
 mod sticking;
 #[path = "stroke_technique.rs"]
@@ -26,7 +28,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v45";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v46";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -189,13 +191,11 @@ fn roll_rebound(limb: usize, states: &[LimbState; 4], hits: &[Hit], hit: &Hit) -
     let between = &hits[other];
     between.time - states[limb].time >= 0.012 - 1e-9
         && hit.time - between.time >= 0.012 - 1e-9
-        && [&hits[previous], between, hit].iter().all(|h| {
-            h.instrument == Instrument::Snare
-                && h.articulation == "center"
-                && h.velocity <= 48
-                && h.piece_id == hit.piece_id
-                && h.target == hit.target
-        })
+        && hits[previous].target == hit.target
+        && distance(between.target, hit.target) <= 2. * snare_roll::MAX_OFFSET + 1e-9
+        && [&hits[previous], between, hit]
+            .iter()
+            .all(|h| snare_roll::quiet_center(h) && h.piece_id == hit.piece_id)
 }
 
 #[derive(Clone)]
@@ -561,6 +561,12 @@ fn assign_for_profile(plan: &mut PerformancePlan, profile: Option<&RigProfile>) 
             }
         }
         start = end;
+    }
+    if let (Some(p), Some(eq)) = (
+        profile.filter(|p| p.hand_frames.is_some()),
+        equipment.as_deref(),
+    ) {
+        snare_roll::separate(plan, p, eq);
     }
 }
 

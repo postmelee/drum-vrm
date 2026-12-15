@@ -1,10 +1,10 @@
-import init from './wasm/drum_engine';
+import { initializeWasm, type WithModule } from './wasm-runtime';
 import type { EngineRequest } from './engine-protocol';
 import { planInWorker } from './parallel-grip';
-self.onmessage = async (event: MessageEvent<EngineRequest & {requestId:number}>) => {
-  const request=event.data;
+self.onmessage = async (event: MessageEvent<WithModule<EngineRequest & {requestId:number}>>) => {
+  const { wasmModule, ...request } = event.data;
   try {
-    await init();
+    await initializeWasm(wasmModule);
     const json=await planInWorker(request);
     self.postMessage({requestId:request.requestId,ok:true,json});
   } catch (error) { self.postMessage({requestId:request.requestId,ok:false,error:String(error)}); }

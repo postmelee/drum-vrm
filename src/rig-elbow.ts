@@ -35,6 +35,13 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
   const right = new Vector3(1, 0, 0).applyQuaternion(torso);
   right.y = 0;
   right.normalize();
+  // The chest follows the articulated spine and translated pelvis.
+  let center: Vector3 | undefined;
+  if (body.torsoPivot) {
+    const pivot = new Vector3(...body.torsoPivot);
+    center = new Vector3(...geometry.torso.center).sub(pivot).applyQuaternion(torso).add(pivot)
+      .add(new Vector3().fromArray(pose, 48)).sub(new Vector3(...body.pelvis));
+  }
   for (const limb of [0, 1]) {
     const frame = body.handFrames?.[limb];
     if (frame?.palmReference !== 'shaftHeading') continue;
@@ -54,7 +61,8 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
     const room = (1 - MathUtils.smoothstep(bend, 0, 1.02)) * free;
     if (!crossing || bend >= 1.02) continue;
     const side = limb ? 1 : -1;
-    const across = MathUtils.smoothstep(-side * axis.dot(right) / (upper + lower), .06, .28);
+    const lateral = side * axis.dot(right) / (upper + lower);
+    const across = MathUtils.smoothstep(-lateral, .06, .28);
     const tangent = axis.normalize().clone().cross(arm);
     const slope = tangent.y / upper;
     const gravity = MathUtils.clamp(1.6 * slope, -.50, .50) * (1 - MathUtils.smoothstep(bend, .76, .98));
@@ -70,7 +78,7 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
     if (rx + radius <= 0 || rz + radius <= 0) continue;
     const scale = new Vector3(1 / (rx + radius), 0, 1 / (rz + radius));
     const local = (v: Vector3) => v.applyQuaternion(inverse).add(shift).multiply(scale);
-    const e = local(arm.clone()), d = local(wrist.sub(root)).sub(e);
+    const e = local(arm.clone()), d = local(wrist.clone().sub(root)).sub(e);
     const t = MathUtils.clamp(-e.dot(d) / Math.max(1e-8, d.lengthSq()), 0, 1);
     const normal = d.multiplyScalar(t).add(e);
     const nearest = normal.length();
@@ -92,6 +100,46 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
       const ease = 1 - MathUtils.smoothstep(bend, .77, .98);
       swivel += MathUtils.clamp(outward + away, -.45, .45) * across * extension * crossing * ease;
     }
-    arm.applyAxisAngle(axis, swivel).add(root).toArray(pose, i + 3);
+    arm.applyAxisAngle(axis, swivel);
+    // Leave a crossing to the existing forward swivel. As the wrist
+    // moves outward, the elbow can start to open around its own flank.
+    if (center && lateral > 0) {
+      const swing = sleeveSwing(geometry, limb, right, center, arm.clone().add(root), wrist, axis.clone().cross(arm));
+      const sideRoom = MathUtils.smoothstep(lateral, 0, .28) * MathUtils.smoothstep(side * arm.dot(right) / upper, 0, .26);
+      const ease = 1 - MathUtils.smoothstep(bend, .65, .95);
+      // Share the angular allowance used to clear the other hand.
+      const roomLeft = Math.max(0, .45 * crossing - Math.abs(swivel));
+      // Ease out before a high rebound so the sleeve correction does
+      // not turn a tip lift into a second elbow motion.
+      const lowTip = MathUtils.smoothstep((root.y - pose[i + 10]) / (upper + lower), .35, .82);
+      const release = swing * extension * crossing * ease * sideRoom * lowTip;
+      arm.applyAxisAngle(axis, MathUtils.clamp(release, -roomLeft, roomLeft));
+    }
+    arm.add(root).toArray(pose, i + 3);
   }
+}
+
+/** One damped step on the elbow circle. Blend the support point between
+ * the elbow and the closest forearm section in the torso ellipse. Only
+ * the elbow share of that section moves since the wrist is pinned. */
+function sleeveSwing(geometry: BodyGeometry, limb: number, right: Vector3, center: Vector3,
+  elbow: Vector3, wrist: Vector3, tangent: Vector3) {
+  const { torso, armRadii } = geometry;
+  const [rx, ry, rz] = torso.halfExtents, r = Math.min(rx, rz);
+  if (!(r > 0)) return 0;
+  const x = (v: Vector3) => right.dot(v) / rx;
+  const z = (v: Vector3) => (v.z * right.x - v.x * right.z) / rz;
+  const e = elbow.clone().sub(center), d = wrist.clone().sub(elbow);
+  const ex = x(e), ez = z(e), dx = x(d), dz = z(d);
+  const t = MathUtils.clamp(-(ex * dx + ez * dz) / Math.max(1e-8, dx * dx + dz * dz), 0, 1);
+  const [upper, lower] = armRadii[limb];
+  const gap = (f: number, radius: number) => Math.max(
+    (Math.hypot(ex + f * dx, ez + f * dz) - 1) * r, Math.abs(e.y + f * d.y) - ry) - radius;
+  const a = gap(0, upper), b = gap(t, lower);
+  const deficit = .008 - Math.min(a, b);
+  if (deficit <= 0) return 0;
+  const f = t * MathUtils.smoothstep(a - b, -.01, .01);
+  const nx = ex + f * dx, nz = ez + f * dz;
+  const slope = (1 - f) * r * (nx * x(tangent) + nz * z(tangent)) / Math.max(.1, Math.hypot(nx, nz));
+  return MathUtils.clamp(deficit * slope / (.0012 + slope * slope), -.34, .34);
 }

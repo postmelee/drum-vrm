@@ -1,3 +1,4 @@
+import { startWorkerJob } from './wasm-runtime';
 import { Performance } from './wasm/drum_engine';
 import type { GripInput } from './parallel-grip';
 
@@ -22,7 +23,7 @@ function sample(worker: Worker, input: SliceInput) {
     };
     worker.onerror = event => { event.preventDefault(); reject(); };
     worker.onmessageerror = () => reject();
-    worker.postMessage(input);
+    startWorkerJob(worker, input);
   });
 }
 

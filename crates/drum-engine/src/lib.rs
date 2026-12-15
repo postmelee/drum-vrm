@@ -107,6 +107,14 @@ pub fn ready_pose(profile_json: &str, kit_json: &str) -> Result<Vec<f32>, JsValu
     result.map_err(|error: String| JsValue::from_str(&error))
 }
 
+/// Share compiled code across same-origin planning workers. Each worker
+/// instantiates its own memory, imports and evaluator from this module.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+pub fn compiled_module() -> JsValue {
+    wasm_bindgen::module()
+}
+
 #[wasm_bindgen]
 pub struct Performance {
     motion: Motion,

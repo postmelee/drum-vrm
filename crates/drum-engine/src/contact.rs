@@ -212,9 +212,9 @@ pub fn mechanism_offset(piece: &KitPiece, opening: f64) -> Vec3 {
         }),
     }
 }
-/// Let quieter phrases land a little nearer the player. Keep a single point
-/// through a roll, including alternating hands, so exact-repeat rebound and
-/// wrist transport still apply. An explicit rimshot keeps its centre anchor.
+/// Let quieter phrases land a little nearer the player. Start a roll from
+/// one common point. After assignment a quiet alternating roll may use one
+/// fixed point per hand. An explicit rimshot keeps its centre anchor.
 fn head_contacts(plan: &mut PerformancePlan, observer: Vec3) {
     for piece in &plan.kit {
         if piece.geometry.is_none()

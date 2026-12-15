@@ -30,8 +30,16 @@ export function restMotion(breaks: readonly [number, number][], time: number,
   const gap = breaks[lo];
   if (!gap) return;
   const after = time - gap[0], before = gap[1] - time;
-  if (after <= .65 || before <= .65) return;
-  let weight = MathUtils.smoothstep(after, .65, 1.35) * MathUtils.smoothstep(before, .65, 1.25);
+  // On wide cuffs the returned wrist can enter the torso before the
+  // trunk starts to settle. Open the grip first, leaving those beats
+  // and the body timing intact.
+  const { torso, armRadii } = body.bodyGeometry;
+  const overhang = Math.max(...[0, 1].map(l => torso.halfExtents[0] + armRadii[l][1]
+    - Math.abs(body.roots[l][0] - torso.center[0])));
+  const need = MathUtils.smoothstep(overhang, .112, .145);
+  const lead = .65 - .45 * need;
+  if (after <= lead || before <= lead) return;
+  let weight = 1;
   for (const limb of [0, 1]) {
     if (body.handFrames?.[limb].palmReference !== 'shaftHeading') return;
     const i = 12 * limb, side = limb ? 1 : -1;
@@ -43,9 +51,12 @@ export function restMotion(breaks: readonly [number, number][], time: number,
       * MathUtils.smoothstep(reach, .20, .36) * (1 - MathUtils.smoothstep(reach, .52, .66));
   }
   if (!weight) return;
+  const grip = weight * MathUtils.smoothstep(after, lead, 1.35 - .88 * need)
+    * MathUtils.smoothstep(before, lead, 1.25 - .78 * need);
+  weight *= MathUtils.smoothstep(after, .65, 1.35) * MathUtils.smoothstep(before, .65, 1.25);
   const rise = MathUtils.smoothstep(after / (after + before), .14, .95);
   const prepare = 1 - MathUtils.smoothstep(before, 1.2, 2.1);
-  return { weight, tilt: weight * (-.10 + .06 * rise + .05 * prepare) };
+  return { weight, grip, tilt: weight * (-.10 + .06 * rise + .05 * prepare) };
 }
 
 /** Drop the wrist about the fixed tip. Steer both sleeves toward an

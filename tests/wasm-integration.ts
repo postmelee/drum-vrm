@@ -1,3 +1,4 @@
+import type { WithModule } from '../src/wasm-runtime';
 import type { EngineRequest } from '../src/engine-protocol';
 import { executeEngineRequest } from '../src/engine-worker-actions';
 
@@ -29,8 +30,8 @@ export class LocalWorker {
     private readonly requests:EngineRequest['kind'][]=[],
   ) {}
   terminate(){this.terminated=true;}
-  postMessage(request:EngineRequest & {requestId:number}){
-    const {requestId,...snapshot}=structuredClone(request);
+  postMessage(request:WithModule<EngineRequest & {requestId:number}>){
+    const {requestId,wasmModule: _code,...snapshot}=structuredClone(request);
     this.requests.push(snapshot.kind);
     queueMicrotask(()=>{
       if(this.terminated)return;

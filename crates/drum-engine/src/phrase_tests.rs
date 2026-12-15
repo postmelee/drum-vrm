@@ -350,13 +350,57 @@ fn quiet_alternating_center_roll_keeps_short_rebounds_on_restore() {
     let mut planned = source.clone();
     crate::motion::assign_measured_contacts_for_test(&mut planned, &profile);
     assert_phrase_sources_unchanged(&source, &planned);
+    let snare = planned.kit.iter().find(|p| p.id == "snare").unwrap();
     for pair in planned.hits.windows(2) {
         assert_ne!(pair[0].limb.unwrap(), pair[1].limb.unwrap());
-        assert_eq!(pair[0].target, pair[1].target);
+        assert_ne!(pair[0].target, pair[1].target);
+    }
+    for triple in planned.hits.windows(3) {
+        assert_eq!(triple[0].target, triple[2].target);
+    }
+    let right = crate::clearance::body_axes(&profile)[0];
+    for (before, after) in source.hits.iter().zip(&planned.hits) {
+        assert!(crate::contact::valid_target(snare, after.target));
+        let offset = crate::motion::sub(after.target, before.target);
+        let lateral = offset
+            .into_iter()
+            .zip(right)
+            .map(|(x, y)| x * y)
+            .sum::<f64>();
+        assert_eq!(lateral > 0., after.limb == Some(1));
+    }
+    let motion = Motion::with_profile(source, profile.clone()).unwrap();
+    let restored = Motion::from_prepared_json(
+        &motion.prepared_json(),
+        &motion.plan.midi_hash,
+        &serde_json::to_string(&profile).unwrap(),
+    )
+    .unwrap();
+    for h in motion.plan.hits.iter().rev() {
+        assert_eq!(restored.evaluate_rig(h.time), motion.evaluate_rig(h.time));
     }
     let raw = authored_sequence(&events);
     assert!(raw.hits.iter().all(|h| h.limb.is_some()));
     assert!(load_motion(&serde_json::to_string(&raw).unwrap(), None).is_ok());
+}
+
+#[test]
+fn two_contact_roll_skips_accents_slow_taps_and_hand_edits() {
+    for (step, velocity, edited) in [(30, 49, false), (80, 40, false), (30, 40, true)] {
+        let (source, profile) =
+            reference_native_phrase(&[(0, 38, 36), (step, 38, velocity), (step, 38, 33)]);
+        let mut planned = source.clone();
+        if edited {
+            planned
+                .hand_overrides
+                .insert(source.hits[0].source_event_id.clone(), 0);
+        }
+        crate::motion::assign_measured_contacts_for_test(&mut planned, &profile);
+        for (a, b) in source.hits.iter().zip(&planned.hits) {
+            assert_eq!(a.target, b.target);
+            assert!(b.limb.is_some());
+        }
+    }
 }
 
 #[test]
@@ -695,6 +739,43 @@ fn snare_crash_between_a_tom_chord_and_a_solo_hat_can_resume_the_groove() {
     assert_eq!(hand(38, 300), Some(0));
     assert_eq!(hand(49, 300), Some(1));
     assert_eq!(hand(46, 600), Some(1));
+}
+
+#[test]
+fn rapid_hats_leave_time_for_a_distant_crash_and_snare_in_either_source_order() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/native-natural-grip30.json")).unwrap();
+    let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+    for (first, second) in [(57, 38), (38, 57)] {
+        for (gap, forced, release) in [(180, false, true), (360, false, false), (180, true, false)]
+        {
+            let (mut plan, _) = reference_native_phrase(&[
+                (0, 38, 92),
+                (240, 42, 75),
+                (90, 42, 84),
+                (0, 36, 94),
+                (90, 42, 88),
+                (gap, first, 108),
+                (0, second, 98),
+            ]);
+            if forced {
+                plan.hand_overrides
+                    .insert(plan.hits[4].source_event_id.clone(), 1);
+            }
+            let original = plan.clone();
+            crate::motion::assign_measured_contacts_for_test(&mut plan, &profile);
+            assert_phrase_sources_unchanged(&original, &plan);
+            assert!(plan.hits.iter().all(|h| h.limb.is_some()));
+            let hats: Vec<_> = plan.hits.iter().filter(|h| h.note == 42).collect();
+            assert_eq!(hats[0].limb, Some(1));
+            assert_eq!(hats[1].limb, Some(1));
+            assert_eq!(hats[2].limb, Some(usize::from(!release)));
+            assert_eq!(hats[2].target != hats[1].target, release);
+            for h in &plan.hits[5..] {
+                assert_eq!(h.limb, Some(usize::from(h.note == 57)));
+            }
+        }
+    }
 }
 
 #[test]

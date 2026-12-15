@@ -85,3 +85,17 @@ it('preserves adjacent contacts, simultaneous strokes, long waits and unsupporte
     expect(at(.98).pass, mode).toBe(0);
   }
 });
+
+it.each([0, 1])('leads a low crossing with the cuff-side clavicle on side %i', limb => {
+  const { at, body, hits, levers } = passage(limb);
+  const ordinary = at(1);
+  body.bodyGeometry!.torso.halfExtents[2] = .20;
+  body.bodyGeometry!.armRadii[limb][1] = .07;
+  const wide = at(1);
+  expect(wide.offsets[limb].z).toBeGreaterThan(ordinary.offsets[limb].z);
+  const lever = new Vector3(...levers[limb]!);
+  expect(lever.clone().add(wide.offsets[limb]).length()).toBeCloseTo(lever.length(), 8);
+  expect(wide.offsets[1 - limb]).toEqual(ordinary.offsets[1 - limb]);
+  expect(wide.pass).toBe(ordinary.pass);
+  expect(at(hits.at(-1)!.time + .5).offsets[limb].length()).toBe(0);
+});

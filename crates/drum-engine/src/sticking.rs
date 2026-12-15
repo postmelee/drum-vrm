@@ -186,6 +186,29 @@ pub(super) fn route_accents(plan: &PerformancePlan, right: [f64; 3], contexts: &
     }
 }
 
+/// Giving up the last hat buys the right hand one more subdivision for
+/// its crossing. Compare the transfer to *both* destinations. The left
+/// hand must be able to get back to the head in the same interval.
+fn releases_crossed_hand(
+    previous: &Hit,
+    last: &Hit,
+    alternate: &Hit,
+    drum: &Hit,
+    crash: &Hit,
+) -> bool {
+    let time = crash.time - last.time;
+    let step = last.time - previous.time;
+    if !(super::MIN_INTERVAL..=0.25).contains(&time)
+        || !(super::MIN_INTERVAL..=0.11).contains(&step)
+    {
+        return false;
+    }
+    let direct = super::distance(last.target, crash.target) / time;
+    let right = super::distance(previous.target, crash.target) / (time + step);
+    let left = super::distance(alternate.target, drum.target) / time;
+    direct > 3. && left.max(right) < direct
+}
+
 /// A dense hat run into a simultaneous hat and crash can leave the snare
 /// stick trapped below a crossed arm. Work back from the accent so the free
 /// hand is already on the cymbal side. Keep the original bow radius and
@@ -221,29 +244,31 @@ pub(super) fn hat_pickups(
         }
         let pickup = std::mem::take(&mut run);
         let &[a, b] = group else { continue };
-        let (hat, crash) = match (hits[a].instrument, hits[b].instrument) {
-            (Hihat, Crash) => (a, b),
-            (Crash, Hihat) => (b, a),
-            _ => continue,
-        };
-        if pickup.len() < 3
-            || dot(sub(hits[crash].target, shoulders), right) >= 0.
-            || dot(sub(hits[hat].target, shoulders), right) >= 0.
-            || group
-                .iter()
-                .any(|&j| plan.hand_overrides.contains_key(&hits[j].source_event_id))
-        {
+        let edited = |i: usize| plan.hand_overrides.contains_key(&hits[i].source_event_id);
+        if pickup.len() < 3 || edited(a) || edited(b) {
             continue;
         }
-        let mut next = hat;
+        let (hat, crash, exit) = match (hits[a].instrument, hits[b].instrument) {
+            (Hihat, Crash) => (a, b, None),
+            (Crash, Hihat) => (b, a, None),
+            (instrument, Crash) if head(instrument) => (pickup[pickup.len() - 1], b, Some(a)),
+            (Crash, instrument) if head(instrument) => (pickup[pickup.len() - 1], a, Some(b)),
+            _ => continue,
+        };
+        let right_crash = dot(sub(hits[crash].target, shoulders), right) > 0.;
+        if right_crash != exit.is_some() || dot(sub(hits[hat].target, shoulders), right) >= 0. {
+            continue;
+        }
+        let mut next = exit.unwrap_or(hat);
         let mut burst = Vec::new();
         for &i in pickup.iter().rev().take(8) {
             let dt = hits[next].time - hits[i].time;
-            if !(super::MIN_INTERVAL..=0.11).contains(&dt)
+            let limit = if exit == Some(next) { 0.25 } else { 0.11 };
+            if !(super::MIN_INTERVAL..=limit).contains(&dt)
                 || hits[i].piece_id != hits[hat].piece_id
                 || hits[i].articulation != hits[hat].articulation
                 || hits[i].target != hits[hat].target
-                || plan.hand_overrides.contains_key(&hits[i].source_event_id)
+                || edited(i)
             {
                 break;
             }
@@ -270,7 +295,27 @@ pub(super) fn hat_pickups(
         candidate.target = add(static_target, opening);
         let fits =
             |l, h| super::profile_contact_reachable(profile, l, h, Some(equipment), &plan.kit);
-        if !fits(0, &candidate) || !fits(0, &hits[crash]) || !fits(1, &hits[hat]) {
+        if !fits(0, &candidate) || !fits(1, &hits[hat]) {
+            continue;
+        }
+        if let Some(drum) = exit {
+            if fits(1, &hits[crash])
+                && fits(0, &hits[drum])
+                && releases_crossed_hand(
+                    &hits[burst[1]],
+                    &hits[hat],
+                    &candidate,
+                    &hits[drum],
+                    &hits[crash],
+                )
+            {
+                hits[hat].target = candidate.target;
+                contexts[hat].role = Some(0);
+                contexts[hat].preferred = 0;
+            }
+            continue;
+        }
+        if !fits(0, &hits[crash]) {
             continue;
         }
         contexts[crash].role = Some(0);

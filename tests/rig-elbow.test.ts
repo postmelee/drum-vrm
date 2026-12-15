@@ -100,3 +100,42 @@ it.each([0, 1])('clears a crossing sleeve at both heights without moving the sti
     expect(distal.slice(i + 6, i + 12)).toEqual(before.slice(i + 6, i + 12));
   }
 });
+
+it.each([0, 1])('opens a thick sleeve on a low same-side reach without moving the grip on side %i', limb => {
+  const { body, pose } = loweredArmFixture();
+  const i = limb * 12, side = limb ? 1 : -1;
+  const root = new Vector3(.10 * side, 1, 0);
+  const elbow = new Vector3(.19 * side, .85, .06);
+  const wrist = new Vector3(.33 * side, .81, .19);
+  const frame = body.handFrames![limb];
+  body.torsoPivot = [0, .8, 0];
+  pose.set(body.pelvis, 48);
+  body.bodyGeometry!.torso = { center: [0, .85, 0], halfExtents: [.15, .18, .15] };
+  body.bodyGeometry!.armRadii[limb] = [.06, .05];
+  body.roots[limb] = root.toArray();
+  body.lengths[limb] = [root.distanceTo(elbow), elbow.distanceTo(wrist)];
+  body.contactRotations[limb] = [0, 0, 0, 1];
+  frame.palmReference = 'shaftHeading';
+  frame.forearm = wrist.clone().sub(elbow).normalize().toArray();
+  delete body.handFrames![1 - limb].palmReference;
+  pose.set([...root.toArray(), ...elbow.toArray(), ...wrist.toArray()], i);
+  pose.set([.24 * side, .65, .42], i + 9);
+  pose.set([-.45 * side, 1, .4], (1 - limb) * 12 + 6);
+  const before = pose.slice();
+  lowerElbows(pose, body, new Quaternion());
+  const after = new Vector3().fromArray(pose, i + 3);
+  // A single damped step need not fully clear a thick cuff. On this
+  // fixture it removes at least 9 mm and leaves less than 1 mm.
+  const radius = body.bodyGeometry!.torso.halfExtents[0] + body.bodyGeometry!.armRadii[limb][0];
+  const gap = Math.hypot(after.x, after.z) - radius;
+  const raised = before.slice();
+  raised[i + 10] = 1;
+  lowerElbows(raised, body, new Quaternion());
+  expect(Math.hypot(raised[i + 3], raised[i + 5])).toBeLessThan(gap + radius - .009);
+  expect(gap).toBeGreaterThan(Math.hypot(elbow.x, elbow.z) - radius + .009);
+  expect(gap).toBeGreaterThan(-.001);
+  expect(after.distanceTo(root)).toBeCloseTo(root.distanceTo(elbow), 6);
+  expect(after.distanceTo(wrist)).toBeCloseTo(wrist.distanceTo(elbow), 6);
+  expect(pose.slice(0, i + 3)).toEqual(before.slice(0, i + 3));
+  expect(pose.slice(i + 6)).toEqual(before.slice(i + 6));
+});

@@ -88,3 +88,18 @@ it('reserves the full preparation, recovery and paired click windows and skips c
     expect(restMotion(gaps, 6, pose, body)).toBeUndefined();
   } finally { shared.dispose(); }
 });
+
+it('opens wide cuffs around the waiting tips before the torso settles and after it returns', () => {
+  const { body, pose, shared } = passage();
+  try {
+    body.bodyGeometry!.torso.halfExtents[0] = .18;
+    body.bodyGeometry!.armRadii[1][1] = .08;
+    const evaluate = (t: number) => restMotion([[1, 9]], t, pose, body);
+    for (const t of [1.19, 8.81]) expect(evaluate(t)).toBeUndefined();
+    for (const t of [1.50, 8.50]) {
+      expect(evaluate(t)?.grip).toBe(1);
+      expect(evaluate(t)?.weight).toBe(0);
+      expect(Math.abs(evaluate(t)!.tilt)).toBe(0);
+    }
+  } finally { shared.dispose(); }
+});

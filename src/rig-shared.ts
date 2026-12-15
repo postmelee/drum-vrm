@@ -493,7 +493,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
       const anchor = plan && surfaceAnchor(plan, limb, time);
       const before = anchor?.offset(tool);
       if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, opening, shaftRoom, plan, time, pass);
-      if (rest) restGrip(body, limb, target, offset, tool, rest.weight);
+      if (rest) restGrip(body, limb, target, offset, tool, rest.grip);
       if (natural && plan && body.bodyGeometry?.source === 'mesh-estimate') {
         carryRimPitch(gripHits(plan).hands, plan.kit, limb, time, pose, tool, offset);
       }

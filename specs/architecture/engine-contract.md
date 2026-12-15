@@ -54,7 +54,7 @@ absolute-time mechanism state across motion, feedback and separate actual-marker
 inspection. The [equipment contact contract](equipment-contact.md#shared-contact-records-and-hi-hat-state)
 owns their fields, regeneration and capability limits.
 
-Planner `phrase-beam-8-beat-horizon-24-posture-v45` uses an eight-candidate beam with lookahead
+Planner `phrase-beam-8-beat-horizon-24-posture-v46` uses an eight-candidate beam with lookahead
 up to 24 events and two local quarter notes, with the time horizon clamped to
 0.35–1.20 s. The current simultaneous
 group can extend that horizon, capped at 32 events. Future hits consume limbs in each
@@ -82,6 +82,7 @@ next destination; a left crash may use the left hand while the right prepares th
 hat. Do not change a source left crash into a right crash to shorten a path.
 For a pair of crashes or a crash with a snare or tom, prefer the leftmost target for the left hand along the shoulder axis. Ignore feet and MIDI order. A snare/crash going directly to a solo hat inside the lookahead keeps the normal groove choice. For single head or crash strokes separated laterally by at least 180 mm within 0.4 quarters (80–150 ms), favor an open approach to the next instrument. Bias up to eight preceding repeats toward alternating leads when the penultimate hand can reach the exit at ≤3 m/s. Otherwise keep doubles available without that bias.
 A left crash with a simultaneous left-side hat can end a two-handed pickup. With measured approaches, work back over 3–8 identical closed-hat targets 45–110 ms apart. The right hand stays on the final hat. The left uses the outside sector of the same bow radius with the original opening. Preserve explicit edits, source times, pieces and articulation. Style selection remains future work.
+For the same fast pickup before a right crash plus a snare or tom, consider handing the last hat to the left. Allow 45–250 ms to the chord. If staying on the hat would require more than 3 m/s to reach the crash, compare leaving one subdivision earlier with the left hand’s return from the outer bow to the head. Prefer the change only when both transfers require less speed than the direct path and all contacts are reachable.
 [Instructional rationale](../../docs/research/ergonomics-and-sticking.md#groove-ownership-and-post-fill-crashes).
 
 The body-witness tier searches the existing pitch/swivel families at impact and
@@ -91,11 +92,11 @@ search miss remains available when no better assignment exists: later torso moti
 may clear it, and source hits must not disappear because this bounded preference
 has no witness. Explicit hand overrides remain authoritative. Final physical path
 inspection still owns acceptance; a neutral witness is not a trajectory certificate.
-Measured costume-clearance cost remains advisory at candidate contacts. Events
-outside the candidate cap retain sound/diagnostics. This is a bounded heuristic,
-not a globally optimal arrangement or a guarantee of clear motion paths.
+Costume clearance guides contact choice. Events beyond the candidate cap retain sound and diagnostics.
+The bounded search cannot guarantee an optimal arrangement or collision-free paths.
 The usual 45 ms re-strike interval and 12 m/s straight-line target speed are assignment heuristics. Curved tip and joint speeds can differ. Use the supplied body for reach.
-For three alternating center strokes on the same snare point, all at velocity ≤48, allow a 35 ms return when both gaps are at least 12 ms. Require the actual intervening opposite hand during planning and restore.
+After assignment, [separate left and right center contacts](../../crates/drum-engine/src/snare_roll.rs) on a measured snare for three or more unedited alternating strokes at velocity ≤48 with adjacent gaps ≤70 ms. Move each by the smaller of 16 mm and 12% of head radius along the projected shoulder axis. Require playable, reachable points and feasible transfers at both ends. Keep the original points on failure.
+For three alternating center strokes on the same snare, with identical same-hand points and the other hand within 32 mm, all at velocity ≤48, allow a 35 ms return when both gaps are at least 12 ms. Require the actual intervening opposite hand during planning and restore.
 For an isolated, unedited tom and ride or crash less than 45 ms apart, if only the same hand can reach both, try the other hand at 90% of the measured head radius. Bisect the inward shoulder axis and the direction to the free shoulder in the head plane. Keep the cymbal point fixed and require a valid playable point and approach.
 Unsupported notes and supported-but-unassigned hits are different diagnostics.
 
@@ -170,6 +171,7 @@ data require preparation again.
 For 512–4,096 hits and a comparable grip, the planner can start one [child worker](../../src/parallel-grip.ts) on devices reporting at least four logical processors and at least 4 GB of memory if reported.
 It waits for the child's WASM startup, then solves the open and conservative paths concurrently. A valid open path with complete contacts and no failures can finish early. Otherwise Rust compares the same per-class counts, depths, source assignments, contact diagnostics and palm policy as sequential planning. Completion order does not affect ranking. The parent terminates the child and uses sequential planning on worker failure.
 
+Where supported, [send the compiled WebAssembly module](../../src/wasm-runtime.ts) with a worker job. Each worker creates an independent instance and memory. Missing module exports, clone failures and unsuccessful module initialization fall back to ordinary loading.
 With 1,024–4,096 hits, ≥8 reported GB and ≥8 logical processors, each grip can split the preliminary equipment search at 30 Hz plus exact strikes across three workers (four with ≥10 processors). [Interleave both hands by time index](../../src/equipment-slices.ts). Only pitch and lift choice indices cross this boundary. Rust checks length and allowed choices and retains the original routing and validation. On worker failure solve that grip locally.
 Rust validates each worker transfer when constructing a WASM evaluator. During
 audio or project preflight, one inactive evaluator can remain beside the active
@@ -206,7 +208,7 @@ the same packed solve as full replay.
 
 [prepared.rs](../../crates/drum-engine/src/prepared.rs) owns internal transfer format
 11, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,
-and an FNV-1a integrity checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v45` identifies
+and an FNV-1a integrity checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v46` identifies
 coupled count-in transitions, ordinary-body-aware hand assignment and selected
 fixed-bone hand curves; earlier prepared candidates must be rebuilt. If the open grip has missing contacts or sampled path failures, the planner also tries the previous grip with identical equipment and body geometry. It retains the conservative plan for the song when opening the grip loses contacts or worsens a sampled failure count or depth in any class. Prepared data binds the requested profile and the selected grip.
 After a rigid plane and tool repair, measure speed from each source impact to the first sample at least 1/480 s inside the segment. If either joint exceeds 8 m/s, [retry with wrist flex](../../crates/drum-engine/src/physical_hand_recovery.rs) once. Both peak endpoint speeds (elbow and wrist) and the dense motion cost must decrease under the same physical checks. For repeated contacts on the same target, phase refinement tests a wrist-flex curve measured at the rebound apex against the existing paired-path and equipment checks. Long transfers can approach the destination rim diagonally, reaching clearance height near the rim.
@@ -226,6 +228,7 @@ payloads cannot supply a free oscillation frequency or sampling count.
 Start with the measured endpoint curve. Hold local forearm/wrist flex fixed and optimize plane and twist. A failure or fast transfer permits all eight coefficients.
 For a fit between two source impacts, retry at half the plane/twist seed when the two absolute plane coefficients sum to at least 0.25 rad and either joint peaks at 3.5 m/s or more at the boundaries. If that fails with a wrist peak of at least 3.5 m/s and nonzero flex, try half the wrist seed alone, then 70% of all coefficients. If flex is zero and the elbow peaks at 6 m/s or above, retry at 30% plane/twist after the half seed fails. When both peaks are below 3.5 m/s but the wrist reaches 3 m/s and any absolute flex coefficient reaches 0.5 rad, try only 75% plane/twist with the same 0.25 rad plane trigger. Start from the original fit each time. Accept the first physical fit reducing both peaks and dense motion cost. When the plane sum is below 0.25 rad, any absolute flex coefficient reaches 0.3 rad and wrist speed reaches 1.25 m/s and exceeds four times elbow speed, retry with 20% of all coefficients.
 On an approach to an impact starting away from a source hit, restart at 5% of all coefficients once if both speeds reach 3.5 m/s and any flex magnitude reaches 0.5 rad. For a source-to-source transfer with a plane sum of at least 0.25 rad, examine the fit after the regular retries. Reserve any reversal against the preceding selected strike for the paired pass. If the first minus second plane coefficient has magnitude at least 0.5 rad, flex is nonzero, the elbow reaches 3 m/s and the wrist stays below 75% of the elbow speed, try half of all eight coefficients once. Retain the same physical checks, lower peaks and lower dense cost.
+Before the per-phase speed gate below, use the paired plane coefficient test (0.5 rad) and require zero flex and a simultaneous twist reversal using the same sum and difference test (1 rad). When the incoming and outgoing velocity vectors differ by at least 4 m/s at the elbow and 3 m/s at the wrist, refit each phase with both plane and twist seeds scaled to 75%. On failure retry with only the twist seed scaled to 65%. Both phases must improve both peak speeds and dense cost, pass the physical checks and jointly reduce both velocity changes.
 Across three adjacent same-hand source hits, compare the incoming plane coefficient sum with the outgoing difference (first minus second). If both have the same sign, both magnitudes reach 0.5 rad and both phases peak at 3 m/s or more at the elbow, retry both at half plane/twist. Replace them together only if each passes the same improvement and physical checks against the selected opposite arm. Reuse each interior torso-relative elbow direction across adjacent costs. Ordinary fitted paths consume the routed tip directly. Cue connectors still solve the original hand for their target. Each solve has at most 48 feasibility and
 16 motion iterations, 12 backtracks, a 0.15 trust step and four collocation rounds.
 Each collocation round reuses the fixed interpolation terms and already selected
@@ -312,7 +315,7 @@ Remaining torso penetration contributes 16 times its square to the cost
 alongside extra squared arm and costume proxy overlap. Advisory overlaps
 can increase. Failed searches leave the original route in place.
 
-The transfer shape remains format 11. Planner v45 rebuilds [articulation, wrist and elbow timing, rebound and accents](performance-expression.md#stroke-articulation) after routing. Rebuild v44 and older buffers. The [saved project](project-format.md)
+The transfer shape remains format 11. Planner v46 rebuilds [articulation, wrist and elbow timing, rebound and accents](performance-expression.md#stroke-articulation) after routing. Rebuild v45 and older buffers. The [saved project](project-format.md)
 also checks the exact engine module hash. Reopen an old project with its matching
 build or prepare a new performance from the original MIDI.
 

@@ -5,8 +5,9 @@
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
 motion change against [independent songs and human takes](research/drummer-midi.md).
-Use timestamps for reproduction only. The [v45 comparison](verification/lead-hand-and-rest.md)
-tracks lead hands, torso clearance, fast rolls and preparation against [v44](verification/phrase-motion.md).
+Use timestamps for reproduction only. The [v46 comparison](verification/phrase-transfers.md)
+tracks hand transfers, elbow reversals, roll contact, sleeves and preparation
+against [v45](verification/lead-hand-and-rest.md).
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
@@ -39,9 +40,11 @@ instruments and DAW integration follow this milestone.
    [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
    physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
    Keep the open crash/snare chords in Tunnel and the two-handed hat pickup
-   in Andromeda. Review the left elbow at 19.200 s in Andromeda and the
-   right elbow at 58.286 s in Tunnel. Check the wrist at 69.298 s in the
-   demo and the left snare recovery after the first soft roll in 5/8.
+   in Andromeda. Keep the early right-hand release at 52.286 and 58.286 s
+   while reducing Tunnel's posture warnings and the left wrist change at
+   66.429 s. Check the next left elbow peak at 69 s in Andromeda without
+   losing the recovery at 19.2 s. Preserve both early 5/8 rolls and review
+   the faster right elbow near 130.809 s. Check the demo wrist at 69.298 s.
    Keep the punk tom and ride on their original onsets and pieces.
    Watch the long rest entry and exit on broad sleeves. Profile the remaining
    grip solver and evaluator installation separately against 40 s to Play.

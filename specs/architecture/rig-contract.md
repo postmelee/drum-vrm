@@ -71,10 +71,11 @@ Apply [clavicle and torso motion](performance-expression.md#shared-shoulder-moti
   `u`, rotate by `−clamp((axis × u).y / |u|, −0.40, 0.40)` rad times smoothsteps of elbow height
   (−0.20–0.35 upper arm lengths), wrist height (−0.22–0.12 arm lengths), both above shoulder, and
   inverse post-roll wrist bend (0.60–0.90 rad). Fixed palms skip both corrections.
-- Once both wrists are solved, [settle free elbows](performance-expression.md#shared-elbow-posture)
-  on mesh-estimated natural grips without moving either wrist, shoulder or stick.
-- During [hand rests](../../src/rig-rest.ts) of at least 2 s, reserve 650 ms at both ends. Paired stick clicks interrupt a rest. Pedals do not.
-  Only high, uncrossed waits with mesh estimates, two natural grips, both clavicles and a torso pivot qualify. Ease in over 700 ms and out over 600 ms using song time.
+- With two natural grips, both clavicles and mesh estimates, add up to 0.45 rad per low crossing to [shoulder advance](../../src/rig-shoulder.ts) before saturation. Weight by timing, width, inverse height and smoothstep of chest half-depth plus forearm radius and forward chest offset (190–240 mm).
+- After [settling both elbows](performance-expression.md#shared-elbow-posture), use the turned torso ellipse to [check the sleeve](../../src/rig-elbow.ts) at the elbow and the nearest forearm section. As the wrist reaches outward (0–28% of arm length) with a gap below 8 mm, swivel by up to 0.34 rad within the remaining 0.45 rad crossing allowance. Fade on inward arms and bent wrists. Apply the swivel as the tip drops from 35% to 82% of arm length below the shoulder. Keep both wrists, shoulders and sticks fixed.
+- During [hand rests](../../src/rig-rest.ts) of at least 2 s, reserve 650 ms at both ends for the body. Paired stick clicks interrupt a rest. Pedals do not.
+  Only high, uncrossed waits with mesh estimates, two natural grips, both clavicles and a torso pivot qualify. Ease the body in over 700 ms and out over 600 ms using song time.
+  Take the larger torso half-width plus forearm radius minus shoulder offset from the midline. Across 112–145 mm, ease the grip reserve from 650 to 200 ms and the full grip weight boundary from 1,350/1,250 to 470 ms at either end.
   Tilt the chest back up to 0.10 rad and return before the next attack. Lower the clavicles by up to 0.10 rad. Pivot each grip about its fixed tip by up to 0.085 rad down, 0.12 rad inward or 0.24 rad outward.
   Aim each wrist at torso half-width plus forearm radius and 70 mm from the midline. Add up to 0.50 rad of downward elbow swivel, fading as clearance falls or wrist bend rises from 0.76 to 0.98 rad.
 - Preserve measured shoe depth. Otherwise use ankle-to-toe drop plus 15 mm, clamped to 25–250 mm,

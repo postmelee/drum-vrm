@@ -50,6 +50,13 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
     const other = 1 - limb;
     if (levers[other] && body.handFrames?.[other].palmReference === 'shaftHeading'
       && body.bodyGeometry?.source === 'mesh-estimate') {
+      // Lead a low crossing with the clavicle when a deep chest or
+      // wide cuff leaves little room for the forearm.
+      const geo = body.bodyGeometry;
+      const depth = geo.torso.halfExtents[2] + geo.armRadii[limb][1]
+        + Math.max(0, geo.torso.center[2] - root[2]);
+      const sleeve = MathUtils.smoothstep(depth, .19, .24) * wide * weight * (1 - high);
+      advance[limb] += .45 * sleeve;
       const amount = crossingPass(hits, i, dt, side);
       advance[other] += .07 * amount;
       lift[other] -= .04 * amount;
