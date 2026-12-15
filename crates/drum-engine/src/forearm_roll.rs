@@ -84,7 +84,7 @@ impl Motion {
         if self.count_in.is_active(time) {
             return [0., 1., 0.];
         }
-        let surface = self.raw_stroke_with_piece(limb, time).2;
+        let surface = self.stroke_surface_at(limb, time);
         let normal = |piece: Option<&str>| {
             piece
                 .and_then(|id| self.plan.kit.iter().find(|p| p.id == id))

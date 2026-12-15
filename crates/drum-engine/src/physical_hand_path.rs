@@ -554,12 +554,14 @@ fn samples(
         .collect()
 }
 fn has_held_cue(samples: &[Sample]) -> bool {
-    samples.iter().enumerate().any(|(i, s)| {
-        i > 0
-            && i + 1 < samples.len()
-            && (s.input.intended_stick_contact
-                || s.input.cue_orientation.is_some_and(|c| c.weight >= 1.))
-    })
+    samples
+        .iter()
+        .skip(1)
+        .take(samples.len().saturating_sub(2))
+        .any(held_cue)
+}
+fn held_cue(s: &Sample) -> bool {
+    s.input.intended_stick_contact || s.input.cue_orientation.is_some_and(|c| c.weight >= 1.)
 }
 fn optimize_segment(
     segment: Segment,
@@ -1356,17 +1358,33 @@ pub(crate) fn validate(
     let mut checks = check_times.to_vec();
     checks.extend(spans.iter().flatten().flatten().copied());
     let shared_times = shared_sample_times(&canonical, swivels, &checks);
-    for s in segments {
-        let samples = samples(s.start, s.end, &shared_times, swivels, orientations, &input);
-        if has_held_cue(&samples)
-            || !samples.iter().all(|sample| {
-                let Some(hands) = candidate_hands(sample, s, segments) else {
-                    return false;
-                };
-                physical_valid(sample, &hands, s.limb)
-                    && distance(hands[s.limb].tip, sample.targets[s.limb]) < 1e-8
-            })
-        {
+    let valid = |s: &Sample, hands: &[HandSolution; 2], limb: usize| {
+        physical_valid(s, hands, limb) && distance(hands[limb].tip, s.targets[limb]) < 1e-8
+    };
+    // At an exact join each adjacent curve must supply its own endpoint.
+    for segment in segments {
+        for time in [segment.start, segment.end] {
+            let s = sample(time, swivels, orientations, &input);
+            let hands = candidate_hands(&s, segment, segments).ok_or_else(error)?;
+            if !valid(&s, &hands, segment.limb) {
+                return Err(error());
+            }
+        }
+    }
+    // Non-overlap above guarantees that an interior belongs to one curve
+    // per limb. Replay both hands once per tick on the same lattice used by
+    // samples(), including the same endpoint exclusion on each side.
+    for time in shared_times {
+        let interior = [0, 1].map(|l| {
+            active_segment(segments, l, time)
+                .is_some_and(|seg| time > seg.start + 1e-9 && time < seg.end - 1e-9)
+        });
+        if !interior[0] && !interior[1] {
+            continue;
+        }
+        let s = sample(time, swivels, orientations, &input);
+        let hands = selected_hands(&s, segments).ok_or_else(error)?;
+        if held_cue(&s) || (0..2).any(|l| interior[l] && !valid(&s, &hands, l)) {
             return Err(error());
         }
     }

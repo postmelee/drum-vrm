@@ -6,6 +6,7 @@
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
+[v42 joint, sleeve, cross-stick and timing checks](verification/cross-stick-and-arm-transfers.md),
 [v41 arm recovery, sleeve and snare checks](verification/arm-recovery-and-flams.md),
 [v40 shoulder, seat, recovery and rimshot results](verification/shoulders-and-rimshots.md),
 [v39 posture, wrist and snare checks](verification/shared-elbow-and-snare.md),
@@ -36,12 +37,14 @@ instruments and DAW integration follow this milestone.
    Protect the 168.184 s roll, elbow release at 170.650 s, wrist recovery at
    191.804 s and sleeve clearance at 92.988 s. Preserve the 102.824 and
    146.861 s recoveries and the snare clearances at 56.600 and 151.563 s.
-   Check the elbow at 106.267 s, wrist at 180.790 s and sleeve at 153.185 s.
+   Protect the elbow at 106.267 s, wrist at 180.790 s, next tom at 181.050 s
+   and sleeve at 153.185 s. Check the right elbow at 149.131 s and right wrist
+   at 69.298 s. Recheck the 97.655 and 123.711 s clearance arcs after optimization.
    Reduce arm, palm and equipment warnings. Check whether the open hat can
    keep a shoulder stroke at 176.135 s without losing the smoother transfer.
    Protect all 153 central and four edge rimshots, including the two flams.
-   For cross-stick, plan a separate grip and inward heading with a matching
-   hand socket. Check the independent butt gap and planted support together.
+   Keep the cross-stick regrip, butt contact and planted support together.
+   Inspect cuff clearance around the rear shaft and transitions in denser mixed phrases.
    Keep [stick articulation and motion sources](research/stick-articulation-and-motion.md) separate from tuning constants.
    Review the arm and equipment proxy warnings near 153.5 and 162.6 s.
    Ease the long paired crash rest at 111–121 s without losing contact clearance.

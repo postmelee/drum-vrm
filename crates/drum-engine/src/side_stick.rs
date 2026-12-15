@@ -17,9 +17,9 @@ impl Hoop {
         tip: Vec3,
         axis: Vec3,
         length: f64,
+        grip: f64,
     ) -> ButtContact {
         let stick = crate::stick_geometry::profile();
-        let grip = (length - stick.butt_length).max(0.);
         let [bead, r0] = stick.terminal[stick.bead_station];
         let [shaft, r1] = *stick.terminal.last().unwrap();
         // If the bead supports the tool and the shoulder lies over the
@@ -225,7 +225,7 @@ mod tests {
         let expected_back = 0.014 + span * angle.cos() - 0.003 * angle.sin();
         let whole = rim.contact(tip, axis, 0.415);
         assert!(whole.gap.abs() < 1e-8);
-        let fixed = rim.butt_contact(head, tip, axis, 0.415);
+        let fixed = rim.butt_contact(head, tip, axis, 0.415, 0.310);
         assert!((fixed.bead_limit.unwrap() - 0.23597413).abs() < 1e-8);
         assert!(fixed.contact.gap > 0.07);
         assert!((fixed.contact.back - 0.310).abs() < 1e-8);
@@ -233,8 +233,8 @@ mod tests {
         assert!(!dual);
         assert_eq!(details["status"], "buttClear");
 
-        // A different physical tool can have the grip ahead of that contact.
-        let short = rim.butt_contact(head, tip, axis, 0.305);
+        // Sliding the grip ahead of that contact leaves the same tool.
+        let short = rim.butt_contact(head, tip, axis, 0.415, 0.200);
         assert!(short.contact.gap.abs() < 1e-8);
         assert!((short.contact.back - expected_back).abs() < 1e-8);
         assert!(short.inspect(0., whole.gap).0);
@@ -248,14 +248,14 @@ mod tests {
         let tip = [0.1469, 0., 0.];
         let axis = [0.26_f64.cos(), 0.26_f64.sin(), 0.];
         let whole = rim.contact(tip, axis, 0.415);
-        let butt = rim.butt_contact(tip, tip, axis, 0.415);
+        let butt = rim.butt_contact(tip, tip, axis, 0.415, 0.310);
         assert!(whole.back < 0.04 && whole.gap.abs() < 0.002);
         assert!(butt.contact.gap > 0.25);
         assert!((distance(butt.contact.stick, butt.contact.hoop) - butt.contact.gap).abs() < 1e-8);
 
         // The cap faces down and spans the top of the hoop.
         let tip = [rim.radius + 0.002, 0.28, 0.];
-        let cap = rim.butt_contact(tip, tip, [0., -1., 0.], 0.26);
+        let cap = rim.butt_contact(tip, tip, [0., -1., 0.], 0.26, 0.155);
         assert!((cap.contact.back - 0.26).abs() < 1e-8);
         assert!((cap.contact.gap - 0.016).abs() < 1e-8);
     }

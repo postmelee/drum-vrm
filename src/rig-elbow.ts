@@ -19,12 +19,15 @@ function crossingRoom(pose: Float32Array, geometry: BodyGeometry, limb: number, 
   return MathUtils.smoothstep(gap, .005, .14);
 }
 
-/** One downhill swivel on the elbow circle. Evaluate after both wrists have
- * been solved so this cannot steer the tool, change reach or depend on order. */
+/** Swivel free elbows downhill and carry crossing sleeves around the chest.
+ * Solve after both wrists so this cannot steer the tool or depend on order. */
 export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quaternion, shoulders?: readonly Vector3[]): void {
   const geometry = body.bodyGeometry;
   if (geometry?.source !== 'mesh-estimate') return;
   const inverse = torso.clone().invert();
+  const right = new Vector3(1, 0, 0).applyQuaternion(torso);
+  right.y = 0;
+  right.normalize();
   for (const limb of [0, 1]) {
     const frame = body.handFrames?.[limb];
     if (frame?.palmReference !== 'shaftHeading') continue;
@@ -36,13 +39,17 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
     const [upper, lower] = body.lengths[limb];
     const height = MathUtils.smoothstep(arm.y / upper, -1, -.15);
     const extension = MathUtils.smoothstep(axis.length() / (upper + lower), .25, .68);
-    if (!height || !extension) continue;
+    if (!extension) continue;
     const forward = new Vector3(...frame.forearm).applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert())
       .applyQuaternion(new Quaternion().fromArray(pose, 57 + 4 * limb));
     const bend = wrist.clone().sub(elbow).angleTo(forward);
-    const room = (1 - MathUtils.smoothstep(bend, 0, 1.02)) * crossingRoom(pose, geometry, limb, elbow, wrist);
+    const free = crossingRoom(pose, geometry, limb, elbow, wrist);
+    const room = (1 - MathUtils.smoothstep(bend, 0, 1.02)) * free;
     if (!room) continue;
-    const slope = axis.normalize().clone().cross(arm).y / upper;
+    const side = limb ? 1 : -1;
+    const across = MathUtils.smoothstep(-side * axis.dot(right) / (upper + lower), .06, .28);
+    const tangent = axis.normalize().clone().cross(arm);
+    const slope = tangent.y / upper;
     const angle = -MathUtils.clamp(slope, -.66, .66) * height * extension * room;
 
     // In the torso plane the expanded elliptical chest becomes a unit
@@ -56,11 +63,26 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
     const local = (v: Vector3) => v.applyQuaternion(inverse).add(shift).multiply(scale);
     const e = local(arm.clone()), d = local(wrist.sub(root)).sub(e);
     const t = MathUtils.clamp(-e.dot(d) / Math.max(1e-8, d.lengthSq()), 0, 1);
-    const normal = d.multiplyScalar(t).add(e).normalize();
+    const normal = d.multiplyScalar(t).add(e);
+    const nearest = normal.length();
+    normal.normalize();
     const distance = e.dot(normal);
     const inward = distance - local(arm.clone().applyAxisAngle(axis, angle)).dot(normal);
     const gap = Math.max(0, distance - 1);
     const gain = gap / Math.hypot(gap, .22 + Math.max(0, inward));
-    arm.applyAxisAngle(axis, angle * gain).add(root).toArray(pose, i + 3);
+    let swivel = angle * gain;
+    if (across) {
+      // A high crossing can fold the upper arm inward even with the
+      // forearm clear. Open the elbow gradually before it passes the root.
+      const fold = Math.max(0, .20 - side * arm.dot(right) / upper);
+      const outward = 1.6 * fold * Math.tanh(4 * side * tangent.dot(right) / upper);
+      // On a low crossing, move the nearest sleeve point away from the
+      // torso. Only its elbow share (1 - t) moves as the wrist stays fixed.
+      const lever = tangent.applyQuaternion(inverse).multiply(scale).dot(normal) * (1 - t);
+      const away = Math.max(0, 1.12 - nearest) * lever / (.18 + lever * lever);
+      const ease = 1 - MathUtils.smoothstep(bend, .77, .98);
+      swivel += MathUtils.clamp(outward + away, -.45, .45) * across * extension * free * ease;
+    }
+    arm.applyAxisAngle(axis, swivel).add(root).toArray(pose, i + 3);
   }
 }

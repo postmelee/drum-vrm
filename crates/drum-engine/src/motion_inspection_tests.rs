@@ -59,6 +59,19 @@ fn grip_turns_between_planes_without_changing_the_intended_surface() {
     assert!((distance(at(0.16), [0.; 3]) - 1.).abs() < 1e-12);
     assert_eq!(at(0.095), at(0.));
     assert_eq!(at(0.225), at(0.32));
+    // Short transfers and separated preparation/recovery must switch the
+    // intended plane at the same phases with and without tip guidance.
+    for interval in [0.32, 1.8] {
+        m.plan.duration = interval;
+        m.plan.hits[1].time = interval;
+        for step in -50..=240 {
+            let time = f64::from(step) / 100.;
+            assert_eq!(
+                m.stroke_surface_at(0, time),
+                m.raw_stroke_with_piece(0, time).2
+            );
+        }
+    }
 }
 
 #[test]

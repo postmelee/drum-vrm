@@ -5,7 +5,10 @@ use super::*;
 // Engineering trigger in m/s. It is not a physical limit on an impact.
 const FAST_JOINT: f64 = 8.;
 const TRANSFER_SPEED: f64 = 3.5;
+const RIGID_ELBOW_SPEED: f64 = 6.;
 const PLANE_CORRECTION: f64 = 0.25;
+const WRIST_TRANSFER_SPEED: f64 = 3.;
+const STRONG_FLEX: f64 = 0.5;
 
 /// Sample one lattice interval in from an immutable impact. Other controls
 /// can lie arbitrarily close to that time, so skip very short differences.
@@ -91,9 +94,6 @@ pub(super) fn relax_transfer(
         return None;
     }
     let before = impact_speeds(fitted, samples)?;
-    if before[0].max(before[1]) < TRANSFER_SPEED {
-        return None;
-    }
     let retry = |range: std::ops::Range<usize>, scale: f64| {
         let mut seed = fitted.clone();
         for v in &mut seed.parameters[range] {
@@ -103,14 +103,55 @@ pub(super) fn relax_transfer(
         let candidate = fit_segment(seed, samples, selected, &initial, None, false)?;
         better(candidate, fitted, before, samples, selected, all)
     };
+    retry_transfer(before, &fitted.parameters[4..], retry)
+}
+
+fn retry_transfer<T>(
+    [elbow, wrist]: [f64; 2],
+    flex: &[f64],
+    retry: impl Fn(std::ops::Range<usize>, f64) -> Option<T>,
+) -> Option<T> {
+    if elbow.max(wrist) < TRANSFER_SPEED {
+        // A large wrist correction can reverse a moderately fast incoming
+        // rebound. Keep most of the feasible seed on this gentler retry.
+        if wrist >= WRIST_TRANSFER_SPEED && flex.iter().any(|v| v.abs() >= STRONG_FLEX) {
+            return retry(0..4, 0.75);
+        }
+        return None;
+    }
     // Try less plane/twist while retaining wrist motion. For a fast wrist
     // also try less flex, then a smaller reduction across both groups.
     // These are independent starts, never cumulative easing of the result.
     retry(0..4, 0.5).or_else(|| {
-        if before[1] >= TRANSFER_SPEED && fitted.parameters[4..].iter().any(|v| *v != 0.) {
+        if flex.iter().all(|v| *v == 0.) {
+            // A rigid approach may have no feasible solution near half of
+            // its large plane turn. Restart closer to the neutral arm and
+            // let the solver share the motion with the wrist.
+            if elbow >= RIGID_ELBOW_SPEED {
+                return retry(0..4, 0.3);
+            }
+            None
+        } else if wrist >= TRANSFER_SPEED {
             retry(4..8, 0.5).or_else(|| retry(0..8, 0.7))
         } else {
             None
         }
     })
+}
+
+#[test]
+fn reserve_extra_starts_for_rigid_elbows_and_large_wrist_corrections() {
+    let rigid = [0.; 4];
+    let flex = [0., 0., -0.5, 0.];
+    let accept = |range, scale| Some((range, scale));
+    let reject_half = |range, scale| (scale != 0.5).then_some((range, scale));
+    assert_eq!(retry_transfer([6., 3.], &rigid, accept), Some((0..4, 0.5)));
+    assert_eq!(
+        retry_transfer([6., 3.], &rigid, reject_half),
+        Some((0..4, 0.3))
+    );
+    assert_eq!(retry_transfer([5.9, 3.], &rigid, reject_half), None);
+    assert_eq!(retry_transfer([3., 3.], &flex, accept), Some((0..4, 0.75)));
+    assert_eq!(retry_transfer([3., 2.9], &flex, accept), None);
+    assert_eq!(retry_transfer([3., 3.], &rigid, accept), None);
 }

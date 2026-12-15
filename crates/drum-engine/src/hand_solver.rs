@@ -796,7 +796,12 @@ fn rank_before(
 // refinements still use each actual elbow and forearm direction.
 // One bounded table lives beside the current static query family.
 #[derive(Default)]
-pub(crate) struct YawFrames(std::collections::HashMap<u64, YawFrame>);
+pub(crate) struct YawFrames {
+    // All swivel searches start with the same five headings. Keep the exact
+    // angle keys together so those hits do not hash or scan the large frames.
+    keys: Vec<u64>,
+    frames: Vec<YawFrame>,
+}
 
 struct YawFrame {
     shaft: Vec3,
@@ -806,7 +811,20 @@ struct YawFrame {
 }
 impl YawFrames {
     pub(crate) fn clear(&mut self) {
-        self.0.clear();
+        self.keys.clear();
+        self.frames.clear();
+    }
+    fn get_or_insert(&mut self, yaw: f64, frame: impl FnOnce() -> YawFrame) -> &YawFrame {
+        let key = yaw.to_bits();
+        if let Some(i) = self.keys.iter().position(|&x| x == key) {
+            return &self.frames[i];
+        }
+        if self.keys.len() == 64 {
+            self.clear();
+        }
+        self.keys.push(key);
+        self.frames.push(frame());
+        self.frames.last().expect("just inserted yaw")
     }
 }
 
@@ -871,10 +889,7 @@ fn solve_approach_yaw<const PRUNE: bool>(
     let mut evaluate = |yaw: f64| {
         let uncached;
         let data = if let Some(cache) = yaws.as_mut() {
-            if cache.0.len() >= 64 {
-                cache.clear();
-            }
-            &*cache.0.entry(yaw.to_bits()).or_insert_with(|| frame(yaw))
+            cache.get_or_insert(yaw, || frame(yaw))
         } else {
             uncached = frame(yaw);
             &uncached
@@ -882,17 +897,25 @@ fn solve_approach_yaw<const PRUNE: bool>(
         let shaft = data.shaft;
         let a = data.reference;
         let mut solved = data.base.solve(wrist.swivel);
+        let mut last_endpoint = None;
         for _ in 0..ROLL_REFINEMENTS {
             let actual = unit(sub(solved.end, solved.middle));
             let b = sub(actual, mul(shaft, dot(actual, shaft)));
             let roll = rolls.best(dot(shaft, cross(a, b)), dot(a, b));
-            let endpoint = if roll.to_bits() == minimum.to_bits() {
-                Some(&data.limits[0])
+            let index = if roll.to_bits() == minimum.to_bits() {
+                Some(0)
             } else if roll.to_bits() == maximum.to_bits() {
-                Some(&data.limits[1])
+                Some(1)
             } else {
                 None
             };
+            // A second visit to the same fixed roll limit repeats the
+            // complete frame, including the elbow selected by this swivel.
+            if PRUNE && index.is_some() && index == last_endpoint {
+                break;
+            }
+            last_endpoint = index;
+            let endpoint = index.map(|i| &data.limits[i]);
             let next = endpoint.map_or_else(
                 || normalize(multiply(axis_rotation(shaft, roll), data.base.rotation)),
                 |limit| limit.rotation,

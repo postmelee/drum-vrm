@@ -296,10 +296,25 @@ pub fn stick_segment(profile: &RigProfile, limb: usize, hand: &HandSolution) -> 
     let grip = add(hand.end, rotate(hand.rotation, profile.grip_offsets[limb]));
     let axis = sub(hand.tip, grip);
     let len = distance(axis, [0.; 3]).max(1e-9);
+    // A cross-stick grip slides along the same rigid tool. Keep the
+    // old endpoint arithmetic for an ordinary grip, including f32 poses.
+    let slide = profile.tip_offsets[limb][2] - len;
+    let extra = if slide > 1e-6
+        && len >= 0.08 - 1e-6
+        && profile.tip_offsets[limb][..2] == [0., 0.]
+        && distance(axis, rotate(hand.rotation, [0., 0., len])) < 1e-6
+    {
+        slide
+    } else {
+        0.
+    };
     (
         sub(
             grip,
-            mul(axis, crate::stick_geometry::profile().butt_length / len),
+            mul(
+                axis,
+                (crate::stick_geometry::profile().butt_length + extra) / len,
+            ),
         ),
         hand.tip,
     )
@@ -347,13 +362,28 @@ fn tapered_surface_interval(
         dot(sub(start, surface_center), normal) - radii[0],
         dot(sub(end, start), normal) - (radii[1] - radii[0]),
     );
+    plane_envelope_minimum::<true>(&lines)
+}
+
+fn plane_envelope_minimum<const PRUNE: bool>(lines: &[(f64, f64); 7]) -> f64 {
     let value = |t: f64| {
         lines
             .iter()
             .map(|(a, b)| a + b * t)
             .fold(f64::NEG_INFINITY, f64::max)
     };
-    let mut best = value(0.).min(value(1.));
+    // A plane attaining the maximum at one end bounds the whole interval
+    // from below if it rises away from that end. This endpoint is then the
+    // exact minimum. Interior minima still require the full crossing search.
+    let first = value(0.);
+    if PRUNE && lines.iter().any(|&(a, b)| a == first && b >= 0.) {
+        return first;
+    }
+    let last = value(1.);
+    if PRUNE && lines.iter().any(|&(a, b)| a + b == last && b <= 0.) {
+        return last;
+    }
+    let mut best = first.min(last);
     for i in 0..lines.len() {
         for j in i + 1..lines.len() {
             let denominator = lines[i].1 - lines[j].1;
@@ -1000,6 +1030,26 @@ fn correction_search<const PRUNE: bool>(
 mod tests {
     use super::*;
     use crate::posture;
+
+    #[test]
+    fn endpoint_bounds_preserve_tied_and_interior_plane_minima() {
+        let mut seed = 12345u32;
+        let mut value = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed as i32) as f64 / i32::MAX as f64
+        };
+        for i in 0..4096 {
+            let mut lines = std::array::from_fn(|_| (value(), value()));
+            if i % 2 == 0 {
+                lines[5] = (lines[0].0, -lines[0].1);
+                lines[6] = (lines[1].0, 0.);
+            }
+            assert_eq!(
+                plane_envelope_minimum::<true>(&lines),
+                plane_envelope_minimum::<false>(&lines)
+            );
+        }
+    }
 
     #[test]
     fn cached_queries_retain_exact_success_failure_and_environment_identity() {

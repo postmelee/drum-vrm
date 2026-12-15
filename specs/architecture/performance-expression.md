@@ -138,7 +138,29 @@ choice of contact. The thresholds and angles below are engineering choices.
   (1, 1), (1.5, 1.75), (2.1, 1) m/s in order. Extra displacements use each
   rate times `|t| × (1−p)³`. Require both strokes to pass and sample the release
   at ≥4,000 Hz for 3 mm stick separation and both sticks clear of the hoop.
-  For a side stick, the shaft from tip to butt must rise by 0–0.42 rad.
+* A [cross-stick grip](../../crates/drum-engine/src/cross_stick.rs) can replace the ordinary side-stick pivots.
+  Group consecutive same-hand side sticks on one snare when targets agree
+  within 1 µm and spacing is 90–650 ms. Reserve 49% of the adjacent same-hand
+  gap on each side, capped at 360 ms. Require at least 180 ms on both sides.
+  Use an axial tool with a tip extension of at least 200 mm. Rotate the support
+  sector 45° toward the opposite hand. Keep the hit target and MIDI time,
+  and record the actual support as the primary `stickBead` contact point.
+  Try inward headings at 1.12, 1.17 or 1.22 rad from the inward radius.
+  Place the grip 40 mm ahead of the hoop contact, 80–180 mm from the tip.
+  Check the taper at contact and at maximum lift. Reserve 60 ms on either
+  side of the run for the planted bead. Across the remaining approach and
+  exit, smoothstep the slide, forearm pole, grip orientation and wrist.
+  Lift by `0.055 × p × (2 − p)` rad around the bead, where p is time to the
+  nearest hit divided by the smaller of 65 ms and half the inter-hit gap,
+  capped at one. Before and after the run use 65 ms. Check the impacts, the
+  inspection grid and at least 400 Hz, including both arms, the other hand,
+  equipment, hoop, 1 mm core and 3 mm stick separation. Reject active cues.
+  The rig derives slide from the wrist-to-tip vector in tool space. Require
+  lateral residuals below 1 µm, shortening above 1 µm and at least 80 mm
+  of remaining grip distance within 1 µm. Move the full stick and tip marker
+  together. Shared attachment fades out ordinary heading changes over the
+  first 120 mm of slide. Recompute the socket at every seek.
+* For the fallback side stick, the shaft from tip to butt must rise by 0–0.42 rad.
   Keep the routed angle if hoop clearance is at least 0.8 mm. Otherwise
   try raising the shaft to 0.025 rad above tangency with a 0.065 rad limit.
   Keep the tip planted for the inner 20% of each accepted window. The
@@ -162,7 +184,7 @@ choice of contact. The thresholds and angles below are engineering choices.
   clearance. Keep the tip fixed and rotate the wrist offset with the shaft.
   Check the resulting attachment independently because reach and grip
   adjustments still follow. A native contact alone cannot certify it.
-* Planner v41 uses the available time on each side of impact, capped at
+* Planner v42 uses the available time on each side of impact, capped at
   80 ms per side. For signed time `t` in seconds relative to impact, window
   `w` and phase `p = min(1, |t|/w)`, the lift envelope is
   `speed × |t| × (1 − p)³` metres. With `v = velocity/127`, speeds are
@@ -229,6 +251,17 @@ and d the inward loss under the proposed turn, both floored at zero. Multiply
 the angle by `g / hypot(g, 0.22 + d)`. This downward preference uses one pose,
 keeps both segment lengths and permits a raised elbow on constrained strokes.
 It does not model joint forces or certify clothing clearance.
+
+For a wrist crossing the body, add one swivel before applying the combined
+rotation. Let A be the upper arm, a its length, R the outward torso axis
+and T the cross product of the unit shoulder-to-wrist axis with A.
+The outward term is `1.6 × max(0, 0.20 − A·R/a) × tanh(4 T·R/a)`.
+At the nearest forearm point (fraction t from elbow to wrist, normalized
+radius ρ), project T into the scaled torso plane. Let L be its component
+along the support normal times (1 − t). Add `max(0, 1.12 − ρ) × L / (0.18 + L²)`.
+Clamp the sum to ±0.45 rad. Weight by inward wrist travel (0.06–0.28 arm
+lengths), reach, opposite hand clearance and inverse wrist bend (0.77–0.98 rad).
+The shoulder and wrist remain fixed during the swivel.
 
 ## Meaning of 0–100
 

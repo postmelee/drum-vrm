@@ -327,13 +327,6 @@ fn posture_cost(
             1e9 + 1e6 * violation.min(100.)
         }
 }
-fn pose_cost_and_kinematics(
-    input: &HandCoordinationInput,
-    control: SwivelSample,
-) -> (f64, [Option<HandKinematics>; 2]) {
-    let assessed = checked_pose(input, control);
-    (assessed.cost, assessed.kinematics)
-}
 #[derive(Clone, Copy)]
 struct CheckedPose {
     cost: f64,
@@ -390,7 +383,7 @@ fn checked_pose(input: &HandCoordinationInput, control: SwivelSample) -> Checked
 }
 #[cfg(test)]
 fn pose_cost(input: &HandCoordinationInput, control: SwivelSample) -> f64 {
-    pose_cost_and_kinematics(input, control).0
+    checked_pose(input, control).cost
 }
 /// Bounded joint wrist/elbow witness cost for torso and stroke-envelope planning.
 /// Candidates are shared with static calibration, never tied to an avatar name.
@@ -792,6 +785,10 @@ pub fn plan_with_checks(
     ordered_checks.dedup_by(|a, b| (a.time - b.time).abs() < 1e-9);
     let mut edges: Vec<HashMap<usize, f64>> = (0..inputs.len()).map(|_| HashMap::new()).collect();
     let mut best = (PathScore::UNREACHABLE, Vec::new());
+    // Node orientations and the complete inspection inputs stay fixed across
+    // refinements. Each interpolation uses exactly two adjacent node states.
+    // Retain only the last result at each check, local to this graph.
+    let mut poses = vec![None; ordered_checks.len()];
     for _ in 0..REFINEMENTS {
         let path = graph_path_with_sources(inputs, &costs, &source_failures, &directions, &edges);
         let track: Vec<_> = inputs
@@ -832,9 +829,21 @@ pub fn plan_with_checks(
         let mut updates: HashMap<(usize, usize), f64> = HashMap::new();
         let mut score = 0.0;
         let mut previous: Option<(f64, [Option<HandKinematics>; 2])> = None;
-        for input in &ordered_checks {
-            let (value, current_directions) =
-                pose_cost_and_kinematics(input, at(&track, input.time));
+        for (input, cache) in ordered_checks.iter().zip(&mut poses) {
+            // Match at() even at a knot, where its right neighbour can
+            // differ from the preceding edge receiving a failure penalty.
+            let j = inputs.partition_point(|control| control.time <= input.time);
+            let key = (path[j.saturating_sub(1)], path[j.min(path.len() - 1)]);
+            let pose = match *cache {
+                Some((old, pose)) if old == key => pose,
+                _ => {
+                    let pose = checked_pose(input, at(&track, input.time));
+                    *cache = Some((key, pose));
+                    pose
+                }
+            };
+            let value = pose.cost;
+            let current_directions = pose.kinematics;
             // Measure actual tool, wrist and elbow motion inside the interval too:
             // the independently moving target changes the IK reference frame.
             // This is a cost, not a claim that endpoint bounds certify speed.

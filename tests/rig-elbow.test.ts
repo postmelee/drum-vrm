@@ -51,3 +51,34 @@ it('respects a crossing hand, torso, flexed wrist, legacy palm and skeleton-only
     expect(pose, mode).toEqual(before);
   }
 });
+
+it.each([0, 1])('clears a crossing sleeve at both heights without moving the stick on side %i', limb => {
+  const side = limb ? 1 : -1, i = limb * 12;
+  for (const high of [true, false]) {
+    const { body, pose } = loweredArmFixture();
+    const geometry = body.bodyGeometry!;
+    geometry.torso = { center: [.03 * side, .84, .03], halfExtents: [.15, .16, .14] };
+    geometry.armRadii[limb] = [.06, .07];
+    const root = new Vector3(.1 * side, 1, 0);
+    const elbow = high ? new Vector3(.087 * side, 1, .19) : new Vector3(.16 * side, .84, .12);
+    const wrist = high ? new Vector3(-.04 * side, 1.12, .3) : new Vector3(-.05 * side, .85, .18);
+    body.roots[limb] = root.toArray();
+    body.lengths[limb] = [root.distanceTo(elbow), elbow.distanceTo(wrist)];
+    body.contactRotations[limb] = [0, 0, 0, 1];
+    const frame = body.handFrames![limb];
+    frame.palmReference = 'shaftHeading';
+    delete body.handFrames![1 - limb].palmReference;
+    frame.forearm = high ? [-.8 * side, 0, .6] : wrist.clone().sub(elbow).normalize().toArray();
+    pose.set([...root.toArray(), ...elbow.toArray(), ...wrist.toArray()], i);
+    pose.set([-.5 * side, 1, .3], (1 - limb) * 12 + 6);
+    const before = pose.slice();
+    lowerElbows(pose, body, new Quaternion());
+    const after = new Vector3().fromArray(pose, i + 3);
+    if (high) expect(side * (after.x - root.x)).toBeGreaterThan(0);
+    else expect(after.z).toBeGreaterThan(elbow.z + .01);
+    expect(after.distanceTo(root)).toBeCloseTo(body.lengths[limb][0], 6);
+    expect(after.distanceTo(wrist)).toBeCloseTo(body.lengths[limb][1], 6);
+    expect(pose.slice(0, i + 3)).toEqual(before.slice(0, i + 3));
+    expect(pose.slice(i + 6)).toEqual(before.slice(i + 6));
+  }
+});

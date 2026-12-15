@@ -26,7 +26,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v41";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v42";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -658,6 +658,7 @@ pub struct Motion {
     clearance_arcs: [Vec<clearance_arc::Arc>; 2],
     strokes: [Vec<technique::Stroke>; 2],
     side_holds: [Vec<technique::Hold>; 2],
+    cross_sticks: [Vec<technique::CrossStick>; 2],
     grip_transfers: Vec<grip_transfer::Transfer>,
     forearm_approach: Option<[f64; 2]>,
     forearm_roll: Vec<(f64, [f64; 2], f64)>,
@@ -960,6 +961,7 @@ impl Motion {
             clearance_arcs: Default::default(),
             strokes: Default::default(),
             side_holds: Default::default(),
+            cross_sticks: Default::default(),
             forearm_approach: Some([0.; 2]),
             path_failures: Default::default(),
             body_turns: Vec::new(),
@@ -1718,6 +1720,14 @@ impl Motion {
         if limb >= 2 {
             return self.raw_stroke_at(limb, time);
         }
+        // Only a count-in combines both hands. Elsewhere the opposite arm's
+        // raw travel and equipment interpolation cannot affect this result.
+        if !self.count_in.is_active(time) {
+            let (mut tip, pitch) = self.raw_stroke_at(limb, time);
+            let (lift, offset) = crate::equipment_motion::sample(&self.equipment_path, time, limb);
+            tip[1] += lift;
+            return (tip, pitch - offset);
+        }
         let mut samples = [self.raw_stroke_at(0, time), self.raw_stroke_at(1, time)];
         for (i, s) in samples.iter_mut().enumerate() {
             let (lift, pitch) = crate::equipment_motion::sample(&self.equipment_path, time, i);
@@ -1733,8 +1743,13 @@ impl Motion {
         if self.count_in.is_active(time) {
             None
         } else {
-            self.raw_stroke_with_piece(limb, time).2.piece()
+            self.stroke_surface_at(limb, time).piece()
         }
+    }
+    // Intended surface and phase depend only on the stroke windows. Keep
+    // one selection rule without re-solving the obstacle-guided tip path.
+    fn stroke_surface_at(&self, limb: usize, time: f64) -> StrokeSurface<'_> {
+        self.raw_stroke::<false>(limb, time).2
     }
     fn raw_stroke_at(&self, limb: usize, time: f64) -> (Vec3, f64) {
         let sample = self.raw_stroke_with_piece(limb, time);
@@ -1883,6 +1898,13 @@ impl Motion {
         })
     }
     fn raw_stroke_with_piece(&self, limb: usize, time: f64) -> (Vec3, f64, StrokeSurface<'_>) {
+        self.raw_stroke::<true>(limb, time)
+    }
+    fn raw_stroke<const GUIDE: bool>(
+        &self,
+        limb: usize,
+        time: f64,
+    ) -> (Vec3, f64, StrokeSurface<'_>) {
         let hits = &self.limbs[limb];
         let at = hits.partition_point(|id| self.plan.hits[*id].time <= time);
         let previous = at.checked_sub(1).map(|i| &self.plan.hits[hits[i]]);
@@ -1890,7 +1912,7 @@ impl Motion {
         let (rest, rest_piece) = self.rest_for_gap(limb, previous, next);
         let transfer =
             |a: Vec3, b: Vec3, phase: f64, lift: f64, same_target: bool, duration: f64| {
-                if limb < 2 {
+                if GUIDE && limb < 2 {
                     if let Some(tip) = transfer::clearance_waypoint(
                         a,
                         b,
@@ -1906,7 +1928,7 @@ impl Motion {
                 }
                 let weight = smooth(phase.clamp(0.0, 1.0));
                 let mut tip = lerp(a, b, weight);
-                let clearance_lift = if limb < 2 {
+                let clearance_lift = if GUIDE && limb < 2 {
                     transfer::lift(
                         a,
                         b,

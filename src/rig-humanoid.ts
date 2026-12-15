@@ -20,6 +20,20 @@ export const legacyPositionToNative = (point: ArrayLike<number>): Vec3 => [-poin
 export const legacyQuaternionToNative = (q: ArrayLike<number>): Quat => [q[0], -q[1], -q[2], q[3]];
 const toVector = (point: ArrayLike<number>) => new THREE.Vector3(...legacyPositionToNative(point));
 const tuple = (point: THREE.Vector3): Vec3 => [point.x, point.y, point.z];
+/** The packed pose carries the wrist, endpoint and shaft orientation.
+ * Only a shortening collinear with the calibrated shaft is a grip slide.
+ * Off-axis residuals stay visible to the independent marker inspector. */
+export function stickGripSlide(pose: Float32Array, profile: RigProfile, limb: number) {
+  const [x,y,length] = profile.tipOffsets[limb];
+  if (x !== 0 || y !== 0 || length <= .08) return 0;
+  const i = limb * 12 + 6, q = 57 + limb * 4;
+  const delta = new THREE.Vector3(pose[i+3] - pose[i], pose[i+4] - pose[i+1], pose[i+5] - pose[i+2])
+    .applyQuaternion(new THREE.Quaternion().fromArray(pose, q).invert());
+  const [gx,gy,gz] = profile.gripOffsets[limb];
+  const station = delta.z - gz, slide = length - station;
+  return station >= .08 - 1e-6 && slide > 1e-6 && Math.abs(delta.x - gx) < 1e-6
+    && Math.abs(delta.y - gy) < 1e-6 ? slide : 0;
+}
 const CHAIN_NAMES = [
   ['leftUpperArm', 'leftLowerArm', 'leftHand'], ['rightUpperArm', 'rightLowerArm', 'rightHand'],
   ['leftUpperLeg', 'leftLowerLeg', 'leftFoot'], ['rightUpperLeg', 'rightLowerLeg', 'rightFoot'],
@@ -406,6 +420,13 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
       // The marker follows the exact sole used for this pose, even when
       // returning to fitted playback on the same model.
       if (limb >= 2) chain.contact.position.y = sharedSoles ? -this.sharedSoleDepths[limb - 2] : this.profile.gripOffsets[limb][1];
+      else {
+        // Keep the entire mesh and its marker together. Reset both from
+        // calibration on every seek, including the return to matched grip.
+        const z = this.profile.gripOffsets[limb][2] - stickGripSlide(pose, this.profile, limb);
+        chain.stick!.position.z = z;
+        chain.contact.position.z = z + this.profile.tipOffsets[limb][2];
+      }
       const tool = new THREE.Quaternion(...legacyQuaternionToNative(pose.subarray(57 + limb * 4, 61 + limb * 4))).normalize();
       const hand = tool.clone().multiply(chain.handToTool.clone().invert());
       for (let part = 0; part < 2; part++) {

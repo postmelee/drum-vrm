@@ -37,17 +37,17 @@ Apply [clavicle and torso motion](performance-expression.md#shared-shoulder-moti
   Fade by smoothstep to 320 ms. Divide by the reach weight sum above one. Cap total lean at 0.40 rad.
 - With a natural grip and mesh estimates, turn the tool about its tip to advance the wrist.
   Target shoulder-relative wrist depth is torso half-depth plus forearm radius, 50 mm for the sleeve
-  and any forward Z offset of the resting torso centre from the shoulder. Cap the sum at 250 mm.
+  and any forward Z offset of the resting torso centre from the shoulder. Cap the sum at 290 mm.
   With lateral lever x toward the other side (metres, floored at zero), clamp
-  the depth deficit times x / (0.01 + x²) to 0–0.36 rad. Weight by smoothsteps for cross-body reach
+  the depth deficit times x / (0.01 + x²) to 0–0.39 rad. Weight by smoothsteps for cross-body reach
   (0.50–1.02 arm lengths), tip height above shoulder (inverse, −0.16–0.40 arm lengths), tip gap
   (140–420 mm), source shaft midpoint gap (shaft diameter to 80 mm, preserving count-in contact)
   and the strongest crossing weight. In mm, rise is other tip Y minus own Y, lead is
   other tip Z minus own Z + 0.2 × rise, and h is own wrist Y minus other wrist Y. Compare h (−150 to −25)
   times inverse lead (130–300), rise (160–340) times lead (260–400), rise (80–160) times lead (310–390)
-  times rise + h (0–110), and −h (20–220) times other wrist Z minus own Z (25–155) times lead (120–370).
+  times rise + h (0–110), and −h (20–230) times other wrist Z minus own Z (0–200) times lead (120–380).
   Use the normalized axis up + k × torso forward, where k = −0.2 + 0.4 × lead (280–300) × inverse rise (160–260) keeps the lower shaft under the opposite butt.
-  Add 0.3 outward and 0.3 + 0.45 × crossing weight forward to the straight-wrist bias. Fade forward over 0.44–0.98 arm lengths of wrist depth. Cap total bias at 0.85.
+  Add 0.3 outward and 0.3 + 0.75 × crossing weight forward to the straight-wrist bias. Fade forward over 0.44–0.98 arm lengths of wrist depth. Cap total bias at 0.85.
 - With the same natural grip and mesh estimates, spread the grips for adjacent opposite-hand hits on one snare or tom (0 < Δt < 240 ms).
   Per hand sum smoothstep products for inward and downward target offsets from the resting shoulder (0.08–0.36 and 0.25–0.55 arm lengths)
   and inverse time distance (25–140 ms). Cap this weight w at 1. Let L be torso half-width + forearm radius − outward shoulder offset from torso centre.
@@ -98,7 +98,7 @@ are not raw bone quaternions. Hand/socket orientation and the model's rest basis
 applied explicitly. The 77-float pose appends a coordinated torso quaternion at
 offset 73; it describes spine facing, not a fifth tool. The humanoid adapter accepts
 the older 73-float buffer without that rotation. The [engine contract](engine-contract.md)
-owns the complete buffer layout.
+owns the complete buffer layout. A [cross-stick regrip](performance-expression.md#stroke-articulation) moves the socket along the shaft using the wrist, rotation and tip in this same buffer.
 
 Measure the transformed stick endpoint or foot-local sole socket against the target;
 this does not measure every skin, glove or shoe vertex. Numeric skeletal-proxy
@@ -413,7 +413,7 @@ the elbow. All preserve segment lengths, grip and source contacts.
 [The engine contract](engine-contract.md) defines the inspection grid,
 correction limits and residual diagnostics.
 
-Planner v41 / internal prepared format 11 stores one unit quaternion per selected
+Planner v42 / internal prepared format 11 stores one unit quaternion per selected
 bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
 `[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
 the geometric target/pitch approach frame, and encoding is

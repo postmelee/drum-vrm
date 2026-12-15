@@ -6,7 +6,7 @@ import { sharedModelSeat } from './rig-seat';
 import { shoulderReach } from './rig-shoulder';
 import { carryBeadPitch, carryRimPitch } from './rig-snare';
 import {
-  NativeHumanoidRigAdapter, solveBentChain,
+  NativeHumanoidRigAdapter, solveBentChain, stickGripSlide,
   type HumanoidCalibration, type HumanoidRigAdapter,
 } from './rig-humanoid';
 import { RIG_POSE_FLOATS, type ContactEvent, type Vec3, type Hit, type KitPiece, type PerformancePlan, type RigProfile } from './types';
@@ -238,7 +238,7 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const advance = Math.max(0, geometry.torso.center[2] - body.roots[limb][2]);
   // Reserve space for the oblique forearm as well as the wrist. The elbow
   // trails the wrist, so its sleeve can still catch the front of the torso.
-  const margin = Math.min(.25, advance + geometry.torso.halfExtents[2] + geometry.armRadii[limb][1] + .05);
+  const margin = Math.min(.29, advance + geometry.torso.halfExtents[2] + geometry.armRadii[limb][1] + .05);
   // The opposite tip can rise much faster than its wrist on a rebound.
   // Fade over its forward travel in the kit, with a small allowance for
   // height, so a vertical snap alone won't jerk this hand backwards.
@@ -257,16 +257,16 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
     * MathUtils.smoothstep(pitchLift, 0, .11);
   // A raised hand can also carry a level shaft clear. Use wrist travel
   // for the gradual release, so a fast tip reversal cannot open it alone.
-  const raised = MathUtils.smoothstep(-wristHeight, .02, .22)
-    * MathUtils.smoothstep(pose[other + 8] - pose[i + 8], .025, .155)
-    * MathUtils.smoothstep(lead, .12, .37);
+  const raised = MathUtils.smoothstep(-wristHeight, .02, .23)
+    * MathUtils.smoothstep(pose[other + 8] - pose[i + 8], 0, .20)
+    * MathUtils.smoothstep(lead, .12, .38);
   const weight = MathUtils.smoothstep(across, .5, 1.02)
     * (1 - MathUtils.smoothstep(target.y / reach, -.16, .4))
     * opening * Math.max(over, under, pitched, raised);
   // The lateral lever is the derivative of forward wrist travel under yaw.
   // Damping keeps the correction finite for a nearly forward-pointing shaft.
   const lever = Math.max(0, -side * offset.dot(right));
-  const crossing = weight * MathUtils.clamp((margin - depth) * lever / (.01 + lever * lever), 0, .36);
+  const crossing = weight * MathUtils.clamp((margin - depth) * lever / (.01 + lever * lever), 0, .39);
   const { alternating, lowHead } = plan ? headGrip(plan, body, limb, time) : { alternating: 0, lowHead: 0 };
   // Expand the horizontal torso ellipse by the sleeve radius. Fade the
   // turn as the wrist clears that envelope or approaches full extension.
@@ -301,7 +301,7 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const near = 1 - MathUtils.smoothstep((target.dot(front) - offset.dot(front)) / reach, .44, .98);
   // Carry the elbow forward with the crossing wrist, fading both over
   // the same range so the forearm does not sweep through the torso.
-  return right.multiplyScalar(side * (.3 + .65 * sleeve)).addScaledVector(front, (.3 + .45 * weight) * near);
+  return right.multiplyScalar(side * (.3 + .65 * sleeve)).addScaledVector(front, (.3 + .75 * weight) * near);
 }
 
 /** Transport the native elbow/knee bend instead of choosing a new plane from
@@ -466,7 +466,10 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     root.add(translation);
     const target = new Vector3().fromArray(pose, i + 9);
     const tool = new Quaternion().fromArray(pose, q);
-    const offset = new Vector3(...body.gripOffsets[limb]).add(new Vector3(...body.tipOffsets[limb])).applyQuaternion(tool);
+    const slide = limb < 2 ? stickGripSlide(pose, source, limb) : 0;
+    const lever = new Vector3(...body.gripOffsets[limb]).add(new Vector3(...body.tipOffsets[limb]));
+    lever.z -= slide;
+    const offset = lever.clone().applyQuaternion(tool);
     const lengths = body.lengths[limb];
     const frame = limb < 2 ? body.handFrames?.[limb] : undefined;
     let bias: Vector3 | undefined;
@@ -491,13 +494,21 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
           const head = resolveContactEvent(bead, plan.kit);
           if (piece && head) carryBeadPitch(piece, head.position, new Quaternion().fromArray(pose, q), tool, anchor.weight);
         }
-        offset.set(...body.gripOffsets[limb]).add(new Vector3(...body.tipOffsets[limb])).applyQuaternion(tool);
+        offset.copy(lever).applyQuaternion(tool);
         const after = anchor.offset(tool);
         if (after) {
           target.sub(pivot).addScaledVector(new Vector3(...after), anchor.weight);
           target.toArray(result, i + 9);
         }
       } else accommodateGrip(delta, offset, tool, lengths[0] + lengths[1], natural, spread);
+      if (slide > 0) {
+        // Fade ordinary yaw accommodation during a regrip. Keep the
+        // planned hinge and shaft heading through the entire supported run.
+        const weight = MathUtils.smoothstep(slide, 0, .12);
+        tool.slerp(new Quaternion().fromArray(pose, q), weight);
+        target.lerp(new Vector3().fromArray(pose, i + 9), weight).toArray(result, i + 9);
+        offset.copy(lever).applyQuaternion(tool);
+      }
     }
     const end = target.sub(offset);
     const pole = bendPole(pose, limb, end.clone().sub(root), source);

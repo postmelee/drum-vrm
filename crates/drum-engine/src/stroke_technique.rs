@@ -6,6 +6,7 @@ use crate::rig::{rotate, HandSolution, Quat};
 
 #[path = "snare_hoop.rs"]
 mod snare_hoop;
+pub(super) use snare_hoop::cross_stick::CrossStick;
 pub(super) use snare_hoop::side_stick::Hold;
 
 #[derive(Clone, Copy)]
@@ -241,15 +242,15 @@ impl Motion {
         p: &RigProfile,
         h: HandSolution,
     ) -> HandSolution {
-        if let Some(hold) = self.side_hold(limb, time, p) {
-            return hold;
-        }
         let track = &self.strokes[limb];
         let index = track.partition_point(|s| s.end <= time);
-        match track.get(index) {
-            Some(s) if s.start < time => s.apply(time, p, limb, h),
-            _ => h,
-        }
+        let base = self
+            .side_hold(limb, time, p)
+            .unwrap_or_else(|| match track.get(index) {
+                Some(s) if s.start < time => s.apply(time, p, limb, h),
+                _ => h,
+            });
+        self.cross_stick_at(limb, time, p, base)
     }
 
     fn accepts_stroke(&self, limb: usize, stroke: &Stroke) -> bool {
@@ -454,6 +455,7 @@ impl Motion {
         }
         self.prepare_snare_hoops(&times);
         self.prepare_side_holds(&times);
+        self.prepare_cross_sticks(&times);
     }
 }
 

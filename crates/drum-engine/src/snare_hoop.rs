@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "snare_bead.rs"]
 mod bead;
+#[path = "cross_stick.rs"]
+pub(super) mod cross_stick;
 #[path = "side_stick.rs"]
 pub(super) mod side_stick;
 
@@ -191,9 +193,7 @@ fn stick(p: &RigProfile, limb: usize, h: &HandSolution) -> (Vec3, f64) {
     (normalized(sub(butt, tip)), distance(butt, tip))
 }
 
-/// A short planted phase for an explicit side stick. A true butt strike
-/// needs a shallower supported bead and a different grip. Keep the near
-/// taper clear and report its actual gap instead of claiming a butt strike.
+/// Fallback phase when the longer cross-stick regrip cannot be certified.
 pub(super) fn plant_wrist(
     stroke: &Stroke,
     time: f64,
@@ -248,7 +248,8 @@ impl Motion {
         } else {
             hand.tip
         };
-        let error = distance(marker, hit.target);
+        let support = self.cross_stick_support(limb, time).unwrap_or(hit.target);
+        let error = distance(marker, support);
         let mut inspection = serde_json::json!({
             "hitId":hit.id,"limb":limb,"articulation":hit.articulation,
             "headPoint":marker, "headMarker":if bead {"stickBead"} else {"stickTip"},
@@ -258,7 +259,9 @@ impl Motion {
                 && (hit.articulation!="rimshot" || bead)
         });
         if hit.articulation == "sideStick" {
-            let butt = hoop.butt_contact(hit.target, hand.tip, axis, length);
+            let profile = self.profile.as_ref()?;
+            let grip = add(hand.end, rotate(hand.rotation, profile.grip_offsets[limb]));
+            let butt = hoop.butt_contact(support, hand.tip, axis, length, distance(grip, hand.tip));
             let (dual, details) = butt.inspect(error, c.gap);
             inspection["dualContact"] = dual.into();
             inspection["butt"] = details;

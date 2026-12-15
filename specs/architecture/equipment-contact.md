@@ -304,8 +304,8 @@ contact only, a separating plane per tapered section can certify zero clearance 
 The entire tool must pass, including the tip.
 
 The procedural acoustic snare supplies optional `geometry.hoop` in reference metres. Its center lies 3 mm below the anchor along the head normal and its 7 mm tube meets the head radius. Fitting scales the entire torus. Imported bodies and electronic pads supply no hoop.
-[Snare constraints](../../crates/drum-engine/src/snare_hoop.rs) keep the original head point and time. Match head and hoop with the tip and taper for `rimshotEdge`, or the bead surface (`stickBead`) and shaft for `rimshot`. Keep the routed stroke if approach, release, reach, anatomy, tool or equipment checks fail.
-For `sideStick`, a safe candidate can plant the tip through the inner fifth of each window and [hold it between strokes](performance-expression.md#stroke-articulation). At exact hits, `inspect_pose_at.snareHoopContact` reports the native `headMarker`, `headPoint`, its error (`tipErrorMeters`), whole-tool signed gap, closest points and distance from the tip. This model excludes mesh faceting and avatar retargeting.
+[Snare constraints](../../crates/drum-engine/src/snare_hoop.rs) keep the original head point and time for rimshots. Match head and hoop with the tip and taper for `rimshotEdge`, or the bead surface (`stickBead`) and shaft for `rimshot`. Keep the routed stroke if approach, release, reach, anatomy, tool or equipment checks fail.
+For `sideStick`, a dedicated grip hinges at the primary `stickBead` event point and strikes the hoop with the shaft behind the grip. A fallback candidate can plant the tip through the inner fifth of each window and [hold it between strokes](performance-expression.md#stroke-articulation). At exact hits, `inspect_pose_at.snareHoopContact` reports the native `headMarker`, `headPoint`, its error (`tipErrorMeters`), whole-tool signed gap, closest points and distance from the tip. This model excludes mesh faceting and avatar retargeting.
 `dualContact` requires head and hoop errors within 1 µm and rim contact at least 20 mm back. A side stick also requires the independent `butt` query from `gripFromTipMeters` through the end cap. Its gap and closest points are specific to that section. Its `status` reports `headMiss`, `hoopOverlap`, `buttClear`, `tooNearTip` or `contact` in that order.
 With bead support and the shoulder over the head, `butt.beadGripLimitMeters` bounds grip distance from the tip. For lip height H in mm, the current profile gives a limit of `70 + H / sin(atan((6 − 4.65) / (70 − 14)))` mm. A negative H or non-increasing radius yields null. This estimate does not drive the pose or certify reach.
 
@@ -318,7 +318,7 @@ stick/equipment result is a hard candidate condition; arm/hand/equipment and
 stick/body envelopes are advisory costs and warnings. A large sleeve cannot veto
 an otherwise valid tool contact. The raw combined query is retained for inspection.
 The executable [shared stick profile](../../shared/stick-profile.json) owns both
-rendering and queries. The butt extends 105 mm behind the grip. At 0, 8, 12, 14, 16, 20, 25 and 70 mm
+rendering and queries. The butt extends 105 mm behind the ordinary grip, plus any cross-stick slide to preserve total length. At 0, 8, 12, 14, 16, 20, 25 and 70 mm
 back from the axial endpoint the radii are 0, 3, 4.42, 4.65, 4.36, about 3.706, 4 and 6 mm,
 then 6 mm through the butt. This piecewise taper is an engineering approximation.
 The rendered endpoint coincides with the ordinary tip marker. The bead marker is
