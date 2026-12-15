@@ -26,7 +26,7 @@ function crossingPass(hits: readonly Hit[], i: number, dt: number, side: number)
  * Use only the score around this instant so seeks need no pose history. */
 export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[], hits: readonly Hit[], time: number, release = 0) {
   const advance = [0, 0], lift = [0, 0];
-  let yaw = 0, pass = 0;
+  let yaw = 0, pass = 0, lean = 0;
   let lo = 0, hi = hits.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
@@ -55,8 +55,13 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
       const geo = body.bodyGeometry;
       const depth = geo.torso.halfExtents[2] + geo.armRadii[limb][1]
         + Math.max(0, geo.torso.center[2] - root[2]);
-      const sleeve = MathUtils.smoothstep(depth, .19, .24) * wide * weight * (1 - high);
-      advance[limb] += .45 * sleeve;
+      // A narrow body can clear the crossing with the clavicle alone.
+      // As the cuff overhang grows, share the reach with the torso.
+      const flank = geo.torso.halfExtents[0] + geo.armRadii[limb][1] - side * (root[0] - geo.torso.center[0]);
+      const deep = MathUtils.smoothstep(depth, .19, .24);
+      const sleeve = deep * wide * weight * (1 - high);
+      advance[limb] += .45 * sleeve * MathUtils.smoothstep(flank, .03, .075);
+      lean += sleeve * deep * MathUtils.smoothstep(flank, .06, .115);
       const amount = crossingPass(hits, i, dt, side);
       advance[other] += .07 * amount;
       lift[other] -= .04 * amount;
@@ -71,5 +76,5 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
     const rest = new Vector3(...lever);
     return rest.clone().applyAxisAngle(axis.normalize(), angle).sub(rest);
   });
-  return { offsets, yaw: .30 * Math.tanh(yaw / .30), pass: MathUtils.clamp(pass, -1, 1) };
+  return { offsets, lean: .16 * Math.tanh(lean), yaw: .30 * Math.tanh(yaw / .30), pass: MathUtils.clamp(pass, -1, 1) };
 }

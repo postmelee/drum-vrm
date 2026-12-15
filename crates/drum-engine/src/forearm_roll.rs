@@ -6,6 +6,41 @@ use crate::{
     rig::{GripApproach, HandSolution, RigProfile},
 };
 
+const ROLL_RATE: f64 = 8.;
+
+/// At a lone constrained contact the forward and backward rate limits
+/// would meet at a sharp minimum. Ease into that grip and back out without
+/// changing the contact weight or borrowing time from another stroke.
+fn ease_isolated_rolls(track: &mut [(f64, [f64; 2])], limb: usize, times: &[f64], other: &[f64]) {
+    for (i, &time) in times.iter().enumerate() {
+        let at = track.partition_point(|s| s.0 < time - 1e-8);
+        if at == 0 || at + 1 >= track.len() || (track[at].0 - time).abs() > 1e-8 {
+            continue;
+        }
+        let weight = track[at].1[limb];
+        if weight <= 0. || weight >= track[at - 1].1[limb] || weight >= track[at + 1].1[limb] {
+            continue;
+        }
+        // The maximum derivative of smoothstep is 1.5. Reserve the same
+        // window on the neighbouring strokes so these changes stay local.
+        let width = 1.5 * (1. - weight) / ROLL_RATE;
+        // Preserve coordinated two-hand strokes and their clearance
+        // witnesses. Leave room for a full recovery and approach.
+        let next = other.partition_point(|&t| t < time - 2. * width);
+        if other.get(next).is_some_and(|&t| t <= time + 2. * width)
+            || (i > 0 && time - times[i - 1] < 0.4)
+            || times.get(i + 1).is_some_and(|&t| t - time < 0.4)
+        {
+            continue;
+        }
+        let start = track.partition_point(|s| s.0 < time - width);
+        for (t, w) in track[start..].iter_mut().take_while(|s| s.0 < time + width) {
+            let u = (*t - time).abs() / width;
+            w[limb] = w[limb].min(weight + (1. - weight) * super::smooth(u));
+        }
+    }
+}
+
 pub(super) fn hand_limits(
     profile: &RigProfile,
     limb: usize,
@@ -283,6 +318,10 @@ impl Motion {
             baseline.push(Some(([left, right], cue, weights)));
             track.push((time, weights));
         }
+        let strikes = self.hand_source_times();
+        for (limb, times) in strikes.iter().enumerate() {
+            ease_isolated_rolls(&mut track, limb, times, &strikes[1 - limb]);
+        }
         // Anticipate a tight passage and unwind gradually on the other side.
         // A limiting neighbour can place the smoothed pose between two
         // feasible rolls. Certify that actual pose before accepting the curve.
@@ -290,13 +329,13 @@ impl Motion {
             for i in (1..track.len()).rev() {
                 let dt = track[i].0 - track[i - 1].0;
                 for h in 0..2 {
-                    track[i - 1].1[h] = track[i - 1].1[h].min(track[i].1[h] + dt * 8.);
+                    track[i - 1].1[h] = track[i - 1].1[h].min(track[i].1[h] + dt * ROLL_RATE);
                 }
             }
             for i in 1..track.len() {
                 let dt = track[i].0 - track[i - 1].0;
                 for h in 0..2 {
-                    track[i].1[h] = track[i].1[h].min(track[i - 1].1[h] + dt * 8.);
+                    track[i].1[h] = track[i].1[h].min(track[i - 1].1[h] + dt * ROLL_RATE);
                 }
             }
             let mut failures = Vec::new();
@@ -470,4 +509,31 @@ impl Motion {
         }
         self.forearm_roll = settle;
     }
+}
+
+#[test]
+fn isolated_grip_minimum_eases_before_and_after_contact_without_stealing_a_fast_return() {
+    let base: Vec<_> = (-18..=18)
+        .map(|i| (f64::from(i) / 120., [if i == 0 { 0.5 } else { 1. }, 0.75]))
+        .collect();
+    let mut busy = base.clone();
+    ease_isolated_rolls(&mut busy, 0, &[-0.1, 0.], &[]);
+    assert_eq!(busy, base);
+    ease_isolated_rolls(&mut busy, 0, &[0.], &[0.]);
+    assert_eq!(busy, base);
+    let mut isolated = base.clone();
+    ease_isolated_rolls(&mut isolated, 0, &[-0.6, 0., 0.6], &[-0.25, 0.25]);
+    assert_eq!(isolated[18], base[18]);
+    assert!(isolated[17].1[0] > 0.5 && isolated[17].1[0] < 0.52);
+    assert_eq!(isolated[17].1, isolated[19].1);
+    for (after, before) in isolated.iter().zip(base) {
+        assert_eq!(after.1[1], before.1[1]);
+        assert!(after.1[0] <= before.1[0]);
+        if after.0.abs() > 0.1 {
+            assert_eq!(*after, before);
+        }
+    }
+    assert!(isolated
+        .windows(2)
+        .all(|w| (w[0].1[0] - w[1].1[0]).abs() <= ROLL_RATE * (w[1].0 - w[0].0)));
 }

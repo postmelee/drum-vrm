@@ -239,7 +239,8 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const advance = Math.max(0, geometry.torso.center[2] - body.roots[limb][2]);
   // Reserve space for the oblique forearm as well as the wrist. The elbow
   // trails the wrist, so its sleeve can still catch the front of the torso.
-  const margin = Math.min(.29, advance + geometry.torso.halfExtents[2] + geometry.armRadii[limb][1] + .05);
+  const clearance = advance + geometry.torso.halfExtents[2] + geometry.armRadii[limb][1];
+  const margin = Math.min(.29, clearance + .05);
   // The opposite tip can rise much faster than its wrist on a rebound.
   // Fade over its forward travel in the kit, with a small allowance for
   // height, so a vertical snap alone won't jerk this hand backwards.
@@ -270,7 +271,8 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   // The lateral lever is the derivative of forward wrist travel under yaw.
   // Damping keeps the correction finite for a nearly forward-pointing shaft.
   const lever = Math.max(0, -side * offset.dot(right));
-  const crossing = weight * MathUtils.clamp((margin - depth) * lever / (.01 + lever * lever), 0, .39);
+  const limit = .39 + .06 * MathUtils.smoothstep(clearance, .20, .24);
+  const crossing = weight * MathUtils.clamp((margin - depth) * lever / (.01 + lever * lever), 0, limit);
   const { alternating, lowHead } = plan ? headGrip(plan, body, limb, time) : { alternating: 0, lowHead: 0 };
   // Expand the horizontal torso ellipse by the sleeve radius. Fade the
   // turn as the wrist clears that envelope or approaches full extension.
@@ -444,7 +446,10 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     // throw the shoulders to full extension on a small change in facing.
     const turn = lean.clone().multiplyScalar(MathUtils.smoothstep(Math.abs(yaw), 0, .16));
     if (cross) turn.add(cross);
-    if (shoulders) turn.y += shoulders.yaw;
+    if (shoulders) {
+      turn.y += shoulders.yaw;
+      turn.x += shoulders.lean;
+    }
     if (rest) turn.x += rest.tilt;
     const angle = Math.min(.4, turn.length());
     if (angle > 0) torso.premultiply(new Quaternion().setFromAxisAngle(turn.normalize(), angle));

@@ -34,7 +34,7 @@ Apply [clavicle and torso motion](performance-expression.md#shared-shoulder-moti
   Target shoulder-relative wrist depth is torso half-depth plus forearm radius, 50 mm for the sleeve
   and any forward Z offset of the resting torso centre from the shoulder. Cap the sum at 290 mm.
   With lateral lever x toward the other side (metres, floored at zero), clamp
-  the depth deficit times x / (0.01 + x²) to 0–0.39 rad. Weight by smoothsteps for cross-body reach
+  the depth deficit times x / (0.01 + x²) to 0–0.39 rad. Raise the cap by up to 0.06 rad using smoothstep of the depth sum before the sleeve allowance (200–240 mm). Weight by smoothsteps for cross-body reach
   (0.50–1.02 arm lengths), lower of tip and unadjusted wrist height above shoulder (inverse, −0.16–0.40 arm lengths), tip gap
   (140–420 mm), source shaft midpoint gap (shaft diameter to 80 mm, preserving count-in contact)
   and the strongest crossing weight. In mm, rise is other tip Y minus own Y, lead is
@@ -71,7 +71,7 @@ Apply [clavicle and torso motion](performance-expression.md#shared-shoulder-moti
   `u`, rotate by `−clamp((axis × u).y / |u|, −0.40, 0.40)` rad times smoothsteps of elbow height
   (−0.20–0.35 upper arm lengths), wrist height (−0.22–0.12 arm lengths), both above shoulder, and
   inverse post-roll wrist bend (0.60–0.90 rad). Fixed palms skip both corrections.
-- With two natural grips, both clavicles and mesh estimates, add up to 0.45 rad per low crossing to [shoulder advance](../../src/rig-shoulder.ts) before saturation. Weight by timing, width, inverse height and smoothstep of chest half-depth plus forearm radius and forward chest offset (190–240 mm).
+- With two natural grips, both clavicles and mesh estimates, add up to 0.45 rad per low crossing to [shoulder advance](../../src/rig-shoulder.ts) before saturation. Weight by timing, width, inverse height and smoothstep D of chest half-depth plus forearm radius and forward chest offset (190–240 mm). Multiply clavicle advance by smoothstep of L (30–75 mm). For [forward torso lean](../../src/rig-shared.ts), multiply the original weight by D again and by smoothstep of L (60–115 mm). Add 0.16 rad times tanh of the sum to the forward tilt before the combined cap.
 - After [settling both elbows](performance-expression.md#shared-elbow-posture), use the turned torso ellipse to [check the sleeve](../../src/rig-elbow.ts) at the elbow and the nearest forearm section. As the wrist reaches outward (0–28% of arm length) with a gap below 8 mm, swivel by up to 0.34 rad within the remaining 0.45 rad crossing allowance. Fade on inward arms and bent wrists. Apply the swivel as the tip drops from 35% to 82% of arm length below the shoulder. Keep both wrists, shoulders and sticks fixed.
 - During [hand rests](../../src/rig-rest.ts) of at least 2 s, reserve 650 ms at both ends for the body. Paired stick clicks interrupt a rest. Pedals do not.
   Only high, uncrossed waits with mesh estimates, two natural grips, both clavicles and a torso pivot qualify. Ease the body in over 700 ms and out over 600 ms using song time.

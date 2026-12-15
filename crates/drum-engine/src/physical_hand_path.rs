@@ -358,6 +358,7 @@ fn constraints(s: &Sample, hands: &[HandSolution; 2], limb: usize) -> [f64; 5] {
         limb,
         [true; 5],
         &clearance::CoreQuery::new(&s.input.profile, limb),
+        None,
     )
 }
 fn probe_constraints(
@@ -366,6 +367,7 @@ fn probe_constraints(
     limb: usize,
     measure: [bool; 5],
     core: &clearance::CoreQuery<'_>,
+    hint: Option<&std::cell::Cell<usize>>,
 ) -> [f64; 5] {
     let p = &s.input.profile;
     let h = &hands[limb];
@@ -380,12 +382,13 @@ fn probe_constraints(
         } else {
             s.input.equipment.as_ref().map_or(-1., |ctx| {
                 10. * (posture::MARGIN
-                    - equipment_motion::tool_clearance(
+                    - equipment_motion::tool_clearance_with_hint(
                         p,
                         limb,
                         h,
                         ctx,
                         s.input.intended_pieces[limb].as_deref(),
+                        hint,
                     ))
             })
         },
@@ -788,14 +791,23 @@ fn fit_segment(
             .iter()
             .map(|&i| clearance::CoreQuery::new(&samples[i].input.profile, current.limb))
             .collect();
+        let hints = vec![std::cell::Cell::new(0); active.len()];
         let probe = |row: usize, s: &Sample, c: &Segment| {
             let (mut hands, basis) = fixed[row]?;
             hands[c.limb] = basis.solve(&s.input.profile, c, s.targets[c.limb])?;
             Some(hands)
         };
+        // Motion refinement requests the same signed perturbations for
+        // the constraint Jacobian and the cost gradient. Accumulate both
+        // in time order on the first pass and keep one gradient's worth
+        // of scalar costs. Every entry is local to this collocation round.
+        let capacity = 2 * current.parameters.len();
+        let batched = std::cell::RefCell::new(std::collections::VecDeque::with_capacity(capacity));
         let residuals = |parameters: &optimizer::Parameters, query: optimizer::Query| {
             let mut c = current.clone();
             c.parameters = with_wrist(*parameters);
+            let mut cost = matches!(query, optimizer::Query::Full)
+                .then(hand_coordination::MotionCost::default);
             let mut rows = Vec::with_capacity(active.len() * 5);
             let mut score = 0.;
             for (row, &i) in active.iter().enumerate() {
@@ -805,16 +817,37 @@ fn fit_segment(
                     }
                     _ => [true; 5],
                 };
+                let s = &samples[i];
+                let endpoint = i == 0 || i + 1 == samples.len();
                 let values = if !measure.iter().any(|&m| m) {
                     [0.; 5]
-                } else if i == 0 || i + 1 == samples.len() {
-                    // Correction weights vanish at both endpoints.
+                } else if endpoint && cost.is_none() {
                     residual(i)
                 } else {
-                    let s = &samples[i];
-                    probe(row, s, &c).map_or([1.; 5], |h| {
-                        probe_constraints(s, &h, c.limb, measure, &cores[row])
-                    })
+                    let hands = probe(row, s, &c);
+                    if let Some(acc) = &mut cost {
+                        if let Some(h) = &hands {
+                            acc.push(s.input.time, &s.input.profile, c.limb, &h[c.limb]);
+                        } else {
+                            cost = None;
+                        }
+                    }
+                    // Corrections vanish at both endpoints. The residual
+                    // is fixed there, but a motion cost needs both poses.
+                    if endpoint {
+                        residual(i)
+                    } else {
+                        hands.map_or([1.; 5], |h| {
+                            probe_constraints(
+                                s,
+                                &h,
+                                c.limb,
+                                measure,
+                                &cores[row],
+                                Some(&hints[row]),
+                            )
+                        })
+                    }
                 };
                 rows.extend_from_slice(&values);
                 if query.rejects(&mut score, &values) {
@@ -824,9 +857,22 @@ fn fit_segment(
                     break;
                 }
             }
+            if let Some(acc) = cost {
+                let mut cache = batched.borrow_mut();
+                if cache.len() == capacity {
+                    cache.pop_front();
+                }
+                cache.push_back((parameters.map(f64::to_bits), acc.total));
+            }
             rows
         };
         let cost = |parameters: &optimizer::Parameters| {
+            // Sparse, early-rejected and unsolved probes cannot populate
+            // the cache. Recompute a missing key with the full motion path.
+            let key = parameters.map(f64::to_bits);
+            if let Some((_, v)) = batched.borrow().iter().find(|(k, _)| *k == key) {
+                return *v;
+            }
             let mut c = current.clone();
             c.parameters = with_wrist(*parameters);
             motion_cost_with(samples, &active, &c, |row, s| probe(row, s, &c))

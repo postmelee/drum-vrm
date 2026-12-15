@@ -88,6 +88,8 @@ it('preserves adjacent contacts, simultaneous strokes, long waits and unsupporte
 
 it.each([0, 1])('leads a low crossing with the cuff-side clavicle on side %i', limb => {
   const { at, body, hits, levers } = passage(limb);
+  // Keep the side overhang above its transition while varying depth.
+  body.bodyGeometry!.torso.halfExtents[0] = .24;
   const ordinary = at(1);
   body.bodyGeometry!.torso.halfExtents[2] = .20;
   body.bodyGeometry!.armRadii[limb][1] = .07;
@@ -98,4 +100,25 @@ it.each([0, 1])('leads a low crossing with the cuff-side clavicle on side %i', l
   expect(wide.offsets[1 - limb]).toEqual(ordinary.offsets[1 - limb]);
   expect(wide.pass).toBe(ordinary.pass);
   expect(at(hits.at(-1)!.time + .5).offsets[limb].length()).toBe(0);
+});
+
+it.each([0, 1])('shares a deep and wide low crossing on side %i with the torso', limb => {
+  const { at, body, hits, levers } = passage(limb);
+  const geo = body.bodyGeometry!;
+  geo.torso.halfExtents = [.24, .17, .20];
+  geo.armRadii[limb][1] = .08;
+  const crossing = at(1);
+  expect(crossing.lean).toBeGreaterThan(.01);
+  expect(crossing.lean).toBeLessThan(.16);
+  expect(at(2).lean).toBe(0);
+  expect(at(1)).toEqual(crossing);
+  const side = limb ? 1 : -1;
+  geo.torso.halfExtents[0] = .05;
+  expect(at(1).lean).toBe(0);
+  geo.torso.halfExtents[0] = .24;
+  for (const hit of hits) if (hit.limb === limb) hit.target[0] = side * .42;
+  expect(at(1).lean).toBe(0);
+  for (const hit of hits) if (hit.limb === limb) hit.target[0] = -side * .42;
+  levers[1 - limb] = null;
+  expect(at(1).lean).toBe(0);
 });

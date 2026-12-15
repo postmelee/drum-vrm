@@ -209,6 +209,37 @@ fn releases_crossed_hand(
     direct > 3. && left.max(right) < direct
 }
 
+/// Both bow sectors have the same time to get back to the head. Compare
+/// squared travel at the elbow, wrist and tip after accounting for clearance.
+/// The static solve is a preference only. The beam and full path still run.
+fn handoff_rank(
+    profile: &super::RigProfile,
+    equipment: &crate::equipment_motion::EquipmentContext,
+    hat: &Hit,
+    head: &Hit,
+) -> (bool, f64) {
+    let pose = |hit: &Hit| {
+        crate::contact_feasibility::candidate(
+            profile,
+            0,
+            hit.target,
+            0.,
+            Some(equipment),
+            Some(&hit.piece_id),
+        )
+    };
+    let travel = super::distance(hat.target, head.target).powi(2);
+    let (Some(from), Some(to)) = (pose(hat), pose(head)) else {
+        return (true, f64::INFINITY);
+    };
+    (
+        crate::clearance::hand_clearance(profile, 0, &from) < 0.,
+        travel
+            + super::distance(from.end, to.end).powi(2)
+            + super::distance(from.middle, to.middle).powi(2),
+    )
+}
+
 /// A dense hat run into a simultaneous hat and crash can leave the snare
 /// stick trapped below a crossed arm. Work back from the accent so the free
 /// hand is already on the cymbal side. Keep the original bow radius and
@@ -285,37 +316,57 @@ pub(super) fn hat_pickups(
         else {
             continue;
         };
-        let side = sub(sub(piece.position, right), mul(forward, 0.5));
-        let mut candidate = hits[hat].clone();
-        let static_target = crate::contact::target(piece, &candidate.articulation, side);
         let opening = sub(
-            candidate.target,
-            crate::contact::target(piece, &candidate.articulation, shoulders),
+            hits[hat].target,
+            crate::contact::target(piece, &hits[hat].articulation, shoulders),
         );
-        candidate.target = add(static_target, opening);
-        let fits =
-            |l, h| super::profile_contact_reachable(profile, l, h, Some(equipment), &plan.kit);
-        if !fits(0, &candidate) || !fits(1, &hits[hat]) {
+        let fits = |l, h: &Hit| {
+            super::profile_contact_reachable(profile, l, h, Some(equipment), &plan.kit)
+        };
+        if !fits(1, &hits[hat]) {
             continue;
         }
+        let side_contact = |depth| {
+            let side = add(sub(piece.position, right), mul(forward, depth));
+            let mut candidate = hits[hat].clone();
+            candidate.target = add(
+                crate::contact::target(piece, &candidate.articulation, side),
+                opening,
+            );
+            candidate
+        };
         if let Some(drum) = exit {
-            if fits(1, &hits[crash])
-                && fits(0, &hits[drum])
-                && releases_crossed_hand(
-                    &hits[burst[1]],
-                    &hits[hat],
-                    &candidate,
-                    &hits[drum],
-                    &hits[crash],
-                )
-            {
+            if !fits(1, &hits[crash]) || !fits(0, &hits[drum]) {
+                continue;
+            }
+            // Compare a far sector 30 degrees outside straight ahead with
+            // the near sector used by alternating pickups.
+            let release = [3_f64.sqrt(), -0.5]
+                .into_iter()
+                .map(side_contact)
+                .filter(|candidate| {
+                    releases_crossed_hand(
+                        &hits[burst[1]],
+                        &hits[hat],
+                        candidate,
+                        &hits[drum],
+                        &hits[crash],
+                    ) && fits(0, candidate)
+                })
+                .min_by(|a, b| {
+                    let a = handoff_rank(profile, equipment, a, &hits[drum]);
+                    let b = handoff_rank(profile, equipment, b, &hits[drum]);
+                    a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1))
+                });
+            if let Some(candidate) = release {
                 hits[hat].target = candidate.target;
                 contexts[hat].role = Some(0);
                 contexts[hat].preferred = 0;
             }
             continue;
         }
-        if !fits(0, &hits[crash]) {
+        let candidate = side_contact(-0.5);
+        if !fits(0, &candidate) || !fits(0, &hits[crash]) {
             continue;
         }
         contexts[crash].role = Some(0);

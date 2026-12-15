@@ -106,6 +106,7 @@ fn collocation_reuses_only_fixed_terms_and_preserves_the_other_hand() {
             let basis = phase.basis(&s.input.profile, time).unwrap();
             let fixed = selected_hands(&s, &selected).unwrap();
             let core = clearance::CoreQuery::new(&s.input.profile, 0);
+            let hint = std::cell::Cell::new(0);
             for k in 0..8 {
                 phase.parameters[k] += 1e-5;
                 let expected = candidate_hands(&s, &phase, &selected).unwrap();
@@ -118,7 +119,7 @@ fn collocation_reuses_only_fixed_terms_and_preserves_the_other_hand() {
                 );
                 for bits in 0..32 {
                     let active = std::array::from_fn(|i| bits & (1 << i) != 0);
-                    let masked = probe_constraints(&s, &probed, 0, active, &core);
+                    let masked = probe_constraints(&s, &probed, 0, active, &core, Some(&hint));
                     for i in 0..5 {
                         let expected = if active[i] { rows[i] } else { 0. };
                         assert_eq!(masked[i].to_bits(), expected.to_bits());

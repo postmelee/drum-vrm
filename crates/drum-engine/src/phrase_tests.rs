@@ -385,6 +385,42 @@ fn quiet_alternating_center_roll_keeps_short_rebounds_on_restore() {
 }
 
 #[test]
+fn quiet_roll_prepares_only_the_finishing_hand_for_a_nearby_side_stick() {
+    use crate::motion::distance;
+    // The opposite hand plays a backbeat while the final roll hand goes
+    // to the hoop. A delayed side-stick leaves the usual split untouched.
+    let prepare = |gap| {
+        let (source, profile) = reference_native_phrase(&[
+            (0, 38, 38),
+            (30, 38, 34),
+            (24, 38, 37),
+            (25, 38, 42),
+            (20, 38, 36),
+            (80, 38, 82),
+            (gap, 37, 91),
+        ]);
+        let mut plan = source.clone();
+        crate::motion::assign_measured_contacts_for_test(&mut plan, &profile);
+        assert_phrase_sources_unchanged(&source, &plan);
+        assert!(plan.hits.iter().all(|h| h.limb.is_some()));
+        assert_eq!(plan.hits[0].target, plan.hits[2].target);
+        assert_eq!(plan.hits[2].target, plan.hits[4].target);
+        assert_eq!(plan.hits[1].target, plan.hits[3].target);
+        (source.hits[0].target, plan.hits)
+    };
+    let (center, near) = prepare(170);
+    let (_, far) = prepare(430);
+    assert_eq!(near[4].limb, near[6].limb);
+    assert_ne!(near[4].limb, near[5].limb);
+    assert_eq!(near[4].limb, far[4].limb);
+    assert_eq!(near[3].target, far[3].target);
+    assert_eq!(near[6].target, far[6].target);
+    let rim = near[6].target;
+    assert!(distance(near[4].target, rim) < distance(far[4].target, rim));
+    assert!((distance(near[4].target, center) - distance(far[4].target, center)).abs() < 1e-9);
+}
+
+#[test]
 fn two_contact_roll_skips_accents_slow_taps_and_hand_edits() {
     for (step, velocity, edited) in [(30, 49, false), (80, 40, false), (30, 40, true)] {
         let (source, profile) =

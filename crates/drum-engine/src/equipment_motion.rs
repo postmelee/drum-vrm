@@ -697,7 +697,42 @@ fn query_tool_inner<const PRUNE: bool, const SHOULDER: bool>(
     hand: &HandSolution,
     ctx: &EquipmentContext,
     intended_piece: Option<&str>,
+    minimum: f64,
+) -> HandClearance {
+    query_tool_ordered::<PRUNE, SHOULDER>(profile, limb, hand, ctx, intended_piece, minimum, None)
+}
+
+/// During one collocation round the previous probe often found the nearest
+/// obstacle already. Only its index is reused. Both the clearance and the
+/// contact exception are evaluated for each new pose.
+pub(crate) fn tool_clearance_with_hint(
+    profile: &RigProfile,
+    limb: usize,
+    hand: &HandSolution,
+    ctx: &EquipmentContext,
+    intended_piece: Option<&str>,
+    hint: Option<&std::cell::Cell<usize>>,
+) -> f64 {
+    query_tool_ordered::<true, false>(
+        profile,
+        limb,
+        hand,
+        ctx,
+        intended_piece,
+        f64::INFINITY,
+        hint,
+    )
+    .tool
+}
+
+fn query_tool_ordered<const PRUNE: bool, const SHOULDER: bool>(
+    profile: &RigProfile,
+    limb: usize,
+    hand: &HandSolution,
+    ctx: &EquipmentContext,
+    intended_piece: Option<&str>,
     mut minimum: f64,
+    hint: Option<&std::cell::Cell<usize>>,
 ) -> HandClearance {
     let (butt, tip) = stick_segment(profile, limb, hand);
     let shaft_radius = crate::stick_geometry::profile()
@@ -706,7 +741,21 @@ fn query_tool_inner<const PRUNE: bool, const SHOULDER: bool>(
         .expect("tool profile")[1];
     let intended_body = intended_body(ctx, intended_piece);
     let mut physical_minimum = f64::INFINITY;
-    for body in &ctx.geometry.bodies {
+    let bodies = &ctx.geometry.bodies;
+    // Swap just the hinted body with the first one. All other faces and
+    // supports use the same conservative bounds and signed minima.
+    let first = hint
+        .map_or(0, |h| h.get())
+        .min(bodies.len().saturating_sub(1));
+    for i in 0..bodies.len() {
+        let index = if i == 0 {
+            first
+        } else if i == first {
+            0
+        } else {
+            i
+        };
+        let body = &bodies[index];
         // The planner score includes a nonnegative intended-contact bonus.
         // Its minimum upper-bounds the physical minimum even on approach.
         if PRUNE && separated(butt, tip, shaft_radius, body, minimum) {
@@ -800,6 +849,11 @@ fn query_tool_inner<const PRUNE: bool, const SHOULDER: bool>(
         } else {
             equipment::segment_box_clearance(butt, tip, shaft_radius, body)
         };
+        if physical < physical_minimum {
+            if let Some(ix) = hint {
+                ix.set(index);
+            }
+        }
         physical_minimum = physical_minimum.min(physical);
         minimum = minimum.min(
             physical
@@ -1497,6 +1551,23 @@ mod tests {
                         f64::INFINITY,
                     );
                     assert_eq!([a.tool, a.physical_tool], [b.tool, b.physical_tool]);
+                    let hint = std::cell::Cell::new(0);
+                    for first in 0..ctx.geometry.bodies.len() {
+                        hint.set(first);
+                        let ordered = query_tool_ordered::<true, false>(
+                            &p,
+                            1,
+                            &hand,
+                            &ctx,
+                            intended,
+                            f64::INFINITY,
+                            Some(&hint),
+                        );
+                        assert_eq!(
+                            [ordered.tool, ordered.physical_tool],
+                            [b.tool, b.physical_tool]
+                        );
+                    }
                     for limit in [0., posture::MARGIN, 0.003] {
                         let capped = assess_hand_to_limit(&p, 1, &hand, &ctx, intended, limit);
                         assert_eq!(capped.tool, b.tool.min(limit));

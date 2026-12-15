@@ -5,6 +5,7 @@ use crate::equipment_motion::EquipmentContext;
 
 pub(super) const MAX_OFFSET: f64 = 0.016;
 const ROLL_GAP_US: u64 = 70_000;
+const RIM_EXIT_US: u64 = 350_000;
 
 pub(super) fn quiet_center(hit: &Hit) -> bool {
     hit.instrument == Instrument::Snare && hit.articulation == "center" && hit.velocity <= 48
@@ -53,14 +54,15 @@ pub(super) fn separate(plan: &mut PerformancePlan, profile: &RigProfile, eq: &Eq
         if dot(across, across) < 1e-12 {
             continue;
         }
-        let offset = mul(normalized(across), MAX_OFFSET.min(0.12 * radius));
-        let targets = [sub(hit.target, offset), add(hit.target, offset)];
+        let reach = MAX_OFFSET.min(0.12 * radius);
+        let offset = mul(normalized(across), reach);
+        let mut targets = [sub(hit.target, offset), add(hit.target, offset)];
         // The planner has already assigned every stroke. Check both boundaries
         // before moving either hand. A different rebound may straddle the run.
-        let feasible = |limb: usize| {
+        let feasible = |limb: usize, target: Vec3| {
             let own = |h: &&Hit| h.limb == Some(limb);
             let mut candidate = hit.clone();
-            candidate.target = targets[limb];
+            candidate.target = target;
             let reaches = |from: &Hit, to: &Hit| {
                 let dt = (to.time - from.time).abs();
                 dt >= MIN_INTERVAL - 1e-9
@@ -84,11 +86,38 @@ pub(super) fn separate(plan: &mut PerformancePlan, profile: &RigProfile, eq: &Eq
                 && crate::contact::valid_target(piece, candidate.target)
                 && profile_contact_reachable(profile, limb, &candidate, Some(eq), &plan.kit)
         };
-        if feasible(0) && feasible(1) {
-            for &i in run {
-                let h = &mut plan.hits[i];
-                h.target = targets[h.limb.unwrap()];
+        if !feasible(0, targets[0]) || !feasible(1, targets[1]) {
+            continue;
+        }
+        // Set up the finishing hand for a nearby side-stick without shifting
+        // its point between rebounds. Keep the other hand on its own side.
+        let end = &plan.hits[last];
+        let limb = end.limb.unwrap();
+        let exit = plan.hits[last + 1..].iter().find(|h| h.limb == end.limb);
+        if let Some(rim) = exit.filter(|h| {
+            h.piece_id == end.piece_id
+                && h.articulation == "sideStick"
+                && h.time_us.saturating_sub(end.time_us) <= RIM_EXIT_US
+                && !plan.hand_overrides.contains_key(&h.source_event_id)
+        }) {
+            let to = sub(rim.target, hit.target);
+            let along_head = sub(to, mul(normal, dot(normal, to) / dot(normal, normal)));
+            let outward = mul(normalized(offset), if limb == 0 { -1. } else { 1. });
+            if dot(along_head, along_head) > 1e-12 {
+                // Bisect up to a 120° turn, preserving at least half the
+                // original lateral separation on this side of the head.
+                let toward = normalized(along_head);
+                if dot(outward, toward) >= -0.5 {
+                    let angled = add(hit.target, mul(normalized(add(outward, toward)), reach));
+                    if feasible(limb, angled) {
+                        targets[limb] = angled;
+                    }
+                }
             }
+        }
+        for &i in run {
+            let h = &mut plan.hits[i];
+            h.target = targets[h.limb.unwrap()];
         }
     }
 }
