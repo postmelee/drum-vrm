@@ -16,7 +16,7 @@ Turn a drum MIDI track into a 3D performance in your browser. Watch a drummer pl
 
 In the public app, **Character** offers **nine presets**, including Unity-chan · Sporty. Only the selected model downloads. You can also [save VRoid Hub downloads in this browser](docs/models.md#save-models-from-vroid-hub).
 
-In the preview, **Character → Discover** guides you through downloading and connecting models. Reopen them in **My models**. On the existing public site use **Character → VRoid Hub models**.
+Use **Character → Discover** to download and connect original VRMs. Choose **My models** to reopen or manage saved characters.
 
 **Try a whole song.** In **Files / Audio → Demo**, choose **Transparent Girl 1 · 3 min 13 s** and press **Load**. The [arrangement](docs/calibration.md#try-a-demo-score) has 1,720 strikes and ends on both crashes and the kick. The demo uses synthesized drums. Supply your own WAV for a recorded soundtrack.
 
@@ -43,7 +43,7 @@ The app starts in English. **EN / 한국어** changes languages without disturbi
 | Build | What it covers |
 | --- | --- |
 | This repository | The guides describe this checkout. [Planner v49](docs/verification/hat-release-and-roll-wrists.md) refines hi-hat handoffs, snare rolls and wrist movement. The planner number identifies the motion algorithm. |
-| [Public app on Pages](https://postmelee.github.io/drum-vrm/) | [`319b3fc`](https://github.com/postmelee/drum-vrm/commit/319b3fc210c82d2a36bc6502e5e678eeadb58412) offers nine presets and links to 18 VRoid Hub models. Unity-chan · Sporty appears in both lists. [Pages deployment record](docs/verification/character-presets.md#character-library-on-pages). |
+| [Public app on Pages](https://postmelee.github.io/drum-vrm/) | [`faf021d`](https://github.com/postmelee/drum-vrm/commit/faf021d3889030d8db35593a49e508e67494c9a0) offers nine presets and links to 18 VRoid Hub models. Unity-chan · Sporty appears in both lists. [Pages deployment record](docs/verification/character-presets.md#guided-character-library-on-pages). |
 | [v0.3.0 archive](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) | The download and its SHA-256 checksum cover the earlier build at [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7). It includes AvatarSample_B, Seed-san and Twist, **Shared skeleton**, repeat playback and WAV endings. |
 | [Tagged v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | [Historical release](docs/verification/studio-0.2.md) with MIDI playback and export, the reference skeleton, procedural and Innerscene kits and static GLB replacement. |
 

@@ -2,7 +2,7 @@
 
 **English** · [한국어](models.ko.md) · [Documentation](README.md) · [Open the app](https://postmelee.github.io/drum-vrm/?lang=en)
 
-The public app lets you choose from nine presets, save [VRoid Hub downloads](#save-models-from-vroid-hub) in your browser or import your own character. The earlier [v0.3.0 archive](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) includes three presets — AvatarSample_B, Seed-san and Twist. See the [Pages deployment record](verification/character-presets.md#character-library-on-pages).
+The public app lets you choose from nine presets, save [VRoid Hub downloads](#save-models-from-vroid-hub) in your browser or import your own character. The earlier [v0.3.0 archive](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) includes three presets — AvatarSample_B, Seed-san and Twist. See the [Pages deployment record](verification/character-presets.md#guided-character-library-on-pages).
 
 ## Bundled character presets
 
@@ -41,8 +41,6 @@ The [model listing](https://hub.vroid.com/en/characters/4802476145633298032/mode
 3. Choose a saved model in **My models**. Choose **Set as browser default** to load it next time. **Manage → Remove from browser** deletes the copy, preview and any default pointing to that copy.
 
 The app compares size, VRM version and embedded redistribution, credit and commercial terms. For other files use **My models → Import VRM / FBX…**. Models without embedded previews get a portrait on first use. Keep your originals.
-
-These steps describe the preview. On the existing Pages site use **Character → VRoid Hub models → Source & terms ↗**, then **Save VRMs…**.
 
 The app lists 18 source pages. Unity-chan · Sporty is the only listing also available as a bundled preset.
 

@@ -157,3 +157,43 @@ establish skin or garment clearance, full-song motion quality or video
 export on each model. Visitors supply their own files for the 17
 source-only conversions. Original mesh redistribution permissions remain
 unverified.
+
+## Guided character library on Pages
+
+On 2026-12-16 KST the [approved](../approval.md#guided-character-library-approval)
+[PR #69](https://github.com/postmelee/drum-vrm/pull/69) shipped at
+`faf021d3889030d8db35593a49e508e67494c9a0`.
+[PR checks](https://github.com/postmelee/drum-vrm/actions/runs/49715478260),
+[main CI](https://github.com/postmelee/drum-vrm/actions/runs/49717185834)
+and the [Pages build and deployment](https://github.com/postmelee/drum-vrm/actions/runs/49717247413)
+passed. GitHub reported Node 20 action deprecation warnings. The deployment
+ran successfully under Node 24. The v0.3.0 archive and tags remain unchanged.
+
+The ZIP matched the digest for Pages artifact `16962279808` (one-day retention).
+All 65 files fetched from Pages matched the artifact by SHA-256.
+The nine bundled VRMs remain the only model files in VRM format.
+The WASM digest is unchanged from the earlier library deployment.
+
+| File | SHA-256 |
+| --- | --- |
+| GitHub Actions ZIP | `9cd8cef5d389580536aaf2faef53398ed269e3ac37d9335e5cb80f9f3160ff31` |
+| Inner artifact.tar | `c5877e9972221db46d74b3e4beed8e6bc7fd0c97e46d9d8878971c6d90cfc8d7` |
+| index.html | `067228bce2fd9f7486946a2c596fa8443c2271b045c558eaa8d318646296ac08` |
+| Engine WASM | `35e000af41ce464ac9a8ff5f28110e2d70bf4cb2c6327646e8c77737ff1e5576` |
+
+The [public studio](https://postmelee.github.io/drum-vrm/?lang=ko)
+opened in the macOS in-app browser with the default skeleton. Presets
+listed nine characters. Discover selected Jungle Pocket first. All 18
+entries resolved to distinct Hub model links in the UI. In My models,
+the file picker connected a copy of the published Unity-chan · Sporty VRM.
+The model, credit and shared mode survived a reload after setting it as
+the browser default. Switching to English retained the selection.
+Clearing the default preserved the saved copy. After removing that test
+copy and reopening in Korean, the skeleton returned. No console errors
+were observed.
+
+Local checks included 483 tests, a production build, a numeric filename,
+batch import and portrait restoration. Public verification used the
+file picker and a bundled sample. It did not exercise drag-and-drop,
+remote account sign-in or every source file. Visitors supply their own
+downloads for the other 17 entries. No API integration was deployed.

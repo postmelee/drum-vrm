@@ -2,7 +2,7 @@
 
 [English](models.md) · **한국어** · [문서 안내](README.ko.md) · [앱 열기](https://postmelee.github.io/drum-vrm/?lang=ko)
 
-공개 앱에서는 프리셋 9종 중 하나를 선택하거나, [VRoid Hub 모델을 브라우저에 저장](#vroid-hub-모델을-브라우저에-저장하기)하거나, 자신의 캐릭터를 불러올 수 있습니다. 이전 [v0.3.0 다운로드](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)에는 AvatarSample_B, Seed-san, Twist 3종이 포함됩니다. [Pages 배포 기록](verification/character-presets.md#character-library-on-pages)을 참고하세요.
+공개 앱에서는 프리셋 9종 중 하나를 선택하거나, [VRoid Hub 모델을 브라우저에 저장](#vroid-hub-모델을-브라우저에-저장하기)하거나, 자신의 캐릭터를 불러올 수 있습니다. 이전 [v0.3.0 다운로드](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)에는 AvatarSample_B, Seed-san, Twist 3종이 포함됩니다. [Pages 배포 기록](verification/character-presets.md#guided-character-library-on-pages)을 참고하세요.
 
 ## 포함된 캐릭터 프리셋
 
@@ -41,8 +41,6 @@ Seed-san, Low-Poly Godette, Unity-chan · Sporty 영상을 공개할 때는 해�
 3. **내 모델**에서 저장한 모델을 누르세요. 다음에도 자동으로 불러오려면 **브라우저 기본값으로 설정**을 선택하세요. **관리 → 브라우저에서 삭제**는 저장 사본과 미리보기, 해당 사본을 가리키는 기본값을 함께 지웁니다.
 
 앱은 파일 크기, VRM 버전과 내장된 재배포·크레딧·상업 이용 조건을 대조합니다. 원본과 다른 파일은 **내 모델 → VRM / FBX 불러오기…**로 여세요. 내장 미리보기가 없는 파일은 처음 적용하면 얼굴 이미지가 생깁니다. 처음 받은 원본은 별도로 보관하세요.
-
-이 안내는 검토 중인 화면 기준입니다. 기존 Pages에서는 **캐릭터 → VRoid Hub 모델 → 출처 · 이용 조건 ↗**에서 받은 뒤 **VRM 저장…**을 누르세요.
 
 앱에서 안내하는 출처 18곳 중 Unity-chan · Sporty만 기본 프리셋으로도 제공됩니다.
 
