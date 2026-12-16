@@ -578,7 +578,10 @@ function presetForHash(hash:string) {
 }
 async function saveLibraryFiles(files:File[]) {
   if(busy||exporting||modelBusy)return;
-  await feedback.run('character',msg('Checking VRMs…','VRM 확인 중…'),msg('Saved {0} VRMs in this browser','브라우저에 VRM {0}개를 저장했습니다',files.length),panelAction('character'),async()=>{
+  const success = files.length === 1
+    ? msg('Saved 1 VRM in this browser', '브라우저에 VRM 1개를 저장했습니다')
+    : msg('Saved {0} VRMs in this browser', '브라우저에 VRM {0}개를 저장했습니다', files.length);
+  await feedback.run('character',msg('Checking VRMs…','VRM 확인 중…'),success,panelAction('character'),async()=>{
     audio?.pause();modelBusy=true;controls();
     let saved=0;
     try {
