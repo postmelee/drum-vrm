@@ -12,7 +12,7 @@ export default defineConfig({
     allow: [searchForWorkspaceRoot(process.cwd()), ...(existsSync(wasm) ? [realpathSync(wasm)] : [])],
     // Vite 8 replaces the default deny patterns when a list is supplied.
     deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**',
-      '**/character-library/**'],
+      '**/character-library/**', '**/vroid-hub/**', '**/credential*.json*'],
   } },
   build: { target: 'es2022', sourcemap: true },
 });

@@ -316,7 +316,7 @@ keep the VRoid sample conditions and use 2048-pixel versions of the 4096-pixel t
 declaration. [Rebuilding the four variants](../../scripts/prepare-character-samples.mjs) does not change the importer budgets or the other samples.
 
 ### VRoid Hub library
-
+Connect recommendations by picker or drop. My models retains catalog order and uses embedded images or a browser-local 88×88 portrait after adoption. Cached portraits must match the saved digest and are deleted with the file.
 Unity-chan · Sporty retains its Hub ID, original SHA-256, required credit and full UCL archive. Its saved copy must match the published digest. Both menus use the verified browser copy first and fetch the bundle if that copy is unavailable or damaged.
 
 [Source listings](../../src/character-library.ts) contain public model IDs as strings. A source link opens only by explicit navigation. The app makes no automatic

@@ -16,13 +16,15 @@ Turn a drum MIDI track into a 3D performance in your browser. Watch a drummer pl
 
 In the public app, **Character** offers **nine presets**, including Unity-chan · Sporty. Only the selected model downloads. You can also [save VRoid Hub downloads in this browser](docs/models.md#save-models-from-vroid-hub).
 
+In the preview, **Character → Discover** guides you through downloading and connecting models. Reopen them in **My models**. On the existing public site use **Character → VRoid Hub models**.
+
 **Try a whole song.** In **Files / Audio → Demo**, choose **Transparent Girl 1 · 3 min 13 s** and press **Load**. The [arrangement](docs/calibration.md#try-a-demo-score) has 1,720 strikes and ends on both crashes and the kick. The demo uses synthesized drums. Supply your own WAV for a recorded soundtrack.
 
 ### Use your own music
 
 1. **Import MIDI.** Choose a `.mid` or `.midi` file. Check the drum tracks, channels and mapping in **MIDI settings**. Press **Apply settings** after changes.
 2. **Review the part.** Press **Play** and seek on the timeline. Expand **Piano roll** to see bars, beats and notes. To loop a passage, turn on **Repeat**, move to each boundary and press **Set start** and **Set end**. The loop applies only to preview.
-3. **Choose a drummer.** Keep the reference skeleton, select a sample or use **Character → Import VRM / FBX…**. The default **Shared skeleton** reuses the performance and kit when you change characters. Switch to **Motion → Fit to character** to recalculate the seat, kit and motion for one body.
+3. **Choose a drummer.** Keep the reference skeleton, select a sample or use **Character → My models → Import VRM / FBX…**. The default **Shared skeleton** reuses the performance and kit when you change characters. Switch to **Motion → Fit to character** to recalculate the seat, kit and motion for one body.
 4. **Align your mix.** Under **Files / Audio → Performance audio**, choose **Load WAV…**. A WAV replaces the synthesized drums. Adjust the start position, select **Keep WAV ending after MIDI** for a longer fade, then press **Apply audio settings**. [Check the timing](docs/export.md) at the beginning and end.
 5. **Save or export.** [Save project](docs/projects.md) writes a local `.drumvrm.json` with note data, edits and settings. Keep the original files and matching engine build to reopen it. **Export → Export video** renders 1280 × 720 at 30 fps with your selected audio. Choose **Export without audio** for a silent video.
 

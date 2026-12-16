@@ -1,7 +1,8 @@
+import { rememberPortrait } from './character-thumbnail';
 import { createHelp } from './ui-help';
 import { materialAppearanceLabel } from './material-appearance';
 import { characterFiles, chooseCharacterFile } from './character-files';
-import { hubFileMatches, loadBundledFile, loadHubFile, prepareHubFile, readHubPresets, removeHubFile, saveHubFile, type HubPreset } from './character-library';
+import { orderHubPresets, hubFileMatches, loadBundledFile, loadHubFile, prepareHubFile, readHubPresets, removeHubFile, saveHubFile, type HubPreset } from './character-library';
 import { mountCharacterLibrary } from './ui-character-library';
 import { copyVRMDefault, InvalidCharacterDefault, readCharacterDefault, startupCharacter, writeCharacterDefault, type CharacterDefault } from './character-default';
 import { rememberFBXSetup } from './fbx-preferences';
@@ -590,7 +591,7 @@ async function saveLibraryFiles(files:File[]) {
         feedback.progress(msg('Saving {0} · {1}/{2}','{0} 저장 중 · {1}/{2}',raw(model.title),saved+1,files.length));
         const entry=await prepareHubFile(model,file);
         await saveHubFile(entry);
-        hubPresets=[...hubPresets.filter(p=>p.id!==entry.preset.id),entry.preset];
+        hubPresets=orderHubPresets([...hubPresets,entry.preset]);
         saved++;
         if(files.length===1)await loadCharacterSource(entry.file);
       }
@@ -635,6 +636,8 @@ async function loadVRMCharacter(file: File) {
   currentFBX=undefined;sourceReferences=sourceReferences.filter(ref=>!characterAssetKinds.has(ref.kind));
   commitProjectFile(reference,file);showModelInfo(candidate.info,matched&&'creator' in matched?matched:undefined);
   bindText(get('character-message'),matched ? '' : raw(file.name));setCharacterDisplay('model');
+  const linked = hubPresets.find(entry => entry.sha256 === reference.sha256);
+  if (linked) await rememberPortrait(linked, () => scene.portrait(candidate.vrm.humanoid.getRawBoneNode('head')!));
 }
 function showFBXInfo(name:string) {
   const host=get('character-info');host.replaceChildren();
