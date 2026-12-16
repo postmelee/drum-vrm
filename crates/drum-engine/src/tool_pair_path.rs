@@ -65,19 +65,31 @@ fn measure_hand(input: &Input, path: &[PathSample], limb: usize) -> HandMeasurem
     let mut violation = f64::INFINITY;
     let mut equipment = -1.;
     let mut score = f64::INFINITY;
-    let solve = equipment_motion::HandEnvironment {
+    // Each angle occurs once. HandMemo already caches the entire family for
+    // a repeated height and pitch, so keep individual yaw frames local.
+    let assess = equipment_motion::HandEnvironment {
         equipment: Some(&input.equipment),
         intended_piece: input.intended[limb].as_deref(),
     }
-    .solver(&input.profile, limb, target, angle, false);
+    .assessor(&input.profile, limb);
+    let query = posture::AnatomicalQuery::new(&input.profile, limb, target);
+    let mut yaws = crate::rig::YawFrames::default();
     for swivel in angles {
-        let Some(hand) = solve(swivel) else {
+        let Some(hand) = input.profile.solve_hand_with_swivel_where(
+            limb,
+            target,
+            angle,
+            swivel,
+            false,
+            Some(&mut yaws),
+            &assess,
+        ) else {
             continue;
         };
         let hand = input.cue_orientation.map_or(hand, |cue| {
             cue.apply(&input.profile, limb, target, swivel, hand)
         });
-        let error = posture::anatomical_violation(&input.profile, limb, target, &hand);
+        let error = query.violation(&hand);
         let body_cost = anatomy_penalty(error);
         if body_cost >= score {
             continue;

@@ -217,6 +217,15 @@ impl Motion {
         self.bridge_arm(limb, time, profile, routed)
     }
     pub(super) fn arc_sample(&self, time: f64) -> Option<Sample> {
+        // Sorting the original witnesses by gap needs their positive range.
+        self.arc_sample_to(time, f64::INFINITY)
+    }
+    pub(super) fn arm_sample(&self, time: f64) -> Option<Sample> {
+        // Arm guides only compare unilateral deficits. The pair still
+        // needs its exact positive distance to protect stick clearance.
+        self.arc_sample_to(time, 0.)
+    }
+    fn arc_sample_to(&self, time: f64, limit: f64) -> Option<Sample> {
         let yaw = body_motion::at(&self.body_turns, time);
         let base = self.profile.as_ref()?.turned(yaw);
         let controls = hand_coordination::at_with_orientations(
@@ -235,8 +244,7 @@ impl Motion {
             .as_ref()
             .map_or(base, |p| p.turned(yaw));
         let hands = [left, right];
-        // Sorting the original witnesses by gap needs their positive range.
-        let before = [0, 1].map(|l| self.arc_limits(time, &profile, l, hands[l], f64::INFINITY));
+        let before = [0, 1].map(|l| self.arc_limits(time, &profile, l, hands[l], limit));
         let pair = forearm_roll::pair_limits(&profile, &hands.map(packed));
         Some(Sample {
             time,

@@ -236,10 +236,8 @@ same drum. Require unedited strokes, valid contacts, reach and the
 existing tip speed limit. Reject the whole change on failure. Repeated
 side sticks on one hand keep their planted target.
 
-After rebound and clearance, [check both arm paths](../../crates/drum-engine/src/arm_continuity.rs).
-First check up to 16 left crash-to-snare returns, then up to 16 hat releases and rolls. Recompute the same checks when
-restoring a prepared performance. The sampled corrections use song time
-alone. They keep the tip path, grip length and both bone lengths.
+Blend the vertical count-in plane into the stroke normal with the same base weight as the cue, normalizing the result. Keep both endpoints exact.
+After rebound and clearance, [check both arms](../../crates/drum-engine/src/arm_continuity.rs) on preparation and restore. Allow 16 left crash-to-snare returns and 16 other phrases. The corrections use song time alone and keep the tip path, grip length and both bone lengths.
 
 - For a right-hand hat to crash in 120–350 ms, start 150 ms before the
   hat. The first left stroke during the transfer must be another hat
@@ -253,7 +251,8 @@ alone. They keep the tip path, grip length and both bone lengths.
 - Give paired releases and rolls priority in time order. Use remaining slots
   for right-hand hat-to-crash phrases with no left hit from 250 ms before the
   hat through 100 ms after the same recovery interval. Apply the elbow guide
-  without changing grip search or offering a correction to the resting arm.
+  without changing grip search or moving the resting arm.
+- Then consider the first 32 right crash returns to a ride or hat in 120–450 ms. Skip occupied right-arm windows including 100 ms margins. Rank peaks of elbow displacement change above 20 mm at 120 Hz in descending order. Use up to 12 remaining slots, breaking ties in score order.
 - For a roll, stop at the first following rim target. For each hand whose
   next rim hit is within 350 ms of that first rim and whose next hit
   returns to the same head center within 350 ms, include 100 ms past
@@ -282,7 +281,7 @@ each end with smoothstep, and take the maximum on overlaps. Ease the
 
 - During grip and rebound selection search only when palm Y is below −0.50 and the tip is inward of the shoulder. Try ±10 steps of 0.08 rad scaled by grip roll weight, keeping zero if its cost is zero.
 - After rebound, let R be smoothstep of the uncorrected elbow's outward distance over 4–16% of upper arm length. Blend that binary decision by R toward a continuous weight. Multiply inverse smoothsteps of palm Y (−0.50 to −0.30) and outward tip distance (0–35% of total arm length).
-- Refine both sides of the best step at half spacing, halving five times. Blend by the larger of R and release weight. Multiply the result and the ±0.8 rad search bound by the continuous crossing weight. Both angles already scale with grip roll.
+- Refine both sides of the best step at half spacing, halving five times. Blend by the largest of R, release weight and smoothstep of inward tip reach over 50–70% of arm length. Deep reaches refine even with the elbow at the shoulder plane. Multiply the result and the ±0.8 rad search bound by the continuous crossing weight. Both angles already scale with grip roll.
 - Allow for the subsequent right elbow swivel when projecting onto the wrist arc. Aim 0.005 rad inside the wrist limit, keeping the bound above. Skip projection for a lever at most 10⁻¹² m. If the arm alone then exceeds its limits and the original coarse choice is feasible, bisect toward the new angle six times. Check the actual pose again after the remaining corrections.
 
 During the release, a folded right upper arm can put the elbow inside
@@ -292,15 +291,16 @@ between contacts. Try both signs of 0.02, 0.04, 0.06, 0.08, 0.10, 0.12,
 0.16 and 0.20 rad. Require the existing turn rate and clearance checks
 and an added overlap cost of at most 10⁻¹².
 
-After a simultaneous isolated snare and hat, guide the right elbow through
-the whole transfer, recovery and comparison margins. Merge exact hand hits
+Guide the right elbow through qualifying hat releases and crash returns,
+including comparison margins. Merge exact hand hits
 with the 960 Hz samples. In three passes average the elbow over up to 32,
 16 and 8 neighbors on each side, reducing both sides equally at the ends.
 Project each mean onto the measured elbow circle around the original
 shoulder and wrist. If the full move fails, bisect the blend five times.
 Retain the existing geometry and posture checks and the original lateral
 shoulder margin up to 0.2 mm. Interpolate the guides at playback, solve
-again and retain up to 0.1 mm of outward margin at the actual time.
+again and aim to retain up to 0.1 mm of outward margin at the actual time.
+If the wrist exceeds both its limit and its original bend, or the packed arm increases torso penetration, bisect the elbow blend 12 times on the two-bone circle. Keep the feasible side under both bounds, starting at the original pose.
 Require a cost reduction over 1% on the regular grid using the effort
 below and recheck the exact hits. Fall back to the local corrections
 below on failure or overlap with an existing correction.

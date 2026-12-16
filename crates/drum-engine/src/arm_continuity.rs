@@ -63,13 +63,35 @@ impl Recovery {
         let guided = Self::project(p, hand, pole)?;
         // The wrist can curve between two valid poles. Preserve the side
         // of the socket on the actual pose, including fractional seeks.
-        Some(super::technique::preserve_outward_margin(
-            p,
-            1,
-            hand.middle,
-            guided,
-            0.0001,
-        ))
+        let guided = super::technique::preserve_outward_margin(p, 1, hand.middle, guided, 0.0001);
+        // Legal knots don't guarantee a legal arc. An elbow already inward
+        // of the socket can still be clear of the torso. Check the packed
+        // arm itself while preserving the wrist and grip on fractional seeks.
+        let cosine = guided.wrist_cosine(p, 1);
+        let limit = crate::posture::MAX_WRIST_SWING.cos();
+        let core = crate::clearance::CoreQuery::new(p, 1);
+        let overlap = core.penetration(&packed(guided));
+        if cosine >= limit && overlap == 0. {
+            return Some(guided);
+        }
+        let required = limit.min(hand.wrist_cosine(p, 1));
+        let allowed = core.penetration(&packed(hand));
+        if cosine >= required && overlap <= allowed {
+            return Some(guided);
+        }
+        let mut best = hand;
+        let (mut ok, mut bad) = (0., 1.);
+        for _ in 0..12 {
+            let f = 0.5 * (ok + bad);
+            let h = Self::project(p, hand, lerp(hand.middle, guided.middle, f))?;
+            if h.wrist_cosine(p, 1) >= required && core.penetration(&packed(h)) <= allowed {
+                ok = f;
+                best = h;
+            } else {
+                bad = f;
+            }
+        }
+        Some(best)
     }
 }
 
@@ -321,7 +343,7 @@ impl Motion {
                 if self.count_in.is_active(time) {
                     None
                 } else {
-                    self.arc_sample(time)
+                    self.arm_sample(time)
                 }
             })
             .collect::<Option<Vec<_>>>()
@@ -335,7 +357,7 @@ impl Motion {
             .iter()
             .take_while(|h| h.time <= samples.last().unwrap().time)
             .filter(|h| h.limb.is_some_and(|id| id < 2))
-            .map(|h| self.arc_sample(h.time))
+            .map(|h| self.arm_sample(h.time))
             .collect::<Option<Vec<_>>>()
         else {
             return;
@@ -471,7 +493,7 @@ impl Motion {
         let count = ((end - begin) * HZ).ceil() as usize;
         let Some(wrists) = (0..count)
             .map(|i| {
-                self.arc_sample(begin + i as f64 / HZ)
+                self.arm_sample(begin + i as f64 / HZ)
                     .map(|s| s.hands[l].end)
             })
             .collect::<Option<Vec<_>>>()
@@ -642,7 +664,7 @@ impl Motion {
             let n = ((stop - start) * HZ).ceil() as usize;
             let times = |i: usize| start + (stop - start) * i as f64 / n as f64;
             let Some(old) = (0..=n)
-                .map(|j| self.arc_sample(times(j)))
+                .map(|j| self.arm_sample(times(j)))
                 .collect::<Option<Vec<_>>>()
             else {
                 continue;
@@ -684,13 +706,74 @@ impl Motion {
                 row.1[0] = v;
             }
             let new = (0..=n)
-                .map(|j| self.arc_sample(times(j)))
+                .map(|j| self.arm_sample(times(j)))
                 .collect::<Option<Vec<_>>>();
             if !new.is_some_and(|new| smoother_return(&old, &new)) {
                 for (row, v) in self.forearm_roll[first..end].iter_mut().zip(original) {
                     row.1[0] = v;
                 }
             }
+        }
+    }
+
+    // Rank the remaining crash returns by elbow reversal rather than by
+    // song order. Spend only unused phrase slots on these extra guides.
+    fn ease_cymbal_returns(&mut self, slots: usize) {
+        if slots == 0 {
+            return;
+        }
+        let mut candidates = Vec::new();
+        let pairs = self.limbs[1].windows(2).filter_map(|w| {
+            let a = &self.plan.hits[w[0]];
+            let b = &self.plan.hits[w[1]];
+            (a.instrument == Instrument::Crash
+                && matches!(
+                    b.instrument,
+                    Instrument::Ride | Instrument::Hihat | Instrument::OpenHat
+                )
+                && (0.12..=0.45).contains(&(b.time - a.time)))
+            .then_some((a.time, b.time))
+        });
+        for (start, end) in pairs.take(32) {
+            if self.overlaps_recovery(start - 0.1, end + 0.1)
+                || self.arm_bridges[1]
+                    .iter()
+                    .any(|b| b.start < end + 0.1 && b.end > start - 0.1)
+            {
+                continue;
+            }
+            let times = (start * 120.).ceil() as i64..=(end * 120.).floor() as i64;
+            let Some(points) = times
+                .map(|j| {
+                    let t = j as f64 / 120.;
+                    let profile = self
+                        .profile
+                        .as_ref()?
+                        .turned(crate::body_motion::at(&self.body_turns, t));
+                    let controls = crate::hand_coordination::at_with_orientations(
+                        &self.hand_swivels,
+                        &self.hand_orientations,
+                        t,
+                    );
+                    let (tip, pitch) = self.stroke_at(1, t);
+                    self.hand_solution_at(t, 1, &profile, &controls, tip, pitch)
+                        .map(|h| h.middle)
+                })
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
+            let peak = points
+                .windows(3)
+                .map(|w| distance(add(w[0], w[2]), mul(w[1], 2.)))
+                .fold(0., f64::max);
+            if peak > 0.020 {
+                candidates.push((peak, start, end));
+            }
+        }
+        candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, start, end) in candidates.into_iter().take(slots.min(12)) {
+            self.ease_arm(1, start, end, start, Focus::Recovery);
         }
     }
 
@@ -779,16 +862,19 @@ impl Motion {
                 a,
                 end,
                 t,
-                if recovery {
+                if recovery || hat {
                     Focus::Recovery
                 } else {
                     Focus::Elbow
                 },
             );
         }
-        for (start, end, hat) in self.solo_recoveries(remaining) {
+        let solos = self.solo_recoveries(remaining);
+        let slots = remaining - solos.len();
+        for (start, end, hat) in solos {
             self.ease_arm(1, start, end, hat, Focus::Recovery);
         }
+        self.ease_cymbal_returns(slots);
     }
 }
 
@@ -952,6 +1038,91 @@ mod tests {
         let smooth_cost = effort(&track);
         track[12].middle[0] += 0.006;
         assert!(effort(&track) > smooth_cost + 1.);
+    }
+
+    #[test]
+    fn fractional_recovery_stays_inside_the_moving_wrist_arc() {
+        let p = crossed_swing(0.).profile.unwrap();
+        let root = p.roots[1];
+        let [upper, lower] = p.lengths[1];
+        let middle = add(root, [0., -upper, 0.]);
+        let end = add(middle, [0., 0., lower]);
+        let rotation = p.contact_rotations[1];
+        let base = HandSolution {
+            middle,
+            end,
+            rotation,
+            tip: add(end, p.offset(1, rotation)),
+            reachable: true,
+        };
+        let pole = base.swivel_elbow(root, 1.25).middle;
+        let limit = crate::posture::MAX_WRIST_SWING;
+        assert!(p.wrist_deviation(1, &Recovery::project(&p, base, pole).unwrap()) > limit);
+        let guide = Recovery {
+            start: 0.,
+            end: 1. / HZ,
+            poles: vec![(0., pole), (1. / HZ, pole)],
+        };
+        let at = guide.at(0.25 / HZ, &p, base).unwrap();
+        assert!((limit - 0.001..=limit).contains(&p.wrist_deviation(1, &at)));
+        assert_eq!(
+            (at.end, at.tip, at.rotation),
+            (base.end, base.tip, base.rotation)
+        );
+        assert!((distance(root, at.middle) - upper).abs() < 1e-10);
+        assert!((distance(at.middle, end) - lower).abs() < 1e-10);
+    }
+
+    #[test]
+    fn arm_checks_preserve_signed_deficits_and_pair_clearance() {
+        let motion = crossed_swing(0.);
+        for time in [-0.24, -0.125, -0.08, 0.] {
+            let full = motion.arc_sample(time).unwrap();
+            let fast = motion.arm_sample(time).unwrap();
+            assert_eq!(full.pair, fast.pair);
+            for (a, b) in full
+                .before
+                .iter()
+                .flatten()
+                .zip(fast.before.iter().flatten())
+            {
+                assert!((a.min(0.) - b.min(0.)).abs() < 1e-10);
+            }
+        }
+    }
+
+    #[test]
+    fn fractional_recovery_keeps_an_inward_upper_arm_clear_of_the_torso() {
+        let mut p = RigProfile::primitive();
+        p.roots[0] = [-0.2, 1.3, 0.1];
+        p.roots[1] = [0.2, 1.3, 0.1];
+        p.lengths[1] = [0.24, 0.27];
+        // The socket is on the outside of the elbow even before guiding.
+        let x = 0.2 - 0.0116;
+        let z = 0.1 + (0.24_f64.powi(2) - 0.05_f64.powi(2) - 0.0116_f64.powi(2)).sqrt();
+        let base = HandSolution {
+            middle: [x, 1.25, z],
+            end: [x, 0.98, z],
+            tip: [x, 0.98, z + 0.34],
+            rotation: [0., 0., 0., 1.],
+            reachable: true,
+        };
+        let pole = sub(base.middle, [0.001, 0., 0.]);
+        let raw = Recovery::project(&p, base, pole).unwrap();
+        let gap = |h| crate::clearance::upper_body_core(&p, 1, &packed(h)).minimum();
+        assert!(gap(base) > 0. && gap(raw) < 0.);
+        let guide = Recovery {
+            start: 0.,
+            end: 1. / HZ,
+            poles: vec![(0., pole), (1. / HZ, pole)],
+        };
+        let at = guide.at(0.25 / HZ, &p, base).unwrap();
+        assert!(gap(at) >= 0.);
+        assert!(at.middle[0] < base.middle[0]);
+        assert_eq!(
+            (at.end, at.tip, at.rotation),
+            (base.end, base.tip, base.rotation)
+        );
     }
 
     #[test]

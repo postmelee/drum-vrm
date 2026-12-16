@@ -95,6 +95,26 @@ it.each([0, 1])('follows the high hand into a wide crossing by hand %i between a
   } finally { shared.dispose(); }
 });
 
+it.each([0, 1])('opens hand %i under a descending stroke before a paired crossing', limb => {
+  const { body, hits, levers } = passage(limb), side = limb ? 1 : -1;
+  body.lengths[limb] = [.20, .20];
+  const high: Hit = { ...hits[0], limb: 1 - limb, time: .65, target: [-side * .38, 1.2, .65] };
+  const low: Hit = { ...hits[2], time: 1, target: [-side * .07, .82, .63] };
+  const chord = [high, hits[1], low];
+  const at = (time: number, notes = chord) => shoulderReach(body, levers, notes, time);
+  expect(at(.70).under[limb]).toBe(0);
+  expect(at(.90).under[limb]).toBe(1);
+  expect(at(.90).under[1 - limb]).toBe(0);
+  expect(at(1).under[limb]).toBe(0);
+  expect(at(1).arrival[limb]).toBe(1);
+  expect(at(1.08).arrival[limb]).toBe(0);
+  expect(at(.90, [high, low, hits[1]]).under).toEqual(at(.90).under);
+  expect(at(.90, [high, hits[1]]).under[limb]).toBe(0);
+  expect(at(.90, [{ ...high, time: .78 }, hits[1], low]).under[limb]).toBe(0);
+  expect(at(.90, [{ ...high, time: .25 }, hits[1], low]).under[limb]).toBe(0);
+  expect(at(.90, [{ ...high, target: [-side * .38, .98, .65] }, hits[1], low]).under[limb]).toBe(0);
+});
+
 it.each([0, 1])('carries hand %i across the chest after an alternating edge hit and clears the cuff on arrival', limb => {
   const { body } = passage(limb), side = limb ? 1 : -1;
   const edge: Hit = {
@@ -172,6 +192,9 @@ it('rounds the onset of the elbow reserve on a lateral return without moving the
       return new Vector3().fromArray(result, 18);
     };
     const a = wrist(.785), b = wrist(.805), c = wrist(.825);
+    // A level return starts rounding before the last 8% of reach.
+    const early = wrist(.745);
+    expect(early.x).toBeLessThan(root.x + .745 * reach - .002);
     expect(a.x).toBeLessThan(b.x);
     expect(c.x).toBeGreaterThan(b.x);
     expect(a.add(c).addScaledVector(b, -2).length()).toBeLessThan(.005 * reach);

@@ -42,7 +42,7 @@
 
 | 빌드 | 제공 범위 |
 | --- | --- |
-| 이 저장소 | 안내 문서는 이 소스 기준입니다. [연주 계획기 v52](docs/verification/shoulder-crossings.md)는 크래시를 오갈 때 팔꿈치가 튀는 현상을 줄이고 림샷 전후에 손목과 어깨가 부드럽게 이어지도록 다듬었습니다. 계획기 번호는 동작 알고리즘의 버전을 가리킵니다. |
+| 이 저장소 | 안내 문서는 이 소스 기준입니다. [연주 계획기 v53](docs/verification/hat-rebound.md)은 연속 하이햇과 크래시 복귀에서 팔꿈치가 튀는 현상을 줄이고 카운트인에서 첫 타격까지 손목이 부드럽게 이어지도록 개선했습니다. 계획기 번호는 동작 알고리즘의 버전을 가리킵니다. |
 | [Pages 공개 앱](https://postmelee.github.io/drum-vrm/) | [`faf021d`](https://github.com/postmelee/drum-vrm/commit/faf021d3889030d8db35593a49e508e67494c9a0)에서 프리셋 9종을 바로 선택하고 VRoid Hub 모델 18종의 출처를 볼 수 있습니다. Unity-chan · Sporty는 두 목록에 모두 있습니다. [Pages 배포 기록](docs/verification/character-presets.md#guided-character-library-on-pages)을 참고하세요. |
 | [v0.3.0 다운로드](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) | 다운로드 파일과 SHA-256 검증값은 이전 빌드 [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7) 기준입니다. AvatarSample_B, Seed-san, Twist와 **공통 스켈레톤**, 구간 반복, WAV 여운 유지 기능이 포함됩니다. |
 | [태그 v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | MIDI 재생·출력, 기본 스켈레톤, 자체 도형과 Innerscene 키트, 정적 GLB 교체를 제공한 [과거 릴리스](docs/verification/studio-0.2.md)입니다. |

@@ -20,8 +20,7 @@ pub(super) fn two_strokes() -> Motion {
     Motion::new(plan).unwrap()
 }
 
-#[test]
-fn grip_turns_between_planes_without_changing_the_intended_surface() {
+fn tilted_transition() -> Motion {
     let mut m = two_strokes();
     m.limbs = [vec![0, 1], vec![], vec![], vec![]];
     for h in &mut m.plan.hits {
@@ -50,6 +49,54 @@ fn grip_turns_between_planes_without_changing_the_intended_surface() {
     m.plan.hits[1].target = target.position;
     m.plan.hits[1].instrument = Instrument::Crash;
     m.plan.hits[1].time = 0.32;
+    m
+}
+
+#[test]
+fn count_in_releases_the_grip_gradually_into_the_first_tilted_surface() {
+    let mut m = tilted_transition();
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/native-natural-grip30.json")).unwrap();
+    let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+    let track = [
+        0, 0x99, 75, 100, 0x83, 0x60, 0x99, 36, 100, 0, 0xff, 0x2f, 0,
+    ];
+    let mut midi = b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk".to_vec();
+    midi.extend((track.len() as u32).to_be_bytes());
+    midi.extend(track);
+    let cues = crate::build_plan(
+        &midi,
+        &Selection {
+            tracks: vec![0],
+            count_in_note75: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    m.count_in = crate::count_in::CountInTrack::prepare(&cues, &profile);
+    let times = m.count_in.transition_times();
+    let [_, _, exit, end] = times[..] else {
+        panic!("expected one cue")
+    };
+    // Hold the target plane fixed throughout the transition so this
+    // measures only the cue weight, independently of travel from rest.
+    m.plan.hits[0].time = end - 0.2;
+    m.plan.hits[1].time = end;
+    m.plan.hits[0].piece_id = m.plan.hits[1].piece_id.clone();
+    let at = |t| m.forearm_normal(t, 0, m.plan.hits[1].target);
+    assert_eq!(at(exit), [0., 1., 0.]);
+    assert_eq!(at(end), [0., 0.8, -0.6]);
+    let mid = at((exit + end) / 2.);
+    assert!(
+        (mid[2] + 1. / 10_f64.sqrt()).abs() < 1e-10,
+        "{exit} {end} {mid:?}"
+    );
+    assert!(distance(at(end - 1e-6), at(end + 1e-6)) < 1e-6);
+}
+
+#[test]
+fn grip_turns_between_planes_without_changing_the_intended_surface() {
+    let mut m = tilted_transition();
     let at = |t| m.forearm_normal(t, 0, m.raw_stroke_at(0, t).0);
     assert_eq!(at(0.), [0., 1., 0.]);
     assert_eq!(at(0.32), [0., 0.8, -0.6]);

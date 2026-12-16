@@ -125,8 +125,13 @@ impl Motion {
         limb: usize,
         tip: crate::model::Vec3,
     ) -> crate::model::Vec3 {
-        if self.count_in.is_active(time) {
-            return [0., 1., 0.];
+        // The count-in grip already fades out as the first stroke begins.
+        // Turn its tangent plane with it, even when the tip has reached
+        // the tilted head before the cue has finished settling.
+        let up = [0., 1., 0.];
+        let base = self.count_in.base_weight(time);
+        if base == 0. {
+            return up;
         }
         let surface = self.stroke_surface_at(limb, time);
         let normal = |piece: Option<&str>| {
@@ -136,14 +141,20 @@ impl Motion {
         };
         // Switching the tangent plane at the midpoint can move the wrist
         // centimetres in one sample even though the tip is continuous.
-        if surface.from == surface.to || !(0.4..0.6).contains(&surface.phase) {
-            return normal(surface.piece());
+        let plane = if surface.from == surface.to || !(0.4..0.6).contains(&surface.phase) {
+            normal(surface.piece())
+        } else {
+            super::normalized(super::lerp(
+                normal(surface.from),
+                normal(surface.to),
+                super::smooth(0.5 + (surface.phase - 0.5) * 5.),
+            ))
+        };
+        if base == 1. {
+            plane
+        } else {
+            super::normalized(super::lerp(up, plane, base))
         }
-        super::normalized(super::lerp(
-            normal(surface.from),
-            normal(surface.to),
-            super::smooth(0.5 + (surface.phase - 0.5) * 5.),
-        ))
     }
     pub(super) fn forearm_controls(&self, time: f64, limb: usize) -> (f64, f64) {
         let track = &self.forearm_roll;

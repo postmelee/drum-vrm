@@ -179,7 +179,10 @@ function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion,
   // Round the onset of the reach correction on high or lateral swings.
   // The quadratic joins the free and constrained distances tangentially.
   const radius = (.985 - reserve) * reach;
-  const band = .08 * reach * Math.max(lateral * spread, lift);
+  // A level reach to the side can exhaust the elbow reserve in a single
+  // stroke. Widen the transition there, leaving a low wrist free to drop.
+  const level = MathUtils.smoothstep((target.y - offset.y) / reach, -.25, -.12);
+  const band = reach * Math.max((.08 + .09 * level) * lateral * spread, .08 * lift);
   const distance = target.distanceTo(offset);
   const overlap = band - Math.abs(distance - radius);
   const rounded = overlap > 0 ? Math.min(distance, radius) - overlap ** 2 / (4 * band) : radius;
@@ -281,7 +284,8 @@ function headGrip(plan: PerformancePlan, body: RigProfile, limb: number, time: n
  * Read both hands from the source pose, including when seeking backwards. */
 function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Quaternion,
   target: Vector3, offset: Vector3, tool: Quaternion, opening: number, shaftRoom: number,
-  plan: PerformancePlan | null | undefined, time: number, pass: number) {
+  plan: PerformancePlan | null | undefined, time: number, pass: number,
+  shoulders: ReturnType<typeof shoulderReach> | undefined) {
   const geometry = body.bodyGeometry;
   if (geometry?.source !== 'mesh-estimate') return;
   const side = limb ? 1 : -1, i = limb * 12, other = (1 - limb) * 12;
@@ -334,7 +338,8 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
     : { carry: 0, finish: 0, alternating: 0, lowHead: 0, elbow: 0 };
   const [upper, lower] = geometry.armRadii[limb];
   const flare = finish * MathUtils.smoothstep(clearance, .19, .24) * MathUtils.smoothstep(lower - upper, 0, .025);
-  const limit = .39 + .06 * MathUtils.smoothstep(clearance, depthStart, .24) + .10 * flare;
+  const arrival = (shoulders?.arrival[limb] ?? 0) * MathUtils.smoothstep(clearance, .20, .24);
+  const limit = .39 + .06 * MathUtils.smoothstep(clearance, depthStart, .24) + .10 * flare + .05 * arrival;
   const crossing = weight * MathUtils.clamp((margin - depth) * lever / (.01 + lever * lever), 0, limit);
   // Expand the horizontal torso ellipse by the sleeve radius. Fade the
   // turn as the wrist clears that envelope or approaches full extension.
@@ -362,7 +367,10 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const spread = MathUtils.clamp(Math.min(overhang / Math.max(1e-6, offset.length()), (margin - .16) * 4.5), 0, .4);
   // Hold the upper stick open as the opposite hand passes underneath.
   // Tip the advancing stick up so its butt drops below the crossing shaft.
-  const ordinary = Math.max(crossing, alternating * spread, .23 * sleeve);
+  // While the other hand descends, turn the lower stick around its tip
+  // before it approaches the chest. Release into the normal impact yaw.
+  const transfer = (shoulders?.under[limb] ?? 0) * MathUtils.smoothstep(lever, 0, .24);
+  const ordinary = MathUtils.lerp(Math.max(crossing, alternating * spread, .23 * sleeve), .36, transfer);
   const spreadAngle = MathUtils.lerp(ordinary, Math.max(ordinary, .40), carry * shaftRoom);
   const angle = -side * MathUtils.lerp(spreadAngle, pass > 0 ? .34 : .30, Math.abs(pass));
   if (angle) {
@@ -568,7 +576,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
       const delta = target.clone().sub(root), natural = frame?.palmReference === 'shaftHeading';
       const anchor = plan && surfaceAnchor(plan, limb, time);
       const before = anchor?.offset(tool);
-      if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, opening, shaftRoom, plan, time, pass);
+      if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, opening, shaftRoom, plan, time, pass, shoulders);
       if (rest) restGrip(body, limb, target, offset, tool, rest.grip);
       if (natural && plan && body.bodyGeometry?.source === 'mesh-estimate') {
         carryRimPitch(gripHits(plan).hands, plan.kit, limb, time, pose, tool, offset);

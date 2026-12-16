@@ -623,8 +623,11 @@ impl PathScore {
             .cmp(&other.source_failures)
             .then(self.cost.total_cmp(&other.cost))
     }
+    #[inline(always)]
     fn better_than(self, other: Self) -> bool {
-        self.compare(other).is_lt()
+        self.source_failures < other.source_failures
+            || self.source_failures == other.source_failures
+                && self.cost.total_cmp(&other.cost).is_lt()
     }
 }
 #[cfg(test)]
@@ -739,15 +742,16 @@ fn graph_path_with_transitions(
                         best = (value, base + index);
                     }
                 }
-                rows[pl * AXIS_STATES + r] = best;
+                // Keep left predecessors contiguous for the second scan.
+                rows[r * AXIS_STATES + pl] = best;
             }
         }
         for state in 0..STATES {
             let (l, r) = (state / AXIS_STATES, state % AXIS_STATES);
             let (start, band) = transitions.band(0, l);
             let mut best = (PathScore::UNREACHABLE, 0);
-            for (delta, &transition) in band.iter().enumerate() {
-                let (row, before) = rows[(start + delta) * AXIS_STATES + r];
+            let base = r * AXIS_STATES + start;
+            for (&(row, before), &transition) in rows[base..base + band.len()].iter().zip(band) {
                 let value = row.add(transition);
                 if value.better_than(best.0) {
                     best = (value, before);
@@ -756,7 +760,8 @@ fn graph_path_with_transitions(
             next[state] = best.0;
             parents[i][state] = best.1 as u16;
             let selected = parents[i][state] as usize * STATES + state;
-            if edges[i].get(&selected).is_some_and(|penalty| *penalty > 0.) {
+            if !edges[i].is_empty() && edges[i].get(&selected).is_some_and(|penalty| *penalty > 0.)
+            {
                 next[state] = PathScore::UNREACHABLE;
                 parents[i][state] = 0;
                 let mut best_tie = (usize::MAX, f64::INFINITY, usize::MAX);
