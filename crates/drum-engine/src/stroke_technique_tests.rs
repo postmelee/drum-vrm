@@ -221,6 +221,36 @@ fn isolated_stroke() -> (RigProfile, HandSolution, Stroke) {
 }
 
 #[test]
+fn tip_crash_without_pitch_bias_has_no_motion_outside_the_impact_window() {
+    let (p, hand, stroke) = isolated_stroke();
+    let wide = Stroke {
+        start: stroke.time - 0.110,
+        end: stroke.time + 0.110,
+        wrist_share: 0.3,
+        pivot_rate: [0.4, -1.2, 0.],
+        ..stroke
+    };
+    let active = Stroke {
+        start: stroke.time - sticking::IMPACT_WINDOW,
+        end: stroke.time + sticking::IMPACT_WINDOW,
+        ..wide
+    };
+    for i in -110..=110 {
+        let t = stroke.time + f64::from(i) / 1000.;
+        let a = wide.apply(t, &p, 0, hand);
+        let b = active.apply(t, &p, 0, hand);
+        assert!(distance(a.tip, b.tip) < EPS);
+        assert!(distance(a.middle, b.middle) < EPS);
+        assert!(distance(a.end, b.end) < EPS);
+        assert!(a
+            .rotation
+            .into_iter()
+            .zip(b.rotation)
+            .all(|(x, y)| (x - y).abs() < EPS));
+    }
+}
+
+#[test]
 fn snare_clearance_keeps_the_attack_and_release_independent() {
     let (p, hand, stroke) = isolated_stroke();
     let lifted = Stroke {

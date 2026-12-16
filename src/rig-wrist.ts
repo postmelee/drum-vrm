@@ -1,21 +1,19 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import type { Hit } from './types';
 
-const WINDOW = .095;
-
 /** Return the fraction of the turn available between this hand's strikes. */
-function freeTurn(hits: readonly Hit[], limb: number, time: number) {
+export function freeTurn(hits: readonly Hit[], limb: number, time: number, start: number, window: number) {
   let low = 0, high = hits.length;
   while (low < high) {
     const mid = (low + high) >>> 1;
-    if (hits[mid].time < time - WINDOW) low = mid + 1;
+    if (hits[mid].time < time - window) low = mid + 1;
     else high = mid;
   }
-  let nearest = WINDOW;
-  for (let i = low; i < hits.length && hits[i].time <= time + WINDOW; i++) {
+  let nearest = window;
+  for (let i = low; i < hits.length && hits[i].time <= time + window; i++) {
     if (hits[i].limb === limb) nearest = Math.min(nearest, Math.abs(hits[i].time - time));
   }
-  return MathUtils.smoothstep(nearest, .01, WINDOW);
+  return MathUtils.smoothstep(nearest, start, window);
 }
 
 /** The forearm lies on a cone around the shoulder-to-wrist line. If its
@@ -29,7 +27,7 @@ export function easeWrist(target: Vector3, offset: Vector3, tool: Quaternion, fo
   const cosine = (lower ** 2 + distance ** 2 - upper ** 2) / (2 * distance * lower);
   const minimum = forward.angleTo(arm) - Math.acos(MathUtils.clamp(cosine, -1, 1));
   if (minimum <= .78) return;
-  const turn = .115 * MathUtils.smoothstep(minimum, .78, 1.40) * freeTurn(hits, limb, time)
+  const turn = .115 * MathUtils.smoothstep(minimum, .78, 1.40) * freeTurn(hits, limb, time, .01, .095)
     * MathUtils.smoothstep(extension, .40, .70) * (1 - MathUtils.smoothstep(extension, .93, .99))
     * MathUtils.smoothstep(gap, .12, .26) * MathUtils.smoothstep(shaftGap, .11, .23);
   const axis = offset.clone().cross(target);

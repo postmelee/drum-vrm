@@ -76,14 +76,36 @@ pub(crate) fn source_plane(profile: &RigProfile, limb: usize, hand: &HandSolutio
     Some(dot(axis, cross(pole, actual)).atan2(dot(pole, actual)))
 }
 
+/// The shoulder-to-tip frame is constant for every perturbation of one
+/// collocation row. The virtual lever and triangle still depend on wrist flex.
+#[derive(Clone, Copy)]
+pub(super) struct TargetFrame {
+    tip: Vec3,
+    axis: Vec3,
+    pole: Vec3,
+    distance: f64,
+}
+
+impl TargetFrame {
+    pub(super) fn new(profile: &RigProfile, limb: usize, tip: Vec3) -> Option<Self> {
+        let (axis, pole) = anatomical_plane(profile, limb, tip)?;
+        Some(Self {
+            tip,
+            axis,
+            pole,
+            distance: distance(tip, profile.roots[limb]),
+        })
+    }
+}
+
 /// All shape inputs are continuous phase curves. `forearm_local` is measured
 /// from the physical lower bone, transformed by inverse(actual hand rotation).
 /// `prior_rotation` fixes the residual lever twist; `twist` is an optional
 /// continuous correction around elbow-to-tip. No optimizer runs here.
-pub(crate) fn solve(
+pub(super) fn solve(
     profile: &RigProfile,
     limb: usize,
-    target: Vec3,
+    frame: TargetFrame,
     forearm_local: Vec3,
     pole_angle: f64,
     prior_rotation: Quat,
@@ -97,13 +119,17 @@ pub(crate) fn solve(
     let mount = add(profile.grip_offsets[limb], profile.tip_offsets[limb]);
     let local_lever = add(mul(forearm_local, lower), mount);
     let lever_length = distance(local_lever, [0.; 3]);
-    let target_distance = distance(target, root);
+    let TargetFrame {
+        tip: target,
+        axis,
+        pole,
+        distance: target_distance,
+    } = frame;
     if target_distance <= (upper - lever_length).abs() + 1e-8
         || target_distance >= upper + lever_length - 1e-8
     {
         return None; // Do not substitute a clamped endpoint or old bad pose.
     }
-    let (axis, pole) = anatomical_plane(profile, limb, target)?;
     let bend = rotate(around(axis, pole_angle), pole);
     let along = (upper * upper - lever_length * lever_length + target_distance * target_distance)
         / (2. * target_distance);
@@ -134,6 +160,18 @@ pub(crate) fn solve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn solve(
+        profile: &RigProfile,
+        limb: usize,
+        tip: Vec3,
+        local: Vec3,
+        angle: f64,
+        prior: Quat,
+        twist: f64,
+    ) -> Option<HandSolution> {
+        let frame = TargetFrame::new(profile, limb, tip)?;
+        super::solve(profile, limb, frame, local, angle, prior, twist)
+    }
     fn inverse(q: Quat) -> Quat {
         [-q[0], -q[1], -q[2], q[3]]
     }

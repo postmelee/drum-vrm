@@ -115,8 +115,11 @@ choice of contact. The thresholds and angles below are engineering choices.
   upper body, both sticks and equipment at impact and at up to 5 ms spacing.
   Check shoulder contacts every 0.25 ms within that first interval and
   reserve 0.4 µm along the support normal for Float32 rounding. Rejected
-  adjustments leave the earlier route available. Sampling does not prove
-  continuous clearance.
+  adjustments leave the earlier route available. During a guided right-arm
+  recovery, a crash played with the tip at the routed pitch only changes
+  the pose within 80 ms on each side. Check that shorter envelope for the
+  rebound. The full return retains its own path checks. Sampling does not
+  prove continuous clearance.
 * The procedural acoustic snare can propose a separate `rimshot`, `rimshotEdge` or
   `sideStick` correction even for a flam. Require 30 ms on both sides and
   check windows capped at 65, 50 and 35 ms in order. Keep the first safe
@@ -261,6 +264,26 @@ both neighbors of the best 0.08 rad step at half spacing, halving five
 times. Scale spacing and angles by grip roll weight. Retain the same cost
 and bounds and blend the refined angle by release weight.
 
+During the release, a folded right upper arm can put the elbow inside
+the torso. Before moving the wrist or tool, [try an elbow swivel](../../crates/drum-engine/src/clearance_arc.rs)
+with half-widths of 100, 80, 60 and 40 ms, clipped to the free interval
+between contacts. Try both signs of 0.02, 0.04, 0.06, 0.08, 0.10, 0.12,
+0.16 and 0.20 rad. Require the existing turn rate and clearance checks
+and an added overlap cost of at most 10⁻¹².
+
+After a simultaneous isolated snare and hat, guide the right elbow through
+the whole transfer, recovery and comparison margins. Merge exact hand hits
+with the 960 Hz samples. In three passes average the elbow over up to 32,
+16 and 8 neighbors on each side, reducing both sides equally at the ends.
+Project each mean onto the measured elbow circle around the original
+shoulder and wrist. If the full move fails, bisect the blend five times.
+Retain the existing geometry and posture checks and the original lateral
+shoulder margin up to 0.2 mm. Interpolate the guides at playback, solve
+again and retain up to 0.1 mm of outward margin at the actual time.
+Require a cost reduction over 1% on the regular grid using the effort
+below and recheck the exact hits. Fall back to the local corrections
+below on failure or overlap with an existing correction.
+
 For a roll, check wrists before elbows. Start 100 ms before the run or
 500 ms before the last center hit, whichever comes later. Stop at the
 first rim. On the 960 Hz grid rank changes between consecutive eight-tick
@@ -306,6 +329,14 @@ yaw `−s 0.23 c smoothstep(h, 0.5, 0.98) w` across hands. Apply
 Apply the spine rotation, swing each clavicle toward its resulting shoulder
 position and solve the arm with its measured lengths.
 
+For a low crossing after the opposite hand strikes high, add a lateral
+tilt of up to s × 0.19 rad to the torso reach before the combined limit.
+Use the current shoulder to measure both inward offsets. Multiply smoothsteps
+of current width (1.24–1.48 arm lengths), previous width (0.75–1.15),
+drop (0.10–0.36), interval (150–250 ms) and inverse interval (380–680 ms).
+Peak one lead before the second hit, fading to zero by smoothstep one
+lead either side. The lead is half the interval capped at 110 ms.
+
 When both clavicles and shaft-heading grips are available with a mesh estimate,
 anticipate the other hand passing underneath a cross-body strike. Require 160 ms
 free of prior hand hits and a single opposite-hand destination. Fade in with
@@ -328,7 +359,14 @@ Weight this rotation with smoothsteps of elbow height relative to the shoulder
 wrist bend (0–1.02 rad) and clearance from the opposite hand (5–140 mm).
 Use the enclosing sphere of the hand capsule or the wrist sphere if unavailable.
 
-Expand both horizontal radii of the torso ellipse by 1.09 times the larger arm
+When wrist bend b reaches 1.02 rad, guide the forearm toward the hand instead
+of lowering the elbow. Let d be the unit shoulder-to-wrist direction dotted
+with the cross product of the unit forearm and hand forward directions.
+Limit `(cos(0.98) − cos(b)) d / (0.08 + d²)` to ±0.16 rad. Multiply by
+reach and opposite-hand clearance, fading in at 1.02–1.08 rad and out at
+1.15–1.40 rad. The elbow swivels around the fixed shoulder-to-wrist axis.
+
+Expand both horizontal radii of the torso ellipse by 1.25 times the larger arm
 radius. In unit-circle coordinates, use the nearest point along the forearm to
 define the support normal. Let g be positive elbow clearance along this normal
 and d the inward loss under the proposed turn, both floored at zero. Multiply

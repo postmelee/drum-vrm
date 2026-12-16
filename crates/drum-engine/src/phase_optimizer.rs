@@ -14,8 +14,9 @@ const DAMPING: f64 = 1e-5;
 const TRUST_STEP: f64 = 0.15;
 const CONVERGENCE: f64 = 1e-24;
 
-/// Finite differences may request just positive rows. Backtracking trials
-/// can stop once their nonnegative prefix already exceeds the score limit.
+/// Finite differences may request just positive rows. Trial scores need
+/// exact positive deficits only. Negative equipment residuals may be capped
+/// at zero, and a score exceeding the limit can stop the trial early.
 #[derive(Clone, Copy)]
 pub(crate) enum Query<'a> {
     Full,
@@ -75,7 +76,7 @@ fn optimize_active(
             0.
         }
     });
-    let mut residual = residuals(&value, Query::Full);
+    let mut residual = residuals(&value, Query::Trial(f64::INFINITY));
     let Some(mut score) = violation(&residual) else {
         return value;
     };
@@ -147,16 +148,18 @@ fn optimize_active(
     if score > CONVERGENCE {
         return value;
     }
-    refine_motion(value, residual, &residuals, &motion_cost, active)
+    refine_motion(value, &residuals, &motion_cost, active)
 }
 
 fn refine_motion(
     mut value: Parameters,
-    mut residual: Vec<f64>,
     residuals: &impl Fn(&Parameters, Query<'_>) -> Vec<f64>,
     motion_cost: &impl Fn(&Parameters) -> f64,
     active: usize,
 ) -> Parameters {
+    // Projection uses signed slack, including obstacles that are clear.
+    // Never use a capped trial vector as a motion linearization point.
+    let mut residual = residuals(&value, Query::Full);
     let mut cost = motion_cost(&value);
     if !cost.is_finite() {
         return value;
@@ -217,7 +220,7 @@ fn refine_motion(
             let next_cost = motion_cost(&candidate);
             if next_cost.is_finite() && next_cost < cost - 1e-12 * cost.abs().max(1.) {
                 value = candidate;
-                residual = next;
+                residual = residuals(&value, Query::Full);
                 cost = next_cost;
                 improved = true;
                 break;
@@ -359,6 +362,28 @@ mod tests {
         let cut = run(true);
         assert_eq!(full.0, cut.0);
         assert!(cut.1 > 0);
+    }
+
+    #[test]
+    fn trial_caps_preserve_signed_slack_during_motion_refinement() {
+        let solve = |cap: bool| {
+            optimize(
+                [0.; 8],
+                |p, query| {
+                    // Start clear and take several steps toward the boundary.
+                    let slack = p[0] - 0.7;
+                    if cap && matches!(query, Query::Trial(_)) {
+                        vec![slack.max(0.)]
+                    } else {
+                        vec![slack]
+                    }
+                },
+                |p| (p[0] - 1.).powi(2),
+            )
+        };
+        let signed = solve(false);
+        assert!((signed[0] - 0.7).abs() < 1e-9);
+        assert_eq!(signed.map(f64::to_bits), solve(true).map(f64::to_bits));
     }
 
     #[test]

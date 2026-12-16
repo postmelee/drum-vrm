@@ -52,6 +52,25 @@ it('respects a crossing hand, torso, flexed wrist, legacy palm and skeleton-only
   }
 });
 
+it('eases a bent wrist on the elbow circle only with the opposite hand clear', () => {
+  const { body, pose, frame } = loweredArmFixture();
+  const forward = new Vector3(.8, 0, .6).applyAxisAngle(new Vector3(0, 0, 1), 1.40);
+  frame.forearm = forward.toArray();
+  const before = pose.slice(), blocked = pose.slice();
+  const elbow = (p: Float32Array) => new Vector3().fromArray(p, 3);
+  const wrist = new Vector3().fromArray(pose, 6);
+  const bend = (p: Float32Array) => wrist.clone().sub(elbow(p)).angleTo(forward);
+  lowerElbows(pose, body, new Quaternion());
+  expect(bend(before)).toBeGreaterThan(Math.PI / 3);
+  expect(bend(pose)).toBeLessThan(bend(before));
+  expect(pose.slice(0, 3)).toEqual(before.slice(0, 3));
+  expect(pose.slice(6)).toEqual(before.slice(6));
+  for (const i of [0, 6]) expect(elbow(pose).distanceTo(new Vector3().fromArray(pose, i))).toBeCloseTo(.25, 6);
+  blocked.set([-.3, 1, .225], 18);
+  lowerElbows(blocked, body, new Quaternion());
+  expect(elbow(blocked)).toEqual(elbow(before));
+});
+
 it.each([0, 1])('clears a crossing sleeve at both heights without moving the stick on side %i', limb => {
   const side = limb ? 1 : -1, i = limb * 12;
   for (const high of [true, false]) {

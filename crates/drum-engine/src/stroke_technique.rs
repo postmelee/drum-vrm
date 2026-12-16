@@ -69,14 +69,24 @@ fn preserve_exit(
     profile: &RigProfile,
     limb: usize,
     before: Vec3,
+    hand: HandSolution,
+) -> HandSolution {
+    preserve_outward_margin(profile, limb, before, hand, 0.002)
+}
+
+pub(super) fn preserve_outward_margin(
+    profile: &RigProfile,
+    limb: usize,
+    before: Vec3,
     mut hand: HandSolution,
+    limit: f64,
 ) -> HandSolution {
     let root = profile.roots[limb];
     let outward = mul(
         crate::clearance::body_axes(profile)[0],
         if limb == 0 { -1. } else { 1. },
     );
-    let margin = dot(sub(before, root), outward).min(0.002);
+    let margin = dot(sub(before, root), outward).min(limit);
     if margin <= 0. {
         return hand;
     }
@@ -495,6 +505,19 @@ impl Motion {
                     self.checked_stroke(limb, s, &times).map(|s| (e, s))
                 });
             let Some((edge, s)) = edge else {
+                // A tip-only crash retains the routed pitch. Its lift,
+                // pivot and carry all vanish at the impact envelope's end.
+                // A later elbow constraint belongs to the return stroke
+                // and must not cancel a safe rebound at this contact.
+                let mut base = base;
+                if hit.instrument == Instrument::Crash
+                    && limb == 1
+                    && base.radians == 0.
+                    && self.recovery_at(hit.time).is_some()
+                {
+                    base.start = base.start.max(hit.time - sticking::IMPACT_WINDOW);
+                    base.end = base.end.min(hit.time + sticking::IMPACT_WINDOW);
+                }
                 if let Some(s) = self.checked_stroke(limb, base, &times) {
                     self.strokes[limb].push(s);
                 }

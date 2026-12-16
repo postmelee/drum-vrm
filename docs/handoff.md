@@ -7,8 +7,9 @@ at `faf021d` as the public baseline. The
 [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
 remains at `6b8a70d`. Compare the deployed engine hash before reopening
 projects from the [local checks](verification/studio-0.3-candidate.md).
-Start with the right arm around the hi-hat release in Andromeda and
-the return in Transparent Girl 1. Preserve the Tunnel and live roll gains.
+Start with the right elbow step at 69.471 s in Andromeda, then review
+the right wrist at 181.45 s and cuff clearance at 86.85 s in Transparent
+Girl 1. Preserve the hi-hat release, crash return and live roll gains.
 
 Pages has [nine bundled presets](models.md#bundled-character-presets).
 Unity-chan · Sporty also appears in the
@@ -23,9 +24,9 @@ Pages includes Discover and My models. Preserve the manual download workflow, st
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
 motion change against [independent songs and human takes](research/drummer-midi.md).
-Use timestamps for reproduction only. The [v49 comparison](verification/hat-release-and-roll-wrists.md)
-tracks elbow discontinuities, snare rolls, sleeves and preparation
-against [v48](verification/whole-arm-movement.md).
+Use timestamps for reproduction only. The [v50 comparison](verification/crash-recovery.md)
+tracks the elbow path, wrist bend, actual sleeve crossings and first
+preparation against [v49](verification/hat-release-and-roll-wrists.md).
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
@@ -59,20 +60,24 @@ instruments and DAW integration follow this milestone.
    physical motion and preparation work after [PR #65](https://github.com/postmelee/drum-vrm/pull/65).
    Keep the open crash/snare chords in Tunnel and the two-handed hat pickup
    in Andromeda. Protect both elbows in Tunnel near 58.35 s and the right
-   elbow in Andromeda near 107.67 s. Check the wrist at 107.7 s and
-   the right elbow on the return around 108.1 s. Keep the
+   elbow in Andromeda near 107.67 s. Protect the wrist at 107.7 s.
+   Check the sharper shared elbow turn on the approach to the ride
+   around 108.175 s and the change in Tunnel at 52.286 s. Keep the
    receiving wrist at 58.286 s, the early release at 52.286 s and the
    left crash at 66.429 s. Keep the left elbow at 107.7, 19.2 and 69 s.
    Preserve the softer wrist changes near 33.2 s in 5/8 and the elbow
-   release at 130.809 s and return at 131.475 s. Check the right elbow at
-   31.304 s, the increased elbow turn near 36.493 s and the wrist at
-   69.298 s in the demo. Compare the 120 Hz change of direction and
+   release at 130.809 s and return at 131.475 s. Preserve the right elbow at
+   31.304 and 36.493 s. Check the right elbow and wrist at 69.298 s
+   in the demo. Compare the 120 Hz change of direction and
    the 3,840 Hz step on both the common and shared rigs.
    Keep the punk tom and ride on their original onsets and pieces.
-   Check actual cuff surfaces around 31.628 and 86.918 s and reduce
-   wrist angles above 60° on wide costumes. Preserve reach at 185.951 s.
-   Profile physical hand curve fitting and repeated clearance searches
-   during installation. Measure from demo selection to enabled playback.
+   Check actual cuff surfaces around 31.628 and 86.918 s. Preserve the
+   nine-profile wrist bend result while reducing rapid changes in wrist
+   direction. Preserve reach at 185.951 s.
+   Profile the planning workers on the critical path. The [v50 browser
+   runs](verification/crash-recovery.md#browser-selection-to-play)
+   averaged 33.568 s to Play. The Node comparison showed no clear gain.
+   Repeat both checks when changing worker or installation costs.
    Preserve moving upper-plate contact at 150.915 s and the crash at 92.988 s.
    Protect the 168.184 s roll, elbow release at 170.650 s, wrist recovery at
    191.804 s and sleeve clearance at 92.988 s. Preserve the 102.824 and

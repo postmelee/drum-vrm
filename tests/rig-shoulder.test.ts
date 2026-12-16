@@ -70,6 +70,31 @@ it.each([0, 1])('passes under hand %i without moving either tip or changing the 
   } finally { shared.dispose(); }
 });
 
+it.each([0, 1])('follows the high hand into a wide crossing by hand %i between attacks', limb => {
+  const { body, hits } = passage(limb), side = limb ? 1 : -1;
+  body.lengths[limb] = [.17, .18];
+  hits[0] = { ...hits[0], limb: 1 - limb, time: .7, target: [-side * .38, 1.2, .65] };
+  hits.pop();
+  const model = new NativeHumanoidRigAdapter();
+  model.getProfile = model.setCalibration = () => structuredClone(body);
+  const shared = new SharedHumanoidRigAdapter(model);
+  try {
+    const plan: PerformancePlan = { schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [], kit: [], hits };
+    const pose = createRestRigPose(shared.setCalibration(shared.getCalibration()));
+    const single = { ...plan, hits: [hits[1]] };
+    const at = (time: number, score = plan) => {
+      let attached!: Float32Array;
+      shared.applyAt(pose, score, time, p => attached = p);
+      return new Quaternion().fromArray(attached, 73);
+    };
+    const peak = at(.89);
+    expect((peak.z - at(.89, single).z) * side).toBeGreaterThan(.05);
+    expect(at(.7)).toEqual(at(.7, single));
+    expect(at(1)).toEqual(at(1, single));
+    expect(at(.89)).toEqual(peak);
+  } finally { shared.dispose(); }
+});
+
 it('preserves adjacent contacts, simultaneous strokes, long waits and unsupported pairs', () => {
   for (const mode of ['near', 'same', 'paired', 'pairedEnd', 'busy', 'rest', 'fallback', 'unmapped', 'fixed']) {
     const { at, hits, levers, body } = passage(1);
@@ -100,6 +125,27 @@ it.each([0, 1])('leads a low crossing with the cuff-side clavicle on side %i', l
   expect(wide.offsets[1 - limb]).toEqual(ordinary.offsets[1 - limb]);
   expect(wide.pass).toBe(ordinary.pass);
   expect(at(hits.at(-1)!.time + .5).offsets[limb].length()).toBe(0);
+});
+
+it.each([0, 1])('finishes a low crossing over a projecting chest for a flared cuff on side %i', limb => {
+  const { at, body, hits } = passage(limb);
+  const geo = body.bodyGeometry!;
+  const root = body.roots[limb], side = limb ? 1 : -1;
+  hits.splice(0, 1);
+  hits.pop();
+  hits[0].target = [-side * .65, root[1] - .30, .45];
+  geo.torso.halfExtents = [.25, .17, .14];
+  geo.torso.center[2] = root[2] + .025;
+  geo.armRadii[limb] = [.045, .065];
+  const before = at(.92), impact = at(1);
+  // Hold total chest depth constant while removing the forward offset.
+  geo.torso.center[2] = root[2];
+  geo.torso.halfExtents[2] += .025;
+  const ordinary = at(1);
+  expect(before.offsets[limb].z).toBeCloseTo(at(.92).offsets[limb].z, 8);
+  expect(impact.offsets[limb].z).toBeGreaterThan(ordinary.offsets[limb].z);
+  expect(impact.lean).toBeGreaterThan(ordinary.lean);
+  expect(impact.lean).toBeLessThan(.24);
 });
 
 it.each([0, 1])('shares a deep and wide low crossing on side %i with the torso', limb => {

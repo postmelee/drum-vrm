@@ -176,6 +176,7 @@ fn key_at(
 // vary between probes. Keep the measured interpolation in its original frame.
 #[derive(Clone, Copy)]
 struct CurveBasis {
+    target: math::TargetFrame,
     weight: f64,
     skew: f64,
     basis: Vec3,
@@ -192,9 +193,9 @@ impl Segment {
         _ordinary_swivel: f64,
         tip: Vec3,
     ) -> Option<HandSolution> {
-        self.basis(profile, time)?.solve(profile, self, tip)
+        self.basis(profile, time, tip)?.solve(profile, self)
     }
-    fn basis(&self, profile: &RigProfile, time: f64) -> Option<CurveBasis> {
+    fn basis(&self, profile: &RigProfile, time: f64, tip: Vec3) -> Option<CurveBasis> {
         let u = ((time - self.start) / (self.end - self.start)).clamp(0., 1.);
         let dt = self.end - self.start;
         let weight = correction_weight(u, self.from.source, self.to.source);
@@ -243,6 +244,7 @@ impl Segment {
             dt,
         ))?;
         Some(CurveBasis {
+            target: math::TargetFrame::new(profile, self.limb, tip)?,
             weight,
             skew,
             basis,
@@ -254,8 +256,9 @@ impl Segment {
     }
 }
 impl CurveBasis {
-    fn solve(self, profile: &RigProfile, segment: &Segment, tip: Vec3) -> Option<HandSolution> {
+    fn solve(self, profile: &RigProfile, segment: &Segment) -> Option<HandSolution> {
         let Self {
+            target,
             weight,
             skew,
             basis,
@@ -279,7 +282,7 @@ impl CurveBasis {
         math::solve(
             profile,
             segment.limb,
-            tip,
+            target,
             lower,
             plane,
             prior,
@@ -359,6 +362,7 @@ fn constraints(s: &Sample, hands: &[HandSolution; 2], limb: usize) -> [f64; 5] {
         [true; 5],
         &clearance::CoreQuery::new(&s.input.profile, limb),
         None,
+        false,
     )
 }
 fn probe_constraints(
@@ -368,6 +372,7 @@ fn probe_constraints(
     measure: [bool; 5],
     core: &clearance::CoreQuery<'_>,
     hint: Option<&std::cell::Cell<usize>>,
+    trial: bool,
 ) -> [f64; 5] {
     let p = &s.input.profile;
     let h = &hands[limb];
@@ -381,15 +386,13 @@ fn probe_constraints(
             0.
         } else {
             s.input.equipment.as_ref().map_or(-1., |ctx| {
-                10. * (posture::MARGIN
-                    - equipment_motion::tool_clearance_with_hint(
-                        p,
-                        limb,
-                        h,
-                        ctx,
-                        s.input.intended_pieces[limb].as_deref(),
-                        hint,
-                    ))
+                let intended = s.input.intended_pieces[limb].as_deref();
+                let clearance = if trial {
+                    equipment_motion::tool_clearance_to_margin(p, limb, h, ctx, intended)
+                } else {
+                    equipment_motion::tool_clearance_with_hint(p, limb, h, ctx, intended, hint)
+                };
+                10. * (posture::MARGIN - clearance)
             })
         },
         if measure[1] {
@@ -781,7 +784,7 @@ fn fit_segment(
                 let s = &samples[i];
                 Some((
                     selected_hands(s, selected)?,
-                    current.basis(&s.input.profile, s.input.time)?,
+                    current.basis(&s.input.profile, s.input.time, s.targets[current.limb])?,
                 ))
             })
             .collect();
@@ -794,7 +797,7 @@ fn fit_segment(
         let hints = vec![std::cell::Cell::new(0); active.len()];
         let probe = |row: usize, s: &Sample, c: &Segment| {
             let (mut hands, basis) = fixed[row]?;
-            hands[c.limb] = basis.solve(&s.input.profile, c, s.targets[c.limb])?;
+            hands[c.limb] = basis.solve(&s.input.profile, c)?;
             Some(hands)
         };
         // Motion refinement requests the same signed perturbations for
@@ -803,6 +806,7 @@ fn fit_segment(
         // of scalar costs. Every entry is local to this collocation round.
         let capacity = 2 * current.parameters.len();
         let batched = std::cell::RefCell::new(std::collections::VecDeque::with_capacity(capacity));
+        let rejected_row = std::cell::Cell::<Option<usize>>::new(None);
         let residuals = |parameters: &optimizer::Parameters, query: optimizer::Query| {
             let mut c = current.clone();
             c.parameters = with_wrist(*parameters);
@@ -810,6 +814,22 @@ fn fit_segment(
                 .then(hand_coordination::MotionCost::default);
             let mut rows = Vec::with_capacity(active.len() * 5);
             let mut score = 0.;
+            // A smaller backtrack often still fails at the same time. Probe
+            // that row first, but only reject if it alone exceeds the limit.
+            // Otherwise include its new values in the original sum order.
+            let mut first = None;
+            if let (optimizer::Query::Trial(_), Some(row)) = (query, rejected_row.get()) {
+                let s = &samples[active[row]];
+                let values = probe(row, s, &c).map_or([1.; 5], |h| {
+                    probe_constraints(s, &h, c.limb, [true; 5], &cores[row], None, true)
+                });
+                if query.rejects(&mut 0., &values) {
+                    rows.resize(active.len() * 5, 0.);
+                    rows[row * 5..row * 5 + 5].copy_from_slice(&values);
+                    return rows;
+                }
+                first = Some((row, values));
+            }
             for (row, &i) in active.iter().enumerate() {
                 let measure = match query {
                     optimizer::Query::Positive(v) => {
@@ -819,7 +839,9 @@ fn fit_segment(
                 };
                 let s = &samples[i];
                 let endpoint = i == 0 || i + 1 == samples.len();
-                let values = if !measure.iter().any(|&m| m) {
+                let values = if let Some((_, values)) = first.filter(|(r, _)| row == *r) {
+                    values
+                } else if !measure.iter().any(|&m| m) {
                     [0.; 5]
                 } else if endpoint && cost.is_none() {
                     residual(i)
@@ -845,6 +867,7 @@ fn fit_segment(
                                 measure,
                                 &cores[row],
                                 Some(&hints[row]),
+                                matches!(query, optimizer::Query::Trial(_)),
                             )
                         })
                     }
@@ -853,6 +876,9 @@ fn fit_segment(
                 if query.rejects(&mut score, &values) {
                     // Keep the expected length. This already-losing trial
                     // cannot supply a residual to the next Jacobian.
+                    if !endpoint {
+                        rejected_row.set(Some(row));
+                    }
                     rows.resize(active.len() * 5, 0.);
                     break;
                 }

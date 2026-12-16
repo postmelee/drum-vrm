@@ -1,7 +1,18 @@
 import { Quaternion, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { easeWrist } from '../src/rig-wrist';
+import { easeWrist, freeTurn } from '../src/rig-wrist';
 import type { Hit } from '../src/types';
+
+it('keeps the sleeve pivot out of the attack and rebound for the active hand', () => {
+  const hits = [{ time: 0, limb: 0 }, { time: .4, limb: 1 }, { time: .8, limb: 0 }] as Hit[];
+  const free = (t: number) => freeTurn(hits, 0, t, .10, .32);
+  expect(free(.4)).toBe(1);
+  expect(free(.21)).toBeCloseTo(.5);
+  expect(free(.59)).toBeCloseTo(.5);
+  expect(free(.09)).toBe(0);
+  expect(free(.71)).toBe(0);
+  expect(free(.8)).toBe(0);
+});
 
 it.each([0, 1])('reserves elbow bend only between strokes of hand %i', limb => {
   const side = limb ? 1 : -1;

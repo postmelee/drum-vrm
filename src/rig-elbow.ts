@@ -56,10 +56,24 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
     if (!extension) continue;
     const forward = new Vector3(...frame.forearm).applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert())
       .applyQuaternion(new Quaternion().fromArray(pose, 57 + 4 * limb));
-    const bend = wrist.clone().sub(elbow).angleTo(forward);
+    const forearm = wrist.clone().sub(elbow);
+    const bend = forearm.angleTo(forward);
     const { free, crossing } = crossingRoom(pose, geometry, limb, elbow, wrist);
+    if (!crossing) continue;
+    if (bend >= 1.02) {
+      // At a tight wrist, use the elbow circle to turn the forearm
+      // towards the hand. Its alignment derivative vanishes when the
+      // wrist is already at the best angle on this circle.
+      const ease = MathUtils.smoothstep(bend, 1.02, 1.08) * (1 - MathUtils.smoothstep(bend, 1.15, 1.40));
+      if (free && ease) {
+        const slope = axis.normalize().dot(forearm.normalize().cross(forward));
+        const error = Math.cos(.98) - Math.cos(bend);
+        const swivel = MathUtils.clamp(error * slope / (.08 + slope * slope), -.16, .16);
+        arm.applyAxisAngle(axis, swivel * extension * free * ease).add(root).toArray(pose, i + 3);
+      }
+      continue;
+    }
     const room = (1 - MathUtils.smoothstep(bend, 0, 1.02)) * free;
-    if (!crossing || bend >= 1.02) continue;
     const side = limb ? 1 : -1;
     const lateral = side * axis.dot(right) / (upper + lower);
     const across = MathUtils.smoothstep(-lateral, .06, .28);
@@ -74,7 +88,7 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
     const shift = new Vector3(...body.roots[limb]).sub(new Vector3(...geometry.torso.center));
     if (shoulders) shift.add(shoulders[limb]);
     const [rx, , rz] = geometry.torso.halfExtents;
-    const radius = Math.max(...geometry.armRadii[limb]) * 1.09;
+    const radius = Math.max(...geometry.armRadii[limb]) * 1.25;
     if (rx + radius <= 0 || rz + radius <= 0) continue;
     const scale = new Vector3(1 / (rx + radius), 0, 1 / (rz + radius));
     const local = (v: Vector3) => v.applyQuaternion(inverse).add(shift).multiply(scale);

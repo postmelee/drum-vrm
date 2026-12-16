@@ -53,16 +53,21 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
       // Lead a low crossing with the clavicle when a deep chest or
       // wide cuff leaves little room for the forearm.
       const geo = body.bodyGeometry;
-      const depth = geo.torso.halfExtents[2] + geo.armRadii[limb][1]
-        + Math.max(0, geo.torso.center[2] - root[2]);
+      const front = Math.max(0, geo.torso.center[2] - root[2]);
+      const depth = geo.torso.halfExtents[2] + geo.armRadii[limb][1] + front;
       // A narrow body can clear the crossing with the clavicle alone.
       // As the cuff overhang grows, share the reach with the torso.
       const flank = geo.torso.halfExtents[0] + geo.armRadii[limb][1] - side * (root[0] - geo.torso.center[0]);
       const cuff = MathUtils.smoothstep(geo.armRadii[limb][1] - geo.armRadii[limb][0], 0, .015);
       const deep = MathUtils.smoothstep(depth, .19 - .01 * cuff, .24);
-      const sleeve = deep * wide * weight * (1 - high);
-      advance[limb] += .45 * sleeve * MathUtils.smoothstep(flank, .03, .075);
-      lean += sleeve * deep * MathUtils.smoothstep(flank, .06, .115);
+      const crossing = wide * weight * (1 - high);
+      const sleeve = deep * crossing, overhang = MathUtils.smoothstep(flank, .03, .075);
+      // A flared cuff can still catch a projecting chest as the stick
+      // comes down. Finish the extra reach after the shafts pass.
+      const flare = crossing * cuff * overhang * MathUtils.smoothstep(front, .010, .025)
+        * MathUtils.smoothstep(dt, -.08, 0);
+      advance[limb] += .45 * sleeve * overhang + .50 * flare;
+      lean += sleeve * deep * MathUtils.smoothstep(flank, .06, .115) + 1.50 * flare;
       // Give the elbow room before a close head strike on a broad torso.
       // Use the shoulder envelope so the rebound cannot reverse the lean.
       if (hit.articulation === 'center' || hit.articulation === 'rimshot') {

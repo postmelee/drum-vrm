@@ -504,9 +504,11 @@ pub(super) fn stroke_envelope(phase: f64, previous: u8, next: u8) -> f64 {
     (local * std::f64::consts::FRAC_PI_2).sin().powi(2)
 }
 
+pub(super) const IMPACT_WINDOW: f64 = 0.080;
+
 /// Fraction of the available approach or rebound, capped at 80 ms.
 pub(super) fn impact_phase(delta: f64, window: f64) -> f64 {
-    let span = window.min(0.080);
+    let span = window.min(IMPACT_WINDOW);
     if delta.abs() >= span {
         1.
     } else {

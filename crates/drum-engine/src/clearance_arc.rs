@@ -276,6 +276,46 @@ impl Motion {
             Obstacle::Pair => true,
         }
     }
+    // As the crossed hand leaves the hat, turning the entire arm to
+    // clear a folded elbow can whip the wrist back toward the crash.
+    // Try the free elbow circle first. Keep the wrist, shaft and tip
+    // on their path. End at the next contact so the following
+    // stroke still has room for its own equipment correction.
+    fn release_swivel(
+        &self,
+        samples: &[Sample],
+        collision: f64,
+        ranges: &[(usize, f64, f64)],
+    ) -> Option<Route> {
+        let &[(1, start, end)] = ranges else {
+            return None;
+        };
+        if self.release_weight(collision) <= 0. {
+            return None;
+        }
+        for radius in [RADIUS, 0.08, 0.06, 0.04] {
+            for amount in [0.02, 0.04, 0.06, 0.08, 0.10, 0.12, 0.16, 0.20] {
+                for angle in [amount, -amount] {
+                    let arc = Arc {
+                        start: start.max(collision - radius),
+                        peak: collision,
+                        end: end.min(collision + radius),
+                        turn: Turn::Swivel,
+                        angle,
+                    };
+                    let route = [None, Some(arc)];
+                    if arc.allowed()
+                        && self
+                            .arc_cost(samples, route, Obstacle::Core(1), f64::INFINITY)
+                            .is_some_and(|cost| cost <= PACKING * PACKING)
+                    {
+                        return Some(route);
+                    }
+                }
+            }
+        }
+        None
+    }
     fn find_arc(&self, times: &[f64], center: f64, obstacle: Obstacle) -> Option<Route> {
         let span = match obstacle {
             Obstacle::Equipment(_) => RADIUS,
@@ -368,6 +408,9 @@ impl Motion {
                         return Some(route);
                     }
                 }
+            }
+            if let Some(route) = self.release_swivel(&samples, collision, &ranges) {
+                return Some(route);
             }
         }
         // A second torso scrape at the edge of the first turn can leave

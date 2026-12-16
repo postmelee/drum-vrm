@@ -5,7 +5,7 @@ import { lowerElbows } from './rig-elbow';
 import { handBreaks, restGrip, restMotion } from './rig-rest';
 import { sharedModelSeat } from './rig-seat';
 import { shoulderReach } from './rig-shoulder';
-import { easeWrist } from './rig-wrist';
+import { easeWrist, freeTurn } from './rig-wrist';
 import { carryBeadPitch, carryRimPitch } from './rig-snare';
 import {
   CROSS_STICK_SLIDE, NativeHumanoidRigAdapter, solveBentChain, stickGripSlide,
@@ -47,7 +47,7 @@ function sideLeans(body: RigProfile, kit: readonly KitPiece[]) {
 
 // Index hand assignments once. Both hands have the same approach time
 // on a simultaneous hit, even if pedals sound before or during the rest.
-interface Reach { hit: Hit; rest: number; approach: number; lip?: Vec3 }
+interface Reach { hit: Hit; rest: number; approach: number; lip?: Vec3; previous?: Hit }
 const reaches = new WeakMap<PerformancePlan, Reach[]>();
 const LEAN_SECONDS = .22;
 const EXTRA_LEAD = .08;
@@ -86,7 +86,7 @@ function handReach(body: RigProfile, plan: PerformancePlan, time: number) {
       const lip = sameSide ? lips.get(hit.id) : undefined;
       if (sameSide && !approach && !lip) continue;
       const rest = paired || sameSide ? 0 : (hands[i + 1]?.time ?? hit.time) - hit.time;
-      hits.push({ hit, rest, approach, lip });
+      hits.push({ hit, rest, approach, lip, previous });
     }
     reaches.set(plan, hits);
   }
@@ -102,7 +102,7 @@ function handReach(body: RigProfile, plan: PerformancePlan, time: number) {
   let weight = 0;
   const pivot = new Vector3(...body.torsoPivot);
   for (let i = lo; i < hits.length && hits[i].hit.time <= time + LEAN_SECONDS + EXTRA_LEAD; ++i) {
-    const { hit, rest, approach, lip }: Reach = hits[i];
+    const { hit, rest, approach, lip, previous }: Reach = hits[i];
     const side = hit.limb!;
     const shoulder = new Vector3(...body.roots[side]).sub(pivot);
     const offset = new Vector3(...body.gripOffsets[side]).add(new Vector3(...body.tipOffsets[side]));
@@ -119,6 +119,19 @@ function handReach(body: RigProfile, plan: PerformancePlan, time: number) {
       // Limit the added shoulder arc to 35 mm even on a long torso.
       const radius = Math.hypot(shoulder.y, shoulder.z);
       sum.x -= Math.min(.22, .035 / Math.max(radius, 1e-6)) * room * returnWeight(elapsed);
+    }
+    // As the high hand returns, follow it briefly with the shoulders
+    // before the other hand crosses underneath. A wrist-only turn can
+    // swing the returning shaft directly into the approaching stick.
+    if (elapsed < 0 && previous && previous.limb !== side && body.handFrames?.[side].palmReference === 'shaftHeading') {
+      const arm = a + b, sign = side ? 1 : -1;
+      const interval = hit.time - previous.time, lead = Math.min(.11, interval / 2);
+      const width = (x: number) => sign * (body.roots[side][0] - x) / arm;
+      const transfer = MathUtils.smoothstep(width(hit.target[0]), 1.24, 1.48)
+        * MathUtils.smoothstep(width(previous.target[0]), .75, 1.15)
+        * MathUtils.smoothstep((previous.target[1] - hit.target[1]) / arm, .10, .36)
+        * MathUtils.smoothstep(interval, .15, .25) * (1 - MathUtils.smoothstep(interval, .38, .68));
+      sum.z += sign * .19 * transfer * (1 - MathUtils.smoothstep(Math.abs(elapsed + lead), 0, lead));
     }
     // A wide crossing needs an earlier approach on shorter arms. A
     // same-side stroke after a long rest can start with almost zero yaw,
@@ -166,7 +179,9 @@ function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion,
 }
 
 interface HeadStroke { hit: Hit; alternating: boolean }
-const gripLanes = new WeakMap<PerformancePlan, { hands: Hit[]; heads: HeadStroke[]; breaks: [number, number][] }>();
+const gripLanes = new WeakMap<PerformancePlan, {
+  hands: Hit[]; heads: HeadStroke[]; breaks: [number, number][]; spans: [number, number][];
+}>();
 const GRIP_WINDOW = .20;
 
 function gripHits(plan: PerformancePlan) {
@@ -174,14 +189,18 @@ function gripHits(plan: PerformancePlan) {
   if (!lanes) {
     const hands = plan.hits.filter(h => h.limb === 0 || h.limb === 1).sort((a, b) => a.time - b.time);
     const heads: HeadStroke[] = [];
+    const spans: [number, number][] = [[Infinity, -Infinity], [Infinity, -Infinity]];
     for (const [i, hit] of hands.entries()) {
+      const span = spans[hit.limb!];
+      span[0] = Math.min(span[0], hit.time);
+      span[1] = hit.time;
       if (!['snare', 'tomHigh', 'tomMid', 'tomLow'].includes(hit.instrument)) continue;
       const alternating = [hands[i - 1], hands[i + 1]].some(other => other && other.limb !== hit.limb
         && (other.pieceId ?? other.instrument) === (hit.pieceId ?? hit.instrument)
         && hit.time !== other.time && Math.abs(hit.time - other.time) < .24);
       heads.push({ hit, alternating });
     }
-    lanes = { hands, heads, breaks: handBreaks(plan, hands) };
+    lanes = { hands, heads, spans, breaks: handBreaks(plan, hands) };
     gripLanes.set(plan, lanes);
   }
   return lanes;
@@ -283,14 +302,19 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   // Expand the horizontal torso ellipse by the sleeve radius. Fade the
   // turn as the wrist clears that envelope or approaches full extension.
   let sleeve = 0;
-  if (lowHead) {
+  // During a longer transfer the wrist can fold into the chest long
+  // before the next head strike. Reuse the tip pivot if the sticks part.
+  const lanes = plan && gripHits(plan);
+  const free = lanes && time > lanes.spans[limb][0] && time < lanes.spans[limb][1] && opening && lever > .035
+    ? freeTurn(lanes.hands, limb, time, .10, .32) * opening * MathUtils.smoothstep(lever, .035, .25) : 0;
+  if (lowHead || free) {
     const r = geometry.armRadii[limb][1];
     const rx = geometry.torso.halfExtents[0] + r, rz = geometry.torso.halfExtents[2] + r;
     const wrist = target.clone().sub(offset);
     const x = wrist.dot(right) + body.roots[limb][0] - geometry.torso.center[0];
     if (rx > 0 && rz > 0) {
       const gap = (Math.hypot(x / rx, (depth - advance) / rz) - 1) * Math.min(rx, rz);
-      sleeve = lowHead * shaftRoom * (1 - MathUtils.smoothstep(gap, -.025, .070))
+      sleeve = Math.max(lowHead, free) * shaftRoom * (1 - MathUtils.smoothstep(gap, -.025, .070))
         * (1 - MathUtils.smoothstep(wrist.length() / reach, .74, .95));
     }
   }
