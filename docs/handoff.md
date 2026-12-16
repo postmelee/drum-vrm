@@ -2,6 +2,11 @@
 
 ## Next version goal
 
+The [v0.3.0 candidate review](verification/studio-0.3-candidate.md) covers
+[PR #65](https://github.com/postmelee/drum-vrm/pull/65). Review the changed
+Pages UI and full-song playback with the owner before publication. Follow
+the [release policy](release-policy.md) for the exact batch and commit.
+
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
 motion change against [independent songs and human takes](research/drummer-midi.md).
@@ -104,7 +109,7 @@ before reproducing the historical per-body matrix. Keep the [ergonomics research
 [shared fitting](verification/shared-fit-integration.md), [common motion](verification/common-motion-fit.md)
 and [public VRM review](verification/public-vrm-fit.md) as historical measurements.
 The [PR #64 publication](https://github.com/postmelee/drum-vrm/pull/64#issuecomment-6483189872)
-covers that earlier batch only. The current candidate remains local.
+covers that earlier batch only. The v49 changes are on the PR branch.
 
 ## Earlier evidence and provenance
 

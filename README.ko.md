@@ -2,47 +2,47 @@
 
 [English](README.md) · **한국어**
 
-DAW에서 만든 드럼 MIDI를 브라우저에서 3D 드러머의 연주 영상으로 바꿉니다. Rust/WASM이 연주를 계획하고 Three.js가 드러머와 키트를 렌더링합니다.
+브라우저에서 드럼 MIDI를 3D 연주로 바꿉니다. 드러머가 곡을 연주하는 모습을 보고, 복잡한 필인을 한 타씩 확인한 뒤 직접 믹스한 음원과 함께 영상으로 내보낼 수 있습니다. MIDI·WAV·모델 파일은 기기 안에서 처리합니다.
 
-**[앱 사용하기](https://postmelee.github.io/drum-vrm/?lang=ko) · [사용 안내](docs/README.ko.md) · [기술 설계](specs/README.ko.md)**
+**[앱 사용하기](https://postmelee.github.io/drum-vrm/?lang=ko) · [Open in English](https://postmelee.github.io/drum-vrm/?lang=en) · [사용 안내](docs/README.ko.md) · [기술 설계](specs/README.ko.md)**
 
-## 기능
+![Drum VRM 저장소 빌드에서 기본 스켈레톤으로 자세 검증 패턴을 연주하는 모습](docs/images/studio-v49.png)
 
-- MIDI를 불러오고 트랙·채널을 선택하며, 마디·박자·음표가 표시된 피아노 롤을 확인합니다.
-- MIDI를 불러올 때 General MIDI, Logic Drum Kit Designer(GM 모드), Songsterr Downloader 매핑을 자동 비교하거나 직접 선택하고 원본 이벤트를 보존하며 카운트인·하이햇 제어·동작 미배정 진단을 확인합니다.
-- 합성 드럼 소리 또는 로컬 WAV 대체 음원과 함께 재생·일시정지·처음으로·시점 탐색을 사용합니다.
-- 기본 스켈레톤, 포함된 VRM 1.0 샘플 또는 자신의 VRM·FBX를 선택합니다. **공통 스켈레톤**에서는 모델을 바꿔도 준비한 연주와 키트를 유지합니다. 다음에 열 때 사용할 [브라우저 기본값](docs/models.ko.md#브라우저-기본값)을 정할 수 있습니다. 로컬 개발판은 시작할 때 [이 컴퓨터의 프리셋](docs/models.ko.md#이-컴퓨터의-프리셋)도 선택할 수 있습니다.
-- **캐릭터별 맞춤**을 선택하면 해당 모델의 체형에 맞춰 좌석·키트·연주를 다시 계산합니다. 맞춤을 되돌리거나 타점·손바닥 방향을 수동 조절할 수 있습니다. 공통 받침대·페달을 유지하면서 드럼 몸체를 교체합니다.
-- 자체 도형으로 만든 Studio·Vintage·Electronic 키트와 Innerscene·Batoski·smoj 모델을 선택합니다.
-- 흰색/검정 작업 화면, 간소화한 설정과 별도 분석 패널, 연주·정면·위·연주자 시점과 선택형 타격 반응을 제공합니다. 작업 결과는 공통 토스트로 알리고, 도구 모음의 종 버튼에서 세션 기록과 확인이 필요한 알림을 다시 볼 수 있습니다.
-- 브라우저의 코덱에 따라 선택한 오디오가 포함된 1280 × 720, 30fps MP4 또는 WebM 영상을 내보냅니다.
-- 원본 MIDI를 다시 쓰지 않고 개별 음표의 잘못된 타격을 제외하거나 연주할 손을 지정합니다. 실측 접촉 오차와 스틱 경로를 검수합니다.
-- 해석·외형·보정·오디오 시작 위치·시점을 로컬 프로젝트로 저장하고, 다시 열 때 원본 파일을 연결합니다.
-- 선택한 MIDI·WAV와 모델을 자동 업로드하지 않고 브라우저 안에서 처리합니다.
-
-### 어떤 버전을 사용하고 있나요?
-
-| 버전 | 제공 범위 |
-| --- | --- |
-| 저장소 / 로컬 빌드 | VRM 0.0/1.0 및 본을 연결한 FBX 로컬 불러오기와 이 문서의 MIDI 해석·프레이즈 계획·체형과 키트 맞춤·동작 검수·WAV·로컬 프로젝트 기능을 포함합니다. 공개 버전은 별도의 Pages 행에서 확인하세요. |
-| [Pages 빌드](https://postmelee.github.io/drum-vrm/) | [마지막 배포 기록](https://github.com/postmelee/drum-vrm/pull/64#issuecomment-6483189872)은 PR #64를 통합한 `6dea42f`입니다. [이전 하드웨어 배치](docs/verification/detailed-hardware.md)의 검증 기록도 보존합니다. |
-| [태그 v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | 과거 릴리스: MIDI 재생·출력, 기본 스켈레톤, 자체 도형/Innerscene 키트와 정적 드럼 GLB 교체. [당시 검증](docs/verification/studio-0.2.md). |
-
-안내 문서는 이 저장소 빌드를 설명합니다. 더 최신 로컬 변경이 공개되었다고 판단하기 전에 배포 커밋을 확인하세요. 상세 개발 검사는 연결된 [검증 기록](docs/README.ko.md#검증)에서 확인할 수 있습니다.
+*이 화면과 안내는 연주 계획기 v49를 적용한 저장소 기준입니다. [공개 앱](#어떤-버전을-사용하고-있나요)과 일부 조작 방식이 다릅니다.*
 
 ## 사용 방법
 
-기본 언어는 영어이며 브라우저 저장소를 사용할 수 있으면 선택한 언어를 기억합니다. 도구 모음의 **EN / 한국어**로 전환해도 불러온 파일과 현재 재생 위치는 유지됩니다. 바로 접속하기: [English](https://postmelee.github.io/drum-vrm/?lang=en) · [한국어](https://postmelee.github.io/drum-vrm/?lang=ko).
+**짧은 연주로 시작하기** — 첫 화면에서 **데모 재생 준비**를 누른 다음 **재생**을 누르면 12초짜리 자세 검증 패턴을 볼 수 있습니다. **캐릭터**에서 AvatarSample_B, Seed-san, Twist로 바꿔 가며 [같은 연주를 비교](docs/models.ko.md#같은-연주로-모델-비교하기)해 보세요.
 
-1. **파일 · 오디오**에서 `.mid`/`.midi` 파일을 선택하거나 **데모**를 펼쳐 [데모 악보](docs/calibration.ko.md#데모-악보-사용하기)를 고르고 **불러오기**를 누릅니다. 첫 화면의 **데모 재생 준비**는 12초 자세 검증 패턴을 사용합니다. [세 공개 캐릭터로 비교하는 방법](docs/models.ko.md#같은-연주로-모델-비교하기)을 참고하세요.
-2. **MIDI 설정**에서 트랙·채널·매핑을, **분석**에서 진단을 확인합니다. 카운트인·짧은 열림/닫힘 하이햇 해석은 관련 음표가 있을 때 표시되는 명시적 해석 정책입니다. 파일을 만든 DAW를 식별한다고 주장하지 않습니다. 변경 후 **설정 적용**을 누릅니다. 새 파일은 모든 지원 매핑의 해석 가능한 음표 수를 비교해 최상위 후보로 준비합니다. 해석이 같은 동률은 GM을 우선하고, 해석이 다른 동률은 확인할 임시 선택으로 표시합니다. 여기서 직접 변경할 수 있습니다. Songsterr Downloader 통합·이름별 분리 트랙 모두 지원하며 채널 10과 드럼 트랙만 선택합니다. 호환성 추정이며 제작 프로그램 판별이나 링크 가져오기는 아닙니다. [매핑 제한](specs/architecture/midi-interpretation.ko.md#songsterr-downloader-호환-매핑)을 확인하세요.
-3. **재생**을 누릅니다. 타임라인으로 이동하고 시점 버튼이나 드래그·스크롤로 카메라를 조절합니다. **연주자** 시점은 회전·이동·확대를 고정하며, 드럼 편집을 닫으면 이전 시점으로 돌아옵니다.
-   하단에서 곡 전체를 탐색하고 **피아노 롤**을 눌러 음표를 펼칩니다. **반복**을 켜고 재생 위치를 옮겨 **시작 설정**과 **끝 설정**을 차례로 누르면 해당 구간을 반복합니다. 반복은 미리보기에만 적용됩니다.
-4. **캐릭터**를 열고 드롭다운에서 포함된 샘플을 고르거나 **VRM / FBX 불러오기…**로 자신의 파일을 선택합니다. [모델 선택과 조건](docs/models.ko.md), [좌석·타점·드럼 부품 맞춤](docs/calibration.ko.md)을 참고하세요.
-5. **파일 · 오디오 → 연주 오디오**에서 [WAV를 불러와 시작 위치를 맞춥니다](docs/export.ko.md). 템포 표시로 제안한 시작 위치가 있으면 확인하세요. **MIDI 뒤의 WAV 여운 포함**을 선택하면 재생과 영상 모두 음원의 뒷부분까지 이어집니다.
-6. [로컬 프로젝트를 저장](docs/projects.ko.md)해 설정과 명시적 음표 편집을 보존합니다. 영상은 **내보내기**에서 추출하며, **오디오 없이 내보내기**를 선택하지 않으면 선택한 오디오를 포함합니다.
+**한 곡 전체 보기** — **파일 · 오디오 → 데모**에서 **투명소녀1 · 3분 13초**를 고르고 **불러오기**를 누릅니다. [데모 악보](docs/calibration.ko.md#데모-악보-사용하기)는 1,720번의 타격으로 구성되며 마지막에 양쪽 크래시와 킥을 함께 칩니다. 데모는 합성 드럼 소리로 재생됩니다. 녹음한 음원을 쓰려면 직접 WAV를 불러오세요.
 
-드럼 외형을 바꿔도 소리는 바뀌지 않으며, 원본 DAW의 악기 음색을 재현하지는 않습니다. 출력에는 시작 준비 0.5초와 끝 여운 0.25초가 포함됩니다. 정확히 30초인 곡은 923프레임, 약 30.7667초로 출력됩니다.
+### 내 음악으로 연주하기
+
+1. **MIDI 불러오기** — `.mid` 또는 `.midi` 파일을 선택합니다. **MIDI 설정**에서 드럼 트랙·채널·매핑을 확인하고 변경했다면 **설정 적용**을 누릅니다.
+2. **연주 확인하기** — **재생**을 누르고 타임라인에서 원하는 위치로 이동합니다. **피아노 롤**을 펼치면 마디·박자·음표를 볼 수 있습니다. 구간을 반복하려면 **반복**을 켜고 재생 위치를 옮겨 **시작 설정**과 **끝 설정**을 차례로 누릅니다. 반복은 미리보기에만 적용됩니다.
+3. **드러머 선택하기** — 기본 스켈레톤이나 포함된 샘플을 쓰거나 **캐릭터 → VRM / FBX 불러오기…**로 모델을 선택합니다. 기본값인 **공통 스켈레톤**은 캐릭터를 바꿔도 준비한 연주와 키트를 유지합니다. **동작 적용 → 캐릭터별 맞춤**을 고르면 해당 체형에 맞춰 좌석·키트·동작을 다시 계산합니다.
+4. **음원 맞추기** — **파일 · 오디오 → 연주 오디오**에서 **WAV 불러오기…**를 누릅니다. WAV는 합성 드럼 소리를 대체합니다. 시작 위치를 조절하고 곡 끝의 여운을 살리려면 **MIDI 뒤의 WAV 여운 포함**을 켠 뒤 **오디오 설정 적용**을 누릅니다. 곡의 처음과 끝에서 [싱크를 확인](docs/export.ko.md)하세요.
+5. **저장하거나 내보내기** — [프로젝트 저장](docs/projects.ko.md)은 음표 정보와 편집 내용, 설정을 로컬 `.drumvrm.json` 파일에 기록합니다. 다시 열려면 원본 파일과 같은 엔진 빌드가 필요합니다. **내보내기 → 영상 추출**을 누르면 선택한 오디오와 함께 1280 × 720, 30fps 영상으로 출력합니다. 무음 영상이 필요하면 **오디오 없이 내보내기**를 선택합니다.
+
+처음에는 영어로 표시됩니다. 도구 모음의 **EN / 한국어**로 바꿔도 불러온 파일과 재생 위치는 유지됩니다. 브라우저 저장소를 사용할 수 있으면 선택한 언어를 기억합니다.
+
+## 드럼 연주와 동작 검수
+
+- **손과 발의 움직임** — 이어지는 타격을 미리 살펴 연주할 손을 배정하고 다음 타격 준비와 반동을 연결합니다. MIDI 타격 시각과 뼈 길이는 유지합니다. 킥과 하이햇은 각자의 페달로 연주합니다.
+- **스틱 접촉** — 악기 구조와 타격 간격을 바탕으로 [스네어 림샷, 크로스스틱 그립, 하이햇 가장자리 타격](specs/architecture/performance-expression.ko.md#타법과-스틱-각도)이 가능한지 검사합니다. 심벌은 타격 위치와 세기에 따라 흔들리고, 흔들리는 도중 다시 쳐도 반응이 이어집니다.
+- **MIDI 해석** — General MIDI, Logic Drum Kit Designer(GM 모드), Songsterr Downloader 매핑별로 연주 가능한 음표 수를 비교합니다. 동률이고 해석이 같으면 GM을 우선합니다. 동률인데 해석이 다르거나 카운트인·짧은 하이햇 열기와 닫기를 조정하려면 **MIDI 설정**을 확인하세요. [Songsterr Downloader 파일](specs/architecture/midi-interpretation.ko.md#songsterr-downloader-호환-매핑)은 드럼 트랙만 선택하고 채널 10을 사용합니다. 앱은 내보낸 파일을 읽습니다. 원본 DAW 식별과 링크 가져오기는 지원하지 않습니다.
+- **음표 수정** — [분석](docs/calibration.ko.md#문제-구간-검수하기)에서 미배정 타격과 접촉점 오차, 스틱 경로를 확인합니다. 원본 MIDI를 바꾸지 않고 특정 타격을 제외하거나 연주할 손을 지정할 수 있습니다. 도구 모음의 종 버튼으로 세션 기록과 확인이 필요한 알림을 다시 봅니다.
+- **무대와 키트** — **연주** 시점에서 자유롭게 회전하거나 **정면**, **위**, 양쪽 측면과 고정된 **연주자** 시점을 비교합니다. 타격 반응을 켜고 끄거나 배경을 흰색과 검정으로 바꿀 수 있습니다. [좌석·타점·손바닥 방향을 조절](docs/calibration.ko.md)하거나 맞춤을 되돌릴 수 있습니다. Studio, Vintage, Electronic과 Innerscene, Batoski, smoj 모델을 제공합니다. 드럼 몸체를 교체해도 공통 받침대·페달과 소리는 유지됩니다.
+
+## 어떤 버전을 사용하고 있나요?
+
+| 빌드 | 제공 범위 |
+| --- | --- |
+| 이 저장소 | 안내 문서는 이 소스 기준입니다. [연주 계획기 v49](docs/verification/hat-release-and-roll-wrists.md)는 하이햇을 치는 손의 교대, 스네어 롤과 손목 움직임을 개선했습니다. 계획기 번호는 동작 알고리즘의 버전을 가리킵니다. |
+| [Pages 공개 앱](https://postmelee.github.io/drum-vrm/) | [마지막 배포 기록](https://github.com/postmelee/drum-vrm/pull/64#issuecomment-6483189872)은 PR #64를 통합한 `6dea42f`입니다. 이 빌드에는 **공통 스켈레톤** 선택과 **MIDI 뒤의 WAV 여운 포함** 옵션이 없습니다. |
+| [태그 v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | MIDI 재생·출력, 기본 스켈레톤, 자체 도형과 Innerscene 키트, 정적 GLB 교체를 제공한 [과거 릴리스](docs/verification/studio-0.2.md)입니다. |
+
+**업데이트 전**에 원본 MIDI, 연결한 파일, [프로젝트](docs/projects.ko.md)를 저장할 때 쓴 앱 빌드를 보관하세요. 저장한 프로젝트를 열려면 같은 WASM 엔진이 필요합니다. 다른 엔진으로 옮기려면 원본 MIDI를 다시 불러오고 편집 내용을 다시 적용하세요.
 
 ## 지원 입력과 제한
 
@@ -50,14 +50,22 @@ DAW에서 만든 드럼 MIDI를 브라우저에서 3D 드러머의 연주 영상
 | --- | --- |
 | MIDI | `.mid` / `.midi`, SMF 0/1·PPQ 시간축. 10 MiB, 선택 트랙 기준 300초, 512트랙, 200,000이벤트, 선택한 지원 타격 50,000개까지. |
 | WAV | PCM 또는 float, 모노·스테레오, 최대 100 MiB·300초. 시작 위치 ±300초. [형식과 자르기](docs/export.ko.md). |
-| 캐릭터 | 리소스를 포함한 VRM 0.0/1.0 또는 리깅된 바이너리 FBX 7.4/7.5, 최대 50 MiB. FBX는 폴더 불러오기, 남은 본 드롭다운, 3D 미리보기, 로컬 PNG/JPEG 연결 제안과 파일 설정 자동 적용/무광/Unlit 표현을 지원합니다. [본·이미지·형식 제한](docs/models.ko.md#지원-파일). |
+| 캐릭터 | 리소스를 포함한 VRM 0.0/1.0 또는 리깅된 바이너리 FBX 7.4/7.5, 최대 50 MiB. FBX는 폴더 불러오기, 수동 본 연결, 3D 미리보기, 로컬 PNG/JPEG 연결 제안과 자동·무광·Unlit 표현을 지원합니다. [본·이미지·형식 제한](docs/models.ko.md#지원-파일). |
 | 드럼 외형 | 리소스를 포함한 정적 GLB 2.0 단일 `.glb`, 최대 25 MiB. 스킨 모델 제외. [파일 준비와 맞춤](docs/calibration.ko.md#받침대페달을-유지하며-드럼-몸체-교체하기). |
 
-휴머노이드 동작 준비에는 별도의 [제어 시각 6,000개 예산](specs/architecture/engine-contract.ko.md#준비와-worker-경계)이 있어 밀집된 악보는 MIDI 입력 상한보다 먼저 도달할 수 있습니다. 설정 재계획을 취소해도 기존 설정을 유지합니다.
+음표가 밀집된 악보는 MIDI 입력 상한에 이르기 전에 휴머노이드 동작의 [제어 시각 6,000개 한도](specs/architecture/engine-contract.ko.md#준비와-worker-경계)에 도달할 수 있습니다. 설정 재계획을 취소해도 기존 설정을 유지합니다.
 
-SMF 2·SMPTE 시간축·손상된 파일은 이유와 함께 거절합니다. 매핑되지 않은 음표는 알림을 남기고 드럼 합성에서 제외합니다. 지원하지만 리그가 연주할 수 없는 타격은 원래 소리·시각·원본 음표 표시를 유지하지만 타격 효과는 표시하지 않습니다. 도달 문제를 숨기려고 음표를 이동하거나 뼈를 늘리지 않습니다.
+SMF 2·SMPTE 시간축·손상된 파일은 이유와 함께 거절합니다. 매핑되지 않은 음표는 알림을 남기고 드럼 합성에서 제외합니다. 지원하지만 리그가 연주할 수 없는 타격은 원래 소리·시각·원본 음표 표시를 유지하지만 타격 효과는 표시하지 않습니다. 타점에 닿지 않는 경우에는 경고가 표시됩니다.
 
-동작은 규칙 기반입니다. 조밀한 타격, 먼 타점, 체형과 의상에 따라 자세가 어색하거나 서로 겹칠 수 있습니다. [모델 안내](docs/models.ko.md)는 입력 허용과 실측 호환성을 구분합니다. 일반 휴머노이드 GLB 매핑, 정밀 충돌·피부 보정, 명시적인 주법 선택, 표현량 조절, 고해상도·3D 동작 출력은 후속 범위입니다. 외형·보정을 다음 세션에도 유지하려면 프로젝트를 저장하세요. 원본 파일을 다시 연결해야 하며 정확한 재현에는 같은 엔진 빌드가 필요합니다.
+한 곡 전체를 준비할 때 수십 초가 걸릴 수 있습니다. 빠른 연타, 먼 타점, 옷이나 체형에 따라 동작이 갑자기 바뀌거나 몸이 겹칠 수 있습니다. 접촉점과 실제로 보이는 자세를 함께 확인하세요. 시험한 악보와 모델은 [검증 기록](docs/README.ko.md#검증)에서 확인할 수 있습니다.
+
+다음에 사용할 캐릭터는 [브라우저 기본값](docs/models.ko.md#브라우저-기본값)으로 지정합니다. 로컬 개발 서버에서는 [이 컴퓨터의 프리셋](docs/models.ko.md#이-컴퓨터의-프리셋)도 불러올 수 있습니다. 저장한 프로젝트를 열면 해당 프로젝트의 모델을 사용합니다.
+
+## 브라우저와 출력 환경
+
+검증 대상은 WebGL·WASM·Web Audio·WebCodecs를 제공하는 macOS 데스크톱 Chromium입니다. 영상 출력에는 HTTPS 또는 localhost가 필요합니다. 짧은 인코딩·디코딩 시험으로 MP4(H.264/AAC)와 WebM(VP9/Opus 또는 VP8/Opus)을 확인합니다. 오디오 처리에 실패하면 오류를 알립니다. 실제 지원 범위는 브라우저와 운영체제에 따라 달라집니다.
+
+영상에는 시작 준비 0.5초와 끝 여운 0.25초가 포함됩니다. 정확히 30초인 악보는 923프레임, 약 30.77초로 출력됩니다. 탐색과 출력 결과를 일관되게 유지하기 위해 머리카락과 의상의 물리 동작을 초기화합니다. 오디오와 인코딩 결과는 메모리에 보관합니다. Safari, Firefox, 모바일과 최대 길이의 성능은 별도 검증이 필요합니다.
 
 ## 로컬 개발
 
@@ -78,6 +86,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 npm run typecheck
 npm test
+npm run docs:check
 npm run licenses
 npm run build
 npm run preview
@@ -85,31 +94,22 @@ npm run preview
 
 `npm run licenses`는 설치된 npm 의존성, Cargo 잠금 그래프와 원본 라이선스에서 배포 고지를 생성합니다. 잠긴 Rust 의존성을 먼저 가져오거나 빌드하세요. 프로덕션 결과물은 `dist/`이고 Vite 기본 경로는 `/drum-vrm/`입니다.
 
-## 브라우저와 출력 환경
-
-검증 대상은 WebGL·WASM·Web Audio·WebCodecs를 제공하는 macOS의 데스크톱 Chromium입니다. 출력에는 HTTPS 또는 localhost가 필요합니다. 실제 설정과 짧은 인코딩·디코딩 검사로 MP4(H.264/AAC), WebM(VP9/Opus), WebM(VP8/Opus)를 확인합니다. 오디오 조합이 실패한 결과를 성공한 무음 영상으로 처리하지 않습니다.
-
-코덱 지원은 브라우저와 OS에 따라 달라집니다. PCM과 인코딩 결과를 메모리에 보관하므로 긴 곡일수록 메모리가 더 필요하며, 입력 상한 5분이 성능 보장은 아닙니다. Safari·Firefox·모바일·최대 길이 성능은 별도 검증이 필요합니다. 탐색과 출력의 재현성을 위해 머리카락·의상 동역학은 초기화합니다.
-
 ## 동작 구조
 
-```mermaid
-flowchart LR
-    MIDI[드럼 MIDI] --> Engine[Rust / WASM<br/>분석과 연주 계획]
-    Engine --> Pose[요청한 시각의 자세]
-    Pose --> Rig[공통 리그 어댑터<br/>스켈레톤 또는 VRM]
-    Rig --> Scene[Three.js 장면]
-    Engine --> Synth[합성 드럼]
-    WAV[로컬 WAV와 시작 위치] --> Audio[공통 시간축의 선택 오디오]
-    Synth --> Audio
-    Scene --> Video[영상 출력]
-    Audio --> Video
-```
+Rust가 MIDI를 해석해 `PerformancePlan`을 만듭니다. WASM은 요청한 곡 시각의 자세를 계산하므로 재생·탐색·영상 출력에 같은 동작을 사용할 수 있습니다. Three.js에서 `RigAdapter`가 실측한 스켈레톤·VRM·FBX에 자세를 적용합니다. 선택한 WAV 또는 합성 드럼 소리는 연주와 같은 시간축을 따릅니다.
 
-[전체 구조](specs/architecture/overview.ko.md), [MIDI 해석 계약](specs/architecture/midi-interpretation.ko.md), [체형과 키트 보정](specs/architecture/calibration.ko.md), [VRM 호환성](specs/architecture/rig-compatibility.ko.md), [연주 표현 설계](specs/architecture/performance-expression.ko.md), [의존성 선택 근거](specs/architecture/dependencies.ko.md)를 읽어보세요. 범위는 [요구사항](specs/requirements.ko.md)에, 구현 작업은 [이슈](https://github.com/postmelee/drum-vrm/issues)에 기록합니다.
+[전체 구조도](specs/architecture/overview.ko.md), [MIDI 해석](specs/architecture/midi-interpretation.ko.md), [체형과 키트 보정](specs/architecture/calibration.ko.md), [리그 호환성](specs/architecture/rig-compatibility.ko.md), [의존성 선택 근거](specs/architecture/dependencies.ko.md)를 참고하세요.
+
+## 개발 방향
+
+현재 목표는 WAV에 맞춰 한 곡 전체를 자연스럽게 연주하는 것입니다. [장기적인 스튜디오 계획](specs/requirements.ko.md#스튜디오의-장기-방향과-개발-원칙)에는 카메라 전환과 키프레임, 한 무대에서 각자의 파트를 연주하는 베이스·기타, 이후의 DAW 연동이 포함됩니다. 주법 프로필과 표현량 조절, 일반 휴머노이드 GLB 매핑, 피부 간격 정밀 보정, 고해상도와 3D 동작 출력도 후속 과제입니다. 진행 상황은 [이슈](https://github.com/postmelee/drum-vrm/issues)에서 관리합니다.
 
 ## 연구와 라이선스
 
-연주 표현은 **Keiichi Nagata의 [Yamaha DTX402 Series — Drum Score / Instruction](https://data.yamaha.com/files/download/other_assets/7/1224887/DTX_DrumScore_Instruction_eng.pdf)**(© 2018 Yamaha Corporation), 다른 그립 교육 자료와 애니메이션 연구를 바탕으로 연구합니다. 이를 참고해 프로젝트의 동작 규칙을 독립적으로 설계·검증합니다. 저자·자료 위치·권리 범위는 [연주 원칙과 출처](docs/performance-foundations.ko.md), [연구·재사용 대장](docs/research/references.md)에서 확인하세요. 주법 프로필과 시각적 표현량 0–100 조절은 계획 단계입니다.
+**Keiichi Nagata의 [Yamaha DTX402 Series — Drum Score / Instruction](https://data.yamaha.com/files/download/other_assets/7/1224887/DTX_DrumScore_Instruction_eng.pdf)**(© 2018 Yamaha Corporation), 그립 교육 자료와 애니메이션 연구를 참고해 독자적인 동작 규칙을 개발합니다. [연주 원칙과 출처](docs/performance-foundations.ko.md), [연구·재사용 대장](docs/research/references.md), [실제 드러머의 MIDI 연구](docs/research/drummer-midi.md)를 참고하세요. 출처 표기가 공식 보증을 뜻하지는 않습니다.
 
-프로젝트 자체 코드는 [MIT](LICENSE)입니다. 외부 자료에는 각각의 이용 조건이 유지되며 출처 표기가 공식 보증을 뜻하지 않습니다. [배포 고지](public/licenses.txt)에 버전·출처·라이선스 전문과 Mediabunny MPL-2.0의 해당 소스 링크가 있습니다. [포함된 드럼 에셋](public/models/README.ko.md)은 Innerscene CC0, Batoski/smoj CC BY 3.0의 출처·저자·변형 정보를 보존합니다. 포함된 `투명소녀1.mid`에는 별도의 [출처와 배포 조건](public/demos/transparent-girl-1-provenance.json)이 적용되며, 이 프로젝트에서 배포하도록 허락받은 것이 MIT 적용을 뜻하지는 않습니다. [포함된 VRM 샘플](docs/models.ko.md#포함된-캐릭터-프리셋)에는 각 VRM Public License 설정과 추가 조건이 유지되며 Seed-san은 크레딧 표시가 필요합니다. 외부 사운드 샘플·모션 데이터셋·ML 가중치는 포함하지 않습니다. 논문의 라이선스를 데이터나 가중치에 적용되는 것으로 간주하지 않습니다.
+- 프로젝트 자체 코드는 [MIT](LICENSE)입니다. [배포 고지](public/licenses.txt)에는 의존성, 버전, 출처, 라이선스와 Mediabunny MPL-2.0의 해당 소스 링크가 있습니다.
+- [드럼 에셋](public/models/README.ko.md)은 Innerscene CC0와 Batoski·smoj CC BY 3.0의 출처·저자·변형 정보를 유지합니다.
+- [`투명소녀1.mid`](public/demos/transparent-girl-1-provenance.json)는 이 프로젝트와 함께 배포하도록 별도 허락을 받았습니다. 곡에 MIT가 적용되지는 않습니다.
+- [포함된 VRM 샘플](docs/models.ko.md#포함된-캐릭터-프리셋)에는 각 VRM Public License 설정과 추가 조건이 유지됩니다. Seed-san 영상을 공개할 때는 필요한 제작자 크레딧을 직접 표기하세요. 영상 출력 시 자동으로 추가되지 않습니다.
+- 외부 사운드 샘플·모션 데이터셋·ML 가중치는 포함하지 않습니다. 데이터와 가중치의 이용 조건은 논문 라이선스와 별도로 확인하세요.
