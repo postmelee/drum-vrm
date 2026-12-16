@@ -12,6 +12,7 @@ export interface SliceInput extends GripInput {
 // reserve two logical processors and require a positive memory hint.
 export function equipmentSlices(hits: number, cores: number, memory?: number) {
   if (hits < 1024 || hits > 4096 || !(cores >= 8 && memory !== undefined && memory >= 8)) return 0;
+  if (cores >= 12 && memory >= 16) return 5;
   return cores >= 10 ? 4 : 3;
 }
 

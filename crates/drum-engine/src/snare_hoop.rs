@@ -349,7 +349,7 @@ impl Motion {
                         let stroke = motion.checked_stroke(limb, stroke, times)?;
                         let safe = |t: f64| {
                             let p = profile.turned(crate::body_motion::at(&motion.body_turns, t));
-                            let mut hands = pose_hands(&motion.evaluate_rig(t));
+                            let mut hands = motion.performing_hands(t, &p);
                             let h = stroke.apply(t, &p, limb, hands[limb]);
                             hands[limb] = h;
                             if !h.reachable

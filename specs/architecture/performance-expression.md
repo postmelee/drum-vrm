@@ -237,6 +237,8 @@ existing tip speed limit. Reject the whole change on failure. Repeated
 side sticks on one hand keep their planted target.
 
 Blend the vertical count-in plane into the stroke normal with the same base weight as the cue, normalizing the result. Keep both endpoints exact.
+For a [right-arm rebound](../../crates/drum-engine/src/rebound_path.rs) involving an independent forearm lift at either endpoint, allow wrist speeds up to 2.5 m/s. At higher speeds require the wrist velocity vector to stay within 1.2 m/s of the original stroke. Apply the same test on restore. When one endpoint retains the original route, use the current elbow for its side of the interpolation before solving the two bone lengths.
+
 After rebound and clearance, [check both arms](../../crates/drum-engine/src/arm_continuity.rs) on preparation and restore. Allow 16 left crash-to-snare returns and 16 other phrases. The corrections use song time alone and keep the tip path, grip length and both bone lengths.
 
 - For a right-hand hat to crash in 120–350 ms, start 150 ms before the
@@ -281,7 +283,7 @@ each end with smoothstep, and take the maximum on overlaps. Ease the
 
 - During grip and rebound selection search only when palm Y is below −0.50 and the tip is inward of the shoulder. Try ±10 steps of 0.08 rad scaled by grip roll weight, keeping zero if its cost is zero.
 - After rebound, let R be smoothstep of the uncorrected elbow's outward distance over 4–16% of upper arm length. Blend that binary decision by R toward a continuous weight. Multiply inverse smoothsteps of palm Y (−0.50 to −0.30) and outward tip distance (0–35% of total arm length).
-- Refine both sides of the best step at half spacing, halving five times. Blend by the largest of R, release weight and smoothstep of inward tip reach over 50–70% of arm length. Deep reaches refine even with the elbow at the shoulder plane. Multiply the result and the ±0.8 rad search bound by the continuous crossing weight. Both angles already scale with grip roll.
+- Refine both sides of the best step at half spacing, halving five times. Blend by the largest of R, release weight and smoothstep of inward tip reach over 12–24% of arm length. This includes short reaches with the elbow at the shoulder plane. Multiply the result and the ±0.8 rad search bound by the continuous crossing weight. Both angles already scale with grip roll.
 - Allow for the subsequent right elbow swivel when projecting onto the wrist arc. Aim 0.005 rad inside the wrist limit, keeping the bound above. Skip projection for a lever at most 10⁻¹² m. If the arm alone then exceeds its limits and the original coarse choice is feasible, bisect toward the new angle six times. Check the actual pose again after the remaining corrections.
 
 During the release, a folded right upper arm can put the elbow inside

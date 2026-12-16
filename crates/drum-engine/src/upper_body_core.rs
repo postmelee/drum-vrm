@@ -151,6 +151,20 @@ impl<'a> CoreQuery<'a> {
             })
             .fold(0_f64, f64::max)
     }
+    /// Return exact gaps up to each nonnegative limit. The same lower bound
+    /// and numerical reserve as penetration apply to the inflated segment.
+    pub(crate) fn capped_gaps(&self, hand: &HandSolution, limits: [f64; 4]) -> [f64; 4] {
+        let segments = self.segments(hand);
+        std::array::from_fn(|i| {
+            let (a, b, radius) = segments[i];
+            let limit = limits[i];
+            if proven_clear(&self.torso, self.axes, a, b, radius + limit) {
+                limit
+            } else {
+                torso_clearance_with_geometry(self.profile, &self.torso, a, b, radius).min(limit)
+            }
+        })
+    }
     fn segments(&self, hand: &HandSolution) -> [(Vec3, Vec3, f64); 4] {
         let Self {
             profile,
@@ -297,7 +311,12 @@ mod tests {
             let middle = [random() - 0.5, 0.7 + random() * 0.7, random() - 0.3];
             let end = [random() - 0.5, 0.7 + random() * 0.7, random() - 0.3];
             let h = hand(middle, end, add(end, [random() * 0.1, 0., 0.3]));
-            let exact = (-upper_body_core(&p, index % 2, &h).minimum()).max(0.);
+            let full = upper_body_core(&p, index % 2, &h);
+            let exact = (-full.minimum()).max(0.);
+            let limits = [0.000_050, 0.002, 0.001, 0.001];
+            let capped = CoreQuery::new(&p, index % 2).capped_gaps(&h, limits);
+            let gaps = [full.upper_arm, full.forearm, full.hand, full.tool];
+            assert_eq!(capped, std::array::from_fn(|i| gaps[i].min(limits[i])));
             let fast = core_penetration(&p, index % 2, &h);
             assert_eq!(fast, exact, "index {index}");
             if exact > 0. {

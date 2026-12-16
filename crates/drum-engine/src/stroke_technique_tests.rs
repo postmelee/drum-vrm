@@ -221,6 +221,36 @@ fn isolated_stroke() -> (RigProfile, HandSolution, Stroke) {
 }
 
 #[test]
+fn stroke_checks_match_rendered_hands_with_an_existing_technique() {
+    let mut motion = crate::motion::inspection_tests::crossed_swing(0.16);
+    let stroke = Stroke {
+        time: -0.125,
+        start: -0.165,
+        end: -0.085,
+        radians: 0.04,
+        ..isolated_stroke().2
+    };
+    let original = pose_hands(&motion.evaluate_rig(stroke.time))[0];
+    motion.strokes[0].push(stroke);
+    let p = motion.profile.as_ref().unwrap();
+    for time in [-0.501, stroke.start, -0.14, stroke.time, -0.103, stroke.end] {
+        let turned = p.turned(crate::body_motion::at(&motion.body_turns, time));
+        let expected = pose_hands(&motion.evaluate_rig(time));
+        for (hand, rendered) in motion.performing_hands(time, &turned).iter().zip(expected) {
+            assert_eq!(hand.middle, rendered.middle);
+            assert_eq!(hand.end, rendered.end);
+            assert_eq!(hand.tip, rendered.tip);
+            assert_eq!(hand.rotation, rendered.rotation);
+            assert_eq!(hand.reachable, rendered.reachable);
+        }
+    }
+    assert_ne!(
+        pose_hands(&motion.evaluate_rig(stroke.time))[0].rotation,
+        original.rotation
+    );
+}
+
+#[test]
 fn tip_crash_without_pitch_bias_has_no_motion_outside_the_impact_window() {
     let (p, hand, stroke) = isolated_stroke();
     let wide = Stroke {

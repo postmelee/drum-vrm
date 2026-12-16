@@ -52,3 +52,29 @@ it('keeps the grip turning through full extension while backing off as shafts ap
   expect(turn(1, .225)).toBeCloseTo(turn(1) / 2);
   expect(turn(1, .15)).toBeCloseTo(0);
 });
+
+it.each([0, 1])('uses space between diverging shafts for an extended wrist on hand %i', limb => {
+  const side = limb ? 1 : -1;
+  const sample = ({ gap = .1125, shaft = .30, extension = .90, minimum = 1.13, other = .085, own = .12 } = {}) => {
+    // With equal links the forearm cone half-angle is acos(extension).
+    const angle = Math.acos(extension) + minimum;
+    const heading = new Vector3(side * Math.cos(angle), 0, Math.sin(angle));
+    const offset = heading.clone().multiplyScalar(.30);
+    const target = offset.clone().add(new Vector3(side * .36 * extension, 0, 0));
+    const hits = [{ time: -other, limb: 1 - limb }, { time: own, limb }] as Hit[];
+    const link = offset.clone(), tool = new Quaternion();
+    easeWrist(target, link, tool, heading, [.18, .18], hits, limb, 0, gap, shaft);
+    const arm = target.clone().sub(link);
+    expect(arm.clone().add(offset.applyQuaternion(tool)).distanceTo(target)).toBeLessThan(1e-10);
+    return { turn: tool.angleTo(new Quaternion()), bend: heading.applyQuaternion(tool).angleTo(arm) - Math.acos(arm.length() / .36) };
+  };
+  const mid = sample().turn;
+  expect(mid).toBeGreaterThan(0);
+  expect(sample({ gap: .145 }).turn).toBeCloseTo(2 * mid, 8);
+  expect(sample({ gap: .14, shaft: .27 }).bend).toBeLessThan(Math.PI / 3);
+  expect(sample({ extension: .85 }).turn).toBeCloseTo(mid / 2, 8);
+  expect(sample({ other: .0575 }).turn).toBeCloseTo(mid / 2, 8);
+  for (const edge of [{ gap: .08 }, { shaft: .22 }, { extension: .80 }, { minimum: .98 }, { other: .03 }, { own: .01 }]) {
+    expect(sample(edge).turn).toBe(0);
+  }
+});

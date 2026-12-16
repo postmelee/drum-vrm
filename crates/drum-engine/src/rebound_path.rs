@@ -2,6 +2,13 @@
 use super::{distance, lerp, sub, two_bone_lengths, Motion};
 use crate::rig::{HandSolution, Quat, RigProfile};
 
+const PIVOT_STEPS: i32 = 38;
+// Zero is the original route. Positive and negative rigid pivots precede
+// the independent upper-arm and forearm candidates in the saved track.
+const LAST_PIVOT: u16 = 2 * PIVOT_STEPS as u16;
+const FREE_WRIST_SPEED: f64 = 2.5;
+const MAX_LIFT_VELOCITY_CHANGE: f64 = 1.2;
+
 #[derive(Clone, Copy)]
 pub(super) struct Knot {
     time: f64,
@@ -36,10 +43,20 @@ pub(super) fn at(track: &[Knot], t: f64, p: &RigProfile, base: HandSolution) -> 
     let rotation = super::grip_transfer::mix(a.hand.rotation, b.hand.rotation, f);
     let tip = super::add(base.tip, lerp(a.tip_offset, b.tip_offset, f));
     let wrist = sub(tip, p.offset(1, rotation));
+    // A zero choice follows the live elbow. Its stored witness predates
+    // clearance refinement and can disagree by a full swivel step with
+    // the pose returned exactly at the knot.
+    let elbow = |k: &Knot| {
+        if k.choice == 0 {
+            base.middle
+        } else {
+            k.hand.middle
+        }
+    };
     let (middle, end) = two_bone_lengths(
         p.roots[1],
         wrist,
-        sub(lerp(a.hand.middle, b.hand.middle, f), p.roots[1]),
+        sub(lerp(elbow(a), elbow(b), f), p.roots[1]),
         p.lengths[1],
     );
     if distance(wrist, end) > 1e-7 {
@@ -108,11 +125,23 @@ fn connect(
             let dt = (time - prev.time).max(1e-8);
             let max_turn = 2. * difference(prev.original.rotation, right.rotation).sqrt() + 7. * dt;
             let max_elbow = distance(prev.original.middle, right.middle) + 0.75 * dt;
+            let wrist_offset = sub(right.end, hand.end);
             for (i, old) in prev.choices.iter().enumerate() {
                 let turn = 2. * difference(old.hand.rotation, hand.rotation).sqrt();
                 let travel = distance(old.hand.middle, hand.middle);
-                let wrist = distance(old.hand.end, hand.end);
                 if turn > max_turn + 1e-8 || travel > max_elbow + 1e-8 {
+                    continue;
+                }
+                // A forearm lift can change while the elbow and shaft
+                // orientation stay still. Above a free travel speed, limit
+                // the change in the wrist offset vector. Comparing only
+                // lengths would allow a fast reversal at the same speed.
+                let wrist = distance(old.hand.end, hand.end);
+                if (id > LAST_PIVOT || old.id > LAST_PIVOT)
+                    && wrist > FREE_WRIST_SPEED * dt
+                    && distance(sub(prev.original.end, old.hand.end), wrist_offset)
+                        > MAX_LIFT_VELOCITY_CHANGE * dt + 1e-8
+                {
                     continue;
                 }
                 let cost = old.cost
@@ -277,7 +306,7 @@ impl Motion {
             };
             let anchor = if crossed { p.roots[1] } else { right.middle };
             let original_cost = p.hand_grip_preference_cost(1, right.rotation);
-            for i in -38..=38 {
+            for i in -PIVOT_STEPS..=PIVOT_STEPS {
                 if i == 0 {
                     continue;
                 }
@@ -386,5 +415,90 @@ impl Motion {
         }
         self.rebound_path = track;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neutral_elbow_follows_the_refined_pose_on_both_sides_of_a_rebound() {
+        let p = RigProfile::primitive();
+        let middle = super::super::add(p.roots[1], [0., -p.lengths[1][0], 0.]);
+        let end = super::super::add(middle, [0., 0., p.lengths[1][1]]);
+        let rotation = p.contact_rotations[1];
+        let original = HandSolution {
+            middle,
+            end,
+            rotation,
+            tip: super::super::add(end, p.offset(1, rotation)),
+            reachable: true,
+        };
+        let base = original.swivel_elbow(p.roots[1], 0.04);
+        let active = original.swivel_elbow(p.roots[1], 0.06);
+        let knot = |time, choice, hand| Knot {
+            time,
+            hand,
+            choice,
+            tip_offset: [0.; 3],
+        };
+        let dt = 1. / 120.;
+        let track = [
+            knot(-dt, 1, active),
+            knot(0., 0, original),
+            knot(dt, 1, active),
+        ];
+        assert!(distance(base.middle, original.middle) > 0.003);
+        for t in [-1e-9, 0., 1e-9] {
+            let h = at(&track, t, &p, base);
+            assert!(distance(h.middle, base.middle) < 1e-8);
+            assert!(distance(h.end, base.end) < 1e-8);
+            assert_eq!((h.tip, h.rotation), (base.tip, base.rotation));
+        }
+        assert_eq!(at(&track, dt, &p, base).middle, active.middle);
+    }
+
+    fn arm(angle: f64) -> HandSolution {
+        let (s, c) = angle.sin_cos();
+        let end = [0.2, 1.0 + 0.25 * s, 0.25 * c];
+        HandSolution {
+            middle: [0.2, 1., 0.],
+            end,
+            tip: super::super::add(end, [0., 0., 0.34]),
+            rotation: [0., 0., 0., 1.],
+            reachable: true,
+        }
+    }
+
+    #[test]
+    fn a_lift_cannot_jump_between_levels_at_a_stationary_elbow() {
+        let lift = LAST_PIVOT + 1;
+        let step = |id, hand| Step {
+            time: 0.,
+            original: arm(0.),
+            choices: vec![Choice {
+                id,
+                hand,
+                cost: 0.,
+                parent: 0,
+            }],
+        };
+        let dt = 1. / 120.;
+        let level = step(0, arm(0.));
+        let high = arm(0.24);
+        let next = |before: &Step, time, original, id, hand| {
+            connect(Some(before), time, original, vec![(id, hand, 1.)], true)
+        };
+        assert!(next(&level, dt, arm(0.), lift, high).is_empty());
+        assert!(next(&step(lift, high), dt, arm(0.), 0, arm(0.)).is_empty());
+        assert!(next(&step(lift, high), dt, arm(0.), lift + 30, arm(0.)).is_empty());
+        assert_eq!(next(&level, dt, arm(0.), lift, arm(0.018)).len(), 1);
+        assert_eq!(next(&level, 0.11, arm(0.), lift, high).len(), 1);
+        // A fast underlying stroke must always remain available.
+        assert_eq!(next(&level, dt, high, 0, high).len(), 1);
+        assert_eq!(next(&level, dt, high, lift, high).len(), 1);
+        assert!(next(&level, dt, high, lift, arm(-0.24)).is_empty());
+        assert_eq!(next(&level, dt, high, lift, arm(0.22)).len(), 1);
     }
 }

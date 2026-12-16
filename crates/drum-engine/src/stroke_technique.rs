@@ -326,7 +326,7 @@ impl Motion {
                 return false;
             }
             let p = profile.turned(crate::body_motion::at(&self.body_turns, time));
-            let mut hands = pose_hands(&self.evaluate_rig(time));
+            let mut hands = self.performing_hands(time, &p);
             let h = preserve_exit(
                 &p,
                 limb,

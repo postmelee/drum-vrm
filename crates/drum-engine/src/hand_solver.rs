@@ -1187,10 +1187,10 @@ fn crossing_weights(reach: f64, palm_y: f64, outward: f64, release: Option<f64>)
     };
     let room = smooth((outward - 0.04) / 0.12);
     let carry = smooth(1. + reach / 0.35) * smooth((-0.30 - palm_y) / 0.20);
-    // On repeated hats the elbow can sit on the shoulder plane while
-    // the stick is already across the chest. Refine the swivel there too,
-    // without fading the clearance correction itself near the body.
-    let across = smooth((reach - 0.50) / 0.20);
+    // Even a short snare-to-tom reach can fold the arm into the socket.
+    // Fade in the finer swivel search before reaching across the chest.
+    // Keep the original clearance correction at the shoulder itself.
+    let across = smooth((reach - 0.12) / 0.12);
     (
         original + (carry - original) * room,
         release.max(room).max(across),
@@ -1320,9 +1320,9 @@ pub(crate) fn routed_grip(
     let release = recovery.map(|r| r.release);
     let half = match approach {
         GripApproach::Free => grip_half_angle(cosine),
-        GripApproach::Constrained(_) if release.is_some_and(|w| w > 0.) => {
-            softened_half_angle(cosine, release.unwrap_or_default() / 64.)
-        }
+        // A moving wrist can cross this tangent on any stroke. Keep the
+        // exact cone for planning, then soften the final elbow throughout.
+        GripApproach::Constrained(_) if release.is_some() => softened_half_angle(cosine, 1. / 64.),
         GripApproach::Constrained(_) => cosine.clamp(-1., 1.).acos(),
     };
     // Across the torso, let the elbow carry part of the pronation. Limit
@@ -1457,7 +1457,7 @@ fn elbow_offset(weight: f64, refine: f64, cost: impl Fn(f64, f64) -> f64) -> (f6
 }
 
 #[test]
-fn constrained_release_crosses_the_tangent_without_a_jump() {
+fn constrained_replay_crosses_the_tangent_without_a_jump() {
     let width = 1. / 64.;
     let mut last = std::f64::consts::PI;
     for i in -160..=160 {
@@ -1507,18 +1507,19 @@ fn crossing_releases_continuously_at_the_shoulder_and_palm_thresholds() {
 }
 
 #[test]
-fn deep_crossings_refine_at_the_socket_without_losing_clearance() {
+fn short_and_deep_crossings_refine_at_the_socket_without_losing_clearance() {
     for distance in [-0.02, 0., 0.04] {
         assert_eq!(crossing_weights(0.8, -0.8, distance, None), (1., 0.));
         assert_eq!(crossing_weights(0.8, -0.8, distance, Some(0.)), (1., 1.));
-        assert_eq!(crossing_weights(0.5, -0.8, distance, Some(0.)), (1., 0.));
-        assert!((crossing_weights(0.6, -0.8, distance, Some(0.)).1 - 0.5).abs() < 1e-12);
+        assert_eq!(crossing_weights(0.24, -0.8, distance, Some(0.)), (1., 1.));
+        assert_eq!(crossing_weights(0.12, -0.8, distance, Some(0.)), (1., 0.));
+        assert!((crossing_weights(0.18, -0.8, distance, Some(0.)).1 - 0.5).abs() < 1e-12);
     }
-    let choose = |target: f64| {
-        let (_, refine) = crossing_weights(0.8, -0.8, 0., Some(0.));
-        elbow_offset(1., refine, |a, _| (a - target).powi(2)).1
-    };
-    assert!((choose(0.03999) - choose(0.04001)).abs() < 0.003);
+    for reach in [0.27, 0.8] {
+        let (_, refine) = crossing_weights(reach, -0.8, 0., Some(0.));
+        let choose = |target: f64| elbow_offset(1., refine, |a, _| (a - target).powi(2)).1;
+        assert!((choose(0.03999) - choose(0.04001)).abs() < 0.003);
+    }
 }
 
 #[test]

@@ -53,6 +53,10 @@ it('bounds speculative work by device and score size', () => {
 it('limits extra equipment workers to long scores on larger devices', () => {
   expect(equipmentSlices(1024, 8, 8)).toBe(3);
   expect(equipmentSlices(4096, 10, 8)).toBe(4);
+  expect(equipmentSlices(1720, 11, 16)).toBe(4);
+  expect(equipmentSlices(1720, 12, 8)).toBe(4);
+  expect(equipmentSlices(1720, 12, 16)).toBe(5);
+  expect(equipmentSlices(4096, 24, 32)).toBe(5);
   expect(equipmentSlices(1720, 12)).toBe(0);
   for (const [hits, cores, memory] of [[1023, 10, 8], [4097, 10, 8], [1720, 6, 8], [1720, 12, 4]]) {
     expect(equipmentSlices(hits, cores, memory)).toBe(0);

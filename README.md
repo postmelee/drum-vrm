@@ -42,7 +42,7 @@ The app starts in English. **EN / 한국어** changes languages without disturbi
 
 | Build | What it covers |
 | --- | --- |
-| This repository | The guides describe this checkout. [Planner v53](docs/verification/hat-rebound.md) steadies the elbow through repeated hi-hat strokes and crash returns and eases the wrist from the count-in into the first hit. The planner number identifies the motion algorithm. |
+| This repository | The guides describe this checkout. [Planner v54](docs/verification/wrist-lift.md) smooths the wrist on the way from a tom to the hi-hat and reduces elbow jumps during short reaches and repeated hats. The planner number identifies the motion algorithm. |
 | [Public app on Pages](https://postmelee.github.io/drum-vrm/) | [`faf021d`](https://github.com/postmelee/drum-vrm/commit/faf021d3889030d8db35593a49e508e67494c9a0) offers nine presets and links to 18 VRoid Hub models. Unity-chan · Sporty appears in both lists. [Pages deployment record](docs/verification/character-presets.md#guided-character-library-on-pages). |
 | [v0.3.0 archive](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) | The download and its SHA-256 checksum cover the earlier build at [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7). It includes AvatarSample_B, Seed-san and Twist, **Shared skeleton**, repeat playback and WAV endings. |
 | [Tagged v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | [Historical release](docs/verification/studio-0.2.md) with MIDI playback and export, the reference skeleton, procedural and Innerscene kits and static GLB replacement. |

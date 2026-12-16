@@ -2,6 +2,7 @@
 //! complete score in canonical order. Reuse only fits whose overlapping
 //! predecessors (including both endpoints and a possible merge) are unchanged.
 use super::{optimizer, Segment};
+use crate::motion::MAX_GRIP_SLICES;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -33,7 +34,7 @@ pub(crate) enum Work {
 const OVERLAP: f64 = 0.45;
 impl Work {
     pub(crate) fn slice(offset: usize, stride: usize) -> Result<Self, String> {
-        if !(2..=4).contains(&stride) || offset >= stride {
+        if !(2..=MAX_GRIP_SLICES).contains(&stride) || offset >= stride {
             return Err("Invalid curve partition".into());
         }
         Ok(Self::Slice {
@@ -60,7 +61,7 @@ impl Work {
     pub(crate) fn replay(tag: u64, parts: Vec<String>) -> Result<Self, String> {
         let bad = || "Invalid curve partition".to_owned();
         let stride = parts.len();
-        if !(2..=4).contains(&stride)
+        if !(2..=MAX_GRIP_SLICES).contains(&stride)
             || parts.iter().map(String::len).sum::<usize>() > 8 * 1024 * 1024
         {
             return Err(bad());

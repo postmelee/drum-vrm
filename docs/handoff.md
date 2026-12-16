@@ -7,11 +7,11 @@ at `faf021d` as the public baseline. The
 [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
 remains at `6b8a70d`. Compare the deployed engine hash before reopening
 projects from the [local checks](verification/studio-0.3-candidate.md).
-Start with the right wrist on rebound at 175.950 s in Transparent Girl 1.
-Compare the lift choices around 59.25 and 170.71 s before changing the
-shared fit. Review the left snare-to-tom elbow at 56.315 s and the new
-right elbow steps at 98.233 s. Of 93 remaining common elbow jumps, 38
-occur between hats. Check Andromeda at 139.658 s and Tunnel at 128 s.
+Start with the right elbow and wrist at 98.233 s in Transparent Girl 1.
+The elbow now moves continuously but turns faster. Review the left elbow
+on the next roll at 56.525 s and the left elbow jump at 60.536 s in
+Tunnel. Recheck the two remaining repeated hat jumps in Andromeda.
+Keep the smooth right wrist rebounds at 59.25, 170.71 and 175.95 s.
 Protect the first tom at 10.102 s, the right elbow at 100.701 s and
 cuff clearance at 86.918 and 181.450 s in the demo. Preserve the returns
 at 52.286 and 58.286 s in Tunnel and 38.566 s in Andromeda.
@@ -29,9 +29,9 @@ Pages includes Discover and My models. Preserve the manual download workflow, st
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
 motion change against [independent songs and human takes](research/drummer-midi.md).
-Use timestamps for reproduction only. The [v53 comparison](verification/hat-rebound.md)
+Use timestamps for reproduction only. The [v54 comparison](verification/wrist-lift.md)
 tracks the elbow path, wrist bend, actual sleeve crossings and first
-preparation against [v52](verification/shoulder-crossings.md).
+preparation against [v53](verification/hat-rebound.md).
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
@@ -79,9 +79,11 @@ instruments and DAW integration follow this milestone.
    Check actual cuff surfaces around 31.628 and 86.918 s. Preserve the
    nine-profile wrist bend result while reducing rapid changes in wrist
    direction. Preserve reach at 185.951 s.
-   Repeat the [v53 browser timing](verification/hat-rebound.md#browser-selection-to-play)
-   on lower core counts and under load. Aim for 25 s or less and verify
-   that serial and parallel preparation produce identical bytes.
+   Inspect the left cuff just before the rimshot at 70.042 s on Agnes Tachyon.
+   Repeat the [v54 browser timing](verification/wrist-lift.md#browser-selection-to-play)
+   on lower core counts and under load. Profile the time between the worker
+   reply and Play. Aim for the low twenties in seconds and verify that
+   serial and parallel preparation produce identical bytes.
    Preserve moving upper-plate contact at 150.915 s and the crash at 92.988 s.
    Protect the 168.184 s roll, elbow release at 170.650 s, wrist recovery at
    191.804 s and sleeve clearance at 92.988 s. Preserve the 102.824 and

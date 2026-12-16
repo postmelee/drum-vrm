@@ -41,25 +41,33 @@ fn hemisphere<const N: usize>() -> [Vec3; N] {
     })
 }
 
-fn near_core(p: &RigProfile, l: usize, hand: &HandSolution, right: Vec3) -> bool {
-    let [upper, _] = clearance::core_arm_radii(p, l);
+struct CoreScan {
+    near: bool,
+    penetrating: bool,
+}
+
+fn scan_core(p: &RigProfile, l: usize, hand: &HandSolution, right: Vec3) -> CoreScan {
+    let [radius, _] = clearance::core_arm_radii(p, l);
     let elbow = hand.middle;
     let lateral = super::dot(sub(elbow, p.roots[l]), right);
     let inward = if l == 0 { lateral > 0. } else { lateral < 0. };
     // The elbow is wider than the forearm. An inward upper arm can
     // also graze the torso near the socket with the elbow well clear.
     // Deep intersections already trigger the ordinary 240 Hz search.
-    if lateral.abs() < 0.008 || clearance::core_torso_clearance(p, elbow, elbow, upper) < UPPER_EDGE
-    {
-        return true;
-    }
     // A quick wrist turn can carry the butt across the core even when
     // the elbow and forearm are still several centimetres clear.
-    let gaps = clearance::upper_body_core(p, l, hand);
-    gaps.forearm < 0.002
-        || gaps.hand < 0.001
-        || gaps.tool < 0.001
-        || (inward && gaps.upper_arm.abs() < UPPER_EDGE)
+    // Every cap is positive, so the same query retains all penetrations.
+    let gaps = clearance::CoreQuery::new(p, l).capped_gaps(hand, [UPPER_EDGE, 0.002, 0.001, 0.001]);
+    let [upper, forearm, grip, tool] = gaps;
+    CoreScan {
+        near: lateral.abs() < 0.008
+            || clearance::core_torso_clearance(p, elbow, elbow, radius) < UPPER_EDGE
+            || forearm < 0.002
+            || grip < 0.001
+            || tool < 0.001
+            || (inward && upper.abs() < UPPER_EDGE),
+        penetrating: gaps.into_iter().any(|gap| gap < -PACKING),
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -209,11 +217,13 @@ impl Motion {
         profile: &RigProfile,
         hand: HandSolution,
     ) -> HandSolution {
-        let track = &self.clearance_arcs[limb];
-        let i = track.partition_point(|arc| arc.end <= time);
-        let routed = track
-            .get(i)
-            .map_or(hand, |arc| arc.at(time, profile.roots[limb], hand));
+        let mut routed = hand;
+        for track in [&self.clearance_arcs[limb], &self.socket_swivels[limb]] {
+            let i = track.partition_point(|arc| arc.end <= time);
+            if let Some(arc) = track.get(i) {
+                routed = arc.at(time, profile.roots[limb], routed);
+            }
+        }
         self.bridge_arm(limb, time, profile, routed)
     }
     pub(super) fn arc_sample(&self, time: f64) -> Option<Sample> {
@@ -997,6 +1007,22 @@ impl Motion {
         profile: &RigProfile,
         needed: [bool; 2],
     ) -> [Option<HandSolution>; 2] {
+        self.sample_hands::<false>(time, profile, needed)
+    }
+
+    // Stroke and hoop checks also need the techniques already accepted
+    // on either hand. Reuse the turned profile and the renderer's rounding.
+    pub(super) fn performing_hands(&self, time: f64, profile: &RigProfile) -> [HandSolution; 2] {
+        self.sample_hands::<true>(time, profile, [true; 2])
+            .map(Option::unwrap)
+    }
+
+    fn sample_hands<const WITH_TECHNIQUE: bool>(
+        &self,
+        time: f64,
+        profile: &RigProfile,
+        needed: [bool; 2],
+    ) -> [Option<HandSolution>; 2] {
         if !(-crate::model::PRE_ROLL..=crate::model::MAX_DURATION + 10.).contains(&time) {
             let hands = pose_hands(&self.evaluate_rig(time));
             return [0, 1].map(|l| needed[l].then_some(hands[l]));
@@ -1010,10 +1036,80 @@ impl Motion {
             needed[l].then(|| {
                 let (tip, pitch) = self.stroke_at(l, time);
                 self.hand_solution_at(time, l, profile, &controls, tip, pitch)
-                    .map(packed)
+                    .map(|hand| {
+                        if WITH_TECHNIQUE {
+                            let hand = self.apply_technique(l, time, profile, hand);
+                            // The render buffer contains no reach flag.
+                            packed(HandSolution {
+                                reachable: true,
+                                ..hand
+                            })
+                        } else {
+                            packed(hand)
+                        }
+                    })
                     .unwrap_or_else(|| pose_hands(&self.evaluate_rig(time))[l])
             })
         })
+    }
+
+    // A pair correction can occupy the entire interval while the elbow
+    // grazes the shoulder plane. Only after the wrist path is final, try
+    // a small swivel around that path. Recheck the composed movement.
+    fn socket_swivel(&self, times: &[f64], center: f64, l: usize) -> Option<Arc> {
+        let cell = 1. / SCAN_HZ;
+        let range =
+            |a, b| &times[times.partition_point(|t| *t < a)..times.partition_point(|t| *t <= b)];
+        let peak = range(center - cell, center + cell)
+            .iter()
+            .copied()
+            .find(|&t| {
+                let Some(s) = self.arm_sample(t) else {
+                    return false;
+                };
+                let arm = sub(s.hands[l].middle, s.profile.roots[l]);
+                s.before[l][4] < -PACKING
+                    && super::dot(arm, clearance::body_axes(&s.profile)[0]).abs() < 0.0005
+            })?;
+        let (start, end) = self.count_in.free_interval(peak, SHORT_CORE)?;
+        if self.socket_swivels[l]
+            .iter()
+            .any(|a| a.start < end && start < a.end)
+        {
+            return None;
+        }
+        let mut grid = range(start, end).to_vec();
+        grid.extend(
+            ((start * DETAIL_HZ).ceil() as i64..=(end * DETAIL_HZ).floor() as i64)
+                .map(|i| i as f64 / DETAIL_HZ),
+        );
+        grid.sort_by(f64::total_cmp);
+        grid.dedup();
+        let samples = grid
+            .into_iter()
+            .map(|t| self.arm_sample(t))
+            .collect::<Option<Vec<_>>>()?;
+        for amount in [0.00005, 0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.004] {
+            for angle in [amount, -amount] {
+                let arc = Arc {
+                    start,
+                    peak,
+                    end,
+                    turn: Turn::Swivel,
+                    angle,
+                };
+                let mut route = [None; 2];
+                route[l] = Some(arc);
+                if arc.allowed()
+                    && self
+                        .arc_cost(&samples, route, Obstacle::Core(l), f64::INFINITY)
+                        .is_some()
+                {
+                    return Some(arc);
+                }
+            }
+        }
+        None
     }
 
     pub(super) fn prepare_clearance_arcs(&mut self) {
@@ -1066,9 +1162,10 @@ impl Motion {
             // by hardware. Keep the ordinary windows first so a paired
             // detour can also clear a neighboring scrape.
             let tick = (t * SCAN_HZ).round() as i64;
-            if t == tick as f64 / SCAN_HZ && extra.len() < MAX_EXTRA_SAMPLES {
+            let penetrating = if t == tick as f64 / SCAN_HZ && extra.len() < MAX_EXTRA_SAMPLES {
                 let right = clearance::body_axes(&turned)[0];
-                let edge = [0, 1].map(|l| near_core(&turned, l, &hands[l], right));
+                let core = [0, 1].map(|l| scan_core(&turned, l, &hands[l], right));
+                let edge = core.each_ref().map(|s| s.near);
                 let near = equipment.map(|v| v < EQUIPMENT_EDGE);
                 let needed = [0, 1].map(|l| edge[l] || near[l]);
                 if needed.into_iter().any(|v| v) {
@@ -1106,7 +1203,10 @@ impl Motion {
                         }
                     }
                 }
-            }
+                core.map(|s| s.penetrating)
+            } else {
+                [0, 1].map(|l| clearance::core_penetration(&turned, l, &hands[l]) > PACKING)
+            };
             let mut offer = |kind: usize, obstacle: Obstacle, bad: bool| {
                 let core = matches!(obstacle, Obstacle::Core(_));
                 let budget = if core {
@@ -1132,12 +1232,8 @@ impl Motion {
                 offer(l, Obstacle::Equipment(l), gap < -PACKING);
             }
             offer(2, Obstacle::Pair, pair < 0.006);
-            for (l, hand) in hands.iter().enumerate() {
-                offer(
-                    l + 3,
-                    Obstacle::Core(l),
-                    clearance::core_penetration(&turned, l, hand) > PACKING,
-                );
+            for (l, bad) in penetrating.into_iter().enumerate() {
+                offer(l + 3, Obstacle::Core(l), bad);
             }
             if windows.len() >= MAX_WINDOWS + MAX_CORE_WINDOWS {
                 break;
@@ -1164,6 +1260,7 @@ impl Motion {
         }
         times.sort_by(f64::total_cmp);
         times.dedup();
+        let mut unresolved = Vec::new();
         for (t, obstacle) in windows {
             if let Some(route) = self.find_arc(&times, t, obstacle) {
                 for (track, arc) in self.clearance_arcs.iter_mut().zip(route) {
@@ -1172,6 +1269,15 @@ impl Motion {
                         track.insert(i, arc);
                     }
                 }
+            } else if let Obstacle::Core(l) = obstacle {
+                unresolved.push((t, l));
+            }
+        }
+        for (t, l) in unresolved {
+            if let Some(arc) = self.socket_swivel(&times, t, l) {
+                let track = &mut self.socket_swivels[l];
+                let i = track.partition_point(|a| a.start < arc.start);
+                track.insert(i, arc);
             }
         }
     }
@@ -1240,9 +1346,9 @@ mod tests {
         };
         let gaps = clearance::upper_body_core(&p, 1, &hand);
         assert!(gaps.forearm > 0.1 && gaps.hand > 0.1 && gaps.tool < 0.);
-        assert!(near_core(&p, 1, &hand, right));
+        assert!(scan_core(&p, 1, &hand, right).near);
         hand.tip = point(0.72);
-        assert!(!near_core(&p, 1, &hand, right));
+        assert!(!scan_core(&p, 1, &hand, right).near);
     }
 
     #[test]
@@ -1268,14 +1374,16 @@ mod tests {
             let gaps = clearance::upper_body_core(&p, l, &close);
             assert!((0.000_020..UPPER_EDGE).contains(&gaps.upper_arm));
             assert!(gaps.forearm > 0.1);
-            assert!(near_core(&p, l, &close, right));
-            assert!(!near_core(&p, l, &inward(0.010), right));
+            let clear = scan_core(&p, l, &close, right);
+            assert!(clear.near && !clear.penetrating);
+            assert!(!scan_core(&p, l, &inward(0.010), right).near);
 
             // A tiny additional inward drift can be cleared without
             // changing the wrist, the held shaft or either arm length.
             let hand = inward(0.01194);
             let gap = clearance::upper_body_core(&p, l, &hand).upper_arm;
             assert!((-0.000_005..-PACKING).contains(&gap));
+            assert!(scan_core(&p, l, &hand, right).penetrating);
             let root = p.roots[l];
             let arc = Arc {
                 start: -SHORT_CORE,
@@ -1292,6 +1400,48 @@ mod tests {
             assert_eq!(moved.rotation, hand.rotation);
             assert!((distance(root, moved.middle) - 0.24).abs() < 1e-12);
             assert!((distance(moved.middle, moved.end) - 0.27).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn socket_swivel_tracks_the_routed_wrist_even_across_a_pair_turn() {
+        let mut motion = crossed_swing(0.);
+        let peak = -0.225;
+        let sample = motion.arc_sample(peak).unwrap();
+        let profile = sample.profile;
+        let hand = sample.hands[1];
+        let root = profile.roots[1];
+        let turn = Arc {
+            start: peak - 0.08,
+            peak,
+            end: peak + 0.08,
+            turn: Turn::Chain {
+                axis: [0., 1., 0.],
+                elbow: true,
+            },
+            angle: -0.15,
+        };
+        let swivel = Arc {
+            start: peak - SHORT_CORE,
+            peak,
+            end: peak + SHORT_CORE,
+            turn: Turn::Swivel,
+            angle: 0.002,
+        };
+        motion.clearance_arcs[1].push(turn);
+        motion.socket_swivels[1].push(swivel);
+        for time in [peak, swivel.end, swivel.start, peak + 0.01, peak] {
+            let moved = motion.clear_hand(1, time, &profile, hand);
+            let routed = turn.at(time, root, hand);
+            assert_eq!(moved.end, routed.end);
+            assert_eq!(moved.tip, routed.tip);
+            assert_eq!(moved.rotation, routed.rotation);
+            assert_eq!(moved.middle, swivel.at(time, root, routed).middle);
+            assert_eq!(moved.middle != routed.middle, swivel.active(time));
+            assert!((distance(root, moved.middle) - distance(root, hand.middle)).abs() < 1e-10);
+            assert!(
+                (distance(moved.middle, moved.end) - distance(hand.middle, hand.end)).abs() < 1e-10
+            );
         }
     }
 

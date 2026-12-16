@@ -33,7 +33,8 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v53";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v54";
+pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -751,6 +752,7 @@ pub struct Motion {
     /// Time, per-hand grip roll weights and independent right elbow swivel in radians.
     rebound_path: Vec<rebound_path::Knot>,
     clearance_arcs: [Vec<clearance_arc::Arc>; 2],
+    socket_swivels: [Vec<clearance_arc::Arc>; 2],
     /// Absent during grip and rebound selection. Even an empty release
     /// track enables continuous elbow fitting on the chosen route.
     hat_releases: Option<Vec<arm_continuity::HatRelease>>,
@@ -1063,6 +1065,7 @@ impl Motion {
             grip_transfers: Vec::new(),
             rebound_path: Vec::new(),
             clearance_arcs: Default::default(),
+            socket_swivels: Default::default(),
             hat_releases: None,
             crash_recoveries: Vec::new(),
             arm_bridges: Default::default(),
@@ -1684,7 +1687,7 @@ impl Motion {
         let (Some(ctx), Some(profile)) = (&self.equipment, &self.profile) else {
             return Err(error.into());
         };
-        if !(2..=4).contains(&stride) || offset >= stride {
+        if !(2..=MAX_GRIP_SLICES).contains(&stride) || offset >= stride {
             return Err(error.into());
         }
         if times.len() > prepared::MAX_EQUIPMENT_SAMPLES

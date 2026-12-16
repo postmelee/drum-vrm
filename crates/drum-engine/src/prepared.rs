@@ -761,13 +761,14 @@ mod tests {
         let motion = start();
         assert!(motion.equipment_slice(0, 0).is_err());
         assert!(motion.equipment_slice(4, 4).is_err());
-        assert!(motion.equipment_slice(0, 5).is_err());
+        assert!(motion.equipment_slice(0, 6).is_err());
+        assert!(motion.equipment_slice(5, 5).is_err());
         let times = equipment_times(&motion.plan).unwrap();
         let mut merged = vec![u8::MAX; times.len() * 2];
-        for offset in (0..3).rev() {
-            let part = motion.equipment_slice(offset, 3).unwrap();
+        for offset in (0..5).rev() {
+            let part = motion.equipment_slice(offset, 5).unwrap();
             for (i, pair) in part.chunks_exact(2).enumerate() {
-                let index = 2 * (i * 3 + offset);
+                let index = 2 * (i * 5 + offset);
                 merged[index..index + 2].copy_from_slice(pair);
             }
         }

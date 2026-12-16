@@ -244,7 +244,8 @@ impl Motion {
             }
             let ends = [samples[0].2[1], samples.last().unwrap().2[1]];
             let assess = |candidate: Option<&Transfer>,
-                          bounds: Option<(&[f64; 11], &[usize; 11])>| {
+                          bounds: Option<(&[f64; 11], &[usize; 11])>,
+                          best_transfer: Option<(f64, f64)>| {
                 let mut worst = [0_f64; 11];
                 let mut counts = [0_usize; 11];
                 let mut lift = 0_f64;
@@ -255,7 +256,16 @@ impl Motion {
                     } else {
                         pair[1]
                     };
-                    grip_gain += p.inward_palm_gain(1, pair[1].rotation, h.rotation);
+                    lift = lift.max(h.middle[1] - ends[0].middle[1]);
+                    // A transfer wins only on a strictly better minimum
+                    // torso gap, then smaller peak lift. Neither component
+                    // can improve as we visit the remaining samples.
+                    if best_transfer.is_some_and(|best| (worst[4], -lift) <= best) {
+                        return None;
+                    }
+                    if repeated {
+                        grip_gain += p.inward_palm_gain(1, pair[1].rotation, h.rotation);
+                    }
                     let single = super::forearm_roll::hand_limits(
                         p,
                         1,
@@ -273,11 +283,10 @@ impl Motion {
                             return None;
                         }
                     }
-                    lift = lift.max(h.middle[1] - ends[0].middle[1]);
                 }
                 Some((worst, counts, lift, grip_gain))
             };
-            let (limits, counts, rise, _) = assess(None, None).unwrap();
+            let (limits, counts, rise, _) = assess(None, None, None).unwrap();
             if repeated {
                 // Repeated strokes can share one relaxed hand orientation. Drive
                 // its wrist pitch from the actual stick rise at each source time.
@@ -330,7 +339,7 @@ impl Motion {
                                 forward: 0.,
                             };
                             if let Some((_, _, _, g)) =
-                                assess(Some(&route), Some((&limits, &counts)))
+                                assess(Some(&route), Some((&limits, &counts)), None)
                             {
                                 if g > gain {
                                     gain = g;
@@ -393,7 +402,7 @@ impl Motion {
                                 forward,
                             };
                             let Some((after, _, up, _)) =
-                                assess(Some(&route), Some((&limits, &counts)))
+                                assess(Some(&route), Some((&limits, &counts)), Some(best))
                             else {
                                 continue;
                             };
@@ -409,7 +418,8 @@ impl Motion {
             if let Some(route) = accepted {
                 for settle in [0.15, 0.35, 0.55] {
                     let trial = Transfer { settle, ..route };
-                    if let Some((after, _, up, _)) = assess(Some(&trial), Some((&limits, &counts)))
+                    if let Some((after, _, up, _)) =
+                        assess(Some(&trial), Some((&limits, &counts)), Some(best))
                     {
                         let score = (after[4], -up);
                         if score > best {

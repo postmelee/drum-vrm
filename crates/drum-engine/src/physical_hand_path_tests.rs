@@ -81,11 +81,11 @@ fn curve_workers_require_identical_neighbors_on_both_sides() {
 #[test]
 fn curve_workers_reject_mixed_reordered_and_damaged_parts() {
     use slices::Work;
-    for (offset, stride) in [(0, 1), (1, 0), (2, 2), (0, 5)] {
+    for (offset, stride) in [(0, 1), (1, 0), (2, 2), (5, 5), (0, 6)] {
         assert!(Work::slice(offset, stride).is_err());
     }
-    let mut parts: Vec<_> = (0..4)
-        .map(|i| Work::slice(i, 4).unwrap().result(9).unwrap())
+    let mut parts: Vec<_> = (0..5)
+        .map(|i| Work::slice(i, 5).unwrap().result(9).unwrap())
         .collect();
     assert!(Work::replay(9, parts.clone()).is_ok());
     assert!(Work::replay(8, parts.clone()).is_err());
