@@ -1,5 +1,6 @@
 import type { LocalCharacterPreset } from './local-character-presets';
 import type { CharacterPreset } from './character-presets';
+import type { HubPreset } from './character-library';
 import { MAX_VRM_BYTES } from './vrm-import';
 import { fileReference } from './project';
 
@@ -35,11 +36,11 @@ export async function validateDefault(value: unknown): Promise<CharacterDefault>
 }
 
 export function startupCharacter(saved: CharacterDefault | undefined, local: LocalCharacterPreset[],
-  bundled: readonly CharacterPreset[]) {
+  bundled: readonly CharacterPreset[], linked: readonly HubPreset[] = []) {
   if (saved?.kind === 'native') return;
   if (saved?.kind === 'vrm') return saved.file;
   if (saved?.kind === 'preset') {
-    const entry = [...bundled, ...local].find(p => p.id === saved.id);
+    const entry = [...bundled, ...local, ...linked].find(p => p.id === saved.id);
     if (!entry || ('format' in entry && entry.format === 'fbx' && !entry.config)) throw new Error('Missing preset');
     return entry;
   }
@@ -48,8 +49,9 @@ export function startupCharacter(saved: CharacterDefault | undefined, local: Loc
   return preferred[0];
 }
 
-// A single transaction replaces the previous choice only on successful commit.
-function preference(operation: 'read' | 'write', value?: CharacterDefault): Promise<unknown> {
+// Keep the v1 'default' key readable. Library keys share the store so removal
+// and clearing a dangling default can be committed in the same transaction.
+export function characterSettings<T>(mode: 'readonly' | 'readwrite', operation: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open('drum-vrm-character', 1);
     open.onupgradeneeded = () => open.result.createObjectStore('settings');
@@ -60,10 +62,10 @@ function preference(operation: 'read' | 'write', value?: CharacterDefault): Prom
       const db = open.result;
       try {
         if (blocked) return;
-        const tx = db.transaction('settings', operation === 'read' ? 'readonly' : 'readwrite');
-        const store = tx.objectStore('settings');
-        const request = operation === 'read' ? store.get('default')
-          : value ? store.put(value, 'default') : store.delete('default');
+        const tx = db.transaction('settings', mode);
+        let request: IDBRequest<T>;
+        try { request = operation(tx.objectStore('settings')); }
+        catch (error) { tx.abort(); throw error; }
         tx.oncomplete = () => resolve(request.result);
         tx.onabort = () => reject(tx.error);
       } catch (error) { reject(error); }
@@ -73,9 +75,10 @@ function preference(operation: 'read' | 'write', value?: CharacterDefault): Prom
 }
 
 export async function readCharacterDefault() {
-  const value = await preference('read');
+  const value = await characterSettings('readonly', store => store.get('default'));
   return value === undefined ? undefined : validateDefault(value);
 }
 export async function writeCharacterDefault(value?: CharacterDefault) {
-  await preference('write', value);
+  if (value) await characterSettings('readwrite', store => store.put(value, 'default'));
+  else await characterSettings('readwrite', store => store.delete('default'));
 }

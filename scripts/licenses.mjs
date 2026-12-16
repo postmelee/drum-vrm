@@ -2,7 +2,7 @@ import { readFile, readdir, writeFile, mkdir, access } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
+import { verifyCharacterRights } from './character-rights.ts';
 import { execFileSync } from 'node:child_process';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -157,7 +157,7 @@ if (await exists(rustNoticePath)) {
 
 const mediabunnyPackage = npmPackages.find(pkg => pkg.name === "mediabunny");
 if (!mediabunnyPackage) throw new Error("Mediabunny license inventory is missing.");
-const intro = `Drum VRM — third-party notices\n\nApplication source: MIT; https://github.com/postmelee/drum-vrm\n\nGenerated from package-lock.json, installed npm package license files, Cargo.lock, and locked offline cargo metadata.\nThe npm inventory is the production dependency closure (declaration-only dependencies are labeled).\nThe Rust inventory conservatively includes build/proc-macro dependencies; inclusion does not mean every crate is linked into the final WASM.\nBuild/test-only npm dependencies are separately pinned in package-lock.json and are not shipped as application runtime code.\n\nMediabunny ${mediabunnyPackage.version} is used without modifying its covered source files. Its MPL-2.0 license remains in force.\nExact corresponding source, including src/ and the original LICENSE, is available without charge from:\n${mediabunnyPackage.source}\nThe package integrity below identifies the published source archive used for this build.\nThis application's separate source files are MIT licensed; no relicensing of third-party components is implied.\n\nExternal drum models and embedded textures: Innerscene Five-piece drum kit (CC0-1.0), Full Drum Kit by Batoski (CC-BY-3.0), and Drum Kit by smoj (CC-BY-3.0); see asset notices below. Character sample models retain their VRM Public License settings and any additional terms; see character notices below. No external drum samples, soundfonts, motion datasets, or ML weights are included. System fonts are selected from the device; no font files are redistributed.\n`;
+const intro = `Drum VRM — third-party notices\n\nApplication source: MIT; https://github.com/postmelee/drum-vrm\n\nGenerated from package-lock.json, installed npm package license files, Cargo.lock, and locked offline cargo metadata.\nThe npm inventory is the production dependency closure (declaration-only dependencies are labeled).\nThe Rust inventory conservatively includes build/proc-macro dependencies; inclusion does not mean every crate is linked into the final WASM.\nBuild/test-only npm dependencies are separately pinned in package-lock.json and are not shipped as application runtime code.\n\nMediabunny ${mediabunnyPackage.version} is used without modifying its covered source files. Its MPL-2.0 license remains in force.\nExact corresponding source, including src/ and the original LICENSE, is available without charge from:\n${mediabunnyPackage.source}\nThe package integrity below identifies the published source archive used for this build.\nThis application's separate source files are MIT licensed; no relicensing of third-party components is implied.\n\nExternal drum models and embedded textures: Innerscene Five-piece drum kit (CC0-1.0), Full Drum Kit by Batoski (CC-BY-3.0), and Drum Kit by smoj (CC-BY-3.0); see asset notices below. Character sample models retain their embedded settings, licenses and any additional terms; see character notices below. No external drum samples, soundfonts, motion datasets, or ML weights are included. System fonts are selected from the device; no font files are redistributed.\n`;
 const group = (title, packages) => `\n${'='.repeat(78)}\n${title}\n${'='.repeat(78)}\n` + packages.map(pkg =>
   `\n${pkg.name} ${pkg.version}\nLicense expression: ${pkg.license}\nScope: ${pkg.scope}\nSource archive: ${pkg.source}\nLock checksum: ${pkg.checksum}\nRepository: ${pkg.repository || '(not declared)'}\n${pkg.licenseSource ? `License text source: ${pkg.licenseSource}\n` : ''}` +
   pkg.licenses.map(license => `\n--- ${license.name} ---\n${license.text}\n`).join(''),
@@ -202,23 +202,35 @@ const characters = [];
 const characterLegalFiles = new Set();
 for (const filename of (await readdir(characterDirectory)).filter(name => name.endsWith('-provenance.json')).sort()) {
   const asset = await json(join(characterDirectory, filename));
-  if (!asset.id || !asset.sourceCommit || !asset.ownerPermission?.scope || !asset.credit || !asset.licenseFile
-    || !asset.files?.some(file => file.file === asset.file) || !asset.files.some(file => file.file === asset.licenseFile)
-    || !asset.unmodifiedBinary) throw new Error(`Character distribution evidence missing: ${filename}`);
-  for (const file of asset.files) {
-    if (file.file.includes('/') || file.file.includes('\\') || file.file.startsWith('.')) throw new Error(`Invalid character file: ${filename}`);
-    const bytes = await readFile(join(characterDirectory, file.file));
-    if (bytes.length !== file.bytes || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error(`Character integrity mismatch: ${file.file}`);
-    if (file.file !== asset.file) characterLegalFiles.add(file.file);
+  const requiredFiles = [asset.file, asset.licenseFile, asset.noticeFile];
+  if (asset.additionalTermsUrl) requiredFiles.push(asset.additionalTermsFile);
+  const sourcePinned = asset.id === 'unity-chan-sporty'
+    ? !asset.sourceCommit && asset.sourceModelId && asset.source?.endsWith('/models/' + asset.sourceModelId)
+    : !asset.sourceModelId && /^[0-9a-f]{40}$/.test(asset.sourceCommit) && asset.source?.includes(asset.sourceCommit);
+  if (!asset.id || filename !== `${asset.id}-provenance.json` || !sourcePinned
+    || !asset.ownerPermission?.scope || !asset.credit
+    || typeof asset.creditRequired !== 'boolean' || !asset.licenseUrl || !asset.termsSummary
+    || !requiredFiles.every(name => name && asset.files?.some(file => file.file === name))) {
+    throw new Error(`Character distribution evidence missing: ${filename}`);
   }
-  const bytes = await readFile(join(characterDirectory, asset.file));
-  if (!asset.file.endsWith('.vrm') || bytes.length !== asset.bytes || createHash('sha256').update(bytes).digest('hex') !== asset.sha256) throw new Error(`Character binary mismatch: ${filename}`);
+  let bytes;
+  for (const file of asset.files) {
+    const uclArchive = asset.id === 'unity-chan-sporty' && file.file === 'License/UCL3.0.zip';
+    if (!uclArchive && (file.file.includes('/') || file.file.includes('\\') || file.file.startsWith('.'))) throw new Error(`Invalid character file: ${filename}`);
+    const data = await readFile(join(characterDirectory, file.file));
+    if (data.length !== file.bytes || createHash('sha256').update(data).digest('hex') !== file.sha256) throw new Error(`Character integrity mismatch: ${file.file}`);
+    if (file.file !== asset.file) {
+      if (uclArchive) continue; // Preserve the complete license archive. Never decode it as text.
+      if (!file.file.endsWith('.txt')) throw new Error(`Invalid character notice: ${file.file}`);
+      characterLegalFiles.add(file.file);
+    } else {
+      if (file.sha256 !== asset.sha256 || file.bytes !== asset.bytes || file.source !== asset.source || !asset.file.endsWith('.vrm')) throw new Error(`Character binary mismatch: ${filename}`);
+      bytes = data;
+    }
+  }
   if (bytes.readUInt32LE(0) !== 0x46546c67 || bytes.readUInt32LE(16) !== 0x4e4f534a) throw new Error(`Character is not GLB: ${filename}`);
-  const embedded = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString('utf8')).extensions?.VRMC_vrm;
-  if (embedded?.specVersion !== '1.0' || embedded.meta.allowRedistribution !== true
-    || !isDeepStrictEqual(Object.fromEntries(Object.entries(embedded.meta).filter(([key]) => key !== 'thumbnailImage')), asset.embeddedMetadata)) throw new Error(`Character rights metadata mismatch: ${filename}`);
-  if (embedded.meta.creditNotation === 'required' && !asset.creditRequired) throw new Error(`Character credit requirement missing: ${filename}`);
-  if (embedded.meta.otherLicenseUrl && !asset.additionalTermsUrl) throw new Error(`Character additional terms missing: ${filename}`);
+  const { extensions } = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
+  verifyCharacterRights(asset, extensions);
   characters.push({...asset, provenanceFile: filename});
 }
 const declaredCharacters = characters.map(asset => asset.file).sort();
@@ -227,7 +239,7 @@ if (JSON.stringify(declaredCharacters) !== JSON.stringify(shippedCharacters)) th
 const characterNotice = `Drum VRM — bundled character notices
 
 Generated by npm run licenses from characters/*-provenance.json.
-These unmodified sample avatars are not covered by the application's MIT license.
+These sample avatars retain their own licenses. Changes to the distributed files are listed below.
 Model settings and additional terms remain binding. Rendered-video credit and model redistribution are separate obligations.
 ${characters.map(asset => `
 CHARACTER SAMPLE
@@ -238,14 +250,18 @@ License: ${asset.license}
 License URL: ${asset.licenseUrl}
 Additional terms: ${asset.additionalTermsUrl || '(none declared)'}
 Source: ${asset.source}
-Pinned source commit: ${asset.sourceCommit}
+${asset.sourceModelId ? 'VRoid Hub model ID: ' + asset.sourceModelId : 'Pinned source commit: ' + asset.sourceCommit}
 File: characters/${asset.file}
 Bytes: ${asset.bytes}
 SHA-256: ${asset.sha256}
-Bundled binary unmodified: ${asset.unmodifiedBinary}
+Bundled binary unmodified: ${asset.unmodifiedBinary}${asset.derivation ? `
+Original SHA-256: ${asset.sourceEvidence.sourceSha256}
+Official model page: ${asset.sourceEvidence.modelPage}
+Bundled changes: ${asset.derivation.changes}` : ''}
 Application adaptation: ${asset.runtimeAdaptation}
 Conditions: ${asset.termsSummary}
 Full license: characters/${asset.licenseFile}
+Model notice: characters/${asset.noticeFile}
 Exact provenance and embedded rights: characters/${asset.provenanceFile}
 `).join('\n')}`;
 const characterLegalTexts = [];
@@ -283,7 +299,7 @@ Exact provenance and interpretation settings: demos/${asset.provenanceFile}
 const notices = intro + modelNotice + assetLicenseTexts.join('\n') + demoNotice + characterNotice + characterLegalTexts.join('\n') + group('NPM PRODUCTION DEPENDENCY CLOSURE', npmPackages) + group('RUST LOCKED DEPENDENCY CLOSURE', cargoPackages) + rustSection;
 
 const table = packages => packages.map(pkg => `| ${pkg.name} | ${pkg.version} | ${pkg.license} | [archive](${pkg.source}) | \`${pkg.checksum}\` |`).join('\n');
-const dependencyDoc = `# 실제 도입 의존성 잠금과 라이선스\n\n이 파일과 배포 고지는 \`npm run licenses\`로 생성한다. 네트워크 조회에 의존하지 않고 설치된 파일·lockfile·\`cargo metadata --locked --offline\`을 대조한다. 버전이나 체크섬이 맞지 않거나 원본 라이선스 파일이 없으면 실패한다. 절대 로컬 경로는 배포 문서에 포함하지 않는다.\n\n## 브라우저 패키지\n\nproduction 의존성의 전이 폐쇄를 기록한다. \`@types/\` 두 패키지는 타입 선언이며 브라우저 실행 코드가 아니다. 개발·검사 도구(Vite, TypeScript, Vitest, @types/three 등)는 \`package-lock.json\`의 별도 dev 의존성으로 고정하며 아래 런타임 목록과 구분한다.\n\n| 패키지 | 버전 | 라이선스 | 정확한 소스 | lock integrity |\n|---|---|---|---|---|\n${table(npmPackages)}\n\n## Rust 패키지\n\n\`wasm32-unknown-unknown\` 기준 Cargo 해석 그래프의 registry 패키지다. proc-macro/build 구성요소도 보수적으로 포함하며 모두가 WASM에 링크된다는 뜻은 아니다. crate 원본 archive와 Cargo.lock SHA-256을 제공한다. Rust 표준 라이브러리는 고정된 \`rust-toolchain.toml\`의 툴체인 구성요소로 사용한다.\n\n| crate | 버전 | 라이선스 | 정확한 소스 | Cargo.lock checksum |\n|---|---|---|---|---|\n${table(cargoPackages)}\n\n## 배포 조건과 범위\n\n- 원본 라이선스/저작권 문구는 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)와 배포물 \`licenses.txt\`에 그대로 포함한다. dual-license crate는 원본에 있는 양쪽 라이선스 모두 보존한다.\n- Mediabunny의 MPL-2.0 covered source는 수정하지 않았다. 정확한 npm archive에는 \`src/\`와 원본 LICENSE가 포함되며, 사용자가 별도 비용 없이 해당 버전의 대응 소스를 받을 수 있다. 자체 앱 파일은 MIT다.\n- Innerscene CC0 모델과 Batoski·smoj CC BY 3.0 모델을 도입했다. public/models/*-provenance.json의 원본 파일·라이선스 크기와 SHA-256을 검증하고 라이선스 원문을 고지에 합친다. 제목·저작자·원본 URL·라이선스·앱의 수정 사항을 함께 표기한다. 원본 GLB는 수정하지 않고 런타임에서 부품 분리·좌표 보정·역할별 병합을 수행한다. VRM 캐릭터 샘플은 public/characters/*-provenance.json의 원본 해시·내장 이용 조건·추가 약관을 검증하고 저작자와 고지를 보존한다. 앱의 MIT와 별개이며 Seed-san의 저작자 표기 의무와 AvatarSample_B의 별도 샘플 조건을 유지한다. 외부 음원 샘플·모션·데이터·ML 가중치는 도입하지 않았다. 글꼴 파일은 배포하지 않고 운영체제의 시스템 글꼴을 사용한다. 참고 조사 링크는 실행 코드 도입과 별개다.\n- 이 고지는 실제 설치 패키지와 잠금 체크섬을 근거로 한다. 확인하지 않은 Git tag/commit은 기재하지 않는다. 버전 변경 시 설치·잠금·고지를 함께 갱신한다.\n`;
+const dependencyDoc = `# 실제 도입 의존성 잠금과 라이선스\n\n이 파일과 배포 고지는 \`npm run licenses\`로 생성한다. 네트워크 조회에 의존하지 않고 설치된 파일·lockfile·\`cargo metadata --locked --offline\`을 대조한다. 버전이나 체크섬이 맞지 않거나 원본 라이선스 파일이 없으면 실패한다. 절대 로컬 경로는 배포 문서에 포함하지 않는다.\n\n## 브라우저 패키지\n\nproduction 의존성의 전이 폐쇄를 기록한다. \`@types/\` 두 패키지는 타입 선언이며 브라우저 실행 코드가 아니다. 개발·검사 도구(Vite, TypeScript, Vitest, @types/three 등)는 \`package-lock.json\`의 별도 dev 의존성으로 고정하며 아래 런타임 목록과 구분한다.\n\n| 패키지 | 버전 | 라이선스 | 정확한 소스 | lock integrity |\n|---|---|---|---|---|\n${table(npmPackages)}\n\n## Rust 패키지\n\n\`wasm32-unknown-unknown\` 기준 Cargo 해석 그래프의 registry 패키지다. proc-macro/build 구성요소도 보수적으로 포함하며 모두가 WASM에 링크된다는 뜻은 아니다. crate 원본 archive와 Cargo.lock SHA-256을 제공한다. Rust 표준 라이브러리는 고정된 \`rust-toolchain.toml\`의 툴체인 구성요소로 사용한다.\n\n| crate | 버전 | 라이선스 | 정확한 소스 | Cargo.lock checksum |\n|---|---|---|---|---|\n${table(cargoPackages)}\n\n## 배포 조건과 범위\n\n- 원본 라이선스/저작권 문구는 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)와 배포물 \`licenses.txt\`에 그대로 포함한다. dual-license crate는 원본에 있는 양쪽 라이선스 모두 보존한다.\n- Mediabunny의 MPL-2.0 covered source는 수정하지 않았다. 정확한 npm archive에는 \`src/\`와 원본 LICENSE가 포함되며, 사용자가 별도 비용 없이 해당 버전의 대응 소스를 받을 수 있다. 자체 앱 파일은 MIT다.\n- Innerscene CC0 모델과 Batoski·smoj CC BY 3.0 모델을 도입했다. public/models/*-provenance.json의 원본 파일·라이선스 크기와 SHA-256을 검증하고 라이선스 원문을 고지에 합친다. 제목·저작자·원본 URL·라이선스·앱의 수정 사항을 함께 표기한다. 원본 GLB는 수정하지 않고 런타임에서 부품 분리·좌표 보정·역할별 병합을 수행한다. VRM 캐릭터 샘플은 public/characters/*-provenance.json의 원본 해시·내장 이용 조건·추가 약관을 검증하고 저작자와 고지를 보존한다. Seed-san과 Low-Poly Godette는 저작자 표기가 필요하다. Unity-chan · Sporty는 氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL 표기와 UCL 3.0 전체 파일을 유지한다. AvatarSample_A·B·C에는 VRoid 샘플 조건이 적용되며 Vita와 Victoria Rubin은 CC0이다. 배포 파일 변환 내역은 해당 고지에 기록한다. 외부 음원 샘플·모션·데이터·ML 가중치는 도입하지 않았다. 글꼴 파일은 배포하지 않고 운영체제의 시스템 글꼴을 사용한다. 참고 조사 링크는 실행 코드 도입과 별개다.\n- 이 고지는 실제 설치 패키지와 잠금 체크섬을 근거로 한다. 확인하지 않은 Git tag/commit은 기재하지 않는다. 버전 변경 시 설치·잠금·고지를 함께 갱신한다.\n`;
 await mkdir(join(root, 'public'), { recursive: true });
 await writeFile(join(modelDirectory, 'NOTICE.txt'), modelNotice);
 await writeFile(join(demoDirectory, 'NOTICE.txt'), demoNotice);

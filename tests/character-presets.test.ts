@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import sampleA from '../public/characters/avatar-sample-a-provenance.json';
+import godette from '../public/characters/godette-provenance.json';
+import sporty from '../public/characters/unity-chan-sporty-provenance.json';
+import seed from '../public/characters/seed-san-provenance.json';
+import { verifyCharacterRights } from '../scripts/character-rights';
 import { CHARACTER_PRESETS, characterAssetUrl, loadCharacterPreset } from '../src/character-presets';
 import { inspectVRM } from '../src/vrm-import';
 
@@ -8,12 +13,18 @@ const readModel = (file: string) => Uint8Array.from(readFileSync(new URL(`../pub
 
 describe('public character presets', () => {
   it('provides unique, pinned models with distribution links', () => {
-    expect(CHARACTER_PRESETS).toHaveLength(3);
+    const directory = new URL('../public/characters/', import.meta.url);
+    expect(CHARACTER_PRESETS.map(preset => preset.file).sort()).toEqual(readdirSync(directory).filter(name => name.endsWith('.vrm')).sort());
+    expect(CHARACTER_PRESETS.map(preset => preset.id)).toEqual([
+      'avatar-sample-b', 'seed-san', 'twist', 'godette', 'avatar-sample-a', 'avatar-sample-c', 'avatar-beta-3', 'avatar-beta-4', 'unity-chan-sporty',
+    ]);
+    expect(CHARACTER_PRESETS.filter(preset => preset.creditRequired).map(preset => preset.id)).toEqual(['seed-san', 'godette', 'unity-chan-sporty']);
     expect(new Set(CHARACTER_PRESETS.map(preset => preset.id)).size).toBe(CHARACTER_PRESETS.length);
     expect(new Set(CHARACTER_PRESETS.map(preset => preset.sha256)).size).toBe(CHARACTER_PRESETS.length);
     for (const preset of CHARACTER_PRESETS) {
       expect(preset.label.trim()).not.toBe('');
       expect(preset.creator.trim()).not.toBe('');
+      expect(preset.credit.trim()).not.toBe('');
       expect(preset.source).toMatch(/^https:\/\//);
       expect(preset.licenseUrl).toMatch(/^https:\/\//);
       expect(preset.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -30,9 +41,52 @@ describe('public character presets', () => {
     const actual = await file.arrayBuffer();
     expect(createHash('sha256').update(new Uint8Array(actual)).digest('hex')).toBe(preset.sha256);
     const info = inspectVRM(actual);
-    expect(info.version).toBe('1.0');
+    expect(info.version).toBe(['avatar-sample-b', 'seed-san', 'twist'].includes(preset.id) ? '1.0' : '0.0');
     expect(info.required).toBe(15);
     expect(info.missing).toEqual([]);
+  });
+
+  it('requires the exact Hub source, author notice, attribution conditions and UCL package for Sporty', () => {
+    const vrm = { VRM: { specVersion: '0.0', meta: sporty.embeddedMetadata } };
+    verifyCharacterRights(sporty, vrm);
+    const packet = sporty.files.find(f => f.file === sporty.licenseFile)!;
+    expect(createHash('sha256').update(readModel(packet.file)).digest('hex')).toBe(packet.sha256);
+    for (const change of [{ sourceModelId: '0' }, { source: 'https://example.com/' }, { credit: '' },
+      { creditRequired: false }, { files: [] }, { files: [{ ...packet, sha256: '0'.repeat(64) }] }]) {
+      expect(() => verifyCharacterRights({ ...sporty, ...change }, vrm)).toThrow();
+    }
+    const url = sporty.additionalTermsUrl.replace('credit=necessary', 'credit=unnecessary');
+    const meta = { ...vrm.VRM.meta, otherPermissionUrl: url, otherLicenseUrl: url };
+    expect(() => verifyCharacterRights({ ...sporty, embeddedMetadata: meta, additionalTermsUrl: url },
+      { VRM: { ...vrm.VRM, meta } })).toThrow();
+  });
+
+  it('confines legacy distribution to reviewed source and output files with their full permissions', () => {
+    const VRM = { specVersion: '0.0', meta: sampleA.embeddedMetadata };
+    verifyCharacterRights(sampleA, { VRM });
+    for (const changes of [
+      { id: 'unreviewed' }, { sha256: '0'.repeat(64) }, { unmodifiedBinary: true },
+      { sourceEvidence: { ...sampleA.sourceEvidence, sourceSha256: '0'.repeat(64) } },
+      { derivation: undefined }, { additionalTermsUrl: undefined }, { licenseFile: 'CC0-1.0.txt' },
+    ]) expect(() => verifyCharacterRights({ ...sampleA, ...changes }, { VRM })).toThrow();
+    for (const field of ['modification', 'redistribution']) {
+      const url = sampleA.additionalTermsUrl.replace(`${field}=allow`, `${field}=disallow`);
+      const meta = { ...VRM.meta, otherLicenseUrl: url, otherPermissionUrl: url };
+      expect(() => verifyCharacterRights({ ...sampleA, embeddedMetadata: meta, additionalTermsUrl: url }, { VRM: { ...VRM, meta } })).toThrow();
+    }
+    expect(godette.credit).toMatch(/SirRichard94.*Lyuma.*CC BY 3\.0/);
+    const godetteVrm = { VRM: { ...VRM, meta: godette.embeddedMetadata } };
+    verifyCharacterRights(godette, godetteVrm);
+    expect(() => verifyCharacterRights({ ...godette, creditRequired: false }, godetteVrm)).toThrow();
+  });
+
+  it('still requires explicit VRM 1.0 redistribution, attribution and a single VRM extension', () => {
+    const VRMC_vrm = { specVersion: '1.0', meta: seed.embeddedMetadata };
+    verifyCharacterRights(seed, { VRMC_vrm });
+    expect(() => verifyCharacterRights({ ...seed, creditRequired: false }, { VRMC_vrm })).toThrow();
+    const meta = { ...seed.embeddedMetadata, allowRedistribution: false };
+    expect(() => verifyCharacterRights({ ...seed, embeddedMetadata: meta }, { VRMC_vrm: { ...VRMC_vrm, meta } })).toThrow();
+    expect(() => verifyCharacterRights(seed, { VRMC_vrm, VRM: { specVersion: '0.0', meta: {} } })).toThrow();
   });
 
   it('resolves both root and repository deployments without a duplicated slash', () => {

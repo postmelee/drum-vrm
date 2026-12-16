@@ -1,0 +1,67 @@
+{
+  "id": "godette",
+  "title": "Low-Poly Godette",
+  "creator": "SirRichard94 & Lyuma",
+  "file": "godette.vrm",
+  "bytes": 591288,
+  "sha256": "0b008f60c808eb1c83781c650e654a70d512574932e3867f80609c62d7052c6c",
+  "source": "https://github.com/V-Sekai/godot-vrm/blob/e15199f980064028bfa4fbee5e70dddb82dd55c3/vrm_samples/Godette_vrm_v4.vrm",
+  "sourceCommit": "e15199f980064028bfa4fbee5e70dddb82dd55c3",
+  "download": "https://raw.githubusercontent.com/V-Sekai/godot-vrm/e15199f980064028bfa4fbee5e70dddb82dd55c3/vrm_samples/Godette_vrm_v4.vrm",
+  "license": "CC-BY-3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+  "creditRequired": true,
+  "credit": "Low-Poly Godette by SirRichard94 (https://github.com/SirRichard94/low-poly-godette), VRM adaptation © 2021 Lyuma, CC BY 3.0.",
+  "copyright": "Original model © SirRichard94. VRM adaptation © 2021 Lyuma.",
+  "retrieved": "2026-12-16",
+  "rightsReviewed": "2026-12-16",
+  "licenseFile": "CC-BY-3.0.txt",
+  "noticeFile": "godette-NOTICE.txt",
+  "termsSummary": "Both the original model and the VRM adaptation use CC BY 3.0. Retain the title, credits, source and license link when sharing. Identify further adaptations and avoid implying endorsement.",
+  "unmodifiedBinary": true,
+  "embeddedMetadata": {
+    "allowedUserName": "Everyone",
+    "violentUssageName": "Allow",
+    "sexualUssageName": "Allow",
+    "commercialUssageName": "Allow",
+    "licenseName": "CC_BY",
+    "version": "0.21",
+    "author": "SirRichard94",
+    "contactInformation": "https://github.com/SirRichard94/low-poly-godette",
+    "reference": "Adapted to VRM by Lyuma",
+    "title": "Low-Poly Godette",
+    "otherPermissionUrl": "",
+    "otherLicenseUrl": "",
+    "texture": 4
+  },
+  "files": [
+    {
+      "file": "godette.vrm",
+      "bytes": 591288,
+      "sha256": "0b008f60c808eb1c83781c650e654a70d512574932e3867f80609c62d7052c6c",
+      "source": "https://github.com/V-Sekai/godot-vrm/blob/e15199f980064028bfa4fbee5e70dddb82dd55c3/vrm_samples/Godette_vrm_v4.vrm"
+    },
+    {
+      "file": "CC-BY-3.0.txt",
+      "bytes": 19467,
+      "sha256": "e6bc9e9c474700b708f568bac9e5a8a9bcb2b1dad53442f5ba449fcb848b8e76",
+      "source": "https://github.com/SirRichard94/low-poly-godette/blob/4a4f910ccd74be8c46a440135de9a98bead9feb1/License"
+    },
+    {
+      "file": "godette-NOTICE.txt",
+      "bytes": 370,
+      "sha256": "63bd83c71bbe158c5f22a7dd8d60f5073bf5dc3eddbf441a1a39d756a9f92f8c",
+      "source": "https://github.com/V-Sekai/godot-vrm/blob/e15199f980064028bfa4fbee5e70dddb82dd55c3/vrm_samples/LICENSE_SAMPLES.txt"
+    }
+  ],
+  "licenseTextEvidence": {
+    "source": "https://github.com/SirRichard94/low-poly-godette/blob/4a4f910ccd74be8c46a440135de9a98bead9feb1/License",
+    "retrieved": "2026-12-16",
+    "processing": "Unchanged original license file. The notice reproduces the Godette section of LICENSE_SAMPLES.txt, which applies the same terms to Lyuma's VRM adaptation."
+  },
+  "ownerPermission": {
+    "recorded": "2026-12-16",
+    "scope": "The owner requested Low-Poly Godette among the recommended selectable presets. This record covers this specific CC BY 3.0 model and conversion. Public deployment requires a separate review."
+  },
+  "runtimeAdaptation": "The common VRM 0.0 importer and humanoid adapter apply temporary pose and fitting adjustments. The VRM binary and embedded metadata remain unchanged."
+}

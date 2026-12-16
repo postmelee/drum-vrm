@@ -217,6 +217,10 @@ summary { cursor: pointer; }
 .help-section > summary { color: var(--muted); }
 #character-info .hint { white-space: pre-wrap; }
 #character-info:empty { display: none; }
+.hub-source { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 8px; flex-wrap: wrap; }
+#hub-library .hint, #hub-credit { margin: 4px 0; overflow-wrap: anywhere; }
+#hub-library .field { grid-template-columns: 1fr; gap: 4px; }
+#hub-library select { width: 100%; }
 #dropzone {
   padding: 10px;
   margin: 14px 0 8px;

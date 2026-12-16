@@ -1,0 +1,80 @@
+{
+  "id": "avatar-beta-4",
+  "title": "Victoria Rubin (β Ver AvatarSample_4)",
+  "creator": "VRoid Project",
+  "file": "avatar-beta-4.vrm",
+  "bytes": 15479500,
+  "sha256": "b0a71610d9447dede306cda75e0ef375289eb05a60d497b78fd0a2cd595c4794",
+  "source": "https://github.com/madjin/vrm-samples/blob/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/Victoria_Rubin.vrm",
+  "sourceCommit": "e16eb187100149a315ad92c3c9968f1d5baa6c7d",
+  "download": "https://raw.githubusercontent.com/madjin/vrm-samples/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/Victoria_Rubin.vrm",
+  "license": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "creditRequired": false,
+  "credit": "Victoria Rubin by VRoid Project (pixiv Inc.), CC0 1.0.",
+  "copyright": "pixiv Inc. (CC0 dedication)",
+  "retrieved": "2026-12-16",
+  "rightsReviewed": "2026-12-16",
+  "licenseFile": "CC0-1.0.txt",
+  "noticeFile": "avatar-beta-4-NOTICE.txt",
+  "termsSummary": "pixiv Inc. applies CC0 1.0 to this model. Redistribution and modification are permitted. Attribution is optional. CC0 does not grant trademark rights or imply endorsement.",
+  "unmodifiedBinary": false,
+  "embeddedMetadata": {
+    "version": "",
+    "author": "",
+    "contactInformation": "",
+    "reference": "",
+    "title": "Victoria Rubin",
+    "texture": 27,
+    "allowedUserName": "Everyone",
+    "violentUssageName": "Allow",
+    "sexualUssageName": "Allow",
+    "commercialUssageName": "Allow",
+    "otherPermissionUrl": "",
+    "licenseName": "CC0",
+    "otherLicenseUrl": ""
+  },
+  "files": [
+    {
+      "file": "avatar-beta-4.vrm",
+      "bytes": 15479500,
+      "sha256": "b0a71610d9447dede306cda75e0ef375289eb05a60d497b78fd0a2cd595c4794",
+      "source": "https://github.com/madjin/vrm-samples/blob/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/Victoria_Rubin.vrm"
+    },
+    {
+      "file": "CC0-1.0.txt",
+      "bytes": 7048,
+      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      "source": "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt"
+    },
+    {
+      "file": "avatar-beta-4-NOTICE.txt",
+      "bytes": 1226,
+      "sha256": "9a6cba07f611a934ced5cdcb701f9d1b6d9fa496ba0588251cd5173dc01d899b",
+      "source": "https://vroid.pixiv.help/hc/ja/articles/360014900233"
+    }
+  ],
+  "sourceEvidence": {
+    "modelPage": "https://hub.vroid.com/en/characters/2792872861023597723/models/5013769147837660446",
+    "hubVersion": "5349612716048172403",
+    "hubBytes": 15321932,
+    "sourceBytes": 15479480,
+    "sourceSha256": "b1372131bdbf233f46320146d565f342a7e4f6f4b8f2aefb301f1a283ec07e1e",
+    "sourceGitBlob": "3c59603eee2028756ed41ed4930dca6d99330f1e",
+    "sourceExporter": "VRoidStudio-0.8.1",
+    "officialTerms": "https://vroid.pixiv.help/hc/en-us/articles/360014900233",
+    "identity": "The creator's Japanese FAQ designates the embedded title by name under CC0. The mirror supplies a distinct VRoid Studio 0.8.1 export carrying CC0. The current Hub listing is an identity reference only.",
+    "namedDeclaration": "https://vroid.pixiv.help/hc/ja/articles/360014900233"
+  },
+  "derivation": {
+    "process": "declare-vrm-0.0",
+    "changes": "Added the missing VRM 0.0 specVersion declaration to the VRoid Studio 0.8.1 export. The binary chunk and all existing fields, including the rights metadata, are unchanged.",
+    "tool": "Node.js 24.15.0",
+    "reproduction": "Save each of the four pinned derivatives’ source downloads under its local <id>.vrm name. Run node scripts/prepare-character-samples.mjs <source-directory> <empty-output-directory> to verify each source and recreate the pinned outputs."
+  },
+  "ownerPermission": {
+    "recorded": "2026-12-16",
+    "scope": "The owner requested the recommended VRoid samples as selectable presets. This record covers the identified source and the compatibility changes above. Public deployment requires a separate review."
+  },
+  "runtimeAdaptation": "The common VRM 0.0 importer and humanoid adapter apply transient pose and fitting adjustments."
+}

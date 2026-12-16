@@ -1,7 +1,13 @@
 import { msg } from './i18n';
-import avatar from '../public/characters/avatar-sample-b-provenance.json';
+import avatarA from '../public/characters/avatar-sample-a-provenance.json';
+import avatarB from '../public/characters/avatar-sample-b-provenance.json';
+import avatarC from '../public/characters/avatar-sample-c-provenance.json';
+import vita from '../public/characters/avatar-beta-3-provenance.json';
+import victoria from '../public/characters/avatar-beta-4-provenance.json';
+import godette from '../public/characters/godette-provenance.json';
 import seed from '../public/characters/seed-san-provenance.json';
 import twist from '../public/characters/twist-provenance.json';
+import sporty from '../public/characters/unity-chan-sporty-provenance.json';
 import { MAX_VRM_BYTES } from './vrm-import';
 
 export interface CharacterPreset {
@@ -14,15 +20,25 @@ export interface CharacterPreset {
   source: string;
   license: string;
   licenseUrl: string;
+  licenseFile: string;
+  sourceModelId?: string;
+  credit: string;
+  creditRequired: boolean;
   label: string;
   provenanceFile: string;
 }
 
 /** Distribution metadata is owned by the reviewed asset records, not UI labels. */
 export const CHARACTER_PRESETS: readonly CharacterPreset[] = [
-  { ...avatar, label: avatar.title, provenanceFile: 'avatar-sample-b-provenance.json' },
+  { ...avatarB, label: avatarB.title, provenanceFile: 'avatar-sample-b-provenance.json' },
   { ...seed, label: seed.title, provenanceFile: 'seed-san-provenance.json' },
   { ...twist, label: msg('Twist sample', 'Twist 샘플'), provenanceFile: 'twist-provenance.json' },
+  { ...godette, label: godette.title, provenanceFile: 'godette-provenance.json' },
+  { ...avatarA, label: avatarA.title, provenanceFile: 'avatar-sample-a-provenance.json' },
+  { ...avatarC, label: avatarC.title, provenanceFile: 'avatar-sample-c-provenance.json' },
+  { ...vita, label: vita.embeddedMetadata.title, provenanceFile: 'avatar-beta-3-provenance.json' },
+  { ...victoria, label: victoria.embeddedMetadata.title, provenanceFile: 'avatar-beta-4-provenance.json' },
+  { ...sporty, label: sporty.title, provenanceFile: 'unity-chan-sporty-provenance.json' },
 ];
 
 export function characterAssetUrl(file: string, baseUrl = import.meta.env.BASE_URL): string {

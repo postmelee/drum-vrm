@@ -1,0 +1,24 @@
+Vita (β Ver AvatarSample_3)
+Vita by VRoid Project (pixiv Inc.), CC0 1.0.
+
+pixiv Inc. identifies Vita by name in the Japanese CC0 statement for
+β Ver AvatarSample_3. The source file is a VRoid Studio 0.8.1 export with
+the embedded license CC0. Its author and version fields are empty.
+This public export differs from the current file listed on VRoid Hub.
+
+Creator's statement naming the model
+https://vroid.pixiv.help/hc/ja/articles/360014900113
+English sample terms
+https://vroid.pixiv.help/hc/en-us/articles/360014900113
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+pixiv Inc. applies CC0 1.0 to this model. Redistribution and modification are permitted. Attribution is optional. CC0 does not grant trademark rights or imply endorsement.
+
+Official model page
+https://hub.vroid.com/en/characters/6193066630030526355/models/3525604181073039892
+Pinned source file
+https://github.com/madjin/vrm-samples/blob/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/Vita.vrm
+
+Changes in Drum VRM
+Added the missing VRM 0.0 specVersion declaration to the VRoid Studio 0.8.1 export. The binary chunk and all existing fields, including the rights metadata, are unchanged.

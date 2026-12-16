@@ -1,0 +1,80 @@
+{
+  "id": "avatar-sample-c",
+  "title": "AvatarSample_C",
+  "creator": "VRoid Project",
+  "file": "avatar-sample-c.vrm",
+  "bytes": 12455760,
+  "sha256": "8e340f434c46f740ad77c8c0caa85f8c8cdc70294e3b5e561d32c4a146469d79",
+  "source": "https://github.com/hirokazuniimoto/virtual-avatar-sdk/blob/114d4336e0ac36bf9c2297b0a93ad7604b13704b/assets/avatars/AvatarSample_C.vrm",
+  "sourceCommit": "114d4336e0ac36bf9c2297b0a93ad7604b13704b",
+  "download": "https://raw.githubusercontent.com/hirokazuniimoto/virtual-avatar-sdk/114d4336e0ac36bf9c2297b0a93ad7604b13704b/assets/avatars/AvatarSample_C.vrm",
+  "license": "VRoid sample-model conditions + VRoid Hub license v1",
+  "licenseUrl": "https://vroid.pixiv.help/hc/en-us/articles/4402394424089-VRoidPreset-A-Z",
+  "creditRequired": false,
+  "credit": "AvatarSample_C by VRoid Project, © pixiv Inc.",
+  "copyright": "pixiv Inc.",
+  "retrieved": "2026-12-16",
+  "rightsReviewed": "2026-12-16",
+  "licenseFile": "VRoid-Sample-Conditions.txt",
+  "noticeFile": "avatar-sample-c-NOTICE.txt",
+  "termsSummary": "Free redistribution, modification and avatar use are permitted under the VRoid sample conditions. Preserve these conditions. Paid sample redistribution, CC0 relicensing, character creation services and false endorsement are prohibited.",
+  "unmodifiedBinary": false,
+  "embeddedMetadata": {
+    "allowedUserName": "Everyone",
+    "author": "VRoid Project",
+    "commercialUssageName": "Allow",
+    "contactInformation": "https://www.pixiv.net/support.php?mode=select_vroid",
+    "licenseName": "Other",
+    "otherLicenseUrl": "https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=unnecessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=allow&version=1&violent_expression=allow",
+    "otherPermissionUrl": "https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=unnecessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=allow&version=1&violent_expression=allow",
+    "sexualUssageName": "Allow",
+    "texture": 6,
+    "title": "AvatarSample_C",
+    "version": "1.0",
+    "violentUssageName": "Allow"
+  },
+  "files": [
+    {
+      "file": "avatar-sample-c.vrm",
+      "bytes": 12455760,
+      "sha256": "8e340f434c46f740ad77c8c0caa85f8c8cdc70294e3b5e561d32c4a146469d79",
+      "source": "https://github.com/hirokazuniimoto/virtual-avatar-sdk/blob/114d4336e0ac36bf9c2297b0a93ad7604b13704b/assets/avatars/AvatarSample_C.vrm"
+    },
+    {
+      "file": "VRoid-Sample-Conditions.txt",
+      "bytes": 2902,
+      "sha256": "e83a570055e3bcd70d59f5f7f87cc4db86e45a3fa20600a13a9ee236d705afb6",
+      "source": "https://vroid.pixiv.help/hc/en-us/articles/4402394424089-VRoidPreset-A-Z"
+    },
+    {
+      "file": "avatar-sample-c-NOTICE.txt",
+      "bytes": 1378,
+      "sha256": "4b71e2e82336b1a78b7fe9d2b1215675b4db83e9c1e680d9fc245d32a552e659",
+      "source": "https://github.com/hirokazuniimoto/virtual-avatar-sdk/blob/114d4336e0ac36bf9c2297b0a93ad7604b13704b/assets/avatars/AvatarSample_C.vrm#embedded-vrm-metadata"
+    }
+  ],
+  "sourceEvidence": {
+    "modelPage": "https://hub.vroid.com/en/characters/1248981995540129234/models/8640547963669442173",
+    "hubVersion": "1736248448697865887",
+    "hubBytes": 20015220,
+    "sourceBytes": 20015220,
+    "sourceSha256": "6ad4acb74c2ea91b46a2c6755243efd9da4e0857635b659acd55d0de5832330a",
+    "sourceGitBlob": "4513c2989150c6bd5040f8a3e1b89631efef9a87",
+    "sourceExporter": "VRoid Studio-1.26.0",
+    "officialTerms": "https://vroid.pixiv.help/hc/en-us/articles/4402394424089-VRoidPreset-A-Z",
+    "identity": "All embedded VRM metadata fields, original byte count, exporter, format version and published mesh, triangle, primitive, morph, material, texture and joint counts match the official Hub listing. The listing does not expose a SHA-256 digest."
+  },
+  "additionalTermsUrl": "https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=unnecessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=allow&version=1&violent_expression=allow",
+  "additionalTermsFile": "avatar-sample-c-NOTICE.txt",
+  "derivation": {
+    "process": "textures-2048",
+    "changes": "Downsampled the four 4096 × 4096 PNG textures to 2048 × 2048 with area filtering and repacked the GLB. Other buffer views, geometry, rig and rights metadata are unchanged.",
+    "tool": "Node.js 24.15.0 and FFmpeg 8.1 (PNG, CPU-specific optimizations disabled)",
+    "reproduction": "Save each of the four pinned derivatives’ source downloads under its local <id>.vrm name. Run node scripts/prepare-character-samples.mjs <source-directory> <empty-output-directory> to verify each source and recreate the pinned outputs."
+  },
+  "ownerPermission": {
+    "recorded": "2026-12-16",
+    "scope": "The owner requested the recommended VRoid samples as selectable presets. This record covers the identified source and the compatibility changes above. Public deployment requires a separate review."
+  },
+  "runtimeAdaptation": "The common VRM 0.0 importer and humanoid adapter apply transient pose and fitting adjustments."
+}

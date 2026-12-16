@@ -2,7 +2,7 @@
 
 **English** · [한국어](models.ko.md) · [Documentation](README.md) · [Open the app](https://postmelee.github.io/drum-vrm/?lang=en)
 
-Choose a bundled VRM 1.0 sample or load your own character, inspect its terms and fit it to the drum kit. This guide describes the repository build; see [version availability](../README.md#which-version-am-i-using) before using the public app.
+Choose one of nine bundled presets, save models from [VRoid Hub](#save-models-from-vroid-hub) in your browser or import your own character. This guide describes the repository build. [Pages v0.3.0](../README.md#which-version-am-i-using) includes AvatarSample_B, Seed-san and Twist.
 
 ## Bundled character presets
 
@@ -11,26 +11,51 @@ when selected; the initial skeleton needs no model download. The app uses the sa
 import checks and selected motion mode as a local VRM. Use
 **Cancel download** to keep the current model while stopping a preset download.
 
-| Preset | Creator and terms | Purpose |
+| Preset | Creator and terms | File notes |
 | --- | --- | --- |
-| [AvatarSample_B](../public/characters/avatar-sample-b-provenance.json) | VRoid Project; VRM Public License and additional VRoid sample conditions | General character test; the pinned ChatVRM file is VRM 1.0. |
-| [Seed-san](../public/characters/seed-san-provenance.json) | VirtualCast, Inc.; VRM Public License; **credit required** | A different body and bone-constraint configuration. |
-| [Twist sample](../public/characters/twist-provenance.json) | pixiv Inc.; VRM Public License | Constraints and auxiliary rig; inspect fit and motion diagnostics. |
+| [AvatarSample_A](../public/characters/avatar-sample-a-provenance.json) | VRoid Project, VRoid Hub license v1 and VRoid sample conditions | VRM 0.0, 4096 px textures reduced to 2048 px. |
+| [AvatarSample_B](../public/characters/avatar-sample-b-provenance.json) | VRoid Project, VRM Public License and VRoid sample conditions | Pinned ChatVRM file, VRM 1.0. |
+| [AvatarSample_C](../public/characters/avatar-sample-c-provenance.json) | VRoid Project, VRoid Hub license v1 and VRoid sample conditions | VRM 0.0, 4096 px textures reduced to 2048 px. |
+| [Vita (β Ver AvatarSample_3)](../public/characters/avatar-beta-3-provenance.json) | VRoid Project, CC0 1.0 | Only the missing `specVersion` was restored to `0.0`. |
+| [Victoria Rubin (β Ver AvatarSample_4)](../public/characters/avatar-beta-4-provenance.json) | VRoid Project, CC0 1.0 | Only the missing `specVersion` was restored to `0.0`. |
+| [Seed-san](../public/characters/seed-san-provenance.json) | VirtualCast, Inc., VRM Public License, **credit required** | A different body and bone-constraint configuration. |
+| [Twist sample](../public/characters/twist-provenance.json) | pixiv Inc., VRM Public License | Constraints and auxiliary rig. |
+| [Low-Poly Godette](../public/characters/godette-provenance.json) | SirRichard94 & Lyuma, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), **credit required** | [Original model](https://github.com/SirRichard94/low-poly-godette) by SirRichard94, VRM adaptation © 2021 Lyuma. |
+| [Unity-chan · Sporty](../public/characters/unity-chan-sporty-provenance.json) | 氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL, **credit required** | VRM 0.0 from [VRoid Hub](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270), [Unity-Chan License](https://unity3d.jp/unity-chan_contents/license.php?lang=ja). |
 
-The linked provenance records identify the exact unchanged files, original sources
-and conditions. These models are not MIT or CC0. Selection does not certify natural
-contact or collision-free motion. Check **Analysis** for fitting and motion warnings.
-For Seed-san videos, include the required creator credit; choosing a preset does not
-automatically insert credit into exported video. The app does not export avatar files.
+Each preset links to its source, file hashes, changes and terms. When publishing
+videos with Seed-san, Low-Poly Godette or Unity-chan · Sporty, include the credit in that record.
+The exporter does not add credits automatically or export avatar files.
+Check **Analysis** for fitting and motion warnings.
+
+### Unity-chan · Sporty
+
+Choose **Character → Unity-chan · Sporty** to use the preset directly. For a public video, put **氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL** in the video or its description.
+
+The [model listing](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270) permits avatar use, commercial use, modification and redistribution with credit. It prohibits violent and sexual depictions. The [Unity-Chan License 3.0](https://unity3d.jp/unity-chan_contents/license.php?lang=ja) also restricts adult content, political statements, use for a specific religion and training or input for AI image generation. When redistributing model data, pass on the terms and include the credit and the [complete license package](../public/characters/License/UCL3.0.zip).
+
+## Save models from VRoid Hub
+
+1. Open **Character → VRoid Hub models**, choose a **Model** and follow **Source & terms ↗**. Review the terms and download the VRM on Hub. Repeat for other models you want.
+2. Back in the app, choose **Save VRMs…** and select one or more original downloads, one file per model. Before saving a copy in this browser, the app checks file size, VRM version and embedded terms for redistribution, credit and personal commercial use against the listing. If a file differs, try **Import VRM / FBX…** instead.
+3. Select a saved model from the main **Character** dropdown or choose **Use model**. You can set it as the browser default. To delete one copy, select it under **VRoid Hub models** and choose **Remove from browser**. This also clears the default if it points to that copy.
+
+The app lists 18 source pages. Unity-chan · Sporty is the only listing also available as a bundled preset.
+
+- If you already downloaded [Unity-chan · Sporty](#unity-chan--sporty), you can link the exact original using the same steps. The app reuses the verified browser copy and downloads the bundled preset if the copy is missing or damaged. To replace any saved model with a different file, remove its old copy first.
+- [felix catux](https://hub.vroid.com/en/users/53092188) lists 17 conversions, including both Jungle Pocket outfits. Save your own downloads in the browser. Hub lists redistribution as allowed, credit as optional and commercial use as prohibited. The uploader describes converting other creators’ models for MateEngine. Permission from the original mesh creators to redistribute these files with the app remains unverified.
+
+Check the source again before publishing or sharing. A file passing the import checks does not establish permission for your intended use.
 
 ## Browser default
 
 In **Character**, import a VRM and choose **Save VRM in browser as default**.
-This saves one copy in this browser on this site. The model stays on the device.
+This saves a copy of the imported file for this site. The model stays on the device.
 On a shared computer, other users of the same browser profile can see it.
-For a bundled sample, **Set as browser default** saves its ID only.
-**Clear browser default** deletes the saved choice and any saved copy, keeping
-the current session open. Clearing site data can also remove the default.
+For a bundled sample or saved Hub model, **Set as browser default** saves its ID only.
+**Clear browser default** removes the choice and any copy saved specifically for
+that default. It keeps the current session and saved Hub models. Clearing site data
+can remove both the default and saved Hub models.
 
 New sessions use the shared skeleton. A saved choice takes priority over the
 development catalog. With neither set, the app opens on the skeleton. Opening
@@ -68,7 +93,7 @@ skin or the whole stick clears equipment. **Save review JSON** retains the setup
 and numeric observations for a reproducible report, without uploading your files.
 
 Developers can run `node scripts/public-posture-review.mjs` after building WASM
-to repeat the three bundled models' geometry/marker/seek checks. It verifies the
+to repeat the geometry, marker and seek checks for AvatarSample_B, Seed-san and Twist. It verifies the
 original model hashes and writes results under `.local/public-posture-review/`.
 This texture-free numeric audit complements the browser views; it does not verify
 visible clothing or certify a collision-free performance.

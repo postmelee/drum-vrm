@@ -8,6 +8,15 @@ before reopening projects from the [local checks](verification/studio-0.3-candid
 Start with the right arm around the hi-hat release in Andromeda and
 the return in Transparent Girl 1. Preserve the Tunnel and live roll gains.
 
+This checkout has [nine bundled presets](models.md#bundled-character-presets).
+Pages v0.3.0 has three. Review the Korean and English character panel
+before deployment. Unity-chan · Sporty also appears in the
+[18 Hub listings](models.md#save-models-from-vroid-hub). Verify its
+[credit and complete UCL files](../public/characters/unity-chan-sporty-provenance.json)
+in the built site. The 17 felix catux conversions remain links and
+browser-local imports. Keep private files and the development catalog
+out of the bundle. The earlier posture review covers only the first three rigs.
+
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
 motion change against [independent songs and human takes](research/drummer-midi.md).
