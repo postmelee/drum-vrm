@@ -2,7 +2,7 @@
 
 [English](models.md) · **한국어** · [문서 안내](README.ko.md) · [앱 열기](https://postmelee.github.io/drum-vrm/?lang=ko)
 
-기본 프리셋 8종 중 하나를 선택하거나, [VRoid Hub 모델을 브라우저에 저장](#vroid-hub-모델을-브라우저에-저장하기)하거나, 자신의 캐릭터를 불러올 수 있습니다. 이 안내는 저장소 빌드를 설명하므로 공개 앱을 사용한다면 [버전별 제공 범위](../README.ko.md#어떤-버전을-사용하고-있나요)를 먼저 확인하세요.
+기본 프리셋 9종 중 하나를 선택하거나, [VRoid Hub 모델을 브라우저에 저장](#vroid-hub-모델을-브라우저에-저장하기)하거나, 자신의 캐릭터를 불러올 수 있습니다. 이 안내는 저장소 빌드를 기준으로 합니다. [Pages v0.3.0](../README.ko.md#어떤-버전을-사용하고-있나요)에는 AvatarSample_B, Seed-san, Twist가 포함됩니다.
 
 ## 포함된 캐릭터 프리셋
 
@@ -21,11 +21,18 @@
 | [Seed-san](../public/characters/seed-san-provenance.json) | VirtualCast, Inc., VRM Public License, **크레딧 필수** | 다른 체형과 본 제약 구성입니다. |
 | [Twist 샘플](../public/characters/twist-provenance.json) | pixiv Inc., VRM Public License | 본 제약과 보조 리그가 있습니다. |
 | [Low-Poly Godette](../public/characters/godette-provenance.json) | SirRichard94 & Lyuma, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), **크레딧 필수** | [원본 모델](https://github.com/SirRichard94/low-poly-godette) 제작 SirRichard94, VRM 변환 © 2021 Lyuma. |
+| [Unity-chan · Sporty](../public/characters/unity-chan-sporty-provenance.json) | 氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL, **크레딧 필수** | [VRoid Hub](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270)의 VRM 0.0 파일로 [Unity-Chan 라이선스](https://unity3d.jp/unity-chan_contents/license.php?lang=ja)가 적용됩니다. |
 
 프리셋 이름을 누르면 원본 출처·파일 해시·변경 사항·이용 조건을 확인할 수 있습니다.
-Seed-san이나 Low-Poly Godette 영상을 공개할 때는 해당 기록에 있는 크레딧을 넣으세요.
+Seed-san, Low-Poly Godette, Unity-chan · Sporty 영상을 공개할 때는 해당 기록에 있는 크레딧을 넣으세요.
 앱은 영상에 크레딧을 자동 삽입하거나 아바타 파일을 내보내지 않습니다.
 배치·동작 경고는 **분석**에서 확인하세요.
+
+### Unity-chan · Sporty
+
+**캐릭터 → Unity-chan · Sporty**를 선택하면 바로 사용할 수 있습니다. 영상을 공개할 때는 영상이나 설명란에 **氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL**을 표기하세요.
+
+[모델 배포 페이지](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270)에서는 크레딧을 표기하면 아바타 사용, 상업적 이용, 수정, 재배포를 허용합니다. 폭력적·성적 표현은 금지됩니다. [Unity-Chan 라이선스 3.0](https://unity3d.jp/unity-chan_contents/license.php?lang=ja)은 성인 콘텐츠, 정치적 발언이나 특정 종교를 위한 이용, AI 이미지 생성용 학습·입력도 제한합니다. 모델 데이터를 재배포할 때는 받는 사람에게도 같은 이용 조건이 적용되도록 하고 크레딧과 [라이선스 파일 전체](../public/characters/License/UCL3.0.zip)를 포함하세요.
 
 ## VRoid Hub 모델을 브라우저에 저장하기
 
@@ -33,10 +40,10 @@ Seed-san이나 Low-Poly Godette 영상을 공개할 때는 해당 기록에 있�
 2. 앱으로 돌아와 **VRM 저장…**을 누르고 내려받은 원본을 하나 이상 선택하세요. 모델별로 파일을 하나씩 고릅니다. 앱은 브라우저에 사본을 저장하기 전에 파일 크기·VRM 버전과 내장된 재배포·크레딧·개인 상업 이용 조건을 목록과 대조합니다. 정보가 다르면 **VRM / FBX 불러오기…**를 사용하세요.
 3. 상단 **캐릭터** 목록에서 저장한 모델을 선택하거나 **모델 적용**을 누르세요. 브라우저 기본값으로 설정할 수 있습니다. 한 모델만 지우려면 **VRoid Hub 모델**에서 선택한 뒤 **브라우저에서 삭제**를 누르세요. 해당 모델이 기본값이면 기본값도 해제됩니다.
 
-앱은 18개 모델의 출처 페이지를 안내합니다. 공개 배포본에 이 모델 파일들은 포함되지 않습니다.
+앱에서 안내하는 출처 18곳 중 Unity-chan · Sporty만 기본 프리셋으로도 제공됩니다.
 
-- [Unity-chan · Sporty](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270)는 크레딧이 필요합니다. Unity-Chan License를 따르고 **氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL**을 표시하세요.
-- [felix catux](https://hub.vroid.com/en/users/53092188)가 올린 변환본은 정글 포켓 두 의상을 포함해 17개입니다. Hub에는 재배포 허용, 크레딧 선택, 상업적 이용 금지로 표시됩니다. 게시자는 다른 제작자의 모델을 MateEngine용으로 변환했다고 밝혔습니다. 원본 메시 제작자가 앱에 파일을 포함해 재배포하도록 허락했는지는 확인되지 않았습니다.
+- [Unity-chan · Sporty](#unity-chan--sporty)를 이미 내려받았다면 같은 방법으로 동일한 원본을 연결할 수 있습니다. 검증된 브라우저 사본을 재사용하며 사본이 없거나 손상되면 기본 제공 파일을 내려받습니다. 저장한 모델을 다른 파일로 교체하려면 먼저 기존 사본을 삭제하세요.
+- [felix catux](https://hub.vroid.com/en/users/53092188)가 올린 변환본은 정글 포켓 두 의상을 포함해 17개입니다. 직접 내려받은 파일을 브라우저에 저장해 사용하세요. Hub에는 재배포 허용, 크레딧 선택, 상업적 이용 금지로 표시됩니다. 게시자는 다른 제작자의 모델을 MateEngine용으로 변환했다고 밝혔습니다. 원본 메시 제작자가 앱에 파일을 포함해 재배포하도록 허락했는지는 확인되지 않았습니다.
 
 영상 공개나 모델 공유 전에는 출처에서 조건을 다시 확인하세요. 파일 검사에 통과해도 사용 목적에 맞는 권한은 별도로 확인해야 합니다.
 

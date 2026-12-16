@@ -1,5 +1,7 @@
 import models from './character-sources.json';
+import sporty from '../public/characters/unity-chan-sporty-provenance.json';
 import { characterSettings, validateDefault } from './character-default';
+import { CHARACTER_PRESETS, loadCharacterPreset, type CharacterPreset } from './character-presets';
 import { msg, raw } from './i18n';
 import { fileReference } from './project';
 import { inspectVRM, MAX_VRM_BYTES } from './vrm-import';
@@ -9,10 +11,9 @@ import { inspectVRM, MAX_VRM_BYTES } from './vrm-import';
 export type HubModel = typeof models[number] & { copyright?: string; license?: string };
 export const HUB_MODELS: readonly HubModel[] = [
   {
-    id: '6509103605779193270', title: 'Unity-chan · Sporty', creator: '氷音 (@hyoune_ds)',
-    source: 'https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270',
-    copyright: '© Unity Technologies Japan/UCL', license: 'https://unity3d.jp/unity-chan/license?lang=ja',
-    bytes: 17551380, version: '0.0', redistribution: true, creditRequired: true, commercial: true, downloadable: true,
+    id: sporty.sourceModelId, title: sporty.title, creator: sporty.creator, source: sporty.source,
+    copyright: sporty.copyright, license: sporty.licenseUrl, bytes: sporty.bytes, version: '0.0',
+    redistribution: true, creditRequired: sporty.creditRequired, commercial: true, downloadable: true,
   },
   ...models,
 ];
@@ -68,6 +69,11 @@ export async function prepareHubFile(model: HubModel, file: File) {
   // A disk-backed File can become unreadable if its original is moved.
   const copy = new File([bytes], file.name, { type: 'model/gltf-binary' });
   const { sha256 } = await fileReference('vrm', copy);
+  const published = CHARACTER_PRESETS.find(p => p.sourceModelId === model.id);
+  if (published && published.sha256 !== sha256) {
+    throw new Error(msg('This file differs from the bundled {0}. Use a normal import instead.',
+      '기본 제공하는 {0}과 다른 파일입니다. 일반 불러오기를 이용하세요.', raw(model.title)));
+  }
   return { preset: { id: 'hub-' + model.id, hub: model, sha256 }, file: copy };
 }
 
@@ -85,10 +91,20 @@ export async function readHubPresets(): Promise<HubPreset[]> {
 
 export async function saveHubFile({ preset, file }: Awaited<ReturnType<typeof prepareHubFile>>) {
   const { id, sha256 } = preset;
-  await characterSettings('readwrite', store => {
-    store.put(file, 'vrm:' + id);
-    return store.put({ id, sha256 }, 'hub:' + id);
+  // Check and write together so a second tab cannot replace a saved file.
+  const previous = await characterSettings('readwrite', store => {
+    const existing = store.get('hub:' + id);
+    existing.onsuccess = () => {
+      if (existing.result !== undefined && existing.result?.sha256 !== sha256) return;
+      store.put(file, 'vrm:' + id);
+      store.put({ id, sha256 }, 'hub:' + id);
+    };
+    return existing;
   });
+  if (previous !== undefined && previous?.sha256 !== sha256) {
+    throw new Error(msg('Remove the existing copy of {0} before saving a different file.',
+      '다른 파일을 저장하려면 먼저 기존 {0} 사본을 삭제하세요.', raw(preset.hub.title)));
+  }
 }
 
 export async function loadHubFile(preset: HubPreset): Promise<File> {
@@ -98,6 +114,17 @@ export async function loadHubFile(preset: HubPreset): Promise<File> {
     throw new Error(msg('Save this VRM again from the original file.', '원본 VRM을 다시 저장하세요.'));
   }
   return saved.file;
+}
+
+export async function loadBundledFile(preset: CharacterPreset, saved: readonly HubPreset[], signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const copy = saved.find(p => p.hub.id === preset.sourceModelId && p.sha256 === preset.sha256);
+  if (copy) {
+    const file = await loadHubFile(copy).catch(() => null);
+    signal?.throwIfAborted();
+    if (file) return file;
+  }
+  return loadCharacterPreset(preset.id, signal);
 }
 
 export async function removeHubFile(preset: HubPreset) {

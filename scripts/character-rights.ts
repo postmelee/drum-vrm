@@ -9,6 +9,11 @@ type LegacyReview = {
   process: 'unchanged' | 'textures-2048' | 'declare-vrm-0.0';
 };
 export const reviewedLegacy = new Map<string, LegacyReview>([
+  ['unity-chan-sporty', {
+    sourceSha256: '8b3c06d3df341816d8ed0c074cdbb5498629005da57e0df74333bee5f797a8fb',
+    sha256: '8b3c06d3df341816d8ed0c074cdbb5498629005da57e0df74333bee5f797a8fb',
+    licenseName: 'Other', process: 'unchanged',
+  }],
   ['godette', {
     sourceSha256: '0b008f60c808eb1c83781c650e654a70d512574932e3867f80609c62d7052c6c',
     sha256: '0b008f60c808eb1c83781c650e654a70d512574932e3867f80609c62d7052c6c',
@@ -39,12 +44,18 @@ export const reviewedLegacy = new Map<string, LegacyReview>([
 interface CharacterRecord {
   id: string;
   sha256: string;
+  source?: string;
+  sourceModelId?: string;
+  creator?: string;
+  credit?: string;
+  licenseUrl?: string;
+  files?: { file: string; sha256: string; source?: string }[];
   embeddedMetadata: Record<string, unknown>;
   creditRequired: boolean;
   licenseFile: string;
   additionalTermsUrl?: string;
   unmodifiedBinary: boolean;
-  sourceEvidence?: { sourceBytes: number; sourceSha256: string; officialTerms: string; identity: string };
+  sourceEvidence?: { sourceBytes?: number; sourceSha256?: string; officialTerms?: string; identity: string };
   derivation?: { process: string; tool: string; changes: string };
 }
 interface VrmExtension { specVersion: string; meta: Record<string, unknown> }
@@ -69,15 +80,30 @@ export function verifyCharacterRights(asset: CharacterRecord, extensions: { VRM?
   if (reviewed.process === 'unchanged') {
     if (asset.unmodifiedBinary !== true || asset.sha256 !== reviewed.sourceSha256) throw mismatch();
   } else if (asset.unmodifiedBinary !== false || asset.sourceEvidence?.sourceSha256 !== reviewed.sourceSha256
-    || !(asset.sourceEvidence.sourceBytes > 0) || !asset.sourceEvidence.officialTerms || !asset.sourceEvidence.identity
+    || !((asset.sourceEvidence.sourceBytes ?? 0) > 0) || !asset.sourceEvidence.officialTerms || !asset.sourceEvidence.identity
     || asset.derivation?.process !== reviewed.process || !asset.derivation.tool || !asset.derivation.changes) throw mismatch();
+  if (asset.id === 'unity-chan-sporty') {
+    // This Hub download is pinned by model ID and digest, not a Git commit.
+    const packet = asset.files?.find(f => f.file === 'License/UCL3.0.zip');
+    if (asset.sourceModelId !== '6509103605779193270'
+      || asset.source !== 'https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270'
+      || asset.creator !== '氷音 (@hyoune_ds)' || asset.creditRequired !== true
+      || asset.credit !== '氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL'
+      || asset.licenseUrl !== 'https://unity3d.jp/unity-chan_contents/license.php?lang=ja'
+      || asset.licenseFile !== 'License/UCL3.0.zip'
+      || packet?.sha256 !== '661d4d03d4963906310e157c738832d16fb8bde5b91275749a80ab218f97a29c'
+      || packet.source !== 'https://unity3d.jp/unity-chan_contents/download.php?id=UnityChanLicenseDoc&v=3.0') throw mismatch();
+  }
   if (reviewed.licenseName === 'Other') {
-    if (asset.licenseFile !== 'VRoid-Sample-Conditions.txt' || !asset.additionalTermsUrl
+    const ucl = asset.id === 'unity-chan-sporty';
+    if ((!ucl && asset.licenseFile !== 'VRoid-Sample-Conditions.txt') || !asset.additionalTermsUrl
       || legacy.meta.otherLicenseUrl !== asset.additionalTermsUrl || legacy.meta.otherPermissionUrl !== asset.additionalTermsUrl) throw mismatch();
     const terms = new URL(asset.additionalTermsUrl);
     if (terms.origin !== 'https://hub.vroid.com' || terms.pathname !== '/license' || terms.searchParams.get('version') !== '1'
       || terms.searchParams.get('redistribution') !== 'allow' || terms.searchParams.get('modification') !== 'allow'
-      || terms.searchParams.get('credit') !== 'unnecessary') throw mismatch();
+      || terms.searchParams.get('credit') !== (ucl ? 'necessary' : 'unnecessary')
+      || (ucl && (terms.searchParams.get('sexual_expression') !== 'disallow'
+        || terms.searchParams.get('violent_expression') !== 'disallow'))) throw mismatch();
   } else if (legacy.meta.otherLicenseUrl || legacy.meta.otherPermissionUrl
     || (reviewed.licenseName === 'CC_BY' && (asset.licenseFile !== 'CC-BY-3.0.txt' || asset.creditRequired !== true))
     || (reviewed.licenseName === 'CC0' && asset.licenseFile !== 'CC0-1.0.txt')) throw mismatch();

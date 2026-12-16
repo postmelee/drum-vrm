@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { HUB_MODELS, hubCredit, hubFileMatches, matchesListing, prepareHubFile } from '../src/character-library';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HUB_MODELS, hubCredit, hubFileMatches, loadBundledFile, matchesListing, prepareHubFile, saveHubFile } from '../src/character-library';
+import * as settings from '../src/character-default';
+import * as presets from '../src/character-presets';
 import { startupCharacter } from '../src/character-default';
 import { CHARACTER_PRESETS } from '../src/character-presets';
 import { parseLocalPreset } from '../src/local-character-presets';
@@ -15,7 +18,44 @@ const consent = (credit: string, corporate: string, individual: string) => ({
 });
 
 describe('Hub source catalog', () => {
-  it('keeps all 17 conversions and the recommended listing separate from the bundled files', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('requires the exact published digest even when the size and embedded Hub terms match', async () => {
+    const bytes = new Uint8Array(readFileSync(new URL('../public/characters/unity-chan-sporty.vrm', import.meta.url)));
+    const published = CHARACTER_PRESETS.find(p => p.sourceModelId === unity.id)!;
+    const entry = await prepareHubFile(unity, new File([bytes], 'copy.vrm'));
+    expect(entry.preset.sha256).toBe(published.sha256);
+    bytes[bytes.length - 1] ^= 1;
+    await expect(prepareHubFile(unity, new File([bytes], 'changed.vrm'))).rejects.toThrow(/Sporty/);
+    const fetchPreset = vi.spyOn(presets, 'loadCharacterPreset').mockResolvedValue(entry.file);
+    const read = vi.spyOn(settings, 'characterSettings').mockResolvedValueOnce(entry.file)
+      .mockResolvedValueOnce(new File([bytes], 'damaged.vrm'));
+    await expect(loadBundledFile(published, [entry.preset])).resolves.toBe(entry.file);
+    expect(fetchPreset).not.toHaveBeenCalled();
+    await expect(loadBundledFile(published, [entry.preset])).resolves.toBe(entry.file);
+    expect(fetchPreset).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('protects another saved digest in the same read-write transaction', async () => {
+    const hub = felix[0], id = 'hub-' + hub.id, sha256 = 'a'.repeat(64);
+    const entry = { preset: { hub, id, sha256 }, file: stub(hub.bytes) };
+    const previous = { id, sha256: 'b'.repeat(64) };
+    const put = vi.fn();
+    vi.spyOn(settings, 'characterSettings').mockImplementation(async (mode, operation) => {
+      expect(mode).toBe('readwrite');
+      const request = operation({ get: () => ({ result:previous }), put } as unknown as IDBObjectStore);
+      request.onsuccess!.call(request, new Event('success'));
+      return request.result;
+    });
+    await expect(saveHubFile(entry)).rejects.toThrow();
+    expect(put).not.toHaveBeenCalled();
+    previous.sha256 = sha256;
+    await saveHubFile(entry);
+    expect(put.mock.calls).toEqual([[entry.file,'vrm:' + id],[{ id,sha256 },'hub:' + id]]);
+  });
+
+  it('offers the reviewed Hub preset for immediate use and keeps all 17 other entries source-only', () => {
     expect(felix).toHaveLength(17);
     expect(HUB_MODELS).toHaveLength(18);
     expect(new Set(HUB_MODELS.map(m => m.id)).size).toBe(HUB_MODELS.length);
@@ -27,7 +67,9 @@ describe('Hub source catalog', () => {
       expect(m.bytes).toBeGreaterThan(0);
       expect(m.bytes).toBeLessThanOrEqual(MAX_VRM_BYTES);
       expect(m.downloadable).toBe(true);
-      expect(CHARACTER_PRESETS.some(p => p.source === m.source)).toBe(false);
+      const bundled = CHARACTER_PRESETS.filter(p => p.source === m.source);
+      expect(bundled).toHaveLength(m === unity ? 1 : 0);
+      if (m === unity) expect(bundled[0]).toMatchObject({ sourceModelId: m.id, bytes: m.bytes, credit: hubCredit(m) });
       expect(hubCredit(m)).toContain(m.creator);
     }
     expect(hubCredit(unity)).toContain('© Unity Technologies Japan/UCL');

@@ -1,7 +1,7 @@
 import { createHelp } from './ui-help';
 import { materialAppearanceLabel } from './material-appearance';
 import { characterFiles, chooseCharacterFile } from './character-files';
-import { hubFileMatches, loadHubFile, prepareHubFile, readHubPresets, removeHubFile, saveHubFile, type HubPreset } from './character-library';
+import { hubFileMatches, loadBundledFile, loadHubFile, prepareHubFile, readHubPresets, removeHubFile, saveHubFile, type HubPreset } from './character-library';
 import { mountCharacterLibrary } from './ui-character-library';
 import { copyVRMDefault, InvalidCharacterDefault, readCharacterDefault, startupCharacter, writeCharacterDefault, type CharacterDefault } from './character-default';
 import { rememberFBXSetup } from './fbx-preferences';
@@ -31,7 +31,7 @@ import { moveKitTarget } from './kit-calibration';
 import { applyKitHardwarePreset, kitHardwarePreset, type KitHardwarePresetId } from './kit-layout-presets';
 import { VRMHumanoidRigAdapter } from './rig-vrm';
 import { loadLocalVRM, type VRMInspection } from './vrm-import';
-import { CHARACTER_PRESETS, characterAssetUrl, loadCharacterPreset, type CharacterPreset } from './character-presets';
+import { CHARACTER_PRESETS, characterAssetUrl, type CharacterPreset } from './character-presets';
 import { VRMUtils } from '@pixiv/three-vrm';
 import type { KitPresetId } from './model-procedural';
 import { EngineClient } from './engine';
@@ -366,23 +366,34 @@ function setCharacterDisplay(value:string) {
 get<HTMLSelectElement>('character-display').onchange=e=>setCharacterDisplay((e.target as HTMLSelectElement).value);
 function showModelInfo(info: VRMInspection | null, preset?: CharacterPreset) {
   const host = get('character-info'); host.replaceChildren(); if (!info) return;
-  const name=document.createElement('strong');bindText(name, raw(info.name));
+  const name=document.createElement('strong');bindText(name, raw(info.name.trim() || preset?.title || ''));
   const appearance=document.createElement('p');bindText(appearance,msg('Material: {0}','재질: {0}',materialAppearanceLabel()));
   if(preset){const credit=document.createElement('p');credit.className='hint';bindText(credit,preset.creditRequired?raw(preset.credit):msg('By {0}', '제작: {0}',raw(preset.creator)));host.append(credit);}
   const metadata=document.createElement('details'),label=document.createElement('summary');bindText(label, msg("Model details / terms", "모델 정보 · 이용 조건"));metadata.append(label,name,appearance);host.append(metadata);
-  for (const text of [msg("VRM {0} · model {1} · required bones {2}/15", "VRM {0} · 모델 {1} · 필수 본 {2}/15", raw(info.version), raw(info.modelVersion), info.required), msg("Finger bones L {0}/15 · R {1}/15", "손가락 본 L {0}/15 · R {1}/15", info.fingers.left, info.fingers.right), msg("Author: {0}", "제작자: {0}", info.authors.length ? raw(info.authors.join(', ')) : msg("Not specified", "미기재"))]) {
+  const authors = info.authors.map(author => author.trim()).filter(Boolean).join(', ') || preset?.creator;
+  const version = info.modelVersion.trim();
+  const rigDetails = version
+    ? msg("VRM {0} · model {1} · required bones {2}/15", "VRM {0} · 모델 {1} · 필수 본 {2}/15", raw(info.version), raw(version), info.required)
+    : msg("VRM {0} · required bones {1}/15", "VRM {0} · 필수 본 {1}/15", raw(info.version), info.required);
+  for (const text of [
+    rigDetails,
+    msg("Finger bones L {0}/15 · R {1}/15", "손가락 본 L {0}/15 · R {1}/15", info.fingers.left, info.fingers.right),
+    msg("Author: {0}", "제작자: {0}", authors ? raw(authors) : msg("Not specified", "미기재")),
+  ]) {
     const p = document.createElement('p'); p.className='hint'; bindText(p, text); metadata.append(p);
   }
   if(info.fingers.left<15 || info.fingers.right<15) { const p=document.createElement('p'); p.className='hint'; bindText(p, msg("Some finger bones are missing, which limits the grip pose. Stick attachment and performance remain available.", "일부 손가락 본이 없어 그립 표현이 제한됩니다. 스틱 부착과 연주는 유지됩니다.")); metadata.append(p); }
   if (info.legacyShadeTextures) { const p=document.createElement('p'); bindText(p,msg('VRM 0.0 shade compatibility applied to {0} materials.','VRM 0.0 음영 호환 처리: 재질 {0}개',info.legacyShadeTextures)); metadata.append(p); }
-  for (const warning of info.metadataWarnings) { const p=document.createElement('p'); p.className='hint'; bindText(p, warning); metadata.append(p); }
+  for (const warning of info.metadataWarnings) { const p=document.createElement('p'); p.className='hint'; bindText(p, msg('VRM metadata · {0}', 'VRM 메타데이터 · {0}', warning)); metadata.append(p); }
   const details = document.createElement('details'), summary = document.createElement('summary'); bindText(summary, msg("Model terms", "모델 이용 조건")); details.append(summary);
   for (const [label, value] of info.terms) { const p=document.createElement('p'); p.className='hint'; bindText(p, msg('{0}: {1}', '{0}: {1}', label, raw(value))); details.append(p); }
-  for(const reference of info.references) { const p=document.createElement('p'); p.className='hint'; bindText(p, msg("Reference: {0}", "참고: {0}", raw(reference))); details.append(p); }
+  for(const reference of info.references.filter(value => value.trim())) { const p=document.createElement('p'); p.className='hint'; bindText(p, msg("Reference: {0}", "참고: {0}", raw(reference))); details.append(p); }
   metadata.append(details);
   if(preset){
     const sources=document.createElement('p');sources.className='hint';
-    for(const [label,url] of [[msg('Source', '출처'),preset.source],[msg('License', '라이선스'),preset.licenseUrl],[msg('Distribution record', '배포 기록'),characterAssetUrl(preset.provenanceFile)]] as const){
+    const links=[[msg('Source', '출처'),preset.source],[msg('License', '라이선스'),preset.licenseUrl],[msg('Distribution record', '배포 기록'),characterAssetUrl(preset.provenanceFile)]];
+    if(preset.licenseFile.endsWith('.zip'))links.push([msg('License files (ZIP)','라이선스 파일 (ZIP)'),characterAssetUrl(preset.licenseFile)]);
+    for(const [label,url] of links){
       if(sources.childNodes.length)sources.append(' · ');
       const link=document.createElement('a');bindText(link,label);link.href=url;link.target='_blank';link.rel='noreferrer';sources.append(link);
     }
@@ -458,15 +469,16 @@ const refreshLibrary=mountCharacterLibrary(importCharacter, saveLibraryFiles, re
 function refreshCharacterPreset() {
   const select=get<HTMLSelectElement>('character-preset');
   select.replaceChildren(uiOption(msg('Default skeleton', '기본 스켈레톤'),'native'),...CHARACTER_PRESETS.map(preset=>uiOption(preset.label,preset.id)));
-  if(localPresets.length) {
+  const privateOnly=localPresets.filter(p=>!CHARACTER_PRESETS.some(entry=>entry.sha256===p.sha256));
+  if(privateOnly.length) {
     const group=document.createElement('optgroup');
     bindAttribute(group,'label',msg('On this computer','이 컴퓨터'));
-    for(const preset of localPresets)group.append(uiOption(msg('{0} · {1}','{0} · {1}',raw(preset.label),preset.format.toUpperCase()),preset.id));
+    for(const preset of privateOnly)group.append(uiOption(msg('{0} · {1}','{0} · {1}',raw(preset.label),preset.format.toUpperCase()),preset.id));
     select.append(group);
   }
   const vrm=sourceReferences.find(ref=>ref.kind==='vrm');
   refreshLibrary(hubPresets, localPresets, vrm?.sha256);
-  const linked=hubPresets.filter(p=>!localPresets.some(entry=>entry.sha256===p.sha256));
+  const linked=hubPresets.filter(p=>!localPresets.some(entry=>entry.sha256===p.sha256)&&!CHARACTER_PRESETS.some(entry=>entry.sha256===p.sha256));
   if(linked.length){
     const group=document.createElement('optgroup');
     bindAttribute(group,'label',msg('VRoid Hub · this browser','VRoid Hub · 이 브라우저'));
@@ -543,7 +555,7 @@ async function loadCharacterSource(source:CharacterSource, images:File[]=[], sig
     if(!import.meta.env.DEV)throw new Error('Local presets unavailable');
     const library=await import('./local-character-presets');
     ({file,images,config}=await library.loadLocalCharacterPreset(source,signal));
-  } else file=await loadCharacterPreset(source.id,signal);
+  } else file=await loadBundledFile(source,hubPresets,signal);
   signal?.throwIfAborted();characterDownload=null;controls();
   if(/\.fbx$/i.test(file.name))await loadFBXCharacter(file,images,config);
   else await loadVRMCharacter(file);

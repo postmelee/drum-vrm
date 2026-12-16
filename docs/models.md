@@ -2,7 +2,7 @@
 
 **English** · [한국어](models.ko.md) · [Documentation](README.md) · [Open the app](https://postmelee.github.io/drum-vrm/?lang=en)
 
-Choose one of eight bundled presets, save models from [VRoid Hub](#save-models-from-vroid-hub) in your browser or import your own character. This guide describes the repository build. Check [version availability](../README.md#which-version-am-i-using) before using the public app.
+Choose one of nine bundled presets, save models from [VRoid Hub](#save-models-from-vroid-hub) in your browser or import your own character. This guide describes the repository build. [Pages v0.3.0](../README.md#which-version-am-i-using) includes AvatarSample_B, Seed-san and Twist.
 
 ## Bundled character presets
 
@@ -21,11 +21,18 @@ import checks and selected motion mode as a local VRM. Use
 | [Seed-san](../public/characters/seed-san-provenance.json) | VirtualCast, Inc., VRM Public License, **credit required** | A different body and bone-constraint configuration. |
 | [Twist sample](../public/characters/twist-provenance.json) | pixiv Inc., VRM Public License | Constraints and auxiliary rig. |
 | [Low-Poly Godette](../public/characters/godette-provenance.json) | SirRichard94 & Lyuma, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), **credit required** | [Original model](https://github.com/SirRichard94/low-poly-godette) by SirRichard94, VRM adaptation © 2021 Lyuma. |
+| [Unity-chan · Sporty](../public/characters/unity-chan-sporty-provenance.json) | 氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL, **credit required** | VRM 0.0 from [VRoid Hub](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270), [Unity-Chan License](https://unity3d.jp/unity-chan_contents/license.php?lang=ja). |
 
 Each preset links to its source, file hashes, changes and terms. When publishing
-videos with Seed-san or Low-Poly Godette, include the credit in that record.
+videos with Seed-san, Low-Poly Godette or Unity-chan · Sporty, include the credit in that record.
 The exporter does not add credits automatically or export avatar files.
 Check **Analysis** for fitting and motion warnings.
+
+### Unity-chan · Sporty
+
+Choose **Character → Unity-chan · Sporty** to use the preset directly. For a public video, put **氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL** in the video or its description.
+
+The [model listing](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270) permits avatar use, commercial use, modification and redistribution with credit. It prohibits violent and sexual depictions. The [Unity-Chan License 3.0](https://unity3d.jp/unity-chan_contents/license.php?lang=ja) also restricts adult content, political statements, use for a specific religion and training or input for AI image generation. When redistributing model data, pass on the terms and include the credit and the [complete license package](../public/characters/License/UCL3.0.zip).
 
 ## Save models from VRoid Hub
 
@@ -33,10 +40,10 @@ Check **Analysis** for fitting and motion warnings.
 2. Back in the app, choose **Save VRMs…** and select one or more original downloads, one file per model. Before saving a copy in this browser, the app checks file size, VRM version and embedded terms for redistribution, credit and personal commercial use against the listing. If a file differs, try **Import VRM / FBX…** instead.
 3. Select a saved model from the main **Character** dropdown or choose **Use model**. You can set it as the browser default. To delete one copy, select it under **VRoid Hub models** and choose **Remove from browser**. This also clears the default if it points to that copy.
 
-The app lists 18 source pages. The model files stay out of the public bundle.
+The app lists 18 source pages. Unity-chan · Sporty is the only listing also available as a bundled preset.
 
-- [Unity-chan · Sporty](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270) requires credit. Follow the Unity-Chan License and include **氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL**.
-- [felix catux](https://hub.vroid.com/en/users/53092188) lists 17 conversions, including both Jungle Pocket outfits. Hub lists redistribution as allowed, credit as optional and commercial use as prohibited. The uploader describes converting other creators’ models for MateEngine. Permission from the original mesh creators to redistribute these files with the app remains unverified.
+- If you already downloaded [Unity-chan · Sporty](#unity-chan--sporty), you can link the exact original using the same steps. The app reuses the verified browser copy and downloads the bundled preset if the copy is missing or damaged. To replace any saved model with a different file, remove its old copy first.
+- [felix catux](https://hub.vroid.com/en/users/53092188) lists 17 conversions, including both Jungle Pocket outfits. Save your own downloads in the browser. Hub lists redistribution as allowed, credit as optional and commercial use as prohibited. The uploader describes converting other creators’ models for MateEngine. Permission from the original mesh creators to redistribute these files with the app remains unverified.
 
 Check the source again before publishing or sharing. A file passing the import checks does not establish permission for your intended use.
 

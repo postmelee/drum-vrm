@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import sampleA from '../public/characters/avatar-sample-a-provenance.json';
 import godette from '../public/characters/godette-provenance.json';
+import sporty from '../public/characters/unity-chan-sporty-provenance.json';
 import seed from '../public/characters/seed-san-provenance.json';
 import { verifyCharacterRights } from '../scripts/character-rights';
 import { CHARACTER_PRESETS, characterAssetUrl, loadCharacterPreset } from '../src/character-presets';
@@ -15,9 +16,9 @@ describe('public character presets', () => {
     const directory = new URL('../public/characters/', import.meta.url);
     expect(CHARACTER_PRESETS.map(preset => preset.file).sort()).toEqual(readdirSync(directory).filter(name => name.endsWith('.vrm')).sort());
     expect(CHARACTER_PRESETS.map(preset => preset.id)).toEqual([
-      'avatar-sample-b', 'seed-san', 'twist', 'godette', 'avatar-sample-a', 'avatar-sample-c', 'avatar-beta-3', 'avatar-beta-4',
+      'avatar-sample-b', 'seed-san', 'twist', 'godette', 'avatar-sample-a', 'avatar-sample-c', 'avatar-beta-3', 'avatar-beta-4', 'unity-chan-sporty',
     ]);
-    expect(CHARACTER_PRESETS.filter(preset => preset.creditRequired).map(preset => preset.id)).toEqual(['seed-san', 'godette']);
+    expect(CHARACTER_PRESETS.filter(preset => preset.creditRequired).map(preset => preset.id)).toEqual(['seed-san', 'godette', 'unity-chan-sporty']);
     expect(new Set(CHARACTER_PRESETS.map(preset => preset.id)).size).toBe(CHARACTER_PRESETS.length);
     expect(new Set(CHARACTER_PRESETS.map(preset => preset.sha256)).size).toBe(CHARACTER_PRESETS.length);
     for (const preset of CHARACTER_PRESETS) {
@@ -43,6 +44,21 @@ describe('public character presets', () => {
     expect(info.version).toBe(['avatar-sample-b', 'seed-san', 'twist'].includes(preset.id) ? '1.0' : '0.0');
     expect(info.required).toBe(15);
     expect(info.missing).toEqual([]);
+  });
+
+  it('requires the exact Hub source, author notice, attribution conditions and UCL package for Sporty', () => {
+    const vrm = { VRM: { specVersion: '0.0', meta: sporty.embeddedMetadata } };
+    verifyCharacterRights(sporty, vrm);
+    const packet = sporty.files.find(f => f.file === sporty.licenseFile)!;
+    expect(createHash('sha256').update(readModel(packet.file)).digest('hex')).toBe(packet.sha256);
+    for (const change of [{ sourceModelId: '0' }, { source: 'https://example.com/' }, { credit: '' },
+      { creditRequired: false }, { files: [] }, { files: [{ ...packet, sha256: '0'.repeat(64) }] }]) {
+      expect(() => verifyCharacterRights({ ...sporty, ...change }, vrm)).toThrow();
+    }
+    const url = sporty.additionalTermsUrl.replace('credit=necessary', 'credit=unnecessary');
+    const meta = { ...vrm.VRM.meta, otherPermissionUrl: url, otherLicenseUrl: url };
+    expect(() => verifyCharacterRights({ ...sporty, embeddedMetadata: meta, additionalTermsUrl: url },
+      { VRM: { ...vrm.VRM, meta } })).toThrow();
   });
 
   it('confines legacy distribution to reviewed source and output files with their full permissions', () => {

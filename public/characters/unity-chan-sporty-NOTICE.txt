@@ -1,0 +1,20 @@
+Unity-chan · Sporty (お着換えユニティちゃん（スポーティ）)
+氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL
+https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270
+
+This independently created VRoid model is provided under the Unity-Chan License and the creator’s VRoid Hub conditions. The application’s MIT license covers only application code. No endorsement by Unity Technologies Japan or the creator is implied.
+
+Keep the creator credit and UCL notice visible. The Unity-Chan License 3.0 and Hub usage conditions apply to recipients. Pass on these terms and the full license package with the asset. The Hub listing prohibits violent and sexual content.
+Follow all UCL restrictions, including those on antisocial, political or specific religious uses, adult content and AI image generation or training. Preserve the creator and copyright notice when sharing your work.
+
+Creator conditions
+https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=necessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=disallow&version=1&violent_expression=disallow
+
+Unity-Chan License 3.0
+https://unity3d.jp/unity-chan_contents/license.php?lang=ja
+
+Redistribution guidance
+https://unity3d.jp/unity-chan_contents/guideline.php?lang=ja
+
+The complete original package is included at License/UCL3.0.zip.
+https://unity3d.jp/unity-chan_contents/download.php?id=UnityChanLicenseDoc&v=3.0

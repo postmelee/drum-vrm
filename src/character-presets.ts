@@ -7,6 +7,7 @@ import victoria from '../public/characters/avatar-beta-4-provenance.json';
 import godette from '../public/characters/godette-provenance.json';
 import seed from '../public/characters/seed-san-provenance.json';
 import twist from '../public/characters/twist-provenance.json';
+import sporty from '../public/characters/unity-chan-sporty-provenance.json';
 import { MAX_VRM_BYTES } from './vrm-import';
 
 export interface CharacterPreset {
@@ -19,6 +20,8 @@ export interface CharacterPreset {
   source: string;
   license: string;
   licenseUrl: string;
+  licenseFile: string;
+  sourceModelId?: string;
   credit: string;
   creditRequired: boolean;
   label: string;
@@ -35,6 +38,7 @@ export const CHARACTER_PRESETS: readonly CharacterPreset[] = [
   { ...avatarC, label: avatarC.title, provenanceFile: 'avatar-sample-c-provenance.json' },
   { ...vita, label: vita.embeddedMetadata.title, provenanceFile: 'avatar-beta-3-provenance.json' },
   { ...victoria, label: victoria.embeddedMetadata.title, provenanceFile: 'avatar-beta-4-provenance.json' },
+  { ...sporty, label: sporty.title, provenanceFile: 'unity-chan-sporty-provenance.json' },
 ];
 
 export function characterAssetUrl(file: string, baseUrl = import.meta.env.BASE_URL): string {

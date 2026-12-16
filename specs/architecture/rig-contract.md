@@ -307,22 +307,23 @@ matte/unlit choices remain overrides.
 `public/characters/*-provenance.json` records the file, creator, source and distribution terms. Fetch only the selected same-origin VRM and verify size and
 SHA-256. Apply the usual import checks, adapter and motion mode without changing bone lengths or adding avatar-specific motion rules. The default skeleton
 requires no download. Local uploads stay local.
-
 AvatarSample_B, Seed-san and Twist retain their VRM Public License settings and additional terms. Model details show the conditions. Credit Seed-san when
 required. The app does not export modified avatars. Keep Twist's bounded-fit limitation and approach-contact warnings visible. The
 [model guide](../../docs/models.md#bundled-character-presets) links individual provenance records.
 
-Five VRM 0.0 presets use [pinned source and output hashes](../../scripts/character-rights.ts). Low-Poly Godette retains CC BY 3.0 attribution. AvatarSample_A and C
+Six VRM 0.0 presets use [pinned source and output hashes](../../scripts/character-rights.ts). Low-Poly Godette retains CC BY 3.0 attribution. AvatarSample_A and C
 keep the VRoid sample conditions and use 2048-pixel versions of the 4096-pixel textures. The CC0 beta samples Vita and Victoria Rubin add the missing VRM 0.0
 declaration. [Rebuilding the four variants](../../scripts/prepare-character-samples.mjs) does not change the importer budgets or the other samples.
 
 ### VRoid Hub library
 
+Unity-chan · Sporty retains its Hub ID, original SHA-256, required credit and full UCL archive. Its saved copy must match the published digest. Both menus use the verified browser copy first and fetch the bundle if that copy is unavailable or damaged.
+
 [Source listings](../../src/character-library.ts) contain public model IDs as strings. A source link opens only by explicit navigation. The app makes no automatic
 Hub requests. Browser storage is opt-in. For one or more selected downloads, require a unique byte size per listing, the usual VRM preflight, matching version and
 embedded Hub terms. Matching is a heuristic. It cannot authenticate the publisher or grant rights.
 
-Save each file and its SHA-256 index entry in one IndexedDB transaction. A single save also applies the model. A batch leaves the active rig unchanged and reports
+Each IndexedDB transaction refuses to overwrite a different digest and saves the file with its SHA-256 index entry. A single save applies the model. A batch leaves the active rig unchanged and reports
 the saved count on failure. Startup reads only the library index unless a saved default selects a file. Reopening validates the digest before normal rig adoption.
 Removing a library entry clears a default pointing to that entry in the same transaction and leaves the live rig in place. Clearing the default alone keeps the
 library. A development preset may reference a listing by numeric string `hubId` to show credit without storing another copy.

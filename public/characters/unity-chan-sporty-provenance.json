@@ -1,0 +1,72 @@
+{
+  "id": "unity-chan-sporty",
+  "title": "Unity-chan · Sporty",
+  "creator": "氷音 (@hyoune_ds)",
+  "file": "unity-chan-sporty.vrm",
+  "bytes": 17551380,
+  "sha256": "8b3c06d3df341816d8ed0c074cdbb5498629005da57e0df74333bee5f797a8fb",
+  "source": "https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270",
+  "sourceModelId": "6509103605779193270",
+  "license": "Unity-Chan License 3.0 + VRoid Hub model conditions",
+  "licenseUrl": "https://unity3d.jp/unity-chan_contents/license.php?lang=ja",
+  "creditRequired": true,
+  "credit": "氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL",
+  "copyright": "© Unity Technologies Japan/UCL",
+  "retrieved": "2026-12-16",
+  "rightsReviewed": "2026-12-16",
+  "licenseFile": "License/UCL3.0.zip",
+  "noticeFile": "unity-chan-sporty-NOTICE.txt",
+  "termsSummary": "Keep the creator credit and UCL notice visible. The Unity-Chan License 3.0 and Hub usage conditions apply to recipients. Pass on these terms and the full license package with the asset. The Hub listing prohibits violent and sexual content.",
+  "additionalTermsUrl": "https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=necessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=disallow&version=1&violent_expression=disallow",
+  "additionalTermsFile": "unity-chan-sporty-NOTICE.txt",
+  "unmodifiedBinary": true,
+  "embeddedMetadata": {
+    "version": "",
+    "author": "",
+    "contactInformation": "",
+    "reference": "",
+    "title": "",
+    "texture": 34,
+    "allowedUserName": "Everyone",
+    "violentUssageName": "Disallow",
+    "sexualUssageName": "Disallow",
+    "commercialUssageName": "Allow",
+    "otherPermissionUrl": "https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=necessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=disallow&version=1&violent_expression=disallow",
+    "licenseName": "Other",
+    "otherLicenseUrl": "https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=necessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=disallow&version=1&violent_expression=disallow"
+  },
+  "files": [
+    {
+      "file": "unity-chan-sporty.vrm",
+      "bytes": 17551380,
+      "sha256": "8b3c06d3df341816d8ed0c074cdbb5498629005da57e0df74333bee5f797a8fb",
+      "source": "https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270"
+    },
+    {
+      "file": "License/UCL3.0.zip",
+      "bytes": 5962946,
+      "sha256": "661d4d03d4963906310e157c738832d16fb8bde5b91275749a80ab218f97a29c",
+      "source": "https://unity3d.jp/unity-chan_contents/download.php?id=UnityChanLicenseDoc&v=3.0"
+    },
+    {
+      "file": "unity-chan-sporty-NOTICE.txt",
+      "bytes": 1545,
+      "sha256": "0d5326c565be58c40e2e2f8275a88c95c2fc905c6605a8cb6729bba18e6c94cf",
+      "source": "https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270"
+    }
+  ],
+  "licenseTextEvidence": {
+    "source": "https://unity3d.jp/unity-chan_contents/download.php?id=UnityChanLicenseDoc&v=3.0",
+    "guideline": "https://unity3d.jp/unity-chan_contents/guideline.php?lang=ja",
+    "processing": "The original UCL 3.0 archive contains both license PDFs and all logo assets and guidelines, without modification."
+  },
+  "sourceEvidence": {
+    "modelPage": "https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270",
+    "identity": "Official Hub download from the listed creator. The original VRM has empty author and title fields. Attribution comes from the model page. The SHA-256 pins the downloaded revision."
+  },
+  "ownerPermission": {
+    "recorded": "2026-12-16",
+    "scope": "The owner requested public web selection for the reviewed Hub models. This record covers only this unmodified Sporty model by 氷音. Pages deployment is reviewed separately."
+  },
+  "runtimeAdaptation": "The common VRM 0.0 importer and humanoid adapter adjust the pose at runtime without editing the distributed file."
+}

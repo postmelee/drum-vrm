@@ -1,9 +1,10 @@
 import { HUB_MODELS, hubCredit, type HubModel, type HubPreset } from './character-library';
 import { bindAttribute, bindText, msg, raw } from './i18n';
 import type { LocalCharacterPreset } from './local-character-presets';
+import { CHARACTER_PRESETS, type CharacterPreset } from './character-presets';
 
 export function mountCharacterLibrary(
-  use: (entry: HubPreset | LocalCharacterPreset) => void,
+  use: (entry: HubPreset | LocalCharacterPreset | CharacterPreset) => void,
   save: (files: File[]) => void,
   remove: (entry: HubPreset) => void,
 ) {
@@ -33,7 +34,8 @@ export function mountCharacterLibrary(
   let saved: readonly HubPreset[] = [], local: readonly LocalCharacterPreset[] = [];
   let current: { hash: string, model: HubModel } | undefined;
   const linked = (id: string) => saved.find(p => p.hub.id === id);
-  const available = (id: string) => linked(id) ?? local.find(p => p.hubId === id);
+  const available = (id: string) => CHARACTER_PRESETS.find(p => p.sourceModelId === id)
+    ?? linked(id) ?? local.find(p => p.hubId === id);
   function details() {
     const model = HUB_MODELS.find(m => m.id === select.value)!;
     source.href = model.source;
@@ -62,14 +64,15 @@ export function mountCharacterLibrary(
   return (entries: readonly HubPreset[], privateEntries: readonly LocalCharacterPreset[], activeHash?: string) => {
     saved = entries;
     local = privateEntries;
-    const activeId = saved.find(p => p.sha256 === activeHash)?.hub.id ?? local.find(p => p.sha256 === activeHash)?.hubId;
+    const bundled = CHARACTER_PRESETS.find(p => p.sha256 === activeHash);
+    const activeId = bundled?.sourceModelId ?? saved.find(p => p.sha256 === activeHash)?.hub.id ?? local.find(p => p.sha256 === activeHash)?.hubId;
     // Removing the browser copy keeps the rig and its credit on screen.
     const active = HUB_MODELS.find(m => m.id === activeId) ?? (current?.hash === activeHash ? current?.model : undefined);
     current = activeHash && active ? { hash: activeHash, model: active } : undefined;
     for (const [model, option] of options) {
       bindText(option, available(model.id) ? raw('✓ ' + model.title) : raw(model.title));
     }
-    credit.hidden = !active;
+    credit.hidden = !active || !!bundled;
     if (active) {
       select.value = active.id;
       creditLink.href = active.source;

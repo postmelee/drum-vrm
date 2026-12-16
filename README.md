@@ -14,7 +14,7 @@ Turn a drum MIDI track into a 3D performance in your browser. Watch a drummer pl
 
 **Try a short performance.** Select **Prepare demo** and then **Play** to watch the 12-second Posture study. Open **Character** to [compare the same performance](docs/models.md#compare-the-same-performance-across-models) on AvatarSample_B, Seed-san and Twist.
 
-The repository build includes **eight presets**. You can also [save downloaded VRoid Hub models](docs/models.md#save-models-from-vroid-hub) in this browser. Only the preset you select is fetched. Pages v0.3.0 has the original three presets.
+The repository build offers **nine presets**, including Unity-chan · Sporty, directly in **Character**. Only the selected model downloads. You can also [save VRoid Hub downloads in this browser](docs/models.md#save-models-from-vroid-hub). Pages v0.3.0 has the original three presets.
 
 **Try a whole song.** In **Files / Audio → Demo**, choose **Transparent Girl 1 · 3 min 13 s** and press **Load**. The [arrangement](docs/calibration.md#try-a-demo-score) has 1,720 strikes and ends on both crashes and the kick. The demo uses synthesized drums. Supply your own WAV for a recorded soundtrack.
 
@@ -113,5 +113,6 @@ The project develops its own motion rules using **Keiichi Nagata’s [Yamaha DTX
 - Original code is [MIT](LICENSE). [Distribution notices](public/licenses.txt) list dependencies, versions, sources, licenses and the Mediabunny MPL-2.0 corresponding-source link.
 - [Drum assets](public/models/README.md) retain Innerscene’s CC0 and Batoski and smoj’s CC BY 3.0 provenance, credits and adaptations.
 - [`투명소녀1.mid`](public/demos/transparent-girl-1-provenance.json) has separate permission for distribution with this project. MIT does not cover the song.
-- [Bundled VRM samples](docs/models.md#bundled-character-presets) have individual license terms. Credit the creators when publishing videos with Seed-san or Low-Poly Godette. The export does not add it automatically.
+- [Bundled VRM samples](docs/models.md#bundled-character-presets) have individual terms. Add credits yourself when publishing videos with Seed-san, Low-Poly Godette or Unity-chan · Sporty.
+- [Unity-chan · Sporty](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270) by 氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL · [Unity-Chan License](https://unity3d.jp/unity-chan_contents/license.php?lang=ja).
 - External sound samples, motion datasets and ML weights are excluded. Check data and weight licenses separately from paper licenses.
