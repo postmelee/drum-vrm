@@ -8,8 +8,8 @@ import { copyVRMDefault, InvalidCharacterDefault, readCharacterDefault, startupC
 import { rememberFBXSetup } from './fbx-preferences';
 import { setupFBX } from './fbx-setup';
 import { FBXHumanoidRigAdapter } from './fbx-rig';
-import { loadLocalFBX } from './fbx-import';
-import { imageKey, type FBXConfig } from './fbx-config';
+import { loadLocalFBX, type LoadedFBX } from './fbx-import';
+import { FBX_MATERIAL_MODES, imageKey, type FBXConfig } from './fbx-config';
 import type { HumanoidRigAdapter } from './rig-humanoid';
 import { SharedHumanoidRigAdapter } from './rig-shared';
 import { NATIVE_REFERENCE_SEAT } from './kit-default';
@@ -94,7 +94,7 @@ try { scene = new DrumScene(stage); } catch { notifications.post('startup', 'err
 // Resolve the active engine at evaluation time. A project can replace it atomically.
 const studio = new StudioStage([
   bindTrack(t => engine.evaluate(t), (pose, t) => scene.applyPose(pose, t)),
-], () => scene.render());
+], () => scene.render(busy && !plan));
 const defaultKit = scene.getKitLayout();
 let plan: PerformancePlan | null = null;
 let bytes: Uint8Array | null = null;
@@ -640,11 +640,19 @@ async function loadVRMCharacter(file: File) {
   const linked = hubPresets.find(entry => entry.sha256 === reference.sha256);
   if (linked) await rememberPortrait(linked, () => scene.portrait(candidate.vrm.humanoid.getRawBoneNode('head')!));
 }
-function showFBXInfo(name:string) {
+function showFBXInfo(name:string, setMaterialMode:LoadedFBX['setMaterialMode']) {
   const host=get('character-info');host.replaceChildren();
-  const mode=currentFBX?.materialMode??'original';
   const title=document.createElement('strong');bindText(title,raw(name));host.append(title);
-  const appearanceLabel=document.createElement('p');bindText(appearanceLabel,msg('Material: {0}','재질: {0}',materialAppearanceLabel(mode)));host.append(appearanceLabel);
+  const field=document.createElement('label'), caption=document.createElement('span'), select=document.createElement('select');
+  field.className='field';bindText(caption,msg('Material','재질'));select.id='fbx-material';
+  for(const mode of FBX_MATERIAL_MODES)select.append(uiOption(materialAppearanceLabel(mode),mode));
+  select.value=currentFBX?.materialMode??'original';
+  select.addEventListener('change',()=>{
+    const mode=FBX_MATERIAL_MODES.find(value=>value===select.value);
+    if(!currentFBX||!mode||busy||exporting||modelBusy)return;
+    setMaterialMode(mode);currentFBX.materialMode=mode;invalidateVideo();
+  });
+  field.append(caption,select);host.append(field);
   host.append(createHelp(msg('Model details / terms', '모델 정보 · 이용 조건'), [msg('FBX humanoid. Original model terms apply; toon shaders, physics and embedded animations are not reproduced.', 'FBX 휴머노이드입니다. 모델의 원본 이용 조건이 적용되며, 툰 셰이더·물리·내장 애니메이션은 재현하지 않습니다.')]));
 }
 async function loadFBXCharacter(file:File,images:File[],config?:FBXConfig) {
@@ -663,7 +671,7 @@ async function loadFBXCharacter(file:File,images:File[],config?:FBXConfig) {
     commitProjectFile(reference,file);
     textureReferences.forEach((ref,index)=>commitProjectFile(ref,candidate.loaded.images[index]));
     committedCharacter=presetForHash(reference.sha256)?.id??'local';
-    showFBXInfo(file.name);setCharacterDisplay('model');
+    showFBXInfo(file.name,candidate.loaded.setMaterialMode);setCharacterDisplay('model');
   } catch(error) {
     if(!adapter)candidate.loaded.dispose();
     else if(adapter.root!==scene.rig.root)adapter.dispose();
@@ -1350,6 +1358,7 @@ async function restorePendingProject() {
   let adapter:HumanoidRigAdapter|null=null;
   let preparedAppearance:Awaited<ReturnType<DrumScene['prepareProjectAppearance']>>|null=null;
   let modelInfo:VRMInspection|null=null;
+  let setMaterialMode:LoadedFBX['setMaterialMode']|undefined;
   // The active evaluator stays playable until the project scene also succeeds.
   const nextEngine=engine.forkForProject();
   try {
@@ -1364,6 +1373,7 @@ async function restorePendingProject() {
       const ref=project.assets.find(a=>a.kind==='fbx')!;
       const original=(asset:ProjectAsset)=>new File([projectFiles.get(asset.sha256)!],asset.name);
       const loaded=await loadLocalFBX(original(ref),project.assets.filter(a=>a.kind==='fbxTexture').map(original));
+      setMaterialMode=loaded.setMaterialMode;
       try{await loaded.applyTextures(project.fbx!);adapter=new FBXHumanoidRigAdapter(loaded.scene,project.fbx!,`fbx:${ref.sha256}`,loaded.release);}
       catch(error){loaded.dispose();throw error;}
     }else adapter=new NativeHumanoidRigAdapter();
@@ -1414,7 +1424,7 @@ async function restorePendingProject() {
     const characterHash=project.assets.find(asset=>asset.kind===project.rig)?.sha256;
     committedCharacter=characterHash?presetForHash(characterHash)?.id??'local':'native';refreshCharacterPreset();
     replaceAudio(nextBuffer,project.outputTime);showWavInfo(aligned?.info);showModelInfo(modelInfo,characterPreset);
-    if(project.rig==='fbx')showFBXInfo(project.assets.find(a=>a.kind==='fbx')!.name);
+    if(setMaterialMode)showFBXInfo(project.assets.find(a=>a.kind==='fbx')!.name,setMaterialMode);
     bindText(get('character-message'), project.rig==='fbx'?msg("Project FBX", "프로젝트 FBX"):project.rig==='vrm'?msg("Project VRM", "프로젝트 VRM"):msg("Default skeleton", "기본 스켈레톤"));
     bindText(get('metric-duration'), clockText(plan.duration));bindText(get('metric-hits'), plan.hits.length.toLocaleString());bindText(get('metric-tempos'), String(plan.tempoCount));bindText(get('plan-label'), 'READY');get('stage-empty').hidden=true;
     fitProposal=null;preFitSetup=null;fitBaseline=structuredClone(project.kit);fitState=msg("Saved layout restored", "저장한 배치 복원");invalidateReview();refreshCalibration();refreshTarget();refreshPiece();renderDiagnostics();

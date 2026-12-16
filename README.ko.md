@@ -40,14 +40,15 @@
 
 이 소스에서는 **캐릭터 → 고개와 시선 움직임**을 켜면 다음 타격을 미리 바라보고
 강한 박에 고개로 반응합니다. **내보내기 → 공간 → 스튜디오**에서 러그와 조명을
-적용하고 밝기를 조절하세요. **[모션 블러](docs/export.ko.md)**는 영상 추출 시
+적용하고 밝기를 조절하세요. FBX를 불러온 뒤 **캐릭터 → 재질 → 무광 조명**을
+선택하면 반사광 없이 옷의 입체감을 볼 수 있습니다. **[모션 블러](docs/export.ko.md)**는 영상 추출 시
 빠른 스틱의 윤곽을 남깁니다. 접촉을 확인할 때는 기본 공간에서 블러를 꺼 두세요.
 
 ## 어떤 버전을 사용하고 있나요?
 
 | 빌드 | 제공 범위 |
 | --- | --- |
-| 이 저장소 | [연주 계획기 v56](docs/verification/arm-transitions.md)은 탐에서 하이햇으로, 크래시에서 스네어로 이어지는 팔 동작을 다듬습니다. 공통 모드에서는 타격 사이에 팁을 중심으로 스틱을 돌려 손목 꺾임을 줄입니다. 스튜디오 조명과 영상 모션 블러를 선택할 수 있습니다. |
+| 이 저장소 | [연주 계획기 v57](docs/verification/tom-transfer.md)은 탐 연타 중 반대쪽 팔꿈치의 이동을 다듬습니다. 공통 모드에서는 빠른 롤 이후 손목 움직임이 부드러워집니다. 스튜디오는 밝은 면과 그늘 색이 같은 구형 VRM에 입체감을 더합니다. |
 | [Pages 공개 앱](https://postmelee.github.io/drum-vrm/) | [`faf021d`](https://github.com/postmelee/drum-vrm/commit/faf021d3889030d8db35593a49e508e67494c9a0)에서 프리셋 9종을 바로 선택하고 VRoid Hub 모델 18종의 출처를 볼 수 있습니다. Unity-chan · Sporty는 두 목록에 모두 있습니다. [Pages 배포 기록](docs/verification/character-presets.md#guided-character-library-on-pages)을 참고하세요. |
 | [v0.3.0 다운로드](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) | 다운로드 파일과 SHA-256 검증값은 이전 빌드 [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7) 기준입니다. AvatarSample_B, Seed-san, Twist와 **공통 스켈레톤**, 구간 반복, WAV 여운 유지 기능이 포함됩니다. |
 | [태그 v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | MIDI 재생·출력, 기본 스켈레톤, 자체 도형과 Innerscene 키트, 정적 GLB 교체를 제공한 [과거 릴리스](docs/verification/studio-0.2.md)입니다. |

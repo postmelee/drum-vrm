@@ -21,6 +21,34 @@ function texture(floor: StudioFloor): THREE.DataTexture {
 }
 
 describe('studio space', () => {
+  it('saves static draws only while preparing, keeping camera, normal and export frames live', () => {
+    const stage = Object.create(DrumScene.prototype) as DrumScene;
+    const render = vi.fn();
+    const controls = { update: vi.fn() };
+    Object.assign(stage, { controls, renderer: { render }, nextPreview: 0 });
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1);
+    try {
+      stage.render(true);
+      clock.mockReturnValue(100);
+      stage.render(true);
+      expect(render).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(101);
+      stage.render(true);
+      expect(render).toHaveBeenCalledTimes(2);
+      Object.assign(stage, { transition: {}, updateCameraTransition: () => Object.assign(stage, { transition: null }) });
+      stage.render(true);
+      expect(render).toHaveBeenCalledTimes(3);
+      stage.render(true);
+      stage.render();
+      expect(render).toHaveBeenCalledTimes(5);
+      Object.assign(stage, { exportMode: true });
+      stage.render(true);
+      stage.render(true);
+      expect(render).toHaveBeenCalledTimes(7);
+      expect(controls.update).toHaveBeenCalledTimes(6);
+    } finally { clock.mockRestore(); }
+  });
+
   it('keeps the Clean light rig and the selected backdrop across repeated changes', () => {
     const { stage, scene, grid, capture } = fixture();
     stage.setSpace('clean');

@@ -4,6 +4,7 @@ import { VRMLookAtBoneApplier, type VRM } from '@pixiv/three-vrm';
 import { NormalizedHumanoidRigAdapter } from './rig-humanoid';
 import { disposeModelSource } from './model-procedural';
 import type { Vec3 } from './types';
+import { studioShading } from './vrm-materials';
 
 /** VRM 0.0/1.0 normalized retargeting with a stateless secondary-motion policy.
  * The importer aligns v0 source roots before normalized rest capture.
@@ -12,6 +13,7 @@ import type { Vec3 } from './types';
 export class VRMHumanoidRigAdapter extends NormalizedHumanoidRigAdapter {
   readonly vrm: VRM;
   private readonly eyeOffset: THREE.Vector3;
+  private readonly shade: (studio: boolean) => void;
   constructor(vrm: VRM, id: string) {
     if (vrm.meta?.metaVersion !== '1' && vrm.meta?.metaVersion !== '0') throw new Error(msg("Only VRM 0.0 and 1.0 humanoids are supported.", "VRM 0.0과 1.0 휴머노이드만 지원합니다."));
     if (vrm.meta.metaVersion === '0' && vrm.lookAt) {
@@ -43,7 +45,12 @@ export class VRMHumanoidRigAdapter extends NormalizedHumanoidRigAdapter {
         skeletons.forEach(skeleton => skeleton.dispose()); disposeModelSource(vrm.scene);
       },
     });
+    this.shade = studioShading(vrm);
     this.vrm = vrm; this.eyeOffset = eyeOffset; vrm.firstPerson?.setup(); this.refreshModelVisibility();
+  }
+  override setVisualOptions(options: { bodyColor?: string; studio?: boolean }): void {
+    super.setVisualOptions(options);
+    if (options.studio !== undefined) this.shade(options.studio);
   }
   override getPlayerPosition(): Vec3 { return [-this.profile.head[0] + this.eyeOffset.x, this.profile.head[1] + this.eyeOffset.y, this.profile.head[2] + this.eyeOffset.z + .035]; }
 }

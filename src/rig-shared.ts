@@ -284,7 +284,7 @@ function headGrip(plan: PerformancePlan, body: RigProfile, limb: number, time: n
  * Turn about the fixed tip and give the elbow a lateral and forward bias.
  * Read both hands from the source pose, including when seeking backwards. */
 function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Quaternion,
-  target: Vector3, offset: Vector3, tool: Quaternion, opening: number, shaftRoom: number,
+  target: Vector3, offset: Vector3, tool: Quaternion, opening: number, shaftRoom: number, diverging: number,
   plan: PerformancePlan | null | undefined, time: number, pass: number,
   shoulders: ReturnType<typeof shoulderReach> | undefined) {
   const geometry = body.bodyGeometry;
@@ -389,6 +389,25 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
     const swing = new Quaternion().setFromAxisAngle(axis, angle);
     tool.premultiply(swing);
     offset.applyQuaternion(swing);
+  }
+  // A low outside wrist can still graze the ribcage when the tips play
+  // close together. Check the cuff after the crossing turn. Diverging
+  // shafts leave room to swing it out without changing the strike pitch.
+  if (lanes && diverging && lower > .04 && overhang > .075) {
+    const wrist = target.clone().sub(offset);
+    const lateral = side * wrist.dot(right);
+    const depth = wrist.dot(front) - advance;
+    const yaw = .21 * diverging * MathUtils.smoothstep(lower, .04, .06) * MathUtils.smoothstep(overhang, .075, .10)
+      * MathUtils.smoothstep(-wrist.y / reach, .28, .55) * (1 - MathUtils.smoothstep(wrist.length() / reach, .76, .96))
+      * (1 - MathUtils.smoothstep(lateral - overhang, -.05, .15)) * MathUtils.smoothstep(lateral, -.025, .065)
+      * (1 - MathUtils.smoothstep(depth, .10, .22)) * MathUtils.smoothstep(-side * offset.dot(right), .04, .22)
+      * freeTurn(lanes.hands, limb, time, .02, .11)
+      * (1 - freeTurn(lanes.hands, 1 - limb, time, .16, .24));
+    if (yaw) {
+      const swing = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -side * yaw);
+      tool.premultiply(swing);
+      offset.applyQuaternion(swing);
+    }
   }
   const near = 1 - MathUtils.smoothstep((target.dot(front) - offset.dot(front)) / reach, .44, .98);
   // Carry the elbow forward with the crossing wrist, fading both over
@@ -557,6 +576,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   const diameter = 2 * STICK_PROFILE.terminal.at(-1)![1];
   const shaftRoom = MathUtils.smoothstep(shaftGap, diameter, .08);
   const opening = MathUtils.smoothstep(gap, .14, .42) * shaftRoom;
+  const diverging = (1 - opening) * MathUtils.smoothstep(shaftGap, .14, .24);
   for (let limb = 0; limb < 4; limb++) {
     const i = limb * 12, q = 57 + limb * 4;
     const root = new Vector3(...body.roots[limb]);
@@ -580,7 +600,8 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
       const delta = target.clone().sub(root), natural = frame?.palmReference === 'shaftHeading';
       const anchor = plan && surfaceAnchor(plan, limb, time);
       const before = anchor?.offset(tool);
-      if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, opening, shaftRoom, plan, time, pass, shoulders);
+      if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, opening, shaftRoom, diverging,
+        plan, time, pass, shoulders);
       if (rest) restGrip(body, limb, target, offset, tool, rest.grip);
       if (natural && plan && body.bodyGeometry?.source === 'mesh-estimate') {
         carryRimPitch(gripHits(plan).hands, plan.kit, limb, time, pose, tool, offset);
@@ -681,7 +702,7 @@ export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
   }
   getContactSamples() { return this.model.getContactSamples(); }
   getPlayerPosition() { return this.model.getPlayerPosition(); }
-  setVisualOptions(options: { bodyColor?: string }) { this.model.setVisualOptions(options); }
+  setVisualOptions(options: { bodyColor?: string; studio?: boolean }) { this.model.setVisualOptions(options); }
   setFirstPerson(enabled: boolean) { this.model.setFirstPerson?.(enabled); }
   setSkeletonVisible(visible: boolean) { this.model.setSkeletonVisible(visible); }
   setModelVisible(visible: boolean) { this.model.setModelVisible(visible); }

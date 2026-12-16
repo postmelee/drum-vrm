@@ -4,7 +4,7 @@ import { Group, LoadingManager } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
 import { validateSelfContainedGLB } from './model-import';
-import { applyLegacyShadeCompatibility } from './vrm-materials';
+import { applyLegacyShadeCompatibility, recordFallbackShades } from './vrm-materials';
 
 export const MAX_VRM_BYTES = 50 * 1024 * 1024;
 export const MAX_VRM_IMAGES = 64, MAX_VRM_IMAGE_DIMENSION = 4096, MAX_VRM_IMAGE_PIXELS = 64_000_000;
@@ -216,6 +216,7 @@ export async function loadLocalVRM(file: File): Promise<{vrm: VRM; info: VRMInsp
     if (url.startsWith('blob:') || url.startsWith('data:')) return url;
     throw new Error(msg("An external VRM resource request was blocked.", "VRM 외부 리소스 요청을 차단했습니다."));
   });
+  const migrated = new Set<number>();
   const loader = new GLTFLoader(manager).register(parser => {
     // Supply the verified links before three-vrm captures the normalized rig.
     // Only the loader's parsed copy changes, never the file or its metadata.
@@ -224,7 +225,7 @@ export async function loadLocalVRM(file: File): Promise<{vrm: VRM; info: VRMInsp
       if (info.version === '0.0') extensions.VRM.humanoid.humanBones.push({ bone, node });
       else extensions.VRMC_vrm.humanoid.humanBones[bone] = { node };
     }
-    info.legacyShadeTextures = applyLegacyShadeCompatibility(parser.json);
+    info.legacyShadeTextures = applyLegacyShadeCompatibility(parser.json, migrated);
     const plugin = new VRMLoaderPlugin(parser), afterRoot = plugin.afterRoot.bind(plugin);
     plugin.afterRoot = async gltf => {
       if (info.version === '0.0') {
@@ -241,6 +242,7 @@ export async function loadLocalVRM(file: File): Promise<{vrm: VRM; info: VRMInsp
   const gltf = await loader.parseAsync(bytes, '');
   const vrm = gltf.userData.vrm as VRM | undefined;
   if (!vrm || vrm.meta.metaVersion !== (info.version === '0.0' ? '0' : '1')) { VRMUtils.deepDispose(gltf.scene); throw new Error(msg("The VRM humanoid could not be loaded.", "VRM 휴머노이드를 읽지 못했습니다.")); }
+  recordFallbackShades(vrm, migrated, material => gltf.parser.associations.get(material)?.materials);
   const remove: import('three').Object3D[] = [];
   vrm.scene.traverse(node => { if (node.type.includes('Camera') || node.type.includes('Light')) remove.push(node); });
   remove.forEach(node => node.removeFromParent());

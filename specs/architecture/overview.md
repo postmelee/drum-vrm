@@ -75,6 +75,21 @@ adds a warm key, a cool rim, a floor tinted by the chosen background and
 a procedural rug. The **Lighting** control scales scene lights from 0 to 150%
 (default 100%). Unlit surfaces and the background retain their own colors.
 
+At 100% Studio uses a hemisphere at 1.25, a front-side key at 1.85 and a
+rear fill at 1.15. [Legacy MToon](../../src/vrm-materials.ts) surfaces that
+received a missing shade texture on import can have identical light and
+shade inputs. Only when texture sources and colors match, Studio scales
+their linear shade color by 0.08, uses a shift of 0.03 and toony factor
+of 0.2, and bypasses tone mapping on those surfaces. This leaves outlines,
+expression-bound materials and explicit shade maps intact. Switching to
+Clean restores the captured material values. The adapter makes these
+changes on adoption or space changes, outside pose evaluation.
+
+For an active FBX, **Character → Material** switches between the original
+file settings, matte lighting and texture only. The last mode ignores
+lights. This changes the project's existing `fbx.materialMode` and invalidates
+exported video. Presets and remembered import settings stay unchanged.
+
 The first Studio selection creates two planes and one 768 × 640 texture.
 The renderer bakes soft contact shadows onto the rug from the accepted kit
 geometry and refreshes them when that geometry changes. They cover equipment
@@ -82,6 +97,10 @@ on the rug and stay fixed during a performance. This avoids a live shadow pass.
 The floor stays outside camera framing bounds, picking and calibration.
 Preview and export share the setting. Changing space or light leaves the
 current camera, pose and prepared plan intact.
+
+While the app is busy before the first plan, draw the stationary preview
+at most once per 100 ms. Orbit changes and resize reset this wait. Camera
+transitions, playback, export and the plan sampling rate remain independent.
 
 The latest validated worker result can also serve a repeated demo or
 **Apply settings** request. Compare a private copy of the MIDI bytes and

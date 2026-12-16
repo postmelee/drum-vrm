@@ -44,6 +44,11 @@ describe('FBX source specular factors', () => {
     expect(mats).toHaveLength(3); expect(mats[0].specular.toArray()).toEqual(color.clone().multiplyScalar(.25).toArray());
     expect(mats[1].specular.toArray()).toEqual([0,0,0]); expect(mats[2].specular.toArray()).toEqual(color.toArray());
     for(const mode of ['unlit','matte','original','original'] as const) await loaded.applyTextures({bones:{},metersPerUnit:.01,textures:{},materialMode:mode});
+    const mesh=loaded.scene.getObjectByName('Other') as THREE.Mesh;
+    expect(mesh.material).toBe(mats[0]);
+    loaded.setMaterialMode('unlit');expect(mesh.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+    loaded.setMaterialMode('matte');expect((mesh.material as THREE.MeshPhongMaterial).specular.getHex()).toBe(0);
+    loaded.setMaterialMode('original');expect(mesh.material).toBe(mats[0]);
     expect(mats[0].specular.toArray()).toEqual(color.multiplyScalar(.25).toArray());loaded.dispose();
   });
   it.each([-1,1.1,NaN,Infinity])('rejects invalid factor %s before loader allocation',factor=>{

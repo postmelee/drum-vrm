@@ -82,7 +82,7 @@ export interface RigAdapter {
   describeRig(): { id: string; joints: readonly string[]; poseFloats: number };
   calibrate(kit: readonly KitPiece[]): RigCalibration;
   applyPose(pose: Float32Array): void;
-  setVisualOptions(options: { bodyColor?: string }): void;
+  setVisualOptions(options: { bodyColor?: string; studio?: boolean }): void;
   setFirstPerson?(enabled: boolean): void;
   dispose(): void;
 }
@@ -281,6 +281,8 @@ export class DrumScene {
   private songTime = -PRE_ROLL;
   private savedCamera: CameraState | null = null;
   private transition: CameraTransition | null = null;
+  private nextPreview = 0;
+  private readonly refreshPreview = () => { this.nextPreview = 0; };
   private pointerStart: { id: number; x: number; y: number; dragged: boolean } | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -295,6 +297,7 @@ export class DrumScene {
     this.scene.add(this.displayRoot,this.stickTrace); this.displayRoot.add(this.kitGroup, this.hardware.root);
     this.rig = new NativeHumanoidRigAdapter(); this.scene.add(this.rig.root);
     this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.addEventListener('change', this.refreshPreview);
     this.controls.enableDamping = false;
     this.controls.minDistance = 2; this.controls.maxDistance = 8;
     this.controls.maxPolarAngle = Math.PI * .49;
@@ -346,7 +349,7 @@ export class DrumScene {
     if (readyPose) this.presentPose(adapter, readyPose, songTime);
     adapter.root.visible = this.characterVisible && !this.editorMode;
     adapter.setSkeletonVisible(this.skeletonVisible); adapter.setModelVisible(this.modelVisible);
-    adapter.setVisualOptions({ bodyColor: this.theme === 'light' ? '#5c626b' : '#c3c9d1' });
+    adapter.setVisualOptions({ bodyColor: this.theme === 'light' ? '#5c626b' : '#c3c9d1', studio: !!this.floor?.visible });
     adapter.setFirstPerson?.(!this.editorMode && this.cameraView === 'player');
     const previous = this.rig;
     // Switching motion modes changes the driver of the same live model.
@@ -705,11 +708,20 @@ export class DrumScene {
       target.dispose();
     }
   }
-  render(): void {
+  render(preparing = false): void {
+    const moving = !!this.transition;
     if (!this.exportMode) { this.updateCameraTransition(); this.controls.update(); }
+    // The idle model can cost more to redraw than to pose. Leave the GPU
+    // and CPU room for planning while keeping camera changes immediate.
+    if (preparing && !moving && !this.exportMode) {
+      const now = performance.now();
+      if (now < this.nextPreview) return;
+      this.nextPreview = now + 100;
+    } else this.nextPreview = 0;
     this.renderer.render(this.scene, this.camera);
   }
   resize(width?: number, height?: number): void {
+    this.nextPreview = 0;
     const rect = this.canvas.getBoundingClientRect();
     const size = (value: number) => Number.isFinite(value) ? Math.max(1, Math.round(value)) : 1;
     const w = size(width ?? rect.width), h = size(height ?? rect.height);
@@ -746,6 +758,7 @@ export class DrumScene {
   setSpace(space: SpacePreset): void {
     this.lights.setSpace(space);
     const studio = space === 'studio';
+    this.rig?.setVisualOptions({ studio });
     if (studio && !this.floor) {
       this.floor = new StudioFloor();
       if (this.scene.background instanceof THREE.Color) this.floor.setBackground(this.scene.background);
@@ -764,6 +777,7 @@ export class DrumScene {
     this.pointerStart = null; this.updateSelection(); if (!enabled) this.resize();
   }
   dispose(): void {
+    this.controls.removeEventListener('change', this.refreshPreview);
     this.disposed = true; ++this.loadGeneration; this.resizeObserver.disconnect(); this.controls.dispose();
     this.reducedMotion.removeEventListener('change', this.motionPreferenceChanged);
     this.canvas.removeEventListener('pointerdown', this.pointerDown); this.canvas.removeEventListener('pointermove', this.pointerMove);

@@ -14,6 +14,8 @@ use crate::{
 mod crash_follow;
 #[path = "hat_approach.rs"]
 mod hat_approach;
+#[path = "tom_transfer.rs"]
+mod tom_transfer;
 
 const HZ: f64 = 960.;
 const MAX_PHRASES: usize = 16;
@@ -146,6 +148,7 @@ enum Guide {
         swivel: f64,
     },
     Hat(hat_approach::Approach),
+    Transfer(f64),
     Follow,
 }
 
@@ -154,18 +157,23 @@ impl Bridge {
         if time <= self.start || time >= self.end {
             return Some(base);
         }
+        let u = (time - self.start) / (self.end - self.start);
         let (pivot, weight, swivel) = match self.guide {
+            // The first pole is the exact impact elbow. Interpolate from
+            // there immediately so a bend-plane change in the first tick
+            // cannot leak through a fade-in. Ease out into the live route.
+            Guide::Transfer(turn) => (None, smooth(4. * (1. - u)), turn * smooth(4. * u)),
             Guide::Hat(guide) => return guide.at(time, p, base, self.poles),
             Guide::Follow => return self.follow_at(time, p, base),
             Guide::Arc {
                 pivot,
                 weight,
                 swivel,
-            } => (pivot, weight, swivel),
+            } => {
+                let ramp = if pivot.is_some() { 2. } else { 4. };
+                (pivot, weight * smooth(ramp * u.min(1. - u)), swivel)
+            }
         };
-        let u = (time - self.start) / (self.end - self.start);
-        let ramp = if pivot.is_some() { 2. } else { 4. };
-        let weight = weight * smooth(ramp * u.min(1. - u));
         let hand = if let Some(wrist) = pivot {
             base.pivot_toward(lerp(wrist[0], wrist[1], u), weight)
         } else {
@@ -964,6 +972,7 @@ impl Motion {
         }
         self.ease_tom_to_hat();
         self.ease_crash_follow();
+        self.ease_tom_transfers();
     }
 }
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { imageDimensions } from './model-image';
-import { imageKey, type FBXConfig } from './fbx-config';
+import { imageKey, type FBXConfig, type FBXMaterialMode } from './fbx-config';
 import { disposeFBX } from './fbx-rig';
 import { msg } from './i18n';
 import { createFBXMaterials, type FBXMaterialMetadata, type FBXSourceMaterial } from './fbx-materials';
@@ -113,6 +113,7 @@ export interface LoadedFBX {
   scene: THREE.Group; materials: FBXSourceMaterial[]; metersPerUnit: number;
   images: File[]; animationCount: number;
   applyTextures(config: FBXConfig): Promise<void>;
+  setMaterialMode(mode: FBXMaterialMode): void;
   release(): void;
   dispose(): void;
 }
@@ -214,6 +215,7 @@ export async function loadLocalFBX(file: File, companions: File[] = []): Promise
     appearance = createFBXMaterials(scene, materialInfo);
     const originalMaterials = materialList.map(material => ({ map: material.map, color: material.color.clone() }));
     const result: LoadedFBX = { scene, materials: materialList, images: companions, animationCount,
+      setMaterialMode: appearance.apply,
       metersPerUnit: Number.isFinite(factor) && factor > 0 ? factor / 100 : .01,
       async applyTextures(config) {
         materialList.forEach((material, index) => { material.map = originalMaterials[index].map; material.color.copy(originalMaterials[index].color); material.needsUpdate = true; });

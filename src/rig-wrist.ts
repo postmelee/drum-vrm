@@ -42,7 +42,10 @@ export function easeWrist(target: Vector3, offset: Vector3, tool: Quaternion, fo
   // A tip inside the grip radius needs more swing to open the same bend.
   let fold = 0;
   if (minimum > .88 && arm.z < .40 * reach && arm.y < -.12 * reach) {
-    const close = 1 - MathUtils.smoothstep(target.length() / offset.length(), .74, 1);
+    // With the shafts far apart a fold can persist past the grip radius.
+    // Spread its release over more travel without opening a close roll.
+    const ratio = target.length() / offset.length();
+    const close = 1 - MathUtils.smoothstep(ratio, .74, 1 + .15 * MathUtils.smoothstep(shaftGap, .34, .44));
     // With the tips almost touching, leave the sleeve on its original
     // path until the forearm cone actually demands a large bend.
     const clearance = Math.max(MathUtils.smoothstep(gap, .035, .08), MathUtils.smoothstep(minimum, .95, 1.07));

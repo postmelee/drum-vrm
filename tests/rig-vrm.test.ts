@@ -313,7 +313,16 @@ describe('shared performance on an imported visual model', () => {
         expect(elbow.getWorldPosition(new Vector3()).distanceTo(wrist)).toBeCloseTo(body.lengths[limb][1], 6);
         return { depth: wrist.z, pitch: actual.shaftDirection![1] };
       };
-      const neutral = sample(2, { ...plan, hits: [hit, { ...previous, pieceId: 'tomHigh', instrument: 'tomHigh' }] });
+      const split: PerformancePlan = { ...plan, hits: [hit, { ...previous, pieceId: 'tomHigh', instrument: 'tomHigh' }] };
+      const neutral = sample(2, split);
+      // The waiting sleeve can clear the flank while the other hand
+      // strikes a different head. The moving tip stays on its source path.
+      const waiting = sample(previous.time, split);
+      expect(waiting.depth).toBeGreaterThan(neutral.depth + .01);
+      expect(waiting.pitch).toBeCloseTo(neutral.pitch, 5);
+      expect(sample(previous.time, { ...plan, hits: [hit] })).toEqual(neutral);
+      expect(sample(1.99, split)).toEqual(neutral);
+      expect(sample(previous.time, split)).toEqual(waiting);
       const strike = sample(2);
       expect(strike.depth).toBeGreaterThan(neutral.depth + .04);
       expect(strike.pitch).toBeCloseTo(neutral.pitch, 5);

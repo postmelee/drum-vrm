@@ -31,7 +31,7 @@ impl Bridge {
 
 // A lower reversal on the 120 Hz grid can hide a faster motion between
 // frames. Compare all sampled phases, including both joins of the guide.
-fn preserves_motion(path: &[[Vec3; 2]]) -> bool {
+pub(super) fn preserves_motion(path: &[[Vec3; 2]]) -> bool {
     [1, 4, 8, 16, 32, 64, 128].into_iter().all(|n| {
         let peak = |i| {
             let step = path

@@ -105,6 +105,28 @@ it.each([0, 1])('unfolds a low return through the other hand’s stroke on side 
   expect(sample(0)).toEqual(free);
 });
 
+it.each([0, 1])('releases a deeply folded return gradually through the grip radius on side %i', limb => {
+  const side = limb ? 1 : -1;
+  const offset = new Vector3(-side * .25, -.03, .24);
+  const heading = new Vector3(-side * .69, -.10, .76).normalize();
+  const sample = (depth: number) => {
+    const tip = offset.clone().add(new Vector3(side * .25, -.21, depth));
+    const link = offset.clone(), tool = new Quaternion();
+    const fold = easeWrist(tip, link, tool, heading, [.18, .18], [], limb, 0, .29, .44);
+    expect(link.distanceTo(offset.clone().applyQuaternion(tool))).toBeLessThan(1e-10);
+    return fold;
+  };
+  let previous = sample(-.055);
+  for (let i = 1; i <= 10; i++) {
+    const current = sample(-.055 + .01 * i);
+    expect(previous - current).toBeGreaterThanOrEqual(0);
+    expect(previous - current).toBeLessThan(.04);
+    previous = current;
+  }
+  expect(previous).toBeLessThan(.25);
+  expect(sample(-.055)).toBeCloseTo(.42, 8);
+});
+
 it.each([-1, 1])('settles the folded arm about the tip with wrist bend intact on side %i', side => {
   const root = new Vector3(side * .1, 1.14, .2);
   const arm = new Vector3(side * .12, .08, -.09);

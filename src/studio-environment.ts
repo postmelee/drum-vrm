@@ -19,12 +19,12 @@ export class StudioLights {
   setSpace(space: SpacePreset): void {
     this.space = space;
     const studio = space === 'studio';
-    this.sky.groundColor.set(studio ? 0x64657a : 0x8c929a);
-    this.key.color.set(studio ? 0xffe1bf : 0xffffff);
-    this.fill.color.set(studio ? 0x91bdff : 0xffffff);
+    this.sky.groundColor.set(studio ? 0xb1a7ac : 0x8c929a);
+    this.key.color.set(studio ? 0xfff6ec : 0xffffff);
+    this.fill.color.set(studio ? 0xc5daff : 0xffffff);
     if (studio) {
-      this.key.position.set(1.7, 3.5, 1.2);
-      this.fill.position.set(-1.3, 1.3, -1.5);
+      this.key.position.set(3.2, 2.6, 2.4);
+      this.fill.position.set(-2, 1.4, -2);
     } else {
       this.key.position.set(-3, 5, 4);
       this.fill.position.set(4, 2, -2);
@@ -35,9 +35,9 @@ export class StudioLights {
   setLighting(level: number): void {
     this.level = Number.isFinite(level) ? THREE.MathUtils.clamp(level, 0, 1.5) : 1;
     const studio = this.space === 'studio';
-    this.sky.intensity = this.level * (studio ? 1.1 : 2.2);
-    this.key.intensity = this.level * (studio ? 3.6 : 3);
-    this.fill.intensity = this.level * (studio ? 2.8 : 1.5);
+    this.sky.intensity = this.level * (studio ? 1.25 : 2.2);
+    this.key.intensity = this.level * (studio ? 1.85 : 3);
+    this.fill.intensity = this.level * (studio ? 1.15 : 1.5);
   }
 }
 

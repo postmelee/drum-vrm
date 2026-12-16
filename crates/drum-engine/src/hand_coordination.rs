@@ -671,6 +671,153 @@ impl Transitions {
         let (start, band) = self.band(limb, current);
         band[previous - start]
     }
+
+    /// With no coupled edge penalties and a common source count, the
+    /// predecessor choice depends only on cost. Keep one right-hand row
+    /// hot while scanning the left bands, still adding right before left.
+    fn uniform_predecessors(
+        &self,
+        previous: &[PathScore],
+        parents: &mut [u16],
+        next: &mut [PathScore],
+    ) {
+        let failures = previous[0].source_failures;
+        let mut row = [(f64::INFINITY, 0); AXIS_STATES];
+        // A kinematic transition is a sum of squared changes or +0, so
+        // even a signed zero predecessor produces +0. Strict comparisons
+        // keep the first equal witness. Infinity and NaN never win.
+        for r in 0..AXIS_STATES {
+            let (start, right) = self.band(1, r);
+            for (pl, entry) in row.iter_mut().enumerate() {
+                let base = pl * AXIS_STATES + start;
+                let mut best = (f64::INFINITY, 0);
+                for (k, (score, shift)) in previous[base..base + right.len()]
+                    .iter()
+                    .zip(right)
+                    .enumerate()
+                {
+                    let cost = score.cost + shift;
+                    if cost < best.0 {
+                        best = (cost, base + k);
+                    }
+                }
+                *entry = best;
+            }
+            for l in 0..AXIS_STATES {
+                let (start, left) = self.band(0, l);
+                let mut best = (f64::INFINITY, 0);
+                for (&(cost, before), shift) in row[start..start + left.len()].iter().zip(left) {
+                    let cost = cost + shift;
+                    if cost < best.0 {
+                        best = (cost, before);
+                    }
+                }
+                let state = l * AXIS_STATES + r;
+                parents[state] = best.1 as u16;
+                next[state] = PathScore::new(failures, best.0);
+            }
+        }
+    }
+
+    fn predecessors(
+        &self,
+        previous: &[PathScore],
+        edges: &HashMap<usize, f64>,
+        rows: &mut [(PathScore, usize)],
+        parents: &mut [u16],
+        next: &mut [PathScore],
+    ) {
+        let steps = self.steps;
+
+        // The base transition is separable. Nonnegative sparse edge penalties
+        // cannot displace its winner unless that particular edge is penalized.
+        // Keep the existing right-then-left addition and hierarchical tie order.
+        debug_assert!(edges.values().all(|penalty| *penalty >= 0.));
+        if edges.is_empty() && steps == 0 {
+            // Sub-step intervals have only the identity transition.
+            for state in 0..STATES {
+                let (l, r) = (state / AXIS_STATES, state % AXIS_STATES);
+                let score = previous[state].add(self.costs[1][r]).add(self.costs[0][l]);
+                parents[state] = if score.cost.is_finite() {
+                    state as u16
+                } else {
+                    0
+                };
+                next[state] = score;
+            }
+            return;
+        }
+        if edges.is_empty()
+            && previous
+                .iter()
+                .all(|s| s.source_failures == previous[0].source_failures)
+        {
+            self.uniform_predecessors(previous, parents, next);
+            return;
+        }
+
+        // All left rows use the same right-hand band. Scan each pair
+        // of contiguous slices in the original predecessor order.
+        for r in 0..AXIS_STATES {
+            let (start, band) = self.band(1, r);
+            for pl in 0..AXIS_STATES {
+                let base = pl * AXIS_STATES + start;
+                let mut best = (PathScore::UNREACHABLE, 0);
+                for (index, (&score, &transition)) in previous[base..base + band.len()]
+                    .iter()
+                    .zip(band)
+                    .enumerate()
+                {
+                    let value = score.add(transition);
+                    if value.better_than(best.0) {
+                        best = (value, base + index);
+                    }
+                }
+                // Keep left predecessors contiguous for the second scan.
+                rows[r * AXIS_STATES + pl] = best;
+            }
+        }
+        for state in 0..STATES {
+            let (l, r) = (state / AXIS_STATES, state % AXIS_STATES);
+            let (start, band) = self.band(0, l);
+            let mut best = (PathScore::UNREACHABLE, 0);
+            let base = r * AXIS_STATES + start;
+            for (&(row, before), &transition) in rows[base..base + band.len()].iter().zip(band) {
+                let value = row.add(transition);
+                if value.better_than(best.0) {
+                    best = (value, before);
+                }
+            }
+            next[state] = best.0;
+            parents[state] = best.1 as u16;
+            let selected = parents[state] as usize * STATES + state;
+            if !edges.is_empty() && edges.get(&selected).is_some_and(|penalty| *penalty > 0.) {
+                next[state] = PathScore::UNREACHABLE;
+                parents[state] = 0;
+                let mut best_tie = (usize::MAX, f64::INFINITY, usize::MAX);
+                for pl in l.saturating_sub(steps)..=(l + steps).min(AXIS_STATES - 1) {
+                    for pr in r.saturating_sub(steps)..=(r + steps).min(AXIS_STATES - 1) {
+                        let before = pl * AXIS_STATES + pr;
+                        let row = previous[before].add(self.cost(1, pr, r));
+                        let base = row.add(self.cost(0, pl, l));
+                        let edge = *edges.get(&(before * STATES + state)).unwrap_or(&0.);
+                        let value = base.add(edge);
+                        let tie = (pl, row.cost, pr);
+                        // A large left cost can round distinct row costs to the
+                        // same total. Retain the separable row winner in that
+                        // case too, without epsilon comparisons or dropped costs.
+                        if value.better_than(next[state])
+                            || (value.cost.is_finite() && value == next[state] && tie < best_tie)
+                        {
+                            next[state] = value;
+                            parents[state] = before as u16;
+                            best_tie = tie;
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -706,74 +853,9 @@ fn graph_path_with_transitions(
     let mut next = vec![PathScore::UNREACHABLE; STATES];
     for i in 1..costs.len() {
         let transitions = &bands[i - 1];
-        let steps = transitions.steps;
-
-        // The base transition is separable. Nonnegative sparse edge penalties
-        // cannot displace its winner unless that particular edge is penalized.
-        // Keep the existing right-then-left addition and hierarchical tie order.
-        debug_assert!(edges[i].values().all(|penalty| *penalty >= 0.));
-        // All left rows use the same right-hand band. Scan each pair
-        // of contiguous slices in the original predecessor order.
-        for r in 0..AXIS_STATES {
-            let (start, band) = transitions.band(1, r);
-            for pl in 0..AXIS_STATES {
-                let base = pl * AXIS_STATES + start;
-                let mut best = (PathScore::UNREACHABLE, 0);
-                for (index, (&score, &transition)) in previous[base..base + band.len()]
-                    .iter()
-                    .zip(band)
-                    .enumerate()
-                {
-                    let value = score.add(transition);
-                    if value.better_than(best.0) {
-                        best = (value, base + index);
-                    }
-                }
-                // Keep left predecessors contiguous for the second scan.
-                rows[r * AXIS_STATES + pl] = best;
-            }
-        }
-        for state in 0..STATES {
-            let (l, r) = (state / AXIS_STATES, state % AXIS_STATES);
-            let (start, band) = transitions.band(0, l);
-            let mut best = (PathScore::UNREACHABLE, 0);
-            let base = r * AXIS_STATES + start;
-            for (&(row, before), &transition) in rows[base..base + band.len()].iter().zip(band) {
-                let value = row.add(transition);
-                if value.better_than(best.0) {
-                    best = (value, before);
-                }
-            }
-            next[state] = best.0;
-            parents[i][state] = best.1 as u16;
-            let selected = parents[i][state] as usize * STATES + state;
-            if !edges[i].is_empty() && edges[i].get(&selected).is_some_and(|penalty| *penalty > 0.)
-            {
-                next[state] = PathScore::UNREACHABLE;
-                parents[i][state] = 0;
-                let mut best_tie = (usize::MAX, f64::INFINITY, usize::MAX);
-                for pl in l.saturating_sub(steps)..=(l + steps).min(AXIS_STATES - 1) {
-                    for pr in r.saturating_sub(steps)..=(r + steps).min(AXIS_STATES - 1) {
-                        let before = pl * AXIS_STATES + pr;
-                        let row = previous[before].add(transitions.cost(1, pr, r));
-                        let base = row.add(transitions.cost(0, pl, l));
-                        let edge = *edges[i].get(&(before * STATES + state)).unwrap_or(&0.);
-                        let value = base.add(edge);
-                        let tie = (pl, row.cost, pr);
-                        // A large left cost can round distinct row costs to the
-                        // same total. Retain the separable row winner in that
-                        // case too, without epsilon comparisons or dropped costs.
-                        if value.better_than(next[state])
-                            || (value.cost.is_finite() && value == next[state] && tie < best_tie)
-                        {
-                            next[state] = value;
-                            parents[i][state] = before as u16;
-                            best_tie = tie;
-                        }
-                    }
-                }
-            }
-            next[state] = next[state].with_node(source_failures[i][state] as u32, costs[i][state]);
+        transitions.predecessors(&previous, &edges[i], &mut rows, &mut parents[i], &mut next);
+        for (state, score) in next.iter_mut().enumerate() {
+            *score = score.with_node(source_failures[i][state] as u32, costs[i][state]);
         }
         std::mem::swap(&mut previous, &mut next);
     }
@@ -1480,6 +1562,45 @@ mod tests {
         // Greedy neutral at the middle knot cannot reach the final safe state
         // under the unchanged 2 rad/s sample bound.
         assert!((angles(neutral)[0] - angles(future)[0]).abs() > MAX_SAMPLE_RATE * STEP);
+    }
+    #[test]
+    fn empty_edges_keep_all_predecessors_including_ties_and_unreachable_states() {
+        // A stored zero penalty forces the general lexicographic scan without
+        // changing any transition. Compare every parent, not just the winner.
+        for steps in [0, 1, 4, AXIS_STATES - 1] {
+            let width = (2 * steps + 1).min(AXIS_STATES);
+            let transitions = Transitions {
+                steps,
+                costs: std::array::from_fn(|limb| {
+                    (0..width * AXIS_STATES)
+                        .map(|i| match (i + limb) % 9 {
+                            0 => f64::INFINITY,
+                            1 => 1e20,
+                            _ => (i % 3) as f64,
+                        })
+                        .collect()
+                }),
+            };
+            for mixed in [false, true] {
+                let previous: Vec<_> = (0..STATES)
+                    .map(|i| {
+                        if mixed && i % 5 == 1 {
+                            PathScore::UNREACHABLE
+                        } else {
+                            PathScore::new(if mixed { (i % 3) as u32 } else { 3 }, (i % 7) as f64)
+                        }
+                    })
+                    .collect();
+                let scan = |edges| {
+                    let mut rows = vec![(PathScore::UNREACHABLE, 0); STATES];
+                    let mut parents = vec![u16::MAX; STATES];
+                    let mut next = vec![PathScore::UNREACHABLE; STATES];
+                    transitions.predecessors(&previous, &edges, &mut rows, &mut parents, &mut next);
+                    (parents, next)
+                };
+                assert_eq!(scan(HashMap::new()), scan(HashMap::from([(0, 0.)])));
+            }
+        }
     }
     #[test]
     fn source_feasibility_precedes_finite_cost_without_relaxing_rate_or_losing_fallback() {

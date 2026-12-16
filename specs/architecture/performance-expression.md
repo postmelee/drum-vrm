@@ -238,7 +238,7 @@ side sticks on one hand keep their planted target.
 Blend the vertical count-in plane into the stroke normal with the same base weight as the cue, normalizing the result. Keep both endpoints exact.
 For a [right-arm rebound](../../crates/drum-engine/src/rebound_path.rs) involving an independent forearm lift at either endpoint, allow wrist speeds up to 2.5 m/s. At higher speeds require the wrist velocity vector to stay within 1.2 m/s of the original stroke. Apply the same test on restore. When one endpoint retains the original route, use the current elbow for its side of the interpolation before solving the two bone lengths.
 
-After rebound and clearance, [check both arms](../../crates/drum-engine/src/arm_continuity.rs) on preparation and restore. Allow 16 left crash-to-snare returns and 16 other phrases before the two bounded follow-up searches below. Use absolute song time and keep grip and bone lengths. Only the tom-to-hat approach below may move the tip between hits.
+After rebound and clearance, [check both arms](../../crates/drum-engine/src/arm_continuity.rs) on preparation and restore. Allow 16 left crash-to-snare returns and 16 other phrases before the bounded follow-up searches below. Use absolute song time and keep grip and bone lengths. Only the tom-to-hat approach below may move the tip between hits.
 
 - For a right-hand hat to crash in 120–350 ms, start 150 ms before the
   hat. The first left stroke during the transfer must be another hat
@@ -313,13 +313,8 @@ For a left crash to a snare other than side stick in 200–550 ms, look for the 
 Guide the elbow up to 15 mm away from the neighboring midpoint from 1/480 to 1/15 s after onset, peaking at 1/80 s. Solve with a fixed wrist and tip. Require a 15% smaller change at onset and preserve arm and pair limits at 3,840 Hz. At every sampled phase compare peak displacement and change at 30, 60, 120, 240, 480, 960 and 3,840 Hz. Neither peak may rise.
 
 With spare slots in the 16-phrase budget, scan up to 16 alternating entries from a tom to three center hits on one snare, 1–100,000 µs apart. Within 18 ms of the first snare, an elbow velocity change above 1.2 m/s at 960 Hz on the tom arm can trigger the correction below with fixed wrist and tip.
-At 960 Hz rank combined elbow and wrist velocity changes over 1.2 m/s.
-Try up to ten points per arm, giving the receiving hat priority. Compare
-the cost within 100 ms on either side. Sum squared changes at one and
-four ticks (half weight at four), add both squared peaks and 1.2 times
-the squared peak wrist speed. A candidate must reduce cost by at least
-1% against the current choice and preserve the existing geometry and
-posture limits at the interior samples and exact impacts.
+At 960 Hz rank combined elbow and wrist velocity changes over 1.2 m/s. Try up to ten points per arm, giving the receiving hat priority. Compare the cost within 100 ms on either side.
+Sum squared changes at one and four ticks (half weight at four), add both squared peaks and 1.2 times the squared peak wrist speed. A candidate must reduce cost by at least 1% against the current choice and preserve the existing geometry and posture limits at the interior samples and exact impacts.
 
 Aim the elbow between neighboring positions, then solve the measured
 arm again. Use half-widths of 80, 56, 36, 24 or 16 ticks, full or half
@@ -331,6 +326,10 @@ side if no other same-hand hit intervenes. Keep the impact rotation.
 The [tom-to-hat guide](../../crates/drum-engine/src/hat_approach.rs) considers the first 16 right-hand returns from a positive-X tom to a negative-X hat in 120–550 ms followed by another hat in 100–450 ms. Require a simultaneous left center or rimshot snare, no other left strike within 50 ms and a free right-arm window. Rank horizontal wrist displacement changes of at least 20 mm at ±1/120 s. Check the two largest.
 Move the wrist and tip together against that change, splitting 20% between approach and release at up to 0.27 m/s. Over ±50 ms the excursion is at most 3.87 mm and vanishes at contact and the boundaries. Guide the elbow to the impact pose over 1/30 s and toward the rebound chord over the next 1/30 s.
 At 3,840 Hz around contact, reject a count-in overlap, worse arm or pair deficits, a smaller shaft gap up to 2 mm or less than 15% reduction in peak elbow displacement.
+
+For [tom doubles](../../crates/drum-engine/src/tom_transfer.rs), scan the first 24 adjacent pairs played by one hand on the same tom 75–140 ms apart. Over the first 75 ms, rank the opposite elbow's peak displacement change at 960 Hz. Skip overlapping guides or recovery and check the two largest peaks of at least 3 mm.
+Keep the wrist and stick fixed. Guide the elbow along the line between its endpoints from the first hit, solving for both bone lengths and fading back over the last quarter. Try zero swivel, then −0.05 rad on the left or +0.05 rad on the right, easing in and out over a quarter each.
+At 3,840 Hz exclude count-ins, preserve arm and pair limits and require the peak displacement change to fall by at least half. Apply the seven-rate peak tests for crash follow-through with 2/30 s of padding on both sides.
 
 ## Shared shoulder motion
 
