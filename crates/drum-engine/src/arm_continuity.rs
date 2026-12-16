@@ -10,6 +10,11 @@ use crate::{
     rig::{HandSolution, RigProfile},
 };
 
+#[path = "crash_follow.rs"]
+mod crash_follow;
+#[path = "hat_approach.rs"]
+mod hat_approach;
+
 const HZ: f64 = 960.;
 const MAX_PHRASES: usize = 16;
 const SHARP_TURN: f64 = 1.2;
@@ -40,6 +45,13 @@ fn hat_to_crash(a: &Hit, b: &Hit) -> bool {
     matches!(a.instrument, Instrument::Hihat | Instrument::OpenHat)
         && b.instrument == Instrument::Crash
         && (0.12..=0.35).contains(&(b.time - a.time))
+}
+
+fn crash_to_snare(a: &Hit, b: &Hit) -> bool {
+    a.instrument == Instrument::Crash
+        && b.instrument == Instrument::Snare
+        && b.articulation != "sideStick"
+        && (0.2..=0.55).contains(&(b.time - a.time))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -123,9 +135,18 @@ pub(super) struct Bridge {
     start: f64,
     end: f64,
     poles: [Vec3; 2],
-    pivot: Option<[Vec3; 2]>,
-    weight: f64,
-    swivel: f64,
+    guide: Guide,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Guide {
+    Arc {
+        pivot: Option<[Vec3; 2]>,
+        weight: f64,
+        swivel: f64,
+    },
+    Hat(hat_approach::Approach),
+    Follow,
 }
 
 impl Bridge {
@@ -133,10 +154,19 @@ impl Bridge {
         if time <= self.start || time >= self.end {
             return Some(base);
         }
+        let (pivot, weight, swivel) = match self.guide {
+            Guide::Hat(guide) => return guide.at(time, p, base, self.poles),
+            Guide::Follow => return self.follow_at(time, p, base),
+            Guide::Arc {
+                pivot,
+                weight,
+                swivel,
+            } => (pivot, weight, swivel),
+        };
         let u = (time - self.start) / (self.end - self.start);
-        let ramp = if self.pivot.is_some() { 2. } else { 4. };
-        let weight = self.weight * smooth(ramp * u.min(1. - u));
-        let hand = if let Some(wrist) = self.pivot {
+        let ramp = if pivot.is_some() { 2. } else { 4. };
+        let weight = weight * smooth(ramp * u.min(1. - u));
+        let hand = if let Some(wrist) = pivot {
             base.pivot_toward(lerp(wrist[0], wrist[1], u), weight)
         } else {
             base
@@ -144,9 +174,8 @@ impl Bridge {
         let pole = lerp(base.middle, lerp(self.poles[0], self.poles[1], u), weight);
         let (middle, actual) =
             two_bone_lengths(p.roots[l], hand.end, sub(pole, p.roots[l]), p.lengths[l]);
-        (distance(actual, hand.end) < 1e-7).then_some(
-            HandSolution { middle, ..hand }.swivel_elbow(p.roots[l], self.swivel * weight),
-        )
+        (distance(actual, hand.end) < 1e-7)
+            .then_some(HandSolution { middle, ..hand }.swivel_elbow(p.roots[l], swivel * weight))
     }
 }
 
@@ -465,9 +494,11 @@ impl Motion {
                         start: from,
                         end: to,
                         poles: [hands[a].middle, hands[b].middle],
-                        pivot: wrist,
-                        swivel,
-                        weight,
+                        guide: Guide::Arc {
+                            pivot: wrist,
+                            swivel,
+                            weight,
+                        },
                     };
                     let mut moved = hands[i - 96..=i + 96].to_vec();
                     let mut valid = true;
@@ -663,11 +694,7 @@ impl Motion {
             }
             let a = &self.plan.hits[self.limbs[0][i - 1]];
             let b = &self.plan.hits[self.limbs[0][i]];
-            if a.instrument != Instrument::Crash
-                || b.instrument != Instrument::Snare
-                || b.articulation == "sideStick"
-                || !(0.2..=0.55).contains(&(b.time - a.time))
-            {
+            if !crash_to_snare(a, b) {
                 continue;
             }
             let first = self
@@ -935,6 +962,8 @@ impl Motion {
                 slots -= 1;
             }
         }
+        self.ease_tom_to_hat();
+        self.ease_crash_follow();
     }
 }
 
@@ -990,9 +1019,11 @@ mod tests {
             start,
             end,
             poles,
-            pivot: None,
-            weight: 1.,
-            swivel: 0.,
+            guide: Guide::Arc {
+                pivot: None,
+                weight: 1.,
+                swivel: 0.,
+            },
         });
         let after = times.map(|t| motion.evaluate_rig(t));
         assert_ne!(before[2][3..6], after[2][3..6]);
@@ -1092,9 +1123,11 @@ mod tests {
             start: path[0].time,
             end: path[48].time,
             poles: [path[0].hands[0].middle, path[48].hands[0].middle],
-            pivot: Some([wrist; 2]),
-            weight: 1.,
-            swivel: 0.,
+            guide: Guide::Arc {
+                pivot: Some([wrist; 2]),
+                weight: 1.,
+                swivel: 0.,
+            },
         };
         motion.arm_bridges[0].push(bridge);
         let forward: Vec<_> = path.iter().map(|s| motion.evaluate_rig(s.time)).collect();
@@ -1130,9 +1163,11 @@ mod tests {
             start,
             end,
             poles: [a.middle, b.middle],
-            pivot: Some([a.end, b.end]),
-            weight: 1.,
-            swivel: 0.,
+            guide: Guide::Arc {
+                pivot: Some([a.end, b.end]),
+                weight: 1.,
+                swivel: 0.,
+            },
         };
         assert!(distance(a.end, b.end) > 1e-4);
         for u in [0., 0.25, 0.5, 0.75, 1.] {

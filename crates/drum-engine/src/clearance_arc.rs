@@ -498,6 +498,11 @@ impl Motion {
         // warrants a finer directional search. Opposite signs cover both
         // hemispheres. Limit the fallback to short ramps.
         static FINE: std::sync::OnceLock<[Vec3; CORE_AXES]> = std::sync::OnceLock::new();
+        let mut pair_order: Vec<_> = if obstacle == Obstacle::Pair {
+            (0..samples.len()).collect()
+        } else {
+            Vec::new()
+        };
         for dense in [false, true] {
             if dense && (best.is_some() || !matches!(obstacle, Obstacle::Core(_))) {
                 break;
@@ -549,9 +554,13 @@ impl Motion {
                                         angle,
                                         ..template
                                     });
-                                    if let Some(cost) =
-                                        self.arc_cost(&samples, route, obstacle, best_score)
-                                    {
+                                    if let Some(cost) = self.arc_cost_ordered(
+                                        &samples,
+                                        route,
+                                        obstacle,
+                                        best_score,
+                                        &mut pair_order,
+                                    ) {
                                         if cost <= PACKING * PACKING {
                                             return Some(route);
                                         }
@@ -782,6 +791,7 @@ impl Motion {
     ) -> Option<Route> {
         let mut best = None;
         let mut best_score = f64::INFINITY;
+        let mut pair_order: Vec<_> = (0..samples.len()).collect();
         // A reversal may have no single-arm solution before the next attack.
         // Split the detour across the two shoulders, or let one elbow swing
         // horizontally while the other shoulder lifts. Both ramps are clipped
@@ -864,9 +874,13 @@ impl Motion {
                                 continue;
                             }
                             let route = arcs.map(Some);
-                            if let Some(cost) =
-                                self.arc_cost(samples, route, Obstacle::Pair, best_score)
-                            {
+                            if let Some(cost) = self.arc_cost_ordered(
+                                samples,
+                                route,
+                                Obstacle::Pair,
+                                best_score,
+                                &mut pair_order,
+                            ) {
                                 if cost <= PACKING * PACKING {
                                     return Some(route);
                                 }
@@ -903,7 +917,13 @@ impl Motion {
                             });
                             if route.iter().flatten().all(|arc| arc.allowed())
                                 && self
-                                    .arc_cost(samples, route, Obstacle::Pair, best_score)
+                                    .arc_cost_ordered(
+                                        samples,
+                                        route,
+                                        Obstacle::Pair,
+                                        best_score,
+                                        &mut pair_order,
+                                    )
                                     .is_some()
                             {
                                 return Some(route);
@@ -922,6 +942,16 @@ impl Motion {
         obstacle: Obstacle,
         max_cost: f64,
     ) -> Option<f64> {
+        self.arc_cost_ordered(samples, route, obstacle, max_cost, &mut [])
+    }
+    fn arc_cost_ordered(
+        &self,
+        samples: &[Sample],
+        route: Route,
+        obstacle: Obstacle,
+        max_cost: f64,
+        pair_order: &mut [usize],
+    ) -> Option<f64> {
         let pair = obstacle == Obstacle::Pair;
         let active = |s: &Sample| route.iter().flatten().any(|arc| arc.active(s.time));
         let evaluated = |s: &Sample| {
@@ -932,9 +962,20 @@ impl Motion {
             })
         };
         if pair {
-            for s in samples.iter().filter(|s| active(s)) {
+            // Neighbouring candidates often fail at the same point on the swing.
+            // Try recent failures first, only for this pass/fail check. A passing
+            // route still visits every active sample and sums costs in the original order.
+            debug_assert!(pair_order.is_empty() || pair_order.len() == samples.len());
+            for index in 0..samples.len() {
+                let s = &samples[pair_order.get(index).copied().unwrap_or(index)];
+                if !active(s) {
+                    continue;
+                }
                 let hands = evaluated(s).map(packed);
                 if !clearance::tool_pair_meets_margin(&s.profile, &hands[0], &hands[1]) {
+                    if index > 0 && !pair_order.is_empty() {
+                        pair_order[..=index].rotate_right(1);
+                    }
                     return None;
                 }
             }
@@ -1790,6 +1831,42 @@ mod tests {
             let t = i as f64 / IMPACT_HZ;
             assert!(motion.arc_sample(t).unwrap().before[0][0] >= 0., "{t}");
         }
+    }
+
+    #[test]
+    fn recent_pair_failures_change_only_the_order_of_rejection_checks() {
+        let motion = crossed_swing(0.16);
+        let samples: Vec<_> = (-120..=0)
+            .map(|i| motion.arc_sample(i as f64 / 480.).unwrap())
+            .collect();
+        let limits = [(-0.20, -0.035), (-0.21, -0.048)];
+        let route = motion.split_recovery(&samples, -0.125, limits).unwrap();
+        let mut order: Vec<_> = (0..samples.len()).collect();
+        let mut accepted = 0;
+        for factor in [0., -1., 0.25, 0.5, 1., -0.25, 1.] {
+            let candidate = route.map(|arc| {
+                arc.map(|a| Arc {
+                    angle: a.angle * factor,
+                    ..a
+                })
+            });
+            let reference = motion.arc_cost(&samples, candidate, Obstacle::Pair, f64::INFINITY);
+            let actual = motion.arc_cost_ordered(
+                &samples,
+                candidate,
+                Obstacle::Pair,
+                f64::INFINITY,
+                &mut order,
+            );
+            assert_eq!(actual.map(f64::to_bits), reference.map(f64::to_bits));
+            if actual.is_some() {
+                accepted += 1;
+            }
+        }
+        assert!((2..7).contains(&accepted));
+        assert_ne!(order[0], 0);
+        order.sort_unstable();
+        assert!(order.into_iter().eq(0..samples.len()));
     }
 
     #[test]

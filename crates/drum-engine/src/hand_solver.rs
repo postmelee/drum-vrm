@@ -1355,7 +1355,7 @@ pub(crate) fn routed_grip(
     if carry > 0. {
         let anatomy = crate::posture::AnatomicalQuery::new(profile, limb, hand.tip);
         let torso = crate::clearance::CoreQuery::new(profile, limb);
-        let (coarse, refined) = elbow_offset(weight, refine, |offset, best_cost| {
+        let cost = |offset: f64, best_cost: f64| {
             // The search accepts only strict improvements. Skip distance
             // queries when the remaining nonnegative terms cannot help.
             let twist = 0.0005 * offset * offset;
@@ -1374,10 +1374,25 @@ pub(crate) fn routed_grip(
             }
             let outer = crate::clearance::hand_clearance_to_limit(profile, limb, &h, 0.);
             100. * (core * core + outer * outer + violation) + lift * lift + twist
-        });
+        };
+        let (coarse, refined) = elbow_offset(weight, refine, cost);
         let mut offset = carry * refined;
         if let Some(r) = recovery {
             let angle = swivel + r.settle;
+            // At roll onset the available arc can be entirely behind the
+            // shoulder limit. Its two ends then trade places as the cheapest
+            // infeasible pose. Let the elbow pass through neutral at that tie.
+            let valid = |x| anatomy.arm_valid(&pose(angle + x));
+            if weight < 0.10 && offset.abs() > 0.6 * weight && !valid(offset) && !valid(-offset) {
+                let candidate =
+                    offset * onset_gain(weight, offset, |x| cost(x + r.settle, f64::INFINITY));
+                let elbow = pose(angle + candidate);
+                if torso.penetration(&elbow) == 0.
+                    && crate::clearance::hand_clearance_to_limit(profile, limb, &elbow, 0.) >= 0.
+                {
+                    offset = candidate;
+                }
+            }
             offset = wrist_arc_offset(
                 offset,
                 0.8 * weight * carry,
@@ -1388,7 +1403,6 @@ pub(crate) fn routed_grip(
             );
             // The wrist arc can meet an arm elevation or rearward limit.
             // Approach it from the original feasible swivel on this side.
-            let valid = |x| anatomy.arm_valid(&pose(angle + x));
             let anchor = if base_palm[1] < -0.5 && crossing > 0. {
                 coarse
             } else {
@@ -1412,6 +1426,20 @@ pub(crate) fn routed_grip(
         }
     }
     best
+}
+
+// Compare full, unpruned scores. Keep decisive corrections and avoid
+// interpolating across a more costly obstacle in the middle of the arc.
+fn onset_gain(weight: f64, offset: f64, cost: impl Fn(f64) -> f64) -> f64 {
+    use crate::motion::smooth;
+    let best = cost(offset);
+    if !best.is_finite() || best <= 0. {
+        return 1.;
+    }
+    let contrast = (cost(-offset) / best - 1.).abs();
+    let penalty = cost(0.) / best - 1.;
+    let onset = smooth((0.10 - weight) / 0.05) * smooth((offset.abs() / weight - 0.6) / 0.2);
+    1. - onset * (1. - smooth(contrast / 0.4)) * (1. - smooth((penalty - 0.05) / 0.20))
 }
 
 // At a palm-down crossover a single 0.08 radian bin can move the elbow
@@ -1454,6 +1482,24 @@ fn elbow_offset(weight: f64, refine: f64, cost: impl Fn(f64, f64) -> f64) -> (f6
         stride *= 0.5;
     }
     (coarse, coarse + (best - coarse) * refine)
+}
+
+#[test]
+fn opposed_roll_candidates_release_through_neutral_only_for_a_shallow_tie() {
+    let gain = |slope: f64, penalty: f64, weight: f64| {
+        let edge = 0.8 * weight;
+        let offset = if slope < 0. { edge } else { -edge };
+        onset_gain(weight, offset, |x| {
+            let u = x / edge;
+            1. + slope * u + penalty * (1. - u * u)
+        })
+    };
+    for sign in [-1., 1.] {
+        assert!(gain(sign * 1e-6, 0.02, 0.025) < 1e-8);
+        assert_eq!(gain(sign * 0.25, 0.02, 0.025), 1.);
+    }
+    assert_eq!(gain(0., 0.3, 0.025), 1.);
+    assert_eq!(gain(0., 0.02, 0.1), 1.);
 }
 
 #[test]

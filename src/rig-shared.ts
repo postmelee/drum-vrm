@@ -6,7 +6,7 @@ import { lowerElbows } from './rig-elbow';
 import { handBreaks, restGrip, restMotion } from './rig-rest';
 import { sharedModelSeat } from './rig-seat';
 import { shoulderReach } from './rig-shoulder';
-import { easeWrist, freeTurn } from './rig-wrist';
+import { easeWrist, freeTurn, settleFold } from './rig-wrist';
 import { carryBeadPitch, carryRimPitch } from './rig-snare';
 import {
   CROSS_STICK_SLIDE, NativeHumanoidRigAdapter, solveBentChain, stickGripSlide,
@@ -575,7 +575,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     const lengths = body.lengths[limb];
     const frame = limb < 2 ? body.handFrames?.[limb] : undefined;
     const pass = (limb ? 1 : -1) * (shoulders?.pass ?? 0);
-    let bias: Vector3 | undefined;
+    let bias: Vector3 | undefined, fold = 0;
     if (limb < 2) {
       const delta = target.clone().sub(root), natural = frame?.palmReference === 'shaftHeading';
       const anchor = plan && surfaceAnchor(plan, limb, time);
@@ -608,7 +608,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
       if (natural && frame && plan && !slide) {
         const heading = new Vector3(...frame.forearm)
           .applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert()).applyQuaternion(tool);
-        easeWrist(target.clone().sub(root), offset, tool, heading, lengths, gripHits(plan).hands, limb, time, gap, shaftGap);
+        fold = easeWrist(target.clone().sub(root), offset, tool, heading, lengths, gripHits(plan).hands, limb, time, gap, shaftGap);
       }
       if (slide > 0) {
         // Fade ordinary yaw accommodation during a regrip. Keep the
@@ -631,6 +631,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     const middle = solveBentChain(root, end, lengths, pole);
     if (forward) relaxGrip(body, limb, root, middle, end, offset, tool, forward, pass);
     if (forward && frame?.palmReference === 'shaftHeading') settleElbow(root, middle, end, forward, lengths[0], lengths[1]);
+    if (fold) settleFold(root, middle, end, new Vector3().fromArray(result, i + 9), tool, lengths[0], fold);
     root.toArray(result, i); middle.toArray(result, i + 3); end.toArray(result, i + 6);
     tool.toArray(result, q);
   }

@@ -238,7 +238,7 @@ side sticks on one hand keep their planted target.
 Blend the vertical count-in plane into the stroke normal with the same base weight as the cue, normalizing the result. Keep both endpoints exact.
 For a [right-arm rebound](../../crates/drum-engine/src/rebound_path.rs) involving an independent forearm lift at either endpoint, allow wrist speeds up to 2.5 m/s. At higher speeds require the wrist velocity vector to stay within 1.2 m/s of the original stroke. Apply the same test on restore. When one endpoint retains the original route, use the current elbow for its side of the interpolation before solving the two bone lengths.
 
-After rebound and clearance, [check both arms](../../crates/drum-engine/src/arm_continuity.rs) on preparation and restore. Allow 16 left crash-to-snare returns and 16 other phrases. The corrections use song time alone and keep the tip path, grip length and both bone lengths.
+After rebound and clearance, [check both arms](../../crates/drum-engine/src/arm_continuity.rs) on preparation and restore. Allow 16 left crash-to-snare returns and 16 other phrases before the two bounded follow-up searches below. Use absolute song time and keep grip and bone lengths. Only the tom-to-hat approach below may move the tip between hits.
 
 - For a right-hand hat to crash in 120–350 ms, start 150 ms before the
   hat. The first left stroke during the transfer must be another hat
@@ -283,6 +283,7 @@ each end with smoothstep, and take the maximum on overlaps. Ease the
 - During grip and rebound selection search only when palm Y is below −0.50 and the tip is inward of the shoulder. Try ±10 steps of 0.08 rad scaled by grip roll weight, keeping zero if its cost is zero.
 - After rebound, let R be smoothstep of the uncorrected elbow's outward distance over 4–16% of upper arm length. Blend that binary decision by R toward a continuous weight. Multiply inverse smoothsteps of palm Y (−0.50 to −0.30) and outward tip distance (0–35% of total arm length).
 - Refine both sides of the best step at half spacing, halving five times. Blend by the largest of R, release weight and smoothstep of inward tip reach over 12–24% of arm length. This includes short reaches with the elbow at the shoulder plane. Multiply the result and the ±0.8 rad search bound by the continuous crossing weight. Both angles already scale with grip roll.
+- At roll weight w below 0.10, compare the actual elbow offset and its reflection, including the later swivel. When both exceed arm limits, taper the offset toward zero at a shallow tie. The blend builds over 0.6–0.8 w radians and fades out over w = 0.05–0.10, a relative score difference of 0–40% or a neutral penalty of 5–25%. Require a clear torso and outer envelope.
 - Allow for the subsequent right elbow swivel when projecting onto the wrist arc. Aim 0.005 rad inside the wrist limit, keeping the bound above. Skip projection for a lever at most 10⁻¹² m. If the arm alone then exceeds its limits and the original coarse choice is feasible, bisect toward the new angle six times. Check the actual pose again after the remaining corrections.
 
 During the release, a folded right upper arm can put the elbow inside
@@ -306,16 +307,10 @@ Require a cost reduction over 1% on the regular grid using the effort
 below and recheck the exact hits. Fall back to the local corrections
 below on failure or overlap with an existing correction.
 
-For a roll, check wrists before elbows. Start 100 ms before the run or
-500 ms before the last center hit, whichever comes later. Stop at the
-first rim. On the 960 Hz grid rank changes between consecutive eight-tick
-wrist displacements of at least 6 mm. Try up to six per arm. Within 16 ms
-of a same-hand hit, use its time and wrist position. Otherwise guide the
-wrist toward the line between the endpoints. Skip points within 22 ms of
-another selection and corrections enclosing another same-hand impact.
-Try half-widths of 56, 48, 36, 24, 16 and 12 ticks and add quarter and
-three-quarter blends to the choices below. Apply the same effort and
-clearance tests.
+For a roll, check wrists before elbows. Start 100 ms before the run or 500 ms before the last center hit, whichever comes later. Stop at the first rim. On the 960 Hz grid rank changes between consecutive eight-tick wrist displacements of at least 6 mm. Try up to six per arm. Within 16 ms of a same-hand hit, use its time and wrist position. Otherwise guide the wrist toward the line between the endpoints. Skip points within 22 ms of another selection and corrections enclosing another same-hand impact. Try half-widths of 56, 48, 36, 24, 16 and 12 ticks and add quarter and three-quarter blends to the choices below. Apply the same effort and clearance tests.
+
+For a left crash to a snare other than side stick in 200–550 ms, look for the first zero-to-positive forearm roll change, protecting 50 ms at each end. Scan up to 16 returns. Try two [elbow follow-throughs](../../crates/drum-engine/src/crash_follow.rs) with a displacement change of at least 20 mm at 120 Hz. Exclude overlapping guides, count-in and opposite hits during the correction.
+Guide the elbow up to 15 mm away from the neighboring midpoint from 1/480 to 1/15 s after onset, peaking at 1/80 s. Solve with a fixed wrist and tip. Require a 15% smaller change at onset and preserve arm and pair limits at 3,840 Hz. At every sampled phase compare peak displacement and change at 30, 60, 120, 240, 480, 960 and 3,840 Hz. Neither peak may rise.
 
 With spare slots in the 16-phrase budget, scan up to 16 alternating entries from a tom to three center hits on one snare, 1–100,000 µs apart. Within 18 ms of the first snare, an elbow velocity change above 1.2 m/s at 960 Hz on the tom arm can trigger the correction below with fixed wrist and tip.
 At 960 Hz rank combined elbow and wrist velocity changes over 1.2 m/s.
@@ -332,6 +327,10 @@ blend, or a full blend with either sign of 0.05 rad swivel. Ease at both
 ends and avoid overlapping corrections on the same arm. At a receiving
 hat the grip can pivot toward the impact wrist for up to 24 ticks per
 side if no other same-hand hit intervenes. Keep the impact rotation.
+
+The [tom-to-hat guide](../../crates/drum-engine/src/hat_approach.rs) considers the first 16 right-hand returns from a positive-X tom to a negative-X hat in 120–550 ms followed by another hat in 100–450 ms. Require a simultaneous left center or rimshot snare, no other left strike within 50 ms and a free right-arm window. Rank horizontal wrist displacement changes of at least 20 mm at ±1/120 s. Check the two largest.
+Move the wrist and tip together against that change, splitting 20% between approach and release at up to 0.27 m/s. Over ±50 ms the excursion is at most 3.87 mm and vanishes at contact and the boundaries. Guide the elbow to the impact pose over 1/30 s and toward the rebound chord over the next 1/30 s.
+At 3,840 Hz around contact, reject a count-in overlap, worse arm or pair deficits, a smaller shaft gap up to 2 mm or less than 15% reduction in peak elbow displacement.
 
 ## Shared shoulder motion
 

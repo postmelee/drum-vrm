@@ -18,29 +18,64 @@ export function freeTurn(hits: readonly Hit[], limb: number, time: number, start
 
 /** The forearm lies on a cone around the shoulder-to-wrist line. If its
  * closest direction still forces a sharp wrist bend, turn the grip about
- * the fixed tip to give the elbow more freedom before solving the chain. */
+ * the fixed tip to give the elbow more freedom before solving the chain.
+ * Return the part of the turn available to settle a folded arm afterwards. */
 export function easeWrist(target: Vector3, offset: Vector3, tool: Quaternion, forward: Vector3,
   lengths: readonly number[], hits: readonly Hit[], limb: number, time: number, gap: number, shaftGap: number) {
   const [upper, lower] = lengths, reach = upper + lower;
   const arm = target.clone().sub(offset), distance = arm.length(), extension = distance / reach;
-  if (extension <= .40 || extension >= 1.06 || gap <= .08 || shaftGap <= .15 || lower <= 0) return;
+  if (extension <= .40 || extension >= 1.06 || gap <= .014 || shaftGap <= .15 || lower <= 0) return 0;
   const cosine = (lower ** 2 + distance ** 2 - upper ** 2) / (2 * distance * lower);
   const minimum = forward.angleTo(arm) - Math.acos(MathUtils.clamp(cosine, -1, 1));
-  if (minimum <= .78) return;
+  if (minimum <= .78) return 0;
   // Close tips can still leave room to turn a long reach if the shafts
   // diverge. Ease into the turn before the wrist tightens, but release
   // the extra swing once ordinary shaft clearance drops to half weight.
   const room = MathUtils.smoothstep(minimum, .90, 1.13) * MathUtils.smoothstep(extension, .80, .90)
     * freeTurn(hits, 1 - limb, time, .03, .085)
     * MathUtils.smoothstep(shaftGap, .225, .27) * MathUtils.smoothstep(gap, .08, .145);
-  const turn = .115 * MathUtils.smoothstep(minimum, .78, 1.40) * freeTurn(hits, limb, time, .01, .095)
+  const ordinary = .115 * MathUtils.smoothstep(minimum, .78, 1.40) * freeTurn(hits, limb, time, .01, .095)
     * MathUtils.smoothstep(extension, .40, .70) * (1 - MathUtils.smoothstep(extension, .94, 1.06))
     * Math.max(MathUtils.smoothstep(gap, .12, .26), room) * MathUtils.smoothstep(shaftGap, .15, .30);
-  const axis = offset.clone().cross(target);
-  if (!turn || axis.lengthSq() < 1e-12) return;
-  const swing = new Quaternion().setFromAxisAngle(axis.normalize(), Math.min(turn, offset.angleTo(target)));
+  // On a low return the wrist can fold back to shoulder depth. When the
+  // shafts diverge, let this hand keep turning through the opposite hit.
+  // A tip inside the grip radius needs more swing to open the same bend.
+  let fold = 0;
+  if (minimum > .88 && arm.z < .40 * reach && arm.y < -.12 * reach) {
+    const close = 1 - MathUtils.smoothstep(target.length() / offset.length(), .74, 1);
+    // With the tips almost touching, leave the sleeve on its original
+    // path until the forearm cone actually demands a large bend.
+    const clearance = Math.max(MathUtils.smoothstep(gap, .035, .08), MathUtils.smoothstep(minimum, .95, 1.07));
+    fold = Math.min(.42, (minimum - .88) * (.33 + .40 * close))
+      * MathUtils.smoothstep(-arm.y / reach, .12, .32) * (1 - MathUtils.smoothstep(arm.z / reach, .14, .40))
+      * MathUtils.smoothstep(Math.abs(arm.x) / reach, .12, .28)
+      * MathUtils.smoothstep(extension, .40, .60) * (1 - MathUtils.smoothstep(extension, .98, 1.06))
+      * MathUtils.smoothstep(shaftGap, .15, .22) * MathUtils.smoothstep(gap, .014, .03)
+      * clearance * freeTurn(hits, limb, time, .01, .065);
+  }
+  const turn = Math.max(ordinary, fold), axis = offset.clone().cross(target);
+  if (!turn || axis.lengthSq() < 1e-12) return 0;
+  const angle = Math.min(turn, offset.angleTo(target));
+  const swing = new Quaternion().setFromAxisAngle(axis.normalize(), angle);
   const next = offset.clone().applyQuaternion(swing);
-  if (next.distanceTo(target) <= Math.abs(upper - lower) + 1e-6) return;
+  if (next.distanceTo(target) <= Math.abs(upper - lower) + 1e-6) return 0;
   offset.copy(next);
+  tool.premultiply(swing);
+  return Math.min(angle, fold);
+}
+
+/** Rotating just the elbow can put the bend back into a relieved wrist.
+ * Rotate the whole arm about the shoulder-to-tip line instead. Both ends
+ * stay pinned and every relative angle from elbow to shaft is preserved. */
+export function settleFold(root: Vector3, elbow: Vector3, wrist: Vector3, tip: Vector3,
+  tool: Quaternion, upper: number, fold: number) {
+  const axis = tip.clone().sub(root).normalize();
+  const arm = elbow.clone().sub(root);
+  const slope = axis.clone().cross(arm).y;
+  const angle = -1.8 * fold * Math.tanh(14 * slope) * MathUtils.smoothstep(arm.y / upper, -.36, .20);
+  if (!angle) return;
+  const swing = new Quaternion().setFromAxisAngle(axis, angle);
+  elbow.copy(arm.applyQuaternion(swing)).add(root);
+  wrist.sub(root).applyQuaternion(swing).add(root);
   tool.premultiply(swing);
 }

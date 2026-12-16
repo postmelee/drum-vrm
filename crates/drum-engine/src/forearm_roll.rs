@@ -350,7 +350,7 @@ impl Motion {
                 }
             }
             let mut failures = Vec::new();
-            for (entry, sample) in track.iter_mut().zip(&baseline) {
+            for (entry, sample) in track.iter_mut().zip(&mut baseline) {
                 let (time, weights) = entry;
                 if *weights == [0.; 2] {
                     continue;
@@ -366,13 +366,16 @@ impl Motion {
                     profile.approached_grip(
                         i,
                         old[i],
-                        weights[i] * cue,
+                        weights[i] * *cue,
                         self.forearm_normal(*time, i, old[i].tip),
                         approach_for(i),
                     )
                 });
+                // Each hand depends only on its own weight at this time. Recheck
+                // the pair whenever either weight changes, even if one hand is fixed.
+                let proposed = *weights;
                 for i in 0..2 {
-                    if weights[i] <= 0. {
+                    if weights[i] <= 0. || weights[i] == checked[i] {
                         continue;
                     }
                     let piece = self.contact_piece_at(i, *time);
@@ -387,6 +390,9 @@ impl Motion {
                 if !safe(pair_limits(&profile, old), pair_limits(&profile, &posed)) {
                     *weights = [0.; 2];
                     failures.extend([(*time, 0), (*time, 1)]);
+                } else if proposed == *weights {
+                    // A later pass only modifies the neighbourhood of failed poses.
+                    *checked = proposed;
                 }
             }
             if failures.is_empty() {

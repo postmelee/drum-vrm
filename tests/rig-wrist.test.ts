@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { easeWrist, freeTurn } from '../src/rig-wrist';
+import { easeWrist, freeTurn, settleFold } from '../src/rig-wrist';
 import type { Hit } from '../src/types';
 
 it('keeps the sleeve pivot out of the attack and rebound for the active hand', () => {
@@ -79,4 +79,42 @@ it.each([0, 1])('uses space between diverging shafts for an extended wrist on ha
   for (const edge of [{ gap: .08 }, { shaft: .225 }, { extension: .80 }, { minimum: .90 }, { other: .03 }, { own: .01 }]) {
     expect(sample(edge).turn).toBe(0);
   }
+});
+
+it.each([0, 1])('unfolds a low return through the other hand’s stroke on side %i', limb => {
+  const side = limb ? 1 : -1;
+  const offset = new Vector3(-side * .25, -.03, .24);
+  const heading = new Vector3(-side * .41, -.30, .86).normalize();
+  const target = offset.clone().add(new Vector3(side * .25, -.21, .012));
+  const hits = [{ limb: 1 - limb, time: 0 }, { limb, time: .1 }] as Hit[];
+  const sample = (time: number, gap = .035, shaftGap = .29) => {
+    const link = offset.clone(), tool = new Quaternion();
+    const fold = easeWrist(target, link, tool, heading, [.18, .18], hits, limb, time, gap, shaftGap);
+    const arm = target.clone().sub(link);
+    const bend = heading.clone().applyQuaternion(tool).angleTo(arm) - Math.acos(arm.length() / .36);
+    expect(arm.add(offset.clone().applyQuaternion(tool)).distanceTo(target)).toBeLessThan(1e-10);
+    return { fold, bend };
+  };
+  const free = sample(0), strike = sample(.1);
+  expect(strike.fold).toBe(0);
+  expect(strike.bend).toBeGreaterThan(Math.PI / 3);
+  expect(free.bend).toBeLessThan(Math.PI / 3);
+  expect(sample(.06).fold).toBeLessThan(free.fold);
+  expect(sample(0, .014).fold).toBe(0);
+  expect(sample(0, .035, .15).fold).toBe(0);
+  expect(sample(0)).toEqual(free);
+});
+
+it.each([-1, 1])('settles the folded arm about the tip with wrist bend intact on side %i', side => {
+  const root = new Vector3(side * .1, 1.14, .2);
+  const arm = new Vector3(side * .12, .08, -.09);
+  const elbow = root.clone().add(arm), wrist = root.clone().add(new Vector3(side * .20, -.13, -.04));
+  const tip = root.clone().add(new Vector3(0, -.17, .25)), tool = new Quaternion();
+  const forearm = wrist.clone().sub(elbow), offset = tip.clone().sub(wrist);
+  const y = elbow.y;
+  settleFold(root, elbow, wrist, tip, tool, arm.length(), .24);
+  expect(elbow.y).toBeLessThan(y);
+  expect(elbow.distanceTo(root)).toBeCloseTo(arm.length(), 10);
+  expect(wrist.clone().sub(elbow).distanceTo(forearm.applyQuaternion(tool))).toBeLessThan(1e-10);
+  expect(wrist.add(offset.applyQuaternion(tool)).distanceTo(tip)).toBeLessThan(1e-10);
 });
