@@ -139,3 +139,27 @@ after deployment. The [measurement report](verification/common-motion-fit.md)
 retains the original source identities and limitations; later UI integration
 does not rewrite those measured results. This approval does not cover later
 unrelated changes or continuing deployment.
+
+## v0.3.0 studio release
+
+On 2026-12-16 KST the owner reviewed the Pages UI comparison and approved
+[PR #65](https://github.com/postmelee/drum-vrm/pull/65) at
+`2d496523f010f24aec3ae1eb90e601b4f92cd273` for merge after checks, one
+Pages deployment, the v0.3.0 tag and a GitHub Release. The owner separately
+approved the documentation follow-up after validation. Private model,
+mix and video files stay local.
+
+The [candidate CI](https://github.com/postmelee/drum-vrm/actions/runs/49683096020)
+passed. The [merge commit](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7)
+and candidate have the same Git tree, `03fef32eaaa85337f52853d697d81fe4d302ff8d`.
+The [main CI](https://github.com/postmelee/drum-vrm/actions/runs/49685043659)
+and [Pages run](https://github.com/postmelee/drum-vrm/actions/runs/49685109513)
+target that merge commit.
+
+The [release record](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
+links the [public app](https://postmelee.github.io/drum-vrm/) to its
+deployed archive, checksum, browser checks and remaining limits.
+Keep the [local evidence](verification/studio-0.3-candidate.md) separate.
+Issues [#18](https://github.com/postmelee/drum-vrm/issues/18) and
+[#23](https://github.com/postmelee/drum-vrm/issues/23) retain the motion
+and preparation follow-up.
