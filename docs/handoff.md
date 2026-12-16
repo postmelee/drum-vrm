@@ -2,10 +2,11 @@
 
 ## Next version goal
 
-The [v0.3.0 candidate review](verification/studio-0.3-candidate.md) covers
-[PR #65](https://github.com/postmelee/drum-vrm/pull/65). Review the changed
-Pages UI and full-song playback with the owner before publication. Follow
-the [release policy](release-policy.md) for the exact batch and commit.
+Use [v0.3.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
+at `6b8a70d` as the public baseline. Compare the deployed engine hash
+before reopening projects from the [local checks](verification/studio-0.3-candidate.md).
+Start with the right arm around the hi-hat release in Andromeda and
+the return in Transparent Girl 1. Preserve the Tunnel and live roll gains.
 
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
@@ -43,7 +44,7 @@ instruments and DAW integration follow this milestone.
    and [project](../specs/architecture/project-format.md) contracts define the checks.
 2. [#18](https://github.com/postmelee/drum-vrm/issues/18) and
    [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
-   physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
+   physical motion and preparation work after [PR #65](https://github.com/postmelee/drum-vrm/pull/65).
    Keep the open crash/snare chords in Tunnel and the two-handed hat pickup
    in Andromeda. Protect both elbows in Tunnel near 58.35 s and the right
    elbow in Andromeda near 107.67 s. Check the wrist at 107.7 s and
@@ -109,7 +110,8 @@ before reproducing the historical per-body matrix. Keep the [ergonomics research
 [shared fitting](verification/shared-fit-integration.md), [common motion](verification/common-motion-fit.md)
 and [public VRM review](verification/public-vrm-fit.md) as historical measurements.
 The [PR #64 publication](https://github.com/postmelee/drum-vrm/pull/64#issuecomment-6483189872)
-covers that earlier batch only. The v49 changes are on the PR branch.
+covers that earlier batch only. See the [v0.3.0 approval](approval.md#v030-studio-release)
+for the v49 scope. Later releases need [separate approval](release-policy.md).
 
 ## Earlier evidence and provenance
 

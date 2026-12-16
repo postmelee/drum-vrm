@@ -8,7 +8,7 @@ Turn a drum MIDI track into a 3D performance in your browser. Watch a drummer pl
 
 ![Posture study on the reference skeleton in the repository build of Drum VRM](docs/images/studio-v49.png)
 
-*This preview and guide show the repository build with planner v49. [The public build](#which-version-am-i-using) has different controls.*
+*The studio shown here uses [Drum VRM v0.3.0](#which-version-am-i-using) with motion planner v49.*
 
 ## Use the app
 
@@ -39,7 +39,7 @@ The app starts in English. **EN / 한국어** changes languages without disturbi
 | Build | What it covers |
 | --- | --- |
 | This repository | The guides describe this checkout. [Planner v49](docs/verification/hat-release-and-roll-wrists.md) refines hi-hat handoffs, snare rolls and wrist movement. The planner number identifies the motion algorithm. |
-| [Public app on Pages](https://postmelee.github.io/drum-vrm/) | The [last recorded deployment](https://github.com/postmelee/drum-vrm/pull/64#issuecomment-6483189872) used `6dea42f` from PR #64. It predates the **Shared skeleton** selector and the option to keep the WAV ending after MIDI. |
+| [Public app on Pages](https://postmelee.github.io/drum-vrm/) | [v0.3.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) uses [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7). Switch drummers with **Shared skeleton**, repeat a passage and keep the WAV ending after the last MIDI note. The release includes the deployed files and SHA-256 checksum. |
 | [Tagged v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | [Historical release](docs/verification/studio-0.2.md) with MIDI playback and export, the reference skeleton, procedural and Innerscene kits and static GLB replacement. |
 
 **Before upgrading**, keep your original MIDI, any linked assets and the build used to save your [project](docs/projects.md). Opening a saved project requires the same WASM engine. To move to a different engine, prepare the MIDI again and reapply your edits.

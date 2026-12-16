@@ -28,7 +28,7 @@
 
 | 범위 | 근거 |
 | --- | --- |
-| v0.3.0 후보, 프로젝트 복원과 스튜디오 비교 | [브라우저와 출력 검증](verification/studio-0.3-candidate.md) |
+| v0.3.0 배포, 프로젝트 복원과 스튜디오 비교 | [공개판 검증과 다운로드](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) · [로컬 검증](verification/studio-0.3-candidate.md) |
 | 하이햇 전환, 스네어 롤 손목과 공통 동작 | [v49 동작 검증](verification/hat-release-and-roll-wrists.md) |
 | 공통 시간축·간소화한 스튜디오·스틱 복귀 | [스튜디오와 동작 검증](verification/studio-motion.md) |
 | 상세 탐 홀더·심벌 스탠드·여러 시점의 배치 | [하드웨어 검사](verification/detailed-hardware.md) |

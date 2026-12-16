@@ -8,7 +8,7 @@
 
 ![Drum VRM 저장소 빌드에서 기본 스켈레톤으로 자세 검증 패턴을 연주하는 모습](docs/images/studio-v49.png)
 
-*이 화면과 안내는 연주 계획기 v49를 적용한 저장소 기준입니다. [공개 앱](#어떤-버전을-사용하고-있나요)과 일부 조작 방식이 다릅니다.*
+*위 화면은 연주 계획기 v49를 적용한 [Drum VRM v0.3.0](#어떤-버전을-사용하고-있나요)입니다.*
 
 ## 사용 방법
 
@@ -39,7 +39,7 @@
 | 빌드 | 제공 범위 |
 | --- | --- |
 | 이 저장소 | 안내 문서는 이 소스 기준입니다. [연주 계획기 v49](docs/verification/hat-release-and-roll-wrists.md)는 하이햇을 치는 손의 교대, 스네어 롤과 손목 움직임을 개선했습니다. 계획기 번호는 동작 알고리즘의 버전을 가리킵니다. |
-| [Pages 공개 앱](https://postmelee.github.io/drum-vrm/) | [마지막 배포 기록](https://github.com/postmelee/drum-vrm/pull/64#issuecomment-6483189872)은 PR #64를 통합한 `6dea42f`입니다. 이 빌드에는 **공통 스켈레톤** 선택과 **MIDI 뒤의 WAV 여운 포함** 옵션이 없습니다. |
+| [Pages 공개 앱](https://postmelee.github.io/drum-vrm/) | [v0.3.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)은 [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7) 기준입니다. **공통 스켈레톤**으로 연주자를 바꾸고, 구간을 반복하거나 마지막 MIDI 음표 뒤의 WAV 여운을 유지할 수 있습니다. 릴리스에서 실제 배포 파일과 SHA-256 검증값을 받을 수 있습니다. |
 | [태그 v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | MIDI 재생·출력, 기본 스켈레톤, 자체 도형과 Innerscene 키트, 정적 GLB 교체를 제공한 [과거 릴리스](docs/verification/studio-0.2.md)입니다. |
 
 **업데이트 전**에 원본 MIDI, 연결한 파일, [프로젝트](docs/projects.ko.md)를 저장할 때 쓴 앱 빌드를 보관하세요. 저장한 프로젝트를 열려면 같은 WASM 엔진이 필요합니다. 다른 엔진으로 옮기려면 원본 MIDI를 다시 불러오고 편집 내용을 다시 적용하세요.
