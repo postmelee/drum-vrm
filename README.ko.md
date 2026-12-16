@@ -38,11 +38,16 @@
 - **음표 수정** — [분석](docs/calibration.ko.md#문제-구간-검수하기)에서 미배정 타격과 접촉점 오차, 스틱 경로를 확인합니다. 원본 MIDI를 바꾸지 않고 특정 타격을 제외하거나 연주할 손을 지정할 수 있습니다. 도구 모음의 종 버튼으로 세션 기록과 확인이 필요한 알림을 다시 봅니다.
 - **무대와 키트** — **연주** 시점에서 자유롭게 회전하거나 **정면**, **위**, 양쪽 측면과 고정된 **연주자** 시점을 비교합니다. 타격 반응을 켜고 끄거나 배경을 흰색과 검정으로 바꿀 수 있습니다. [좌석·타점·손바닥 방향을 조절](docs/calibration.ko.md)하거나 맞춤을 되돌릴 수 있습니다. Studio, Vintage, Electronic과 Innerscene, Batoski, smoj 모델을 제공합니다. 드럼 몸체를 교체해도 공통 받침대·페달과 소리는 유지됩니다.
 
+이 소스에서는 **캐릭터 → 고개와 시선 움직임**을 켜면 다음 타격을 미리 바라보고
+강한 박에 고개로 반응합니다. **내보내기 → 공간 → 스튜디오**에서 러그와 조명을
+적용하고 밝기를 조절하세요. **[모션 블러](docs/export.ko.md)**는 영상 추출 시
+빠른 스틱의 윤곽을 남깁니다. 접촉을 확인할 때는 기본 공간에서 블러를 꺼 두세요.
+
 ## 어떤 버전을 사용하고 있나요?
 
 | 빌드 | 제공 범위 |
 | --- | --- |
-| 이 저장소 | 안내 문서는 이 소스 기준입니다. [연주 계획기 v54](docs/verification/wrist-lift.md)는 탐에서 하이햇으로 이동할 때 손목이 갑자기 방향을 바꾸는 동작을 완화하고, 짧게 팔을 뻗거나 하이햇을 연속으로 칠 때 팔꿈치가 튀는 현상을 줄였습니다. 계획기 번호는 동작 알고리즘의 버전을 가리킵니다. |
+| 이 저장소 | [연주 계획기 v55](docs/verification/performer-and-stage.md)는 탐에서 스네어 롤로 전환할 때 팔꿈치를 다듬습니다. 공통 스켈레톤의 소매 보정, 시선, 공간과 영상 효과는 이 소스의 기능입니다. |
 | [Pages 공개 앱](https://postmelee.github.io/drum-vrm/) | [`faf021d`](https://github.com/postmelee/drum-vrm/commit/faf021d3889030d8db35593a49e508e67494c9a0)에서 프리셋 9종을 바로 선택하고 VRoid Hub 모델 18종의 출처를 볼 수 있습니다. Unity-chan · Sporty는 두 목록에 모두 있습니다. [Pages 배포 기록](docs/verification/character-presets.md#guided-character-library-on-pages)을 참고하세요. |
 | [v0.3.0 다운로드](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) | 다운로드 파일과 SHA-256 검증값은 이전 빌드 [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7) 기준입니다. AvatarSample_B, Seed-san, Twist와 **공통 스켈레톤**, 구간 반복, WAV 여운 유지 기능이 포함됩니다. |
 | [태그 v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | MIDI 재생·출력, 기본 스켈레톤, 자체 도형과 Innerscene 키트, 정적 GLB 교체를 제공한 [과거 릴리스](docs/verification/studio-0.2.md)입니다. |

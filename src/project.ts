@@ -5,6 +5,7 @@ import { validateHitResponse, type HitResponseSettings } from './hit-response';
 import { validateBodyGeometry } from './body-geometry';
 import { resolvePieceVisual, type KitPresetId, type PieceVisualSettings } from './model-procedural';
 import { NATIVE_RIG_ID, type HumanoidCalibration } from './rig-humanoid';
+import type { SpacePreset } from './studio-environment';
 import type { SceneViewState } from './scene';
 import type { KitPiece, PerformancePlan, PieceId, RigProfile, Selection } from './types';
 
@@ -30,7 +31,8 @@ export interface DrumProject {
   appearance:{preset:KitPresetId;pieces:{id:PieceId;settings:PieceVisualSettings}[]};
   camera:SceneViewState;hitResponse:HitResponseSettings;
   audio:{source:'synthesized'|'wav';offsetSeconds:number;keepEnding?:boolean;volume:number};
-  view:{theme:'light'|'dark';background:string;skeleton:boolean;model:boolean;character:boolean;timelineZoom:number};
+  view:{theme:'light'|'dark';background:string;skeleton:boolean;model:boolean;character:boolean;timelineZoom:number;
+    space?:SpacePreset;lighting?:number;gestures?:boolean;motionBlur?:boolean};
   outputTime:number;
 }
 /** Older model projects always used the measured character for planning. */
@@ -135,7 +137,11 @@ export function parseProject(json:string):DrumProject {
     selection:{tracks,channel,mappingProfile,countInNote75,hihatPolicy,hihatOpenness,omittedSourceEventIds,handOverrides},appearance:{preset,pieces},camera:validateProjectView(input.camera),
     hitResponse:validateHitResponse(record(input.hitResponse) as unknown as HitResponseSettings),
     audio:{source:audioSource,...(bool(audio.keepEnding??false)&&audioSource==='wav'?{keepEnding:true}:{}),offsetSeconds:number(audio.offsetSeconds,-300,300),volume:number(audio.volume,0,1)},
-    view:{theme:choice(view.theme,['light','dark']),background:color(view.background),skeleton:bool(view.skeleton),model:bool(view.model),character:bool(view.character),timelineZoom:number(view.timelineZoom,1,16)},
+    view:{theme:choice(view.theme,['light','dark']),background:color(view.background),skeleton:bool(view.skeleton),model:bool(view.model),character:bool(view.character),timelineZoom:number(view.timelineZoom,1,16),
+      ...(view.space === undefined ? {} : {space:choice(view.space,['clean','studio'])}),
+      ...(view.lighting === undefined ? {} : {lighting:number(view.lighting,0,1.5)}),
+      ...(view.gestures === undefined ? {} : {gestures:bool(view.gestures)}),
+      ...(view.motionBlur === undefined ? {} : {motionBlur:bool(view.motionBlur)})},
     outputTime:number(input.outputTime,0,301)};
 }
 

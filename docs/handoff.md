@@ -7,10 +7,14 @@ at `faf021d` as the public baseline. The
 [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
 remains at `6b8a70d`. Compare the deployed engine hash before reopening
 projects from the [local checks](verification/studio-0.3-candidate.md).
+Follow the [current priorities](plan.md#current-order-of-work). Inspect
+the [v55 performance](verification/performer-and-stage.md) in Clean without
+blur, then compare the same timestamps with gestures, lighting and shutter
+sampling. Preserve the [sleeve and wrist results](verification/performer-fit.md).
 Start with the right elbow and wrist at 98.233 s in Transparent Girl 1.
-The elbow now moves continuously but turns faster. Review the left elbow
-on the next roll at 56.525 s and the left elbow jump at 60.536 s in
-Tunnel. Recheck the two remaining repeated hat jumps in Andromeda.
+The elbow now moves continuously but turns faster. Protect the left elbow
+entering the roll at 56.517 s and review the left elbow jump at 60.536 s
+in Tunnel. Recheck the two remaining repeated hat jumps in Andromeda.
 Keep the smooth right wrist rebounds at 59.25, 170.71 and 175.95 s.
 Protect the first tom at 10.102 s, the right elbow at 100.701 s and
 cuff clearance at 86.918 and 181.450 s in the demo. Preserve the returns
@@ -79,8 +83,9 @@ instruments and DAW integration follow this milestone.
    Check actual cuff surfaces around 31.628 and 86.918 s. Preserve the
    nine-profile wrist bend result while reducing rapid changes in wrist
    direction. Preserve reach at 185.951 s.
-   Inspect the left cuff just before the rimshot at 70.042 s on Agnes Tachyon.
-   Repeat the [v54 browser timing](verification/wrist-lift.md#browser-selection-to-play)
+   Protect the left cuff before the rimshot at 70.042 s on Agnes Tachyon.
+   Inspect the remaining Tamamo wrist bends on the 5/8 performance.
+   Repeat the [v55 browser timing](verification/performer-and-stage.md#browser-selection-to-play)
    on lower core counts and under load. Profile the time between the worker
    reply and Play. Aim for the low twenties in seconds and verify that
    serial and parallel preparation produce identical bytes.

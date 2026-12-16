@@ -376,6 +376,25 @@ fn final_inspection_reports_an_interior_collision_between_clear_control_knots() 
 }
 
 #[test]
+fn final_inspection_matches_both_packed_hands_across_the_stroke() {
+    let (motion, _) = upward_palm_replay(-0.125);
+    let profile = motion.profile.as_ref().unwrap();
+    for i in -120..=240 {
+        let time = i as f64 / 240.;
+        let turned = profile.turned(crate::body_motion::at(&motion.body_turns, time));
+        let packed = pose_hands(&motion.evaluate_rig(time));
+        let hands = motion.inspection_hands(time, &turned, &mut PostureSummary::default());
+        for (a, b) in packed.into_iter().zip(hands) {
+            assert_eq!(a.middle, b.middle);
+            assert_eq!(a.end, b.end);
+            assert_eq!(a.tip, b.tip);
+            assert_eq!(a.rotation, b.rotation);
+            assert_eq!(a.reachable, b.reachable);
+        }
+    }
+}
+
+#[test]
 fn final_posture_inspection_reports_a_nonimpact_violation_without_changing_poses() {
     let mut motion = two_strokes();
     let mut profile = RigProfile::primitive();
@@ -423,7 +442,7 @@ fn final_posture_inspection_reports_a_nonimpact_violation_without_changing_poses
     let before = [0., 0.5, 1.].map(|time| motion.evaluate_rig(time));
     let sources_before = serde_json::to_string(&motion.plan.source_events).unwrap();
     motion.plan.diagnostics.clear();
-    motion.inspect_posture_path();
+    motion.inspect_final_path();
     let diagnostics: Vec<_> = motion
         .plan
         .diagnostics
@@ -572,13 +591,13 @@ fn packed_clearance_pass_keeps_torso_without_equipment_and_diagnostic_order() {
 fn final_posture_inspection_uses_requested_palm_range_and_preserves_pre_roll() {
     let time = -0.125;
     let (mut motion, requested) = upward_palm_replay(time);
-    motion.inspect_posture_path();
+    motion.inspect_final_path();
     assert_eq!(motion.plan.diagnostics[0].time, Some(time));
     assert_eq!(motion.path_failures["palm"].0, 1);
     motion.plan.diagnostics.clear();
     motion.path_failures.clear();
     motion.requested_grip_profile = Some(requested);
-    motion.inspect_posture_path();
+    motion.inspect_final_path();
     assert!(!motion.path_failures.contains_key("palm"));
     assert!(
         motion.plan.diagnostics.is_empty(),

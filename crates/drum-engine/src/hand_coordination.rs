@@ -420,6 +420,11 @@ pub(crate) fn unconstrained_cost(profile: &RigProfile, tips: [Vec3; 2], pitches:
     let mut best: f64 = 1e9;
     for (left, lc, lp) in &hands[0] {
         for (right, rc, rp) in &hands[1] {
+            // A pair adds only nonnegative penalties before these four terms.
+            // Keep their addition order, including exact ties with the current best.
+            if lc + rc + lp + rp >= best {
+                continue;
+            }
             best = best.min(
                 pair_cost_for_pose(profile, left, right, [f64::INFINITY; 2], false, false)
                     + lc
@@ -530,61 +535,43 @@ fn node_costs(
             })
             .collect()
     });
-    let source_failures = (0..STATES)
+    let pair_limit = if input.close_tool_approach {
+        -1e-9
+    } else {
+        crate::posture::MARGIN - 1e-9
+    };
+    let (costs, source_failures) = (0..STATES)
         .map(|state| {
             let left = state / AXIS_STATES;
             let right = state % AXIS_STATES;
-            let pair_failure = sources[0]
-                && sources[1]
-                && hands[0][left]
-                    .as_ref()
-                    .zip(hands[1][right].as_ref())
-                    .is_some_and(|(a, b)| {
-                        crate::count_in::contact_tool_clearance(
-                            &input.profile,
-                            &a.0,
-                            &b.0,
-                            input.intended_stick_contact,
-                        ) < if input.close_tool_approach {
-                            -1e-9
-                        } else {
-                            crate::posture::MARGIN - 1e-9
-                        }
-                    });
-            u8::from(!source_clear[0][left])
-                + u8::from(!source_clear[1][right])
-                + u8::from(pair_failure)
-        })
-        .collect();
-    let costs = (0..STATES)
-        .map(|state| {
+            let failures = u8::from(!source_clear[0][left]) + u8::from(!source_clear[1][right]);
             let a = angles(state);
-            if input.cue_orientation.is_some_and(|cue| {
+            let locked = input.cue_orientation.is_some_and(|cue| {
                 cue.weight == 1. && (0..2).any(|i| (a[i] - cue.swivels[i]).abs() > 1e-9)
-            }) {
-                return f64::INFINITY;
+            });
+            let joint_source = sources[0] && sources[1];
+            if locked && !joint_source {
+                return (f64::INFINITY, failures);
             }
-            let (Some((left, lc, lp, _, left_arm)), Some((right, rc, rp, _, right_arm))) = (
-                &hands[0][state / AXIS_STATES],
-                &hands[1][state % AXIS_STATES],
-            ) else {
-                return 2.2e12;
+            let (Some((_, lc, lp, _, left_arm)), Some((_, rc, rp, _, right_arm))) =
+                (&hands[0][left], &hands[1][right])
+            else {
+                return (if locked { f64::INFINITY } else { 2.2e12 }, failures);
             };
-            collision_cost(
-                [*lc, *rc],
-                crate::count_in::contact_tool_clearance(
-                    &input.profile,
-                    left,
-                    right,
-                    input.intended_stick_contact,
-                ),
-                input.close_tool_approach,
-            ) + left_arm.penalty(right_arm)
+            // Both the hard source gate and the finite cost see this same pair.
+            let clearance = left_arm.tool_clearance_to_margin(right_arm);
+            let failures = failures + u8::from(joint_source && clearance < pair_limit);
+            if locked {
+                return (f64::INFINITY, failures);
+            }
+            let cost = collision_cost([*lc, *rc], clearance, input.close_tool_approach)
+                + left_arm.penalty(right_arm)
                 + lp
                 + rp
-                + 0.002 * (a[0] * a[0] + a[1] * a[1])
+                + 0.002 * (a[0] * a[0] + a[1] * a[1]);
+            (cost, failures)
         })
-        .collect();
+        .unzip();
     (costs, orientations, directions, source_failures)
 }
 /// Lexicographic source feasibility cannot be purchased with a large finite
@@ -1567,12 +1554,13 @@ mod tests {
         };
         // Both exact tips occupy the same point. No pair of shaft witnesses
         // can realize two simultaneous real hits with positive tool clearance.
-        let (_, _, _, simultaneous) = node_costs(&input, [true, true]);
+        let (joint_cost, _, _, simultaneous) = node_costs(&input, [true, true]);
         assert!(simultaneous.iter().all(|failures| *failures > 0));
         // If only one hand owns an immutable impact, the other may be repaired
         // by the subsequent phase curve. Do not freeze its temporary overlap.
-        let (_, _, _, one_source) = node_costs(&input, [true, false]);
+        let (one_cost, _, _, one_source) = node_costs(&input, [true, false]);
         assert!(one_source.contains(&0));
+        assert_eq!(joint_cost, one_cost);
     }
     /// Independent joint-neighbor reference using the existing separable
     /// floating-point objective and its right-row-then-left tie order.

@@ -170,6 +170,43 @@ it.each([0, 1])('carries hand %i across the chest after an alternating edge hit 
   } finally { shared.dispose(); }
 });
 
+it.each([0, 1])('opens a flared cuff earlier on a low snare approach on side %i', limb => {
+  const { body, hits } = passage(limb), side = limb ? 1 : -1;
+  body.roots[limb] = [side * .16, 1, .20];
+  body.lengths[limb] = [.30, .30];
+  body.bodyGeometry!.torso.halfExtents = [.17, .17, .12];
+  body.gripOffsets[limb] = [0, 0, 0];
+  body.tipOffsets[limb] = [0, 0, .30];
+  delete body.handFrames![limb].palmRollRange;
+  const target: Vec3 = [side * .16, .70, .739];
+  const plan: PerformancePlan = {
+    schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [], kit: [],
+    hits: [{ ...hits[1], instrument: 'snare', articulation: 'rimshot', target }],
+  };
+  const model = new NativeHumanoidRigAdapter();
+  model.getProfile = model.setCalibration = () => structuredClone(body);
+  const shared = new SharedHumanoidRigAdapter(model);
+  try {
+    const pose = createRestRigPose(shared.getProfile()), i = 12 * limb;
+    pose.set(target, i + 9);
+    pose.set([-side * .28, .90, .75], (1 - limb) * 12 + 9);
+    new Quaternion().toArray(pose, 57 + 4 * limb);
+    const sample = (upper: number, time: number) => {
+      body.bodyGeometry!.armRadii[limb] = [upper, .07];
+      shared.setCalibration(shared.getCalibration());
+      let attached!: Float32Array;
+      shared.applyAt(pose, plan, time, p => attached = p);
+      expect(attached.slice(i + 9, i + 12)).toEqual(pose.slice(i + 9, i + 12));
+      return side * attached[i + 6];
+    };
+    // At ~80 mm beyond the expanded torso only a flared sleeve needs room.
+    const open = sample(.05, .96);
+    expect(open).toBeGreaterThan(sample(.07, .96) + .005);
+    expect(sample(.05, .80)).toBe(sample(.07, .80));
+    expect(sample(.05, .96)).toBe(open);
+  } finally { shared.dispose(); }
+});
+
 it('rounds the onset of the elbow reserve on a lateral return without moving the tip', () => {
   const { body } = passage(1);
   delete body.bodyGeometry;

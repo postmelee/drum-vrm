@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { Bone, BufferGeometry, Float32BufferAttribute, Group, MeshBasicMaterial, PerspectiveCamera, Quaternion, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3 } from 'three';
-import { VRM, VRMFirstPerson, VRMHumanoid, VRMNodeConstraintManager, VRMRotationConstraint, type VRMHumanBoneName, type VRMHumanBones } from '@pixiv/three-vrm';
+import {
+  VRM, VRMExpression, VRMExpressionManager, VRMFirstPerson, VRMHumanoid, VRMLookAt, VRMLookAtBoneApplier,
+  VRMLookAtRangeMap, VRMNodeConstraintManager, VRMRotationConstraint, type VRMHumanBoneName, type VRMHumanBones,
+} from '@pixiv/three-vrm';
 import { createRestRigPose, NativeHumanoidRigAdapter } from '../src/rig-humanoid';
 import { SharedHumanoidRigAdapter } from '../src/rig-shared';
 import { VRMHumanoidRigAdapter } from '../src/rig-vrm';
 import { DEFAULT_KIT } from '../src/kit-default';
+import { performerGesture } from '../src/performer-gesture';
 import { rigContactMarker, shoulderOffset } from '../src/contact-events';
 import { STICK_PROFILE } from '../src/stick-geometry';
 import type { PerformancePlan, Vec3 } from '../src/types';
 
 /** Authored bone-only fixture. No downloaded model, texture, skin, or motion. */
-function generatedVRM(proportion = 1, withFingers = false, withShoulders = false) {
+function generatedVRM(proportion = 1, withFingers = false, withShoulders = false, withEyes = false) {
   const source = new Group(), bones: Partial<Record<VRMHumanBoneName, Bone>> = {};
   const add = (name: VRMHumanBoneName, parent: VRMHumanBoneName | null, world: [number, number, number]) => {
     const node = new Bone(), ancestor = parent ? bones[parent]! : source;
@@ -45,6 +49,10 @@ function generatedVRM(proportion = 1, withFingers = false, withShoulders = false
     add(`${side}Foot`, `${side}LowerLeg`, [sign * .09, .10, 0]);
     add(`${side}Toes`, `${side}Foot`, [sign * .09, .07, .14]);
   }
+  if (withEyes) {
+    add('leftEye', 'head', [.03, 1.52, .06]);
+    add('rightEye', 'head', [-.03, 1.52, .06]);
+  }
   source.updateMatrixWorld(true);
   const humanoid = new VRMHumanoid(Object.fromEntries(Object.entries(bones).map(([name, node]) => [name, {node}])) as unknown as VRMHumanBones);
   source.add(humanoid.normalizedHumanBonesRoot);
@@ -63,6 +71,78 @@ function matrices(rig: VRMHumanoidRigAdapter): number[] {
 }
 
 describe('shared performance on an imported visual model', () => {
+  it.each(['0', '1'] as const)('aims both eyes at a low left target after VRM %s facing normalization', version => {
+    const {vrm, bones} = generatedVRM(1, false, false, true);
+    const {scene, humanoid} = vrm;
+    const range = new VRMLookAtRangeMap(90, 90);
+    const applier = new VRMLookAtBoneApplier(humanoid, range, range, range, range);
+    const lookAt = new VRMLookAt(humanoid, applier);
+    // The loader supplies these defaults even after the importer turned the source to +Z.
+    if (version === '0') {
+      lookAt.faceFront.set(0, 0, -1);
+      applier.faceFront.set(0, 0, -1);
+    }
+    const meta = version === '0' ? { metaVersion: version } : vrm.meta;
+    const model = new VRMHumanoidRigAdapter(new VRM({scene, humanoid, meta, lookAt}), 'gaze');
+    try {
+      const pose = createRestRigPose(model.getProfile());
+      const eyes = () => [bones.leftEye!, bones.rightEye!].map(eye => eye.getWorldQuaternion(new Quaternion()));
+      model.applyPose(pose);
+      const neutral = eyes();
+      model.applyPose(pose, false, {pitch: 0, yaw: 0, roll: 0, eyePitch: 6, eyeYaw: 8, blink: 0});
+      eyes().forEach((q, i) => {
+        const direction = new Vector3(0, 0, 1).applyQuaternion(q.multiply(neutral[i].clone().invert()));
+        expect(direction.x).toBeGreaterThan(.1);
+        expect(direction.y).toBeLessThan(-.09);
+      });
+      model.applyPose(pose);
+      expect(eyes()).toEqual(neutral);
+    } finally { model.dispose(); }
+  });
+
+  it.each([
+    { names: ['blinkLeft', 'blinkRight'], weights: [.75, .75] },
+    { names: ['blink', 'blinkLeft', 'blinkRight'], weights: [.75, 0, 0] },
+    { names: ['blinkLeft'], weights: [0] },
+  ])('blinks once with the available paired controls $names', ({ names, weights }) => {
+    const {scene, humanoid, meta} = generatedVRM().vrm;
+    const expressionManager = new VRMExpressionManager();
+    for (const name of names) expressionManager.registerExpression(new VRMExpression(name));
+    const model = new VRMHumanoidRigAdapter(new VRM({scene, humanoid, meta, expressionManager}), 'blink');
+    try {
+      const pose = createRestRigPose(model.getProfile());
+      model.applyPose(pose, false, {pitch: 0, yaw: 0, roll: 0, eyePitch: 0, eyeYaw: 0, blink: .75});
+      expect(names.map(n => expressionManager.getValue(n))).toEqual(weights);
+      model.applyPose(pose);
+      expect(names.map(n => expressionManager.getValue(n))).toEqual(names.map(() => 0));
+    } finally { model.dispose(); }
+  });
+
+  it('turns only the head and neck and restores them across seeks and disabling', () => {
+    const {vrm, bones} = generatedVRM(.95, true, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'gesture');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const pose = createRestRigPose(profile, DEFAULT_KIT);
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 8, tempoCount: 1, diagnostics: [],
+        kit: DEFAULT_KIT, hits: [{ id: 1, time: 1, limb: 0, instrument: 'crash', target: [-.5,1.1,.7],
+          tick: 480, track: 1, channel: 9, note: 49, velocity: 108 }] };
+      const apply = (time: number, enabled: boolean) => {
+        shared.applyAt(pose, plan, time, undefined, enabled ? performerGesture(plan, time) : undefined);
+        return matrices(model);
+      };
+      const base = apply(.9, false), markers = shared.getContactSamples();
+      const head = bones.head!.matrixWorld.clone(), neck = bones.neck!.matrixWorld.clone();
+      const turned = apply(.9, true);
+      expect(bones.head!.matrixWorld.equals(head)).toBe(false);
+      expect(bones.neck!.matrixWorld.equals(neck)).toBe(false);
+      expect(shared.getContactSamples()).toEqual(markers);
+      apply(3.2, true);
+      expect(apply(.9, true)).toEqual(turned);
+      expect(apply(.9, false)).toEqual(base);
+    } finally { shared.dispose(); }
+  });
   it.each([0, 1])('leads a high cross-body stroke with the spine and mapped clavicle on side %i', limb => {
     const { vrm, bones } = generatedVRM(.92, true, true);
     const model = new VRMHumanoidRigAdapter(vrm, 'mapped-shoulders');

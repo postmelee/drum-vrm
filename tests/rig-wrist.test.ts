@@ -74,7 +74,9 @@ it.each([0, 1])('uses space between diverging shafts for an extended wrist on ha
   expect(sample({ gap: .14, shaft: .27 }).bend).toBeLessThan(Math.PI / 3);
   expect(sample({ extension: .85 }).turn).toBeCloseTo(mid / 2, 8);
   expect(sample({ other: .0575 }).turn).toBeCloseTo(mid / 2, 8);
-  for (const edge of [{ gap: .08 }, { shaft: .22 }, { extension: .80 }, { minimum: .98 }, { other: .03 }, { own: .01 }]) {
+  expect(sample({ minimum: .98 }).turn).toBeGreaterThan(0);
+  expect(sample({ minimum: .98 }).turn).toBeLessThan(mid);
+  for (const edge of [{ gap: .08 }, { shaft: .225 }, { extension: .80 }, { minimum: .90 }, { other: .03 }, { own: .01 }]) {
     expect(sample(edge).turn).toBe(0);
   }
 });

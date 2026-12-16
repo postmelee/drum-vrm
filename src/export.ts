@@ -4,7 +4,7 @@ import {
   Mp4OutputFormat, Output, Quality, WebMOutputFormat,
   canEncodeAudio, canEncodeVideo,
 } from 'mediabunny';
-import { FPS, outputFrameCount, frameTiming, SAMPLE_RATE } from './studio-time';
+import { FPS, outputFrameCount, frameTiming, PRE_ROLL, SAMPLE_RATE } from './studio-time';
 export { frameTiming } from './studio-time';
 
 export const EXPORT_WIDTH = 1280;
@@ -191,6 +191,7 @@ export async function probeExport(muted = false, signal?: AbortSignal): Promise<
 export interface ExportOptions {
   canvas: HTMLCanvasElement;
   renderFrame: (songTime: number) => void | Promise<void>;
+  motionBlur?: boolean;
   plan: { duration: number };
   audio: AudioBuffer;
   keepWavEnding?: boolean;
@@ -210,6 +211,45 @@ export interface ExportResult {
 const aborted = () => new DOMException(msg("Video export canceled.", "영상 내보내기가 취소되었습니다."), 'AbortError');
 const yieldToUi = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
+// Sample the midpoints of four equal slices of a centered 90° shutter.
+const shutterStep = (90 / 360) / FPS / 4;
+const shutterOffsets = [-1.5, -.5, .5, 1.5].map(step => step * shutterStep);
+
+function createExposure({ canvas, renderFrame, signal }: ExportOptions) {
+  const output = document.createElement('canvas');
+  output.width = canvas.width;
+  output.height = canvas.height;
+  const context = output.getContext('2d', { alpha: false });
+  const unavailable = () => new Error(msg(
+    'Unable to combine video frames. Turn off motion blur and try again.',
+    '영상 프레임을 합칠 수 없습니다. 모션 블러를 끄고 다시 시도하세요.',
+  ));
+  if (!context) throw unavailable();
+
+  const sample = async (time: number, opacity: number) => {
+    throwIfAborted(signal);
+    await renderFrame(time);
+    throwIfAborted(signal);
+    if (context.isContextLost?.()) throw unavailable();
+    context.globalAlpha = opacity;
+    context.drawImage(canvas, 0, 0);
+  };
+
+  return {
+    canvas: output,
+    async render(songTime: number) {
+      // The stage is opaque. The first draw replaces the previous exposure,
+      // then source-over with 1/n forms a running average in display space.
+      for (const [i, offset] of shutterOffsets.entries()) {
+        await sample(Math.max(-PRE_ROLL, songTime + offset), 1 / (i + 1));
+      }
+      // Leave the stage at the exact pose, with sharp stick and hand contours.
+      await sample(songTime, .4);
+    },
+    dispose() { output.width = output.height = 0; },
+  };
+}
+
 /** Memory holds the PCM and compressed output, never a sequence of raw frames. */
 export async function exportVideo(options: ExportOptions): Promise<ExportResult> {
   const { canvas, renderFrame, plan, audio, profile, signal, onProgress } = options;
@@ -224,20 +264,21 @@ export async function exportVideo(options: ExportOptions): Promise<ExportResult>
     throw new Error(msg("The selected audio duration, channels or sample rate do not match the video settings.", "선택한 오디오의 길이·채널·샘플 레이트가 영상 설정과 일치하지 않습니다."));
   }
   const output = createOutput(profile);
-  let encodedFrames = 0;
-  let encodedAudioPackets = 0;
-  const video = new CanvasSource(canvas, {
-    ...videoConfig(profile), onEncodedPacket: () => { encodedFrames++; },
-  });
-  output.addVideoTrack(video, { frameRate: FPS });
-  const audioSource = profile.audioCodec
-    ? new AudioBufferSource({ codec: profile.audioCodec, quality: audioQuality,
-      onEncodedPacket: () => { encodedAudioPackets++; } }) : null;
-  if (audioSource) output.addAudioTrack(audioSource);
+  const exposure = options.motionBlur ? createExposure(options) : undefined;
   let cancellation: Promise<void> | undefined;
   const cancel = () => { cancellation ??= output.cancel().catch(() => {}); };
   signal?.addEventListener('abort', cancel, { once: true });
   try {
+    let encodedFrames = 0;
+    let encodedAudioPackets = 0;
+    const video = new CanvasSource(exposure?.canvas ?? canvas, {
+      ...videoConfig(profile), onEncodedPacket: () => { encodedFrames++; },
+    });
+    output.addVideoTrack(video, { frameRate: FPS });
+    const audioSource = profile.audioCodec
+      ? new AudioBufferSource({ codec: profile.audioCodec, quality: audioQuality,
+        onEncodedPacket: () => { encodedAudioPackets++; } }) : null;
+    if (audioSource) output.addAudioTrack(audioSource);
     await output.start();
     onProgress?.(0);
     for (let frame = 0; frame < frames; frame++) {
@@ -254,11 +295,12 @@ export async function exportVideo(options: ExportOptions): Promise<ExportResult>
         if (start + length >= samples) audioSource.close();
       }
       const timing = frameTiming(frame);
-      await renderFrame(timing.songTime);
+      if (exposure) await exposure.render(timing.songTime);
+      else await renderFrame(timing.songTime);
       if (signal?.aborted) throw aborted();
       await video.add(timing.timestamp, timing.duration);
       onProgress?.((frame + 1) / frames * 0.98);
-      if (frame % 4 === 3) await yieldToUi();
+      if (exposure || frame % 4 === 3) await yieldToUi();
     }
     video.close();
     if (signal?.aborted) throw aborted();
@@ -283,5 +325,6 @@ export async function exportVideo(options: ExportOptions): Promise<ExportResult>
     signal?.removeEventListener('abort', cancel);
     if (output.state !== 'finalized' && output.state !== 'canceled') await output.cancel().catch(() => {});
     await cancellation;
+    exposure?.dispose();
   }
 }

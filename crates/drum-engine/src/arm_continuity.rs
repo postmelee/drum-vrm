@@ -12,6 +12,29 @@ use crate::{
 
 const HZ: f64 = 960.;
 const MAX_PHRASES: usize = 16;
+const SHARP_TURN: f64 = 1.2;
+const TOM_ENTRY_RADIUS: f64 = 0.018;
+
+// Read only the ordered hand hits. The tom hand is still travelling when
+// the other hand starts the roll. This does not split or reassign snare hits.
+fn tom_roll_entry(hands: &[&Hit]) -> Option<(usize, f64)> {
+    let [tom, first, _, _] = hands else {
+        return None;
+    };
+    if !matches!(
+        tom.instrument,
+        Instrument::TomHigh | Instrument::TomMid | Instrument::TomLow
+    ) || !hands[1..].iter().all(|h| {
+        h.instrument == Instrument::Snare
+            && h.articulation == "center"
+            && h.piece_id == first.piece_id
+    }) || !hands.windows(2).all(|w| {
+        w[0].limb != w[1].limb && (1..=100_000).contains(&w[1].time_us.saturating_sub(w[0].time_us))
+    }) {
+        return None;
+    }
+    Some((tom.limb?, first.time))
+}
 
 fn hat_to_crash(a: &Hit, b: &Hit) -> bool {
     matches!(a.instrument, Instrument::Hihat | Instrument::OpenHat)
@@ -376,7 +399,7 @@ impl Motion {
         if !roll {
             peaks.extend((96..samples.len() - 96).filter_map(|i| {
                 let dv = turn(hands[i - 1], hands[i], hands[i + 1]);
-                (dv > 1.2).then_some((i, dv))
+                (dv > SHARP_TURN).then_some((i, dv))
             }));
             peaks.sort_by(|a, b| b.1.total_cmp(&a.1));
         }
@@ -718,9 +741,9 @@ impl Motion {
 
     // Rank the remaining crash returns by elbow reversal rather than by
     // song order. Spend only unused phrase slots on these extra guides.
-    fn ease_cymbal_returns(&mut self, slots: usize) {
+    fn ease_cymbal_returns(&mut self, slots: usize) -> usize {
         if slots == 0 {
-            return;
+            return 0;
         }
         let mut candidates = Vec::new();
         let pairs = self.limbs[1].windows(2).filter_map(|w| {
@@ -772,9 +795,26 @@ impl Motion {
             }
         }
         candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for (_, start, end) in candidates.into_iter().take(slots.min(12)) {
+        let attempts = candidates.len().min(slots).min(12);
+        for (_, start, end) in candidates.into_iter().take(attempts) {
             self.ease_arm(1, start, end, start, Focus::Recovery);
         }
+        slots - attempts
+    }
+
+    // Reserve the remaining searches for an actual elbow reversal. A normal
+    // snare rebound can turn the wrist sharply while the elbow stays quiet.
+    fn sharp_tom_entry(&self, limb: usize, time: f64) -> bool {
+        let span = (TOM_ENTRY_RADIUS * HZ).ceil() as i32;
+        let Some(points) = (-span..=span)
+            .map(|i| Some(self.arm_sample(time + i as f64 / HZ)?.hands[limb].middle))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return false;
+        };
+        points
+            .windows(3)
+            .any(|w| distance(add(w[0], w[2]), mul(w[1], 2.)) * HZ > SHARP_TURN)
     }
 
     pub(super) fn prepare_arm_continuity(&mut self) {
@@ -843,6 +883,11 @@ impl Motion {
                 ));
             }
         }
+        let entries: Vec<_> = hands
+            .windows(4)
+            .filter_map(tom_roll_entry)
+            .take(MAX_PHRASES)
+            .collect();
         phrases.sort_by(|a, b| a.0.total_cmp(&b.0));
         let remaining = MAX_PHRASES.saturating_sub(phrases.len());
         for (a, b, t, hat, roll) in phrases.into_iter().take(MAX_PHRASES) {
@@ -874,7 +919,22 @@ impl Motion {
         for (start, end, hat) in solos {
             self.ease_arm(1, start, end, hat, Focus::Recovery);
         }
-        self.ease_cymbal_returns(slots);
+        let mut slots = self.ease_cymbal_returns(slots);
+        for (limb, time) in entries {
+            if slots == 0 {
+                break;
+            }
+            if self.sharp_tom_entry(limb, time) {
+                self.ease_arm(
+                    limb,
+                    time - TOM_ENTRY_RADIUS,
+                    time + TOM_ENTRY_RADIUS,
+                    time,
+                    Focus::Elbow,
+                );
+                slots -= 1;
+            }
+        }
     }
 }
 
@@ -882,6 +942,66 @@ impl Motion {
 mod tests {
     use super::*;
     use crate::motion::inspection_tests::crossed_swing;
+
+    #[test]
+    fn alternating_snare_entry_guides_the_tom_hand_on_either_side() {
+        let template = super::super::inspection_tests::two_strokes().plan.hits[0].clone();
+        let entry = |hits: &[Hit; 4]| tom_roll_entry(&hits.each_ref());
+        for tom in [Instrument::TomHigh, Instrument::TomMid, Instrument::TomLow] {
+            for limb in [0, 1] {
+                let hits = std::array::from_fn(|i| {
+                    let mut h = template.clone();
+                    h.time_us = 1_500_000 + 100_000 * i as u64;
+                    h.time = h.time_us as f64 / 1e6;
+                    h.instrument = if i == 0 { tom } else { Instrument::Snare };
+                    h.piece_id = h.instrument.default_piece_id().into();
+                    h.articulation = "center".into();
+                    h.limb = Some((limb + i) % 2);
+                    h
+                });
+                assert_eq!(entry(&hits), Some((limb, 1.6)));
+                let mut changed = hits.clone();
+                changed[2].limb = changed[1].limb;
+                assert_eq!(entry(&changed), None);
+                changed = hits.clone();
+                changed[3].time_us += 1;
+                assert_eq!(entry(&changed), None);
+                changed = hits.clone();
+                changed[0].time_us = changed[1].time_us;
+                assert_eq!(entry(&changed), None);
+                changed = hits.clone();
+                changed[1].articulation = "rimshot".into();
+                assert_eq!(entry(&changed), None);
+                changed = hits;
+                changed[3].piece_id = "aux-snare".into();
+                assert_eq!(entry(&changed), None);
+            }
+        }
+    }
+
+    #[test]
+    fn elbow_only_guide_keeps_both_wrists_and_tools_exact_on_seek() {
+        let mut motion = crossed_swing(0.04);
+        let (start, end) = (-0.165, -0.085);
+        let times = [start, -0.151, -0.125, -0.096, end];
+        let before = times.map(|t| motion.evaluate_rig(t));
+        let poles = [start, end].map(|t| motion.arc_sample(t).unwrap().hands[0].middle);
+        motion.arm_bridges[0].push(Bridge {
+            start,
+            end,
+            poles,
+            pivot: None,
+            weight: 1.,
+            swivel: 0.,
+        });
+        let after = times.map(|t| motion.evaluate_rig(t));
+        assert_ne!(before[2][3..6], after[2][3..6]);
+        for (i, &t) in times.iter().enumerate().rev() {
+            assert_eq!(after[i], motion.evaluate_rig(t));
+            assert_eq!(&before[i][..3], &after[i][..3]);
+            assert_eq!(&before[i][6..], &after[i][6..]);
+        }
+    }
 
     #[test]
     fn returning_wrist_requires_a_quieter_turn_and_real_stick_clearance() {

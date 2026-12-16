@@ -1,4 +1,5 @@
 import { PRE_ROLL } from './studio-time';
+import { performerGesture } from './performer-gesture';
 import { msg, raw } from './i18n';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -12,6 +13,7 @@ import { loadLocalGLB } from './model-import';
 import { KitMechanismLayer } from './kit-mechanisms';
 import { createStickGeometry } from './stick-geometry';
 import { DEFAULT_KIT } from './kit-default';
+import { StudioFloor, StudioLights, type SpacePreset } from './studio-environment';
 export { DEFAULT_KIT } from './kit-default';
 import { contactFeedbackEvents, latestContactEvent, measurePlannedContact, rigContactMarker, shaftElevationDegrees, resolveContactEvent, sampleHihatOpening } from './contact-events';
 import { createContactResponseTrack, placeContactMarker } from './hit-response';
@@ -234,6 +236,8 @@ export class DrumScene {
   rig: HumanoidRigAdapter;
   onPieceSelect: ((id: PieceId | null) => void) | null = null;
   private readonly scene = new THREE.Scene();
+  private readonly lights = new StudioLights(this.scene);
+  private floor?: StudioFloor;
   private readonly displayRoot = createLegacyDisplayRoot();
   private readonly camera = new THREE.PerspectiveCamera(35, 1, .05, 40);
   private readonly controls: OrbitControls;
@@ -285,9 +289,6 @@ export class DrumScene {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8c929a, 2.2));
-    const key = new THREE.DirectionalLight(0xffffff, 3.0); key.position.set(-3, 5, 4); this.scene.add(key);
-    const fill = new THREE.DirectionalLight(0xffffff, 1.5); fill.position.set(4, 2, -2); this.scene.add(fill);
     const gridMaterial = this.grid.material as THREE.LineBasicMaterial;
     gridMaterial.transparent = true; gridMaterial.opacity = .17;
     this.grid.position.set(0, -.02, .4); this.grid.visible = false; this.scene.add(this.grid);
@@ -391,6 +392,7 @@ export class DrumScene {
     this.equipmentPromise = initializeWasm().then(() => solveKitGeometry(kit)).then(geometry => {
       if (!this.disposed && generation === this.equipmentGeneration) {
         this.hardware.setGeometry(kit, geometry); this.equipmentResult = geometry;
+        this.floor?.update(geometry);
         this.bindMechanisms(geometry);
       }
       return geometry;
@@ -398,6 +400,7 @@ export class DrumScene {
       if (!this.disposed && generation === this.equipmentGeneration) {
         this.equipmentError = error instanceof Error ? error.message : String(error);
         this.equipmentResult = null; this.mechanisms = null; this.hardware.clear(); this.equipmentKey = '';
+        this.floor?.update(null);
       }
       throw error;
     });
@@ -483,6 +486,11 @@ export class DrumScene {
     (this.grid.material as THREE.LineBasicMaterial).color.set(theme === 'light' ? 0x8b949e : 0x7d8691);
   }
   setGridVisible(visible: boolean): void { this.grid.visible = visible; }
+  private gesturesEnabled = true;
+  setGestures(enabled: boolean): void {
+    this.gesturesEnabled = enabled;
+    this.refreshResponsePose();
+  }
   setHitResponse(settings: HitResponseSettings): void {
     this.hitResponse = validateHitResponse(settings); this.refreshResponsePose();
   }
@@ -652,8 +660,10 @@ export class DrumScene {
   private presentPose(rig: HumanoidRigAdapter, pose: Float32Array, time: number): void {
     const strength = this.plan && this.hitResponse.enabled && !this.reducedMotion.matches && !this.editorMode ? this.hitResponse.strength : 0;
     const present = (p: Float32Array) => followCymbal(p, this.cymbalTracks, time, strength);
-    if (rig instanceof SharedHumanoidRigAdapter) rig.applyAt(pose, this.plan, time, present);
-    else rig.applyPose(present(pose));
+    const gesture = this.plan && this.gesturesEnabled && !this.reducedMotion.matches && !this.editorMode
+      ? performerGesture(this.plan, time) : undefined;
+    if (rig instanceof SharedHumanoidRigAdapter) rig.applyAt(pose, this.plan, time, present, gesture);
+    else rig.applyPose(present(pose), false, gesture);
   }
   private refreshResponsePose(): void {
     if (this.plan && this.lastPose) this.presentPose(this.rig, this.lastPose, this.songTime);
@@ -729,7 +739,25 @@ export class DrumScene {
     this.applyCameraState({...preset,position,target,fov:state.fov,near:state.near,minDistance:Math.min(preset.minDistance,distance*.5),maxDistance:Math.max(preset.maxDistance,distance*1.5)});
     this.rig.setFirstPerson?.(state.view==='player');this.controls.enabled=!this.exportMode;this.controls.update();
   }
-  setBackground(color: string): void { this.scene.background = new THREE.Color(color); }
+  setBackground(color: string): void {
+    this.scene.background = new THREE.Color(color);
+    this.floor?.setBackground(this.scene.background);
+  }
+  setSpace(space: SpacePreset): void {
+    this.lights.setSpace(space);
+    const studio = space === 'studio';
+    if (studio && !this.floor) {
+      this.floor = new StudioFloor();
+      if (this.scene.background instanceof THREE.Color) this.floor.setBackground(this.scene.background);
+      this.scene.add(this.floor);
+    }
+    if (this.floor) {
+      this.floor.visible = studio;
+      this.floor.update(this.equipmentResult);
+    }
+    this.grid.position.y = studio ? -.001 : -.02;
+  }
+  setLighting(level: number): void { this.lights.setLighting(level); }
   setExportMode(enabled: boolean): void {
     if (enabled) this.finishCameraTransition();
     this.exportMode = enabled;this.stickTrace.visible=!enabled&&!this.editorMode; this.controls.enabled = !enabled && !this.transition;

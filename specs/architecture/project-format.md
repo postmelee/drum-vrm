@@ -19,6 +19,12 @@ See the [user workflow](../../docs/projects.md).
 | `camera`, `hitResponse`, `view` | Actual camera position/target, view mode, feedback, theme/background, visibility and piano-roll zoom |
 | `audio`, `outputTime` | Synthesized/WAV choice, explicit song-time WAV offset, optional `keepEnding` boolean (default false, WAV only), volume and output-time playhead |
 
+Optional `view` fields are `space` (`clean` or `studio`), `lighting` (0 to
+1.5) and the booleans `gestures` and `motionBlur`. Missing fields restore
+Clean, 100%, no head or eye gestures and sharp export for older projects.
+New sessions start with gestures enabled. Changing these fields leaves
+the prepared plan intact.
+
 The project preserves selected MIDI messages and derived motion data. It is **not**
 the privacy-minimized review report and should not be published as if it contained
 only settings. It excludes raw input files, audio PCM, model geometry and asset

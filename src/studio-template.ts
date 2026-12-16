@@ -103,6 +103,7 @@ export const studioTemplate = `  <header class="toolbar">
         <div id="character-info"></div>
         <label class="field">${msg('Motion', '동작 적용')}<select id="motion-mode"><option value="shared">${msg('Shared skeleton', '공통 스켈레톤')}</option><option value="fitted">${msg('Fit to character', '캐릭터별 맞춤')}</option></select></label>
         <label class="field">${msg("Display", "표시")}<select id="character-display"><option value="model">${msg("Model", "모델")}</option><option value="skeleton" selected>${msg("Skeleton", "뼈대")}</option><option value="both">${msg("Model + skeleton", "모델 + 뼈대")}</option><option value="hidden">${msg("Hidden", "숨김")}</option></select></label>
+        <label class="check"><input id="performer-gesture" type="checkbox" checked/> ${msg('Head and eye movement', '고개와 시선 움직임')}</label>
         <div hidden><input id="character-visible" type="checkbox" checked/><input id="skeleton-visible" type="checkbox" checked/><input id="model-visible" type="checkbox"/></div>
         <details class="help-section"><summary>${msg('Which motion mode?', '동작 적용 방식 안내')}</summary><p class="hint">${msg('Shared skeleton keeps the performance and kit when you change models. If hands, shoes or clothing overlap too much, Fit to character recalculates the layout and motion.', '공통 스켈레톤은 캐릭터를 바꿔도 연주와 배치를 유지합니다. 손·신발·의상이 많이 겹치면 캐릭터별 맞춤으로 배치와 동작을 다시 계산하세요.')}</p></details>
         <h3>${msg("Layout", "배치")}</h3>
@@ -173,10 +174,13 @@ export const studioTemplate = `  <header class="toolbar">
       </section>
       <section id="panel-export" class="panel" hidden>
         <div class="format"><strong>1280 × 720</strong><span>30 fps</span></div><label class="check"><input type="checkbox" id="mute-export"/> ${msg("Export without audio", "오디오 없이 내보내기")}</label>
+        <label class="check"><input id="motion-blur" type="checkbox"/> ${msg("Motion blur", "모션 블러")}</label>
         <button id="export" disabled>${msg("Export video", "영상 추출")}</button><div id="export-progress" hidden><progress id="progress" max="1" value="0"></progress><div class="progress-label"><span id="progress-text">${msg("Checking encoders…", "인코더 확인 중…")}</span><button id="cancel-export">${msg("Cancel", "취소")}</button></div></div>
         <a id="download" class="download-link" hidden>${msg("Download video", "완성된 영상 다운로드")}</a><p id="export-note" class="hint"></p>
+        <label class="field">${msg("Space", "공간")}<select id="space-preset"><option value="clean">${msg("Clean", "기본")}</option><option value="studio">${msg("Studio", "스튜디오")}</option></select></label>
+        <label class="field">${msg("Lighting", "조명")} <output id="lighting-value" for="lighting">100%</output><input id="lighting" type="range" min="0" max="1.5" step="0.01" value="1"/></label>
         <label class="field horizontal">${msg("Video background", "영상 배경")}<input id="background" type="color" value="#ffffff"/></label>
-        ${helpMarkup(msg('Export help', '내보내기 도움말'), [msg('Saves MP4 or WebM depending on codec support. Includes 0.5 seconds of preparation and a 0.25-second tail.', '지원 코덱에 따라 MP4 또는 WebM으로 저장합니다. 시작 준비 0.5초와 끝 여운 0.25초를 포함합니다.')])}
+        ${helpMarkup(msg('Export help', '내보내기 도움말'), [msg('Motion blur keeps the center pose sharp. Export takes longer. Space and lighting also apply to the preview.', '모션 블러는 중심 자세의 윤곽을 남기며 추출 시간이 늘어납니다. 공간과 조명은 미리보기에도 적용됩니다.'), msg('Saves MP4 or WebM depending on codec support. Includes 0.5 seconds of preparation and a 0.25-second tail.', '지원 코덱에 따라 MP4 또는 WebM으로 저장합니다. 시작 준비 0.5초와 끝 여운 0.25초를 포함합니다.')])}
         <a class="license-link" href="./licenses.txt" target="_blank">${msg("Open-source and asset licenses", "오픈소스 · 에셋 라이선스")}</a>
       </section>
     </aside>

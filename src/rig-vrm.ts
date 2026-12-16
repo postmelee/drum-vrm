@@ -1,6 +1,6 @@
 import { msg } from './i18n';
 import * as THREE from 'three';
-import type { VRM } from '@pixiv/three-vrm';
+import { VRMLookAtBoneApplier, type VRM } from '@pixiv/three-vrm';
 import { NormalizedHumanoidRigAdapter } from './rig-humanoid';
 import { disposeModelSource } from './model-procedural';
 import type { Vec3 } from './types';
@@ -14,14 +14,28 @@ export class VRMHumanoidRigAdapter extends NormalizedHumanoidRigAdapter {
   private readonly eyeOffset: THREE.Vector3;
   constructor(vrm: VRM, id: string) {
     if (vrm.meta?.metaVersion !== '1' && vrm.meta?.metaVersion !== '0') throw new Error(msg("Only VRM 0.0 and 1.0 humanoids are supported.", "VRM 0.0과 1.0 휴머노이드만 지원합니다."));
+    if (vrm.meta.metaVersion === '0' && vrm.lookAt) {
+      // VRM0FacingBasis already turned the source toward +Z. A second
+      // half turn in the look-at applier would invert vertical eye motion.
+      vrm.lookAt.faceFront.set(0, 0, 1);
+      const applier = vrm.lookAt.applier;
+      if (applier instanceof VRMLookAtBoneApplier) applier.faceFront.copy(vrm.lookAt.faceFront);
+    }
+    const expressions = vrm.expressionManager;
+    const blink = expressions?.getExpression('blink') ? ['blink']
+      : expressions?.getExpression('blinkLeft') && expressions.getExpression('blinkRight') ? ['blinkLeft', 'blinkRight'] : [];
     const restHead = vrm.humanoid.getRawBoneNode('head');
     const eyeOffset = vrm.lookAt?.offsetFromHeadBone.clone() ?? new THREE.Vector3(0, .06, 0);
     if (restHead) eyeOffset.multiply(restHead.getWorldScale(new THREE.Vector3())).applyQuaternion(restHead.getWorldQuaternion(new THREE.Quaternion()));
     super(vrm.humanoid, vrm.scene, id, {
-      beforePose: () => {
+      beforePose: gesture => {
         vrm.springBoneManager?.reset();
-        if (vrm.lookAt) { vrm.lookAt.autoUpdate = false; vrm.lookAt.target = null; vrm.lookAt.yaw = 0; vrm.lookAt.pitch = 0; }
-        vrm.expressionManager?.resetValues();
+        if (vrm.lookAt) {
+          vrm.lookAt.autoUpdate = false; vrm.lookAt.target = null;
+          vrm.lookAt.yaw = gesture?.eyeYaw ?? 0; vrm.lookAt.pitch = gesture?.eyePitch ?? 0;
+        }
+        expressions?.resetValues();
+        if (gesture) for (const name of blink) expressions?.setValue(name, gesture.blink);
       },
       afterPose: () => vrm.update(0),
       disposeSource: () => {

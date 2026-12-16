@@ -54,6 +54,35 @@ motion preparation run outside the frame path. The stage interface is independen
 of the drum pose buffer and kit. The current camera transitions serve inspection.
 Authored shots and ensemble tracks are future work.
 
+[Head and eye movement](../../src/performer-gesture.ts) reads assigned hand
+targets and dynamics in song time. Simultaneous hands share a weighted
+destination. The head leads by 70 ms and eyes by 145 ms, blending within
+600 and 360 ms respectively. Strong hits and phrase entries take priority,
+with at least 360 ms between nods. A subtle breathing motion continues
+through rests. Each blink favors quieter moments 2.8 to 4.72 seconds ahead.
+These values are artistic defaults.
+
+An available neck takes 34% of the added rotation. The head takes the rest.
+Supported VRMs receive fresh gaze and blink values on every evaluation.
+Shoulders, tools, feet, camera and physical motion stay fixed for a given
+pose. The Character panel can disable this default for new sessions.
+Reduced motion and kit editing suppress the gestures. Seeking needs no
+accumulated state.
+
+The [space preset](../../src/studio-environment.ts) belongs to the renderer.
+**Clean** keeps the original neutral lights and solid background. **Studio**
+adds a warm key, a cool rim, a floor tinted by the chosen background and
+a procedural rug. The **Lighting** control scales scene lights from 0 to 150%
+(default 100%). Unlit surfaces and the background retain their own colors.
+
+The first Studio selection creates two planes and one 768 × 640 texture.
+The renderer bakes soft contact shadows onto the rug from the accepted kit
+geometry and refreshes them when that geometry changes. They cover equipment
+on the rug and stay fixed during a performance. This avoids a live shadow pass.
+The floor stays outside camera framing bounds, picking and calibration.
+Preview and export share the setting. Changing space or light leaves the
+current camera, pose and prepared plan intact.
+
 The latest validated worker result can also serve a repeated demo or
 **Apply settings** request. Compare a private copy of the MIDI bytes and
 the entire selection, profile and layout. Field order is irrelevant, while

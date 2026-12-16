@@ -47,6 +47,7 @@ import { createReviewSnapshot, reviewDiagnostics, reviewOrder, reviewTimes, summ
 import { suggestWavOffset } from './wav-tempo';
 import { loadLocalWav, alignWavToPlan, type LocalWav, type WavAlignmentInfo } from './wav';
 import { SynthesisClient } from './synthesis';
+import type { SpacePreset } from './studio-environment';
 import { probeExport, exportVideo } from './export';
 import { DEMO_CATALOG, loadDemo, type DemoId } from './demo-catalog';
 import { MAX_FILE_BYTES, PRE_ROLL, outputDuration, type PerformancePlan, type MidiInfo, type PieceId, type KitPiece, type KitFitProposal, type PoseInspection, type RigProfile, type Vec3 } from './types';
@@ -765,6 +766,24 @@ get<HTMLInputElement>('model-file').onchange=async e=>{
   if(await changeEquipment(async()=>{reference=await fileReference('drumPart',file,id);await scene.loadPieceModel(id,file);},()=>{commitProjectFile(reference,file);}))bindText(get('model-message'), raw(file.name));
 };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const gestures = get<HTMLInputElement>('performer-gesture');
+const spacePreset = get<HTMLSelectElement>('space-preset');
+const lighting = get<HTMLInputElement>('lighting');
+const motionBlur = get<HTMLInputElement>('motion-blur');
+function updateLighting() {
+  const level = lighting.valueAsNumber;
+  scene.setLighting(level);
+  const label = Math.round(level * 100) + '%';
+  get<HTMLOutputElement>('lighting-value').value = label;
+  lighting.setAttribute('aria-valuetext', label);
+}
+gestures.onchange = () => scene.setGestures(gestures.checked);
+spacePreset.onchange = () => scene.setSpace(spacePreset.value as SpacePreset);
+lighting.oninput = updateLighting;
+for (const input of [gestures, spacePreset, lighting, motionBlur, get('background'), get('mute-export')]) {
+  input.addEventListener('input', invalidateVideo);
+}
+updateLighting();
 let responseChosen = false;
 get<HTMLInputElement>('hit-response').checked = !reducedMotion.matches;
 function updateHitResponse() {
@@ -774,7 +793,7 @@ function updateHitResponse() {
 }
 get<HTMLInputElement>('hit-response').onchange = () => { responseChosen = true; updateHitResponse(); };
 get<HTMLInputElement>('hit-strength').oninput = updateHitResponse;
-reducedMotion.addEventListener('change', () => { if (!responseChosen) { get<HTMLInputElement>('hit-response').checked = !reducedMotion.matches; updateHitResponse(); } });
+reducedMotion.addEventListener('change', () => { controls(); if (!responseChosen) { get<HTMLInputElement>('hit-response').checked = !reducedMotion.matches; updateHitResponse(); } });
 updateHitResponse();
 get<HTMLInputElement>('timeline-zoom').oninput=e=>timeline.setZoom(Number((e.target as HTMLInputElement).value));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&activePanel)get<HTMLButtonElement>('close-panel').click();});
@@ -789,7 +808,7 @@ function status(text: string, kind = '') { get('status').className = `status ${k
 function message(text: string, error = false) { if (error) feedback.fail(text); else feedback.progress(text); }
 function controls() {
   for (const id of ['play','reset','seek','export','loop','loop-start','loop-end','loop-clear']) (get(id) as HTMLButtonElement).disabled = !plan || busy || exporting || modelBusy;
-  for (const id of ['upload','demo-select','demo-load','replan','channel','mapping-profile','wav-import','wav-remove','wav-offset','wav-suggest','wav-ending','wav-apply','mute-export','background']) (get(id) as HTMLInputElement).disabled = busy || exporting || modelBusy;
+  for (const id of ['upload','demo-select','demo-load','replan','channel','mapping-profile','wav-import','wav-remove','wav-offset','wav-suggest','wav-ending','wav-apply','mute-export','motion-blur','space-preset','lighting','background']) (get(id) as HTMLInputElement).disabled = busy || exporting || modelBusy;
   for (const el of document.querySelectorAll<HTMLInputElement>('#tracks input')) el.disabled = busy || exporting || modelBusy;
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-camera]')) el.disabled = exporting || activePanel==='drums';
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-panel], #close-panel, #theme, #character-visible')) el.disabled=exporting || modelBusy;
@@ -797,6 +816,7 @@ function controls() {
   for (const id of ['start-upload','start-demo']) get<HTMLButtonElement>(id).disabled=busy || exporting || modelBusy;
   for (const el of document.querySelectorAll<HTMLInputElement>('#panel-character input, #panel-character select, #panel-character button')) el.disabled=busy || exporting || modelBusy;
   get<HTMLButtonElement>('character-cancel').disabled=!characterDownload;get('character-cancel').hidden=!characterDownload;
+  gestures.disabled = exporting || modelBusy || reducedMotion.matches;
   get<HTMLInputElement>('hit-strength').disabled = exporting || modelBusy || !get<HTMLInputElement>('hit-response').checked;
   get<HTMLButtonElement>('export').disabled = !plan || busy || exporting || modelBusy;
   get<HTMLInputElement>('count-in-75').disabled = busy || exporting || modelBusy;
@@ -1310,7 +1330,8 @@ get('project-save').onclick=async()=>{
       calibration:scene.getCalibration(),kit:scene.getKitLayout(),rig:currentFBX?'fbx':sourceReferences.some(ref=>ref.kind==='vrm')?'vrm':'native',...(currentFBX?{fbx:structuredClone(currentFBX)}:{}),assets:structuredClone(sourceReferences),
       appearance:{preset:committedPreset as KitPresetId,pieces:current.kit.filter(piece=>!['openHat','pedalHat'].includes(piece.id)).map(piece=>({id:piece.id,settings:scene.getPieceVisual(piece.id)}))},
       camera:scene.getViewState(),hitResponse:scene.getHitResponse(),audio:{source:wav?'wav':'synthesized',offsetSeconds:wavOffset,...(wav&&keepWavEnding?{keepEnding:true}:{}),volume:Number(get<HTMLInputElement>('volume').value)},
-      view:{theme,background:get<HTMLInputElement>('background').value,skeleton:get<HTMLInputElement>('skeleton-visible').checked,model:get<HTMLInputElement>('model-visible').checked,character:get<HTMLInputElement>('character-visible').checked,timelineZoom:Number(get<HTMLInputElement>('timeline-zoom').value)},outputTime};
+      view:{theme,space:spacePreset.value as SpacePreset,lighting:lighting.valueAsNumber,gestures:gestures.checked,motionBlur:motionBlur.checked,
+        background:get<HTMLInputElement>('background').value,skeleton:get<HTMLInputElement>('skeleton-visible').checked,model:get<HTMLInputElement>('model-visible').checked,character:get<HTMLInputElement>('character-visible').checked,timelineZoom:Number(get<HTMLInputElement>('timeline-zoom').value)},outputTime};
     downloadJson(projectDownload(project),`${fileName.replace(/\.(mid|midi)$/i,'')}.drumvrm.json`);
     bindText(get('project-message'), '');
   }catch(error){reportError(error, 'project-message');}
@@ -1377,6 +1398,11 @@ async function restorePendingProject() {
     get<HTMLSelectElement>('mapping-profile').value=project.selection.mappingProfile!;get<HTMLInputElement>('count-in-75').checked=project.selection.countInNote75!;
     get<HTMLInputElement>('hihat-policy').checked=project.selection.hihatPolicy==='shortOpenClose';get<HTMLInputElement>('hihat-openness').value=String(project.selection.hihatOpenness!*100);
     get<HTMLInputElement>('wav-offset').value=String(wavOffset);get<HTMLInputElement>('volume').value=String(project.audio.volume);
+    spacePreset.value = project.view.space ?? 'clean';
+    lighting.valueAsNumber = project.view.lighting ?? 1;
+    gestures.checked = project.view.gestures ?? false;
+    motionBlur.checked = project.view.motionBlur ?? false;
+    scene.setSpace(project.view.space ?? 'clean'); updateLighting(); scene.setGestures(gestures.checked);
     setTheme(project.view.theme);scene.setBackground(project.view.background);get<HTMLInputElement>('background').value=project.view.background;
     for(const [id,value] of [['character-visible',project.view.character],['skeleton-visible',project.view.skeleton],['model-visible',project.view.model]] as const)get<HTMLInputElement>(id).checked=value;
     scene.setCharacterVisible(project.view.character);scene.setSkeletonVisible(project.view.skeleton);scene.setModelVisible(project.view.model);refreshCharacterDisplay();
@@ -1455,7 +1481,7 @@ get('export').onclick=async()=>{
     if(!profiles.length)throw new Error(msg("No supported video/audio encoder was found in this browser. Use a recent version of Chrome or Edge.", "이 브라우저에서 지원하는 영상·오디오 인코더를 찾지 못했습니다. 최신 Chrome 또는 Edge를 사용해 주세요."));
     const profile=profiles[0];
     scene.setExportMode(true);scene.resize(1280,720);
-    const result=await exportVideo({canvas:stage,renderFrame:studio.renderAt,plan:currentPlan,audio:currentBuffer,keepWavEnding,profile,signal:exportController.signal,onProgress:p=>{get<HTMLProgressElement>('progress').value=p;bindText(get('progress-text'), `${Math.round(p*100)}% · ${profile.extension.toUpperCase()}`);}});
+    const result=await exportVideo({canvas:stage,motionBlur:motionBlur.checked,renderFrame:studio.renderAt,plan:currentPlan,audio:currentBuffer,keepWavEnding,profile,signal:exportController.signal,onProgress:p=>{get<HTMLProgressElement>('progress').value=p;bindText(get('progress-text'), `${Math.round(p*100)}% · ${profile.extension.toUpperCase()}`);}});
     if(downloadUrl)URL.revokeObjectURL(downloadUrl);downloadUrl=URL.createObjectURL(result.blob);
     const download=get<HTMLAnchorElement>('download');download.href=downloadUrl;download.download=`${fileName.replace(/\.(mid|midi)$/i,'').replace(/[^\p{L}\p{N} _-]/gu,'_')}-drum.${result.extension}`;download.hidden=false;
     bindText(get('export-note'), msg("{0} · {1} frames · {2} s · {3} · {4} MiB", "{0} · {1} 프레임 · {2}초 · {3} · {4} MiB", result.extension.toUpperCase(), result.frames, result.duration.toFixed(2), profile.audioCodec?(wav?msg("Includes user WAV", "사용자 WAV 포함"):msg("Includes synthesized drums", "합성 드럼 오디오 포함")):msg("Silent export selected", "선택한 무음 출력"), (result.blob.size/1048576).toFixed(1)));

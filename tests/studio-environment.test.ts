@@ -1,0 +1,103 @@
+import { describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { disposeModel } from '../src/model-procedural';
+import { DrumScene } from '../src/scene';
+import { StudioFloor, StudioLights } from '../src/studio-environment';
+import type { KitGeometry } from '../src/types';
+
+function fixture() {
+  const scene = new THREE.Scene(), grid = new THREE.GridHelper();
+  const lights = new StudioLights(scene);
+  const stage = Object.create(DrumScene.prototype) as DrumScene;
+  Object.assign(stage, { scene, grid, lights, equipmentResult: null });
+  const capture = () => scene.children.filter(node => node instanceof THREE.Light)
+    .map(light => [light.color.getHex(), light.intensity, ...light.position.toArray()]);
+  return { stage, scene, grid, capture };
+}
+
+function texture(floor: StudioFloor): THREE.DataTexture {
+  const rug = floor.children.find(node => node instanceof THREE.Mesh && node.material.map) as THREE.Mesh;
+  return (rug.material as THREE.MeshStandardMaterial).map as THREE.DataTexture;
+}
+
+describe('studio space', () => {
+  it('keeps the Clean light rig and the selected backdrop across repeated changes', () => {
+    const { stage, scene, grid, capture } = fixture();
+    stage.setSpace('clean');
+    const initial = capture();
+    expect(scene.children).toHaveLength(3);
+    expect(initial.slice(1)).toEqual([[0xffffff, 3, -3, 5, 4], [0xffffff, 1.5, 4, 2, -2]]);
+    stage.setBackground('#142238');
+    const backdrop = scene.background;
+    stage.setSpace('studio');
+    expect(scene.background).toBe(backdrop);
+    expect(capture()).not.toEqual(initial);
+    expect(grid.position.y).toBeGreaterThan(-.002);
+    const floor = scene.children.find(node => node instanceof StudioFloor)!;
+    expect(floor.children).toHaveLength(2);
+    const rug = texture(floor), version = rug.version;
+    const release = vi.spyOn(rug, 'dispose');
+    stage.setSpace('clean');
+    expect(capture()).toEqual(initial);
+    expect(grid.position.y).toBe(-.02);
+    expect(floor.visible).toBe(false);
+    stage.setBackground('#ffffff');
+    stage.setSpace('studio');
+    expect(floor.visible).toBe(true);
+    expect(scene.children).toHaveLength(4);
+    expect(scene.background).toEqual(new THREE.Color(0xffffff));
+    expect(rug.version).toBe(version);
+    stage.setSpace('clean');
+    disposeModel(scene);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('scales the current preset without compounding, recomputing the rug or affecting the background', () => {
+    const { stage, scene, capture } = fixture();
+    stage.setLighting(.5);
+    stage.setSpace('studio');
+    const dim = capture(), levels = () => capture().map(row => row[1]);
+    const rug = texture(scene.children.find(node => node instanceof StudioFloor)!);
+    const version = rug.version;
+    stage.setLighting(.5);
+    expect(capture()).toEqual(dim);
+    stage.setLighting(3);
+    levels().forEach((value, i) => expect(value).toBeCloseTo(dim[i][1] * 3));
+    stage.setLighting(-1);
+    expect(levels()).toEqual([0, 0, 0]);
+    stage.setLighting(NaN);
+    levels().forEach((value, i) => expect(value).toBeCloseTo(dim[i][1] * 2));
+    expect(rug.version).toBe(version);
+    expect(scene.background).toBeNull();
+    disposeModel(scene);
+  });
+
+  it('bakes accepted hardware in display coordinates and clears old contacts deterministically', () => {
+    const floor = new StudioFloor(), rug = texture(floor);
+    const geometry: KitGeometry = {
+      version: 1, unresolvedPieceIds: [], bodies: [], pedals: [],
+      supports: [{ pieceId: 'stand', start: [.55,.25,.9], end: [.55,.015,.9], radius: .015 }],
+    };
+    const sample = (x: number, z: number) => {
+      const { width, height, data } = rug.image;
+      const u = Math.round((.5 + (x - floor.position.x) / 2.74) * width);
+      const v = Math.round((.5 - (z - floor.position.z) / 2.27) * height);
+      return data![(v * width + u) * 4];
+    };
+    floor.update(null);
+    const left = sample(-.55, .9), right = sample(.55, .9);
+    floor.visible = false;
+    floor.update(geometry);
+    expect(sample(-.55, .9)).toBe(left);
+    floor.visible = true;
+    floor.update(geometry);
+    expect(sample(-.55, .9)).toBeLessThan(left);
+    expect(sample(.55, .9)).toBe(right);
+    const baked = rug.version;
+    floor.update(geometry);
+    expect(rug.version).toBe(baked);
+    floor.update(null);
+    expect(sample(-.55, .9)).toBe(left);
+    disposeModel(floor);
+  });
+});

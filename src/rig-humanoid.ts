@@ -9,6 +9,7 @@ import type { RigAdapter, RigCalibration } from './scene';
 import { RIG_POSE_FLOATS, type KitPiece, type Quat, type RigProfile, type Vec3, type HandControlFrame } from './types';
 import { disposeModelSource } from './model-procedural';
 import { measureBodyGeometry } from './body-geometry';
+import type { PerformerGesture } from './performer-gesture';
 
 export const NATIVE_RIG_ID = 'humanoid-native-v1';
 export const CROSS_STICK_SLIDE = .12;
@@ -57,7 +58,7 @@ export interface HumanoidRigAdapter extends RigAdapter {
   readonly sharedClavicles?: readonly (Vec3 | null)[];
   /** Shared mode can use a toe-aware sole on skeletons without shoe geometry. */
   readonly sharedSoleDepths?: readonly [number, number];
-  applyPose(pose: Float32Array, sharedSoles?: boolean): void;
+  applyPose(pose: Float32Array, sharedSoles?: boolean, gesture?: PerformerGesture): void;
   getProfile(): RigProfile;
   getCalibration(): HumanoidCalibration;
   getAutomaticCalibration(kit?: readonly KitPiece[]): HumanoidCalibration;
@@ -95,7 +96,7 @@ const pedalTargets = (kit?: readonly KitPiece[]): [Vec3, Vec3] => {
   }) as [Vec3, Vec3];
 };
 interface AdapterHooks {
-  beforePose?(): void;
+  beforePose?(gesture?: PerformerGesture): void;
   afterPose?(): void;
   disposeSource?(): void;
 }
@@ -392,11 +393,11 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     }
     return { id: this.profile.id, coordinateSystem: '+Y-up/+Z-forward', poseFloats: RIG_POSE_FLOATS, stickLength: .31, targetPositions };
   }
-  applyPose(pose: Float32Array, sharedSoles = false): void {
+  applyPose(pose: Float32Array, sharedSoles = false, gesture?: PerformerGesture): void {
     if (![73, RIG_POSE_FLOATS].includes(pose.length) || !pose.every(Number.isFinite)) throw new Error('Humanoid pose requires 73 or 77 finite floats.');
     if (pose.length === 77 && Math.abs(new THREE.Quaternion().fromArray(pose, 73).lengthSq() - 1) > .001) throw new Error('Torso rotation must be a unit quaternion.');
     for (let limb = 0; limb < 4; limb++) { const q = new THREE.Quaternion().fromArray(pose, 57 + limb * 4); if (Math.abs(q.lengthSq() - 1) > .001) throw new Error('Humanoid tool rotation must be a unit quaternion.'); }
-    this.hooks.beforePose?.(); this.humanoid.resetNormalizedPose();
+    this.hooks.beforePose?.(gesture); this.humanoid.resetNormalizedPose();
     const hips = this.humanoid.getNormalizedBoneNode('hips')!;
     hips.position.copy(toVector(pose.subarray(48, 51))); hips.parent?.worldToLocal(hips.position);
     this.root.updateMatrixWorld(true);
@@ -448,7 +449,20 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
       this.expected[limb].copy(toVector(pose.subarray(limb * 12 + 9, limb * 12 + 12)));
     }
     const head = this.humanoid.getNormalizedBoneNode('head')!;
-    const nod = THREE.MathUtils.clamp((this.profile.head[1] - pose[55]) * 8, -.15, .15); head.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), nod);
+    const nod = THREE.MathUtils.clamp((this.profile.head[1] - pose[55]) * 8, -.15, .15);
+    head.rotation.set(nod, 0, 0);
+    if (gesture) {
+      // Split the extra rotation across neck and head without altering any
+      // ancestor of the shoulders, the physical spine or the eye camera.
+      const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(gesture.pitch, gesture.yaw, gesture.roll, 'YXZ'));
+      const neck = this.humanoid.getNormalizedBoneNode('neck');
+      if (neck) {
+        const part = new THREE.Quaternion().slerp(turn, .34);
+        neck.quaternion.multiply(part);
+        turn.premultiply(part.invert());
+      }
+      head.quaternion.premultiply(turn);
+    }
     this.root.updateMatrixWorld(true);
     if (this.hooks.afterPose) this.hooks.afterPose(); else this.humanoid.update();
     this.root.updateMatrixWorld(true); this.updateOverlay();

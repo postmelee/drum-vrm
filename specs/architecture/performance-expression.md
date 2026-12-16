@@ -2,9 +2,8 @@
 
 **English** · [한국어](performance-expression.ko.md)
 
-The adopted foundation separates musical intent, physical fit, playing technique and
-optional visual expression. This chapter maintains that design rationale; it does
-not announce an expression slider or complete technique profiles. The original
+Musical intent, physical fit, playing technique and optional [head and eye movement](overview.md)
+are separate layers. The original
 [ADR 0006](../../docs/decisions/0006-technique-and-expression-foundation.md) preserves the
 proposal's scope, T01–T09 identifiers and acceptance reasoning.
 The [MIDI interpretation contract](midi-interpretation.md) owns source evidence,
@@ -318,6 +317,7 @@ Try half-widths of 56, 48, 36, 24, 16 and 12 ticks and add quarter and
 three-quarter blends to the choices below. Apply the same effort and
 clearance tests.
 
+With spare slots in the 16-phrase budget, scan up to 16 alternating entries from a tom to three center hits on one snare, 1–100,000 µs apart. Within 18 ms of the first snare, an elbow velocity change above 1.2 m/s at 960 Hz on the tom arm can trigger the correction below with fixed wrist and tip.
 At 960 Hz rank combined elbow and wrist velocity changes over 1.2 m/s.
 Try up to ten points per arm, giving the receiving hat priority. Compare
 the cost within 100 ms on either side. Sum squared changes at one and

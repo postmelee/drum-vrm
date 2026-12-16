@@ -261,8 +261,8 @@ fn arm_segments(profile: &RigProfile, limb: usize, hand: &HandSolution) -> [(Vec
     ]
 }
 
-// Each graph arm is paired with every opposite swivel. Precompute the
-// advisory capsule bounds once, without touching physical stick checks.
+// Each graph arm is paired with every opposite swivel. Precompute its
+// advisory capsules and the physical butt-to-tip axis separately.
 struct Capsule {
     a: Vec3,
     b: Vec3,
@@ -293,13 +293,33 @@ impl Capsule {
 pub(crate) struct PairArm {
     segments: [Capsule; 3],
     wrist_to_tip: Capsule,
+    tool: Capsule,
 }
 impl PairArm {
     pub(crate) fn new(profile: &RigProfile, limb: usize, hand: &HandSolution) -> Self {
+        let (butt, tip) = crate::equipment_motion::stick_segment(profile, limb, hand);
+        let radius = crate::stick_geometry::profile().terminal.last().unwrap()[1];
         Self {
             segments: arm_segments(profile, limb, hand).map(Capsule::new),
             wrist_to_tip: Capsule::new((hand.end, hand.tip, 0.006)),
+            // Include the full scale-dependent subtraction used by axis_distance.
+            tool: Capsule::new((
+                butt,
+                tip,
+                radius + distance(butt, tip) * tool_pair::AXIS_RESERVE,
+            )),
         }
+    }
+    pub(crate) fn tool_clearance_to_margin(&self, right: &Self) -> f64 {
+        // The graph only uses deficits. Count-ins also test the untrimmed tools.
+        let (a, b) = (&self.tool, &right.tool);
+        let margin = crate::posture::MARGIN;
+        if (0..3)
+            .any(|i| a.min[i] - b.max[i] > margin + 2e-9 || b.min[i] - a.max[i] > margin + 2e-9)
+        {
+            return margin;
+        }
+        tool_pair::clearance((a.a, a.b), (b.a, b.b), [0.; 2]).min(margin)
     }
     pub(crate) fn penalty(&self, right: &Self) -> f64 {
         let mut gap = crate::posture::MARGIN;
@@ -461,8 +481,18 @@ mod tests {
             for _ in 0..2048 {
                 let (a, b) = (hand(), hand());
                 let pair = pair_clearance(p, &a, &b);
-                let actual = PairArm::new(p, 0, &a).penalty(&PairArm::new(p, 1, &b));
+                let left = PairArm::new(p, 0, &a);
+                let right = PairArm::new(p, 1, &b);
+                let actual = left.penalty(&right);
                 assert_eq!(actual, body_penalty(pair.arms.min(pair.cross)));
+                for intended in [false, true] {
+                    assert_eq!(
+                        left.tool_clearance_to_margin(&right).to_bits(),
+                        crate::count_in::contact_tool_clearance(p, &a, &b, intended)
+                            .min(crate::posture::MARGIN)
+                            .to_bits()
+                    );
+                }
                 overlaps += usize::from(actual > 0.);
             }
             assert!((1..2048).contains(&overlaps));

@@ -38,11 +38,17 @@ The app starts in English. **EN / 한국어** changes languages without disturbi
 - **Corrections.** In [Analysis](docs/calibration.md#inspect-a-problem-passage), inspect unassigned hits, marker errors and stick paths. Omit a strike or choose a hand without changing the original MIDI. The toolbar bell reopens session messages and outstanding warnings.
 - **Stage and kit.** Orbit in **Stage** or compare **Front**, **Top**, both sides and the fixed **Player** view. Toggle hit feedback and switch between light and dark backgrounds. [Adjust the seat, contacts and palm direction](docs/calibration.md) or undo a fit. Choose Studio, Vintage, Electronic or models by Innerscene, Batoski and smoj. Changing drum bodies keeps the shared hardware and leaves audio unchanged.
 
+In this checkout, **Character → Head and eye movement** anticipates the next
+stroke and follows strong beats. Choose **Export → Space → Studio** for a rug
+and stage lighting, then adjust brightness. **[Motion blur](docs/export.md)**
+retains the stick outline in exported video. Use Clean and leave blur off to
+inspect contact.
+
 ## Which version am I using?
 
 | Build | What it covers |
 | --- | --- |
-| This repository | The guides describe this checkout. [Planner v54](docs/verification/wrist-lift.md) smooths the wrist on the way from a tom to the hi-hat and reduces elbow jumps during short reaches and repeated hats. The planner number identifies the motion algorithm. |
+| This repository | [Planner v55](docs/verification/performer-and-stage.md) smooths elbow travel from toms into snare rolls. This checkout also includes shared sleeve adjustments, gaze, staging and export effects. |
 | [Public app on Pages](https://postmelee.github.io/drum-vrm/) | [`faf021d`](https://github.com/postmelee/drum-vrm/commit/faf021d3889030d8db35593a49e508e67494c9a0) offers nine presets and links to 18 VRoid Hub models. Unity-chan · Sporty appears in both lists. [Pages deployment record](docs/verification/character-presets.md#guided-character-library-on-pages). |
 | [v0.3.0 archive](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) | The download and its SHA-256 checksum cover the earlier build at [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7). It includes AvatarSample_B, Seed-san and Twist, **Shared skeleton**, repeat playback and WAV endings. |
 | [Tagged v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | [Historical release](docs/verification/studio-0.2.md) with MIDI playback and export, the reference skeleton, procedural and Innerscene kits and static GLB replacement. |

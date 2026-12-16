@@ -37,7 +37,15 @@ acceptance checks. The [work entrypoint](../docs/handoff.md) links the evidence.
 ## Studio direction and development principles
 
 The long-term goal is a studio where musicians play their own MIDI parts on
-one stage. The sequence below describes future work after the one-song goal.
+one stage. While finishing the first song, prioritize the player's whole
+phrase. Let the eyes prepare for a change of direction, the head respond to
+accents and the arms settle between phrases. Check the sharp, neutral view
+first. A small space and lighting preset and optional blur for video export
+can proceed in parallel with body fit and first-load work. Each must preserve
+the prepared performance, audio clock and access to a clear inspection view.
+
+After playback, project restoration and the full export through the final
+fade have passed review, develop the studio in this order.
 
 1. Drive camera cuts and later keyframes from the same song time as the drummer.
    Keep free orbit available for inspection. Editing a shot must leave prepared

@@ -33,7 +33,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v54";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v55";
 pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.
@@ -74,6 +74,49 @@ fn lerp(a: Vec3, b: Vec3, t: f64) -> Vec3 {
 pub(crate) fn smooth(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+#[derive(Default)]
+struct PostureSummary {
+    failures: usize,
+    first: Option<f64>,
+    counts: [usize; 2],
+    worst: [f64; 2],
+}
+
+impl PostureSummary {
+    fn observe(
+        &mut self,
+        time: f64,
+        turned: &RigProfile,
+        policy: &RigProfile,
+        hands: [Option<crate::rig::HandSolution>; 2],
+    ) {
+        let mut failed = [false; 2];
+        for (limb, hand) in hands.into_iter().enumerate() {
+            let Some(hand) = hand else {
+                failed[0] = true;
+                self.worst[0] = f64::INFINITY;
+                continue;
+            };
+            let error = crate::posture::anatomical_violation(turned, limb, hand.tip, &hand);
+            if !crate::posture::anatomical_violation_valid(error) {
+                failed[0] = true;
+                self.worst[0] = self.worst[0].max(error.sqrt());
+            }
+            if !policy.hand_orientation_policy_valid(limb, hand.rotation) {
+                failed[1] = true;
+                self.worst[1] =
+                    self.worst[1].max(policy.hand_orientation_policy_deficit(limb, hand.rotation));
+            }
+        }
+        if failed[0] || failed[1] {
+            self.failures += 1;
+            self.first.get_or_insert(time);
+            self.counts[0] += usize::from(failed[0]);
+            self.counts[1] += usize::from(failed[1]);
+        }
+    }
 }
 
 fn pose_hands(pose: &[f32]) -> [crate::rig::HandSolution; 2] {
@@ -1485,55 +1528,51 @@ impl Motion {
         times.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
         times
     }
-    fn inspect_posture_path(&mut self) {
-        let Some(profile) = self.profile.as_ref().filter(|p| p.hand_frames.is_some()) else {
-            return;
-        };
-        // The conservative profile binds the underlying contact route. Playback
-        // and prepared restoration both allow the requested palm interval.
-        // Turning the torso changes the roots but not the hand-local frames.
-        let policy = self.requested_grip_profile.as_ref().unwrap_or(profile);
-        let (mut failures, mut first) = (0usize, None);
-        let mut counts = [0usize; 2];
-        let mut worst = [0_f64; 2];
-        for time in self.inspection_times() {
-            let turned = profile.turned(crate::body_motion::at(&self.body_turns, time));
-            let controls = crate::hand_coordination::at_with_orientations(
-                &self.hand_swivels,
-                &self.hand_orientations,
-                time,
-            );
-            // Inspect the exact same solve before the renderer's Float32 packing.
-            // A strict policy boundary must not turn serialization roundoff into
-            // a posture failure, nor discard the solver's actual reach result.
-            let mut failed = [false; 2];
-            for limb in 0..2 {
-                let (tip, pitch) = self.stroke_at(limb, time);
-                let Some(hand) = self.hand_solution_at(time, limb, &turned, &controls, tip, pitch)
-                else {
-                    failed[0] = true;
-                    worst[0] = f64::INFINITY;
-                    continue;
-                };
-                let hand = self.apply_technique(limb, time, &turned, hand);
-                let error = crate::posture::anatomical_violation(&turned, limb, hand.tip, &hand);
-                if !crate::posture::anatomical_violation_valid(error) {
-                    failed[0] = true;
-                    worst[0] = worst[0].max(error.sqrt());
-                }
-                if !policy.hand_orientation_policy_valid(limb, hand.rotation) {
-                    failed[1] = true;
-                    worst[1] =
-                        worst[1].max(policy.hand_orientation_policy_deficit(limb, hand.rotation));
-                }
-            }
-            if failed[0] || failed[1] {
-                failures += 1;
-                first.get_or_insert(time);
-                counts[0] += usize::from(failed[0]);
-                counts[1] += usize::from(failed[1]);
-            }
+    /// Compute the same final hands as playback without evaluating the feet and
+    /// head. Preserve missing solves for posture, even if playback can display
+    /// a fallback. Gear and core distances still use the Float32 representation.
+    fn inspection_hands(
+        &self,
+        time: f64,
+        turned: &RigProfile,
+        posture: &mut PostureSummary,
+    ) -> [crate::rig::HandSolution; 2] {
+        let controls = crate::hand_coordination::at_with_orientations(
+            &self.hand_swivels,
+            &self.hand_orientations,
+            time,
+        );
+        let hands = std::array::from_fn(|limb| {
+            let (tip, pitch) = self.stroke_at(limb, time);
+            self.hand_solution_at(time, limb, turned, &controls, tip, pitch)
+                .map(|hand| self.apply_technique(limb, time, turned, hand))
+        });
+        if turned.hand_frames.is_some() {
+            let policy = self.requested_grip_profile.as_ref().unwrap_or(turned);
+            posture.observe(time, turned, policy, hands);
         }
+        let [Some(left), Some(right)] = hands else {
+            return pose_hands(&self.evaluate_rig(time));
+        };
+        [left, right].map(|hand| {
+            let packed = |v: f64| v as f32 as f64;
+            crate::rig::HandSolution {
+                middle: hand.middle.map(packed),
+                end: hand.end.map(packed),
+                tip: hand.tip.map(packed),
+                rotation: hand.rotation.map(packed),
+                reachable: true,
+            }
+        })
+    }
+
+    fn report_posture(&mut self, posture: PostureSummary) {
+        let PostureSummary {
+            failures,
+            first,
+            counts,
+            worst,
+        } = posture;
         if failures > 0 {
             // Also keep the union of failing times. Two coincident failures
             // becoming two separate ones must not win a whole-song comparison.
@@ -1549,8 +1588,6 @@ impl Motion {
             self.plan.diagnostics.push(diagnostic);
         }
     }
-    /// Both clearance checks consume the same packed pose. Keep the separate
-    /// pre-packing posture solve and its original position in the diagnostics.
     fn inspect_final_path(&mut self) {
         if let Some(ctx) = &self.equipment {
             if !ctx.geometry().unresolved_piece_ids.is_empty() {
@@ -1564,14 +1601,14 @@ impl Motion {
             return;
         }
         let (mut torso_failures, mut torso_first, mut torso_minimum) = (0usize, None, 0_f64);
+        let mut posture = PostureSummary::default();
         let times = self.inspection_times();
         let (mut failures, mut worst, mut first) = (0, 0.0f64, None);
         let (mut tool_failures, mut tool_worst, mut tool_first) = (0, 0.0f64, None);
         let (mut pair_failures, mut pair_worst, mut pair_first) = (0, 0.0f64, None);
         for time in times {
-            let pose = self.evaluate_rig(time);
-            let hands = pose_hands(&pose);
             let turned = profile.turned(crate::body_motion::at(&self.body_turns, time));
+            let hands = self.inspection_hands(time, &turned, &mut posture);
             if profile.hand_frames.is_some() {
                 // Only negative distances contribute. The core query retains
                 // the full solver's signed depth and its numerical reserve.
@@ -1636,7 +1673,7 @@ impl Motion {
             d.time = first;
             self.plan.diagnostics.push(d);
         }
-        self.inspect_posture_path();
+        self.report_posture(posture);
         let (failures, first, minimum) = (torso_failures, torso_first, torso_minimum);
         if failures > 0 {
             self.path_failures.insert("torso", (failures, -minimum));

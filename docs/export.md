@@ -15,8 +15,11 @@ before assuming that a local change is on the public site.
 4. Select **Keep WAV ending after MIDI** if the mix continues beyond the drum part.
    Press **Apply audio settings**. Compare a clear hit near the start, another in the
    middle and the last crash. Check that the fade ends naturally.
-5. If a video is needed, open **Export** and press **Export video**. Keep **Export without audio** off to include
-   the selected WAV. Download the completed file and check its sound and picture.
+5. Open **Export**. Leave **Export without audio** off to include the selected WAV.
+   To soften fast stick motion while retaining the outline, enable **Motion blur**.
+   It affects only the exported video and draws five poses per frame, so allow
+   more time. Leave it off to check individual contacts in a sharp frame.
+6. Press **Export video**. Download the completed file and check its sound and picture.
 
 **Restore synthesized sound** removes the WAV choice. A failed WAV
 load preserves the previous audio. Audio changes invalidate a previously prepared

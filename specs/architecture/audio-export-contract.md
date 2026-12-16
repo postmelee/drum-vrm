@@ -98,6 +98,16 @@ explicit choice. See the [export guide](../../docs/export.md) for controls.
 than recording frames at the wall-clock rate. Candidate profiles are MP4 H.264/AAC,
 WebM VP9/Opus, then WebM VP8/Opus, subject to actual support.
 
+Motion blur defaults to off. When enabled, each frame has a centered 90° shutter
+(8.33 ms at 30 fps). Evaluate the stage at the midpoints of four equal slices,
+at offsets of ±1/960 and ±3/960 seconds. Clamp samples at the start of pre-roll.
+Average the opaque sRGB draws on one reusable 2D canvas, then draw the exact
+frame pose at 40% opacity to preserve the outline. This leaves 15% for each
+surrounding sample. The first draw replaces the preceding exposure. Check for
+cancellation between draws and release the canvas on exit. Only one frame goes
+to the encoder at its original timestamp. Preview, pose planning, audio, duration
+and frame count are unchanged.
+
 Before offering an audio profile, run its real configuration and a short A/V encoding,
 then demux/decode the sample. Validate decoded onset and audio duration against the
 expected time axis within one frame. Check final audio duration as well. API presence

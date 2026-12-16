@@ -28,10 +28,11 @@ export function easeWrist(target: Vector3, offset: Vector3, tool: Quaternion, fo
   const minimum = forward.angleTo(arm) - Math.acos(MathUtils.clamp(cosine, -1, 1));
   if (minimum <= .78) return;
   // Close tips can still leave room to turn a long reach if the shafts
-  // diverge. Reserve this extra swing for the space between both attacks.
-  const room = MathUtils.smoothstep(minimum, .98, 1.13) * MathUtils.smoothstep(extension, .80, .90)
+  // diverge. Ease into the turn before the wrist tightens, but release
+  // the extra swing once ordinary shaft clearance drops to half weight.
+  const room = MathUtils.smoothstep(minimum, .90, 1.13) * MathUtils.smoothstep(extension, .80, .90)
     * freeTurn(hits, 1 - limb, time, .03, .085)
-    * MathUtils.smoothstep(shaftGap, .22, .27) * MathUtils.smoothstep(gap, .08, .145);
+    * MathUtils.smoothstep(shaftGap, .225, .27) * MathUtils.smoothstep(gap, .08, .145);
   const turn = .115 * MathUtils.smoothstep(minimum, .78, 1.40) * freeTurn(hits, limb, time, .01, .095)
     * MathUtils.smoothstep(extension, .40, .70) * (1 - MathUtils.smoothstep(extension, .94, 1.06))
     * Math.max(MathUtils.smoothstep(gap, .12, .26), room) * MathUtils.smoothstep(shaftGap, .15, .30);

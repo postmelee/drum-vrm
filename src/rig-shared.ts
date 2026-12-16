@@ -1,5 +1,6 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import { resolveContactEvent, stickSurfaceOffset } from './contact-events';
+import type { PerformerGesture } from './performer-gesture';
 import { STICK_PROFILE } from './stick-geometry';
 import { lowerElbows } from './rig-elbow';
 import { handBreaks, restGrip, restMotion } from './rig-rest';
@@ -356,7 +357,10 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
     const x = wrist.dot(right) + body.roots[limb][0] - geometry.torso.center[0];
     if (rx > 0 && rz > 0) {
       const gap = (Math.hypot(x / rx, (depth - advance) / rz) - 1) * Math.min(rx, rz);
-      sleeve = Math.max(lowHead, free) * shaftRoom * (1 - MathUtils.smoothstep(gap, -.025, .070))
+      // A flared cuff can touch the chest before the wrist reaches the
+      // low head. Start opening earlier without raising the yaw limit.
+      const cuffLead = .040 * lowHead * MathUtils.smoothstep(lower - upper, 0, .015);
+      sleeve = Math.max(lowHead, free) * shaftRoom * (1 - MathUtils.smoothstep(gap, -.025, .070 + cuffLead))
         * (1 - MathUtils.smoothstep(wrist.length() / reach, .74, .95));
     }
   }
@@ -667,11 +671,12 @@ export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
   applyPose(pose: Float32Array) {
     this.applyAt(pose, null, 0);
   }
-  applyAt(pose: Float32Array, plan: PerformancePlan | null, songTime: number, present?: (attached: Float32Array) => Float32Array) {
+  applyAt(pose: Float32Array, plan: PerformancePlan | null, songTime: number,
+    present?: (attached: Float32Array) => Float32Array, gesture?: PerformerGesture) {
     if (!this.body) this.setCalibration(this.getCalibration());
     const reach = plan ? handReach(this.body!, plan, songTime) : undefined;
     const attached = attachPose(pose, this.reference.profile, this.body!, this.leans, reach, plan, songTime, this.model.sharedClavicles);
-    this.model.applyPose(present ? present(attached) : attached, true);
+    this.model.applyPose(present ? present(attached) : attached, true, gesture);
   }
   getContactSamples() { return this.model.getContactSamples(); }
   getPlayerPosition() { return this.model.getPlayerPosition(); }
