@@ -8,6 +8,13 @@ before reopening projects from the [local checks](verification/studio-0.3-candid
 Start with the right arm around the hi-hat release in Andromeda and
 the return in Transparent Girl 1. Preserve the Tunnel and live roll gains.
 
+The [character library](models.md#bundled-character-presets) has eight
+bundled presets in this checkout. Review the Korean and English character
+panel before any Pages release. The [Hub catalog](models.md#save-models-from-vroid-hub)
+contains links to 18 listings. Keep browser copies and the development
+catalog out of the public assets. The earlier three-model posture review
+does not cover the five additional rigs.
+
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
 motion change against [independent songs and human takes](research/drummer-midi.md).

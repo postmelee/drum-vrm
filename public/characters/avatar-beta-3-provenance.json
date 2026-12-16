@@ -1,0 +1,80 @@
+{
+  "id": "avatar-beta-3",
+  "title": "Vita (β Ver AvatarSample_3)",
+  "creator": "VRoid Project",
+  "file": "avatar-beta-3.vrm",
+  "bytes": 14359064,
+  "sha256": "bacd71145eb9a7859207c516d9a7dc158591a428f46f3d5055624c070c80d631",
+  "source": "https://github.com/madjin/vrm-samples/blob/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/Vita.vrm",
+  "sourceCommit": "e16eb187100149a315ad92c3c9968f1d5baa6c7d",
+  "download": "https://raw.githubusercontent.com/madjin/vrm-samples/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/Vita.vrm",
+  "license": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "creditRequired": false,
+  "credit": "Vita by VRoid Project (pixiv Inc.), CC0 1.0.",
+  "copyright": "pixiv Inc. (CC0 dedication)",
+  "retrieved": "2026-12-16",
+  "rightsReviewed": "2026-12-16",
+  "licenseFile": "CC0-1.0.txt",
+  "noticeFile": "avatar-beta-3-NOTICE.txt",
+  "termsSummary": "pixiv Inc. applies CC0 1.0 to this model. Redistribution and modification are permitted. Attribution is optional. CC0 does not grant trademark rights or imply endorsement.",
+  "unmodifiedBinary": false,
+  "embeddedMetadata": {
+    "version": "",
+    "author": "",
+    "contactInformation": "",
+    "reference": "",
+    "title": "Vita",
+    "texture": 27,
+    "allowedUserName": "Everyone",
+    "violentUssageName": "Allow",
+    "sexualUssageName": "Allow",
+    "commercialUssageName": "Allow",
+    "otherPermissionUrl": "",
+    "licenseName": "CC0",
+    "otherLicenseUrl": ""
+  },
+  "files": [
+    {
+      "file": "avatar-beta-3.vrm",
+      "bytes": 14359064,
+      "sha256": "bacd71145eb9a7859207c516d9a7dc158591a428f46f3d5055624c070c80d631",
+      "source": "https://github.com/madjin/vrm-samples/blob/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/Vita.vrm"
+    },
+    {
+      "file": "CC0-1.0.txt",
+      "bytes": 7048,
+      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      "source": "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt"
+    },
+    {
+      "file": "avatar-beta-3-NOTICE.txt",
+      "bytes": 1186,
+      "sha256": "a6db3d7b44816834ba03b5be80e90b8e1bbbc87e1d8d6f1ff0f9ff3ceef3577a",
+      "source": "https://vroid.pixiv.help/hc/ja/articles/360014900113"
+    }
+  ],
+  "sourceEvidence": {
+    "modelPage": "https://hub.vroid.com/en/characters/6193066630030526355/models/3525604181073039892",
+    "hubVersion": "4557350090437623421",
+    "hubBytes": 14198800,
+    "sourceBytes": 14359044,
+    "sourceSha256": "f2bf78f28a24e2f75f5ca0b6c3b646654c394e4b03592dfaa0d0633ef0972b4d",
+    "sourceGitBlob": "1d0e68333e7cee8f3df13b036aa55dc00a63282a",
+    "sourceExporter": "VRoidStudio-0.8.1",
+    "officialTerms": "https://vroid.pixiv.help/hc/en-us/articles/360014900113",
+    "identity": "The creator's Japanese FAQ designates the embedded title by name under CC0. The mirror supplies a distinct VRoid Studio 0.8.1 export carrying CC0. The current Hub listing is an identity reference only.",
+    "namedDeclaration": "https://vroid.pixiv.help/hc/ja/articles/360014900113"
+  },
+  "derivation": {
+    "process": "declare-vrm-0.0",
+    "changes": "Added the missing VRM 0.0 specVersion declaration to the VRoid Studio 0.8.1 export. The binary chunk and all existing fields, including the rights metadata, are unchanged.",
+    "tool": "Node.js 24.15.0",
+    "reproduction": "Save each of the four pinned derivatives’ source downloads under its local <id>.vrm name. Run node scripts/prepare-character-samples.mjs <source-directory> <empty-output-directory> to verify each source and recreate the pinned outputs."
+  },
+  "ownerPermission": {
+    "recorded": "2026-12-16",
+    "scope": "The owner requested the recommended VRoid samples as selectable presets. This record covers the identified source and the compatibility changes above. Public deployment requires a separate review."
+  },
+  "runtimeAdaptation": "The common VRM 0.0 importer and humanoid adapter apply transient pose and fitting adjustments."
+}

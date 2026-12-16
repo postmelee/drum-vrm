@@ -1,6 +1,8 @@
 import { createHelp } from './ui-help';
 import { materialAppearanceLabel } from './material-appearance';
 import { characterFiles, chooseCharacterFile } from './character-files';
+import { hubFileMatches, loadHubFile, prepareHubFile, readHubPresets, removeHubFile, saveHubFile, type HubPreset } from './character-library';
+import { mountCharacterLibrary } from './ui-character-library';
 import { copyVRMDefault, InvalidCharacterDefault, readCharacterDefault, startupCharacter, writeCharacterDefault, type CharacterDefault } from './character-default';
 import { rememberFBXSetup } from './fbx-preferences';
 import { setupFBX } from './fbx-setup';
@@ -137,6 +139,7 @@ let characterDownload: AbortController | null = null;
 let committedCharacter = 'native';
 let motionMode: MotionMode = 'shared';
 let localPresets: LocalCharacterPreset[] = [];
+let hubPresets: HubPreset[] = [];
 let savedCharacter: CharacterDefault | undefined;
 let unreadableDefault = false;
 let fitRunning = false;
@@ -365,7 +368,7 @@ function showModelInfo(info: VRMInspection | null, preset?: CharacterPreset) {
   const host = get('character-info'); host.replaceChildren(); if (!info) return;
   const name=document.createElement('strong');bindText(name, raw(info.name));
   const appearance=document.createElement('p');bindText(appearance,msg('Material: {0}','재질: {0}',materialAppearanceLabel()));
-  if(preset){const credit=document.createElement('p');credit.className='hint';bindText(credit,msg('By {0}', '제작: {0}',raw(preset.creator)));host.append(credit);}
+  if(preset){const credit=document.createElement('p');credit.className='hint';bindText(credit,preset.creditRequired?raw(preset.credit):msg('By {0}', '제작: {0}',raw(preset.creator)));host.append(credit);}
   const metadata=document.createElement('details'),label=document.createElement('summary');bindText(label, msg("Model details / terms", "모델 정보 · 이용 조건"));metadata.append(label,name,appearance);host.append(metadata);
   for (const text of [msg("VRM {0} · model {1} · required bones {2}/15", "VRM {0} · 모델 {1} · 필수 본 {2}/15", raw(info.version), raw(info.modelVersion), info.required), msg("Finger bones L {0}/15 · R {1}/15", "손가락 본 L {0}/15 · R {1}/15", info.fingers.left, info.fingers.right), msg("Author: {0}", "제작자: {0}", info.authors.length ? raw(info.authors.join(', ')) : msg("Not specified", "미기재"))]) {
     const p = document.createElement('p'); p.className='hint'; bindText(p, text); metadata.append(p);
@@ -451,6 +454,7 @@ async function adoptRig(model: HumanoidRigAdapter, mode: MotionMode = motionMode
   invalidateReview();invalidateVideo();refreshFitState();
   if(!idlePose)await refreshIdlePose();
 }
+const refreshLibrary=mountCharacterLibrary(importCharacter, saveLibraryFiles, removeLibraryFile);
 function refreshCharacterPreset() {
   const select=get<HTMLSelectElement>('character-preset');
   select.replaceChildren(uiOption(msg('Default skeleton', '기본 스켈레톤'),'native'),...CHARACTER_PRESETS.map(preset=>uiOption(preset.label,preset.id)));
@@ -461,6 +465,14 @@ function refreshCharacterPreset() {
     select.append(group);
   }
   const vrm=sourceReferences.find(ref=>ref.kind==='vrm');
+  refreshLibrary(hubPresets, localPresets, vrm?.sha256);
+  const linked=hubPresets.filter(p=>!localPresets.some(entry=>entry.sha256===p.sha256));
+  if(linked.length){
+    const group=document.createElement('optgroup');
+    bindAttribute(group,'label',msg('VRoid Hub · this browser','VRoid Hub · 이 브라우저'));
+    for(const entry of linked)group.append(uiOption(entry.hub.title.replace(/ \([^()]+\)$/,''),entry.id));
+    select.append(group);
+  }
   const savedFile=savedCharacter?.kind==='vrm'?savedCharacter:undefined;
   const selectedSaved=!!savedFile && savedFile.sha256===vrm?.sha256;
   if(savedFile&&!presetForHash(savedFile.sha256)) {
@@ -522,10 +534,11 @@ function finishCharacterChange() {
   characterDownload=null;modelBusy=false;refreshCharacterPreset();controls();
   status(plan?msg('Paused','일시정지'):msg('Idle','대기'));
 }
-type CharacterSource = File | CharacterPreset | LocalCharacterPreset;
+type CharacterSource = File | CharacterPreset | LocalCharacterPreset | HubPreset;
 async function loadCharacterSource(source:CharacterSource, images:File[]=[], signal=characterDownload?.signal) {
   let file:File, config:FBXConfig|undefined;
   if(source instanceof File)file=source;
+  else if('hub' in source)file=await loadHubFile(source);
   else if('format' in source) {
     if(!import.meta.env.DEV)throw new Error('Local presets unavailable');
     const library=await import('./local-character-presets');
@@ -549,7 +562,45 @@ async function importCharacter(source:CharacterSource, images:File[]=[]) {
   });
 }
 function presetForHash(hash:string) {
-  return CHARACTER_PRESETS.find(entry=>entry.sha256===hash)??localPresets.find(entry=>entry.sha256===hash);
+  return CHARACTER_PRESETS.find(entry=>entry.sha256===hash)??localPresets.find(entry=>entry.sha256===hash)??hubPresets.find(entry=>entry.sha256===hash);
+}
+async function saveLibraryFiles(files:File[]) {
+  if(busy||exporting||modelBusy)return;
+  await feedback.run('character',msg('Checking VRMs…','VRM 확인 중…'),msg('Saved {0} VRMs in this browser','브라우저에 VRM {0}개를 저장했습니다',files.length),panelAction('character'),async()=>{
+    audio?.pause();modelBusy=true;controls();
+    let saved=0;
+    try {
+      const matches=hubFileMatches(files);
+      for(const {model,file} of matches){
+        feedback.progress(msg('Saving {0} · {1}/{2}','{0} 저장 중 · {1}/{2}',raw(model.title),saved+1,files.length));
+        const entry=await prepareHubFile(model,file);
+        await saveHubFile(entry);
+        hubPresets=[...hubPresets.filter(p=>p.id!==entry.preset.id),entry.preset];
+        saved++;
+        if(files.length===1)await loadCharacterSource(entry.file);
+      }
+    } catch(error) {
+      const reason=error instanceof DOMException?msg('Check browser storage and file access.','브라우저 저장 공간과 파일 접근 권한을 확인하세요.'):uiError(error);
+      feedback.fail(msg('{0} of {1} saved. {2}','{1}개 중 {0}개 저장됨. {2}',saved,files.length,reason));
+    } finally {
+      const vrm=sourceReferences.find(ref=>ref.kind==='vrm');
+      if(vrm)committedCharacter=presetForHash(vrm.sha256)?.id??'local';
+      finishCharacterChange();
+    }
+  });
+}
+async function removeLibraryFile(entry:HubPreset) {
+  if(busy||exporting||modelBusy)return;
+  modelBusy=true;controls();
+  try {
+    await removeHubFile(entry);
+    hubPresets=hubPresets.filter(p=>p.id!==entry.id);
+    if(savedCharacter?.kind==='preset'&&savedCharacter.id===entry.id)savedCharacter=undefined;
+    if(committedCharacter===entry.id)committedCharacter='local';
+    notifications.post('character','success',{title:msg('Removed {0} from this browser','브라우저에서 {0} 삭제됨',raw(entry.hub.title))});
+  } catch {
+    notifications.post('character','error',{title:msg('Check browser storage and try again','브라우저 저장 공간을 확인한 후 다시 시도하세요')});
+  } finally {modelBusy=false;refreshCharacterPreset();controls();}
 }
 async function loadVRMCharacter(file: File) {
   const candidate=await loadLocalVRM(file);
@@ -630,7 +681,7 @@ get<HTMLSelectElement>('character-preset').onchange=e=>{
   if(id===committedCharacter)return;
   if(id==='native')void resetCharacter();
   else if(id==='saved'&&savedCharacter?.kind==='vrm')void importCharacter(savedCharacter.file);
-  else {const preset=CHARACTER_PRESETS.find(entry=>entry.id===id)??localPresets.find(entry=>entry.id===id);if(preset)void importCharacter(preset);else refreshCharacterPreset();}
+  else {const preset=CHARACTER_PRESETS.find(entry=>entry.id===id)??localPresets.find(entry=>entry.id===id)??hubPresets.find(entry=>entry.id===id);if(preset)void importCharacter(preset);else refreshCharacterPreset();}
 };
 async function synchronizeEquipmentAppearance(requireCompleteFit=false) {
   await scene.whenEquipmentReady();
@@ -1428,19 +1479,20 @@ controls();timeline.resize();setCharacterDisplay('skeleton');
 async function initializeStudio() {
   modelBusy=true;controls();
   const local=import.meta.env.DEV?import('./local-character-presets').then(library=>library.listLocalCharacterPresets(AbortSignal.timeout(5000))):Promise.resolve([]);
-  const defaults=Promise.allSettled([local,readCharacterDefault()] as const);
+  const defaults=Promise.allSettled([local,readCharacterDefault(),readHubPresets()] as const);
   try{
     await scene.whenEquipmentReady();
     await engine.setSetup(scene.getRigProfile(),scene.getKitLayout());
     await refreshIdlePose();
     refreshCalibration();refreshFitState();
-    const [catalog,choice]=await defaults;
+    const [catalog,choice,library]=await defaults;
+    if(library.status==='fulfilled')hubPresets=library.value;
     if(catalog.status==='fulfilled')localPresets=catalog.value;
     if(choice.status==='fulfilled')savedCharacter=choice.value;
     else unreadableDefault=choice.reason instanceof InvalidCharacterDefault;
     try {
       if(unreadableDefault)throw new InvalidCharacterDefault();
-      const source=startupCharacter(savedCharacter,localPresets,CHARACTER_PRESETS);
+      const source=startupCharacter(savedCharacter,localPresets,CHARACTER_PRESETS,hubPresets);
       if(source)await loadCharacterSource(source,[],AbortSignal.timeout(20000));
       if(catalog.status==='rejected')notifications.post('character','warning',{title:msg('Could not read local presets','이 컴퓨터의 프리셋을 읽지 못했습니다'),action:panelAction('character')});
     } catch {

@@ -71,8 +71,25 @@ export const studioTemplate = `  <header class="toolbar">
         <div hidden><input id="character-visible" type="checkbox" checked/><input id="skeleton-visible" type="checkbox" checked/><input id="model-visible" type="checkbox"/></div>
         <div class="button-row"><button id="character-import">${msg("Import VRM / FBX…", "VRM / FBX 불러오기…")}</button><button id="character-import-folder">${msg("Import folder…", "폴더 불러오기…")}</button><button id="character-cancel" hidden>${msg("Cancel download", "다운로드 취소")}</button></div><input id="character-file" type="file" accept=".vrm,.fbx,.png,.jpg,.jpeg" multiple hidden/><input id="character-folder" type="file" webkitdirectory multiple hidden/>
         <div class="button-row" id="character-defaults" hidden><button id="character-default"></button><button id="character-forget">${msg("Clear browser default", "브라우저 기본값 삭제")}</button></div>
+        <p class="hint" id="hub-credit" hidden><a target="_blank" rel="noopener noreferrer"></a></p>
         <p id="character-message" class="field-status"></p>
         <div id="character-info"></div>
+        <details id="hub-library">
+          <summary>${msg('VRoid Hub models', 'VRoid Hub 모델')}</summary>
+          <label class="field">${msg('Model', '모델')}<select id="hub-model"></select></label>
+          <div class="hub-source"><span class="hint" id="hub-meta"></span>
+            <a id="hub-license" target="_blank" rel="noopener noreferrer" hidden>${msg('License ↗', '라이선스 ↗')}</a>
+            <a id="hub-source" target="_blank" rel="noopener noreferrer">${msg('Source & terms ↗', '출처 · 이용 조건 ↗')}</a>
+          </div>
+          <p class="hint" id="hub-terms"></p>
+          <div class="button-row">
+            <button id="hub-use" hidden>${msg('Use model', '모델 적용')}</button>
+            <button id="hub-save" aria-describedby="hub-help">${msg('Save VRMs…', 'VRM 저장…')}</button>
+            <button id="hub-remove" hidden>${msg('Remove from browser', '브라우저에서 삭제')}</button>
+          </div>
+          <input id="hub-files" type="file" multiple accept=".vrm" hidden/>
+          <p class="hint" id="hub-help">${msg('Choose one or more original downloads to save in this browser.', '내려받은 원본을 하나 이상 선택하면 이 브라우저에 저장합니다.')}</p>
+        </details>
         <details class="help-section"><summary>${msg('Which motion mode?', '동작 적용 방식 안내')}</summary><p class="hint">${msg('Shared skeleton keeps the performance and kit when you change models. If hands, shoes or clothing overlap too much, Fit to character recalculates the layout and motion.', '공통 스켈레톤은 캐릭터를 바꿔도 연주와 배치를 유지합니다. 손·신발·의상이 많이 겹치면 캐릭터별 맞춤으로 배치와 동작을 다시 계산하세요.')}</p></details>
         <h3>${msg("Layout", "배치")}</h3>
         <div class="button-row"><button id="kit-fit">${msg("Automatic fit", "자동 맞춤")}</button><button id="kit-fit-restore" disabled>${msg("Undo fit", "맞춤 되돌리기")}</button></div>

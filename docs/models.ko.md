@@ -2,7 +2,7 @@
 
 [English](models.md) · **한국어** · [문서 안내](README.ko.md) · [앱 열기](https://postmelee.github.io/drum-vrm/?lang=ko)
 
-포함된 VRM 1.0 샘플을 선택하거나 자신의 캐릭터를 불러오고, 이용 조건을 확인한 뒤 드럼 키트에 맞춥니다. 이 안내는 저장소 빌드를 설명하므로 공개 앱을 사용한다면 [버전별 제공 범위](../README.ko.md#어떤-버전을-사용하고-있나요)를 먼저 확인하세요.
+기본 프리셋 8종 중 하나를 선택하거나, [VRoid Hub 모델을 브라우저에 저장](#vroid-hub-모델을-브라우저에-저장하기)하거나, 자신의 캐릭터를 불러올 수 있습니다. 이 안내는 저장소 빌드를 설명하므로 공개 앱을 사용한다면 [버전별 제공 범위](../README.ko.md#어떤-버전을-사용하고-있나요)를 먼저 확인하세요.
 
 ## 포함된 캐릭터 프리셋
 
@@ -11,26 +11,44 @@
 불러오기 검사와 선택한 동작 적용 방식을 사용합니다. **다운로드 취소**로 현재
 모델을 유지하면서 프리셋 다운로드를 중단할 수 있습니다.
 
-| 프리셋 | 제작자와 조건 | 용도 |
+| 프리셋 | 제작자와 조건 | 파일 정보 |
 | --- | --- | --- |
-| [AvatarSample_B](../public/characters/avatar-sample-b-provenance.json) | VRoid Project, VRM Public License와 추가 VRoid 샘플 조건 | 일반 캐릭터 검사. 고정된 ChatVRM 파일은 VRM 1.0입니다. |
-| [Seed-san](../public/characters/seed-san-provenance.json) | VirtualCast, Inc., VRM Public License, **크레딧 필수** | 다른 체형과 본 제약 구성 검사. |
-| [Twist 샘플](../public/characters/twist-provenance.json) | pixiv Inc., VRM Public License | 제약과 보조 리그. 맞춤·동작 진단을 함께 확인하세요. |
+| [AvatarSample_A](../public/characters/avatar-sample-a-provenance.json) | VRoid Project, VRoid Hub 라이선스 v1과 VRoid 샘플 조건 | VRM 0.0이며 4096픽셀 텍스처를 2048픽셀로 축소했습니다. |
+| [AvatarSample_B](../public/characters/avatar-sample-b-provenance.json) | VRoid Project, VRM Public License와 VRoid 샘플 조건 | 고정된 ChatVRM 파일로 VRM 1.0입니다. |
+| [AvatarSample_C](../public/characters/avatar-sample-c-provenance.json) | VRoid Project, VRoid Hub 라이선스 v1과 VRoid 샘플 조건 | VRM 0.0이며 4096픽셀 텍스처를 2048픽셀로 축소했습니다. |
+| [Vita (β Ver AvatarSample_3)](../public/characters/avatar-beta-3-provenance.json) | VRoid Project, CC0 1.0 | 누락된 `specVersion`만 `0.0`으로 복원했습니다. |
+| [Victoria Rubin (β Ver AvatarSample_4)](../public/characters/avatar-beta-4-provenance.json) | VRoid Project, CC0 1.0 | 누락된 `specVersion`만 `0.0`으로 복원했습니다. |
+| [Seed-san](../public/characters/seed-san-provenance.json) | VirtualCast, Inc., VRM Public License, **크레딧 필수** | 다른 체형과 본 제약 구성입니다. |
+| [Twist 샘플](../public/characters/twist-provenance.json) | pixiv Inc., VRM Public License | 본 제약과 보조 리그가 있습니다. |
+| [Low-Poly Godette](../public/characters/godette-provenance.json) | SirRichard94 & Lyuma, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), **크레딧 필수** | [원본 모델](https://github.com/SirRichard94/low-poly-godette) 제작 SirRichard94, VRM 변환 © 2021 Lyuma. |
 
-연결된 출처 기록에 수정하지 않은 정확한 파일·원본 출처·이용 조건이 있습니다.
-이 모델들은 MIT나 CC0가 아닙니다. 선택만으로 자연스러운 접촉이나 충돌 없는 동작이
-보장되지는 않습니다. 배치·동작 경고는 **분석**에서 확인하세요. Seed-san 영상에는
-제작자 크레딧을 표시해야 하며, 프리셋을 선택해도 내보낸 영상에 크레딧이 자동으로
-삽입되지는 않습니다. 앱은 아바타 파일을 내보내지 않습니다.
+프리셋 이름을 누르면 원본 출처·파일 해시·변경 사항·이용 조건을 확인할 수 있습니다.
+Seed-san이나 Low-Poly Godette 영상을 공개할 때는 해당 기록에 있는 크레딧을 넣으세요.
+앱은 영상에 크레딧을 자동 삽입하거나 아바타 파일을 내보내지 않습니다.
+배치·동작 경고는 **분석**에서 확인하세요.
+
+## VRoid Hub 모델을 브라우저에 저장하기
+
+1. **캐릭터 → VRoid Hub 모델**에서 **모델**을 고르고 **출처 · 이용 조건 ↗**을 누르세요. Hub에서 조건을 확인한 다음 VRM을 내려받습니다. 다른 모델도 같은 방법으로 받을 수 있습니다.
+2. 앱으로 돌아와 **VRM 저장…**을 누르고 내려받은 원본을 하나 이상 선택하세요. 모델별로 파일을 하나씩 고릅니다. 앱은 브라우저에 사본을 저장하기 전에 파일 크기·VRM 버전과 내장된 재배포·크레딧·개인 상업 이용 조건을 목록과 대조합니다. 정보가 다르면 **VRM / FBX 불러오기…**를 사용하세요.
+3. 상단 **캐릭터** 목록에서 저장한 모델을 선택하거나 **모델 적용**을 누르세요. 브라우저 기본값으로 설정할 수 있습니다. 한 모델만 지우려면 **VRoid Hub 모델**에서 선택한 뒤 **브라우저에서 삭제**를 누르세요. 해당 모델이 기본값이면 기본값도 해제됩니다.
+
+앱은 18개 모델의 출처 페이지를 안내합니다. 공개 배포본에 이 모델 파일들은 포함되지 않습니다.
+
+- [Unity-chan · Sporty](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270)는 크레딧이 필요합니다. Unity-Chan License를 따르고 **氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL**을 표시하세요.
+- [felix catux](https://hub.vroid.com/en/users/53092188)가 올린 변환본은 정글 포켓 두 의상을 포함해 17개입니다. Hub에는 재배포 허용, 크레딧 선택, 상업적 이용 금지로 표시됩니다. 게시자는 다른 제작자의 모델을 MateEngine용으로 변환했다고 밝혔습니다. 원본 메시 제작자가 앱에 파일을 포함해 재배포하도록 허락했는지는 확인되지 않았습니다.
+
+영상 공개나 모델 공유 전에는 출처에서 조건을 다시 확인하세요. 파일 검사에 통과해도 사용 목적에 맞는 권한은 별도로 확인해야 합니다.
 
 ## 브라우저 기본값
 
 **캐릭터**에서 VRM을 불러온 뒤 **VRM을 브라우저에 기본값으로 저장**을 누르세요.
-이 사이트를 여는 현재 브라우저에만 파일 한 개를 저장합니다. 기기 밖으로 전송하지
+이 사이트를 여는 현재 브라우저에 불러온 파일의 사본을 저장합니다. 기기 밖으로 전송하지
 않습니다. 공용 컴퓨터라면 같은 브라우저 프로필을 쓰는 사람도 모델을 볼 수 있습니다.
-포함된 샘플은 **브라우저 기본값으로 설정**을 누르면 식별자만 저장합니다.
-**브라우저 기본값 삭제**는 현재 작업을 유지하면서 저장한 설정과 사본을 지웁니다.
-사이트 데이터를 지워도 기본값이 사라질 수 있습니다.
+포함된 샘플이나 저장한 Hub 모델은 **브라우저 기본값으로 설정**을 누르면 식별자만 저장합니다.
+**브라우저 기본값 삭제**는 기본값 설정과 이 설정을 위해 저장한 사본을 지웁니다.
+현재 작업과 따로 저장한 Hub 모델은 유지합니다.
+사이트 데이터를 지우면 기본값과 저장한 Hub 모델이 사라질 수 있습니다.
 
 새 작업은 공통 스켈레톤으로 시작합니다. 브라우저 기본값이 개발판의 프리셋보다
 우선하며, 두 설정이 모두 없으면 스켈레톤을 표시합니다. 프로젝트를 열면 해당
@@ -68,7 +86,7 @@ Git에서 제외된 `.local/character-library/index.json`에 선택적으로
 오차가 작아도 피부나 스틱 전체가 장비를 피한다는 뜻은 아닙니다. **검수 JSON 저장**으로
 설정과 수치 관측을 보관해 재현 가능한 보고서를 만들 수 있으며 파일을 업로드하지 않습니다.
 
-개발자는 WASM 빌드 후 `node scripts/public-posture-review.mjs`로 포함된 세 모델의
+개발자는 WASM 빌드 후 `node scripts/public-posture-review.mjs`로 AvatarSample_B·Seed-san·Twist의
 형상·기준점·탐색 검사를 반복할 수 있습니다. 원본 모델 해시를 확인하고 결과를
 `.local/public-posture-review/`에 저장합니다. 텍스처를 제외한 수치 검사이므로 브라우저
 화면 검수를 보완하며, 의상이나 연주 전체의 충돌 없음을 검증하지 않습니다.

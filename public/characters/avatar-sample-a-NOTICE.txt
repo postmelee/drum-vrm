@@ -1,0 +1,21 @@
+AvatarSample_A
+AvatarSample_A by VRoid Project, © pixiv Inc.
+
+The embedded VRM 0.0 metadata identifies VRoid Project as the author
+and records the same VRoid Hub license URL for both permission and license.
+The URL permits modification and redistribution without requiring credit.
+
+VRoid sample-model conditions
+https://vroid.pixiv.help/hc/en-us/articles/4402394424089-VRoidPreset-A-Z
+Embedded VRoid Hub terms
+https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=unnecessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=allow&version=1&violent_expression=allow
+
+Free redistribution, modification and avatar use are permitted under the VRoid sample conditions. Preserve these conditions. Paid sample redistribution, CC0 relicensing, character creation services and false endorsement are prohibited.
+
+Official model page
+https://hub.vroid.com/en/characters/2843975675147313744/models/5644550979324015604
+Pinned source file
+https://github.com/hirokazuniimoto/virtual-avatar-sdk/blob/114d4336e0ac36bf9c2297b0a93ad7604b13704b/assets/avatars/AvatarSample_A.vrm
+
+Changes in Drum VRM
+Downsampled the four 4096 × 4096 PNG textures to 2048 × 2048 with area filtering and repacked the GLB. Other buffer views, geometry, rig and rights metadata are unchanged.

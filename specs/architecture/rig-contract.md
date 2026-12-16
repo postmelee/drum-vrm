@@ -304,47 +304,46 @@ matte/unlit choices remain overrides.
 
 ### Bundled character selection
 
-`public/characters/*-provenance.json` owns each bundled VRM's exact file identity,
-creator, source and distribution terms. The preset selector fetches only the chosen
-same-origin file, verifies its byte size and SHA-256, and passes it through the same
-preflight, adapter and selected motion mode as a local import. Bundled status does not bypass size/resource checks,
-alter bone lengths, or select avatar-specific motion rules. The default skeleton
-requires no VRM download; local uploads remain local.
+`public/characters/*-provenance.json` records the file, creator, source and distribution terms. Fetch only the selected same-origin VRM and verify size and
+SHA-256. Apply the usual import checks, adapter and motion mode without changing bone lengths or adding avatar-specific motion rules. The default skeleton
+requires no download. Local uploads stay local.
 
-AvatarSample_B, Seed-san and the Twist sample retain their embedded VRM Public
-License settings and any additional terms. Model details expose those conditions;
-Seed-san requires credit in applicable published outputs. The application does not
-export modified avatar data. A preset is a reproducible input, not a compatibility
-certificate: the Twist bounded-fit limitation and approach-contact warnings remain
-visible. The [model guide](../../docs/models.md#bundled-character-presets) links the
-individual provenance records.
+AvatarSample_B, Seed-san and Twist retain their VRM Public License settings and additional terms. Model details show the conditions. Credit Seed-san when
+required. The app does not export modified avatars. Keep Twist's bounded-fit limitation and approach-contact warnings visible. The
+[model guide](../../docs/models.md#bundled-character-presets) links individual provenance records.
+
+Five VRM 0.0 presets use [pinned source and output hashes](../../scripts/character-rights.ts). Low-Poly Godette retains CC BY 3.0 attribution. AvatarSample_A and C
+keep the VRoid sample conditions and use 2048-pixel versions of the 4096-pixel textures. The CC0 beta samples Vita and Victoria Rubin add the missing VRM 0.0
+declaration. [Rebuilding the four variants](../../scripts/prepare-character-samples.mjs) does not change the importer budgets or the other samples.
+
+### VRoid Hub library
+
+[Source listings](../../src/character-library.ts) contain public model IDs as strings. A source link opens only by explicit navigation. The app makes no automatic
+Hub requests. Browser storage is opt-in. For one or more selected downloads, require a unique byte size per listing, the usual VRM preflight, matching version and
+embedded Hub terms. Matching is a heuristic. It cannot authenticate the publisher or grant rights.
+
+Save each file and its SHA-256 index entry in one IndexedDB transaction. A single save also applies the model. A batch leaves the active rig unchanged and reports
+the saved count on failure. Startup reads only the library index unless a saved default selects a file. Reopening validates the digest before normal rig adoption.
+Removing a library entry clears a default pointing to that entry in the same transaction and leaves the live rig in place. Clearing the default alone keeps the
+library. A development preset may reference a listing by numeric string `hubId` to show credit without storing another copy.
 
 ### Private development presets
 
-The optional [local catalog](../../docs/models.md#private-local-presets) uses
-the same import limits and validates per-file digests, companion names and
-FBX configuration. The [Vite middleware](../../scripts/local-character-library.ts)
-requires explicit loopback hosting and matching same-origin HTTP POST requests.
-It serves only registered digests, with no-store responses. Direct file serving
-of the library is denied. This boundary does not authenticate local OS users.
-The production build includes no catalog assets or endpoint.
+The optional [local catalog](../../docs/models.md#private-local-presets) uses the same import limits and validates per-file digests, companion names and FBX
+configuration. The [Vite middleware](../../scripts/local-character-library.ts) requires explicit loopback hosting and matching same-origin HTTP POST requests. It
+serves only registered digests, with no-store responses. Direct file serving of the library is denied. This boundary does not authenticate local OS users. The
+production build includes no catalog assets or endpoint.
 
 ### Startup choice
 
-[Character defaults](../../src/character-default.ts) are independent of
-motion plans. Browser storage holds one opt-in choice in IndexedDB for the
-origin. A skeleton or catalog ID needs no saved file. An explicitly saved
-standalone VRM includes its bytes and SHA-256. Reopening checks the digest,
-size and normal VRM import rules. A standalone FBX cannot be saved here.
-An FBX catalog choice requires validated companion configuration. Startup
-allows five seconds for the local catalog request and twenty seconds for
-the selected model and companion transfers. Manual imports remain available.
+[Character defaults](../../src/character-default.ts) are independent of motion plans. Browser storage holds one opt-in choice in IndexedDB for the origin. A skeleton
+or catalog ID needs no saved file. An explicitly saved standalone VRM includes its bytes and SHA-256. Reopening checks the digest, size and normal VRM import rules.
+A standalone FBX cannot be saved here. An FBX catalog choice requires validated companion configuration. Startup allows five seconds for the local catalog request
+and twenty seconds for the selected model and companion transfers. Manual imports remain available.
 
-The saved choice takes priority over a single `preferred: true` development
-entry. An absent choice and catalog, an ambiguous catalog preference or a
-failed import leaves the native skeleton usable. Selecting another character
-or restoring a project leaves the preference untouched. Clearing it releases
-the stored copy and preserves the live rig. The startup rig uses shared motion.
+The saved choice takes priority over a single `preferred: true` development entry. An absent choice and catalog, an ambiguous catalog preference or a failed import
+leaves the native skeleton usable. Selecting another character or restoring a project leaves the preference untouched. Clearing it releases the stored copy and
+preserves the live rig. The startup rig uses shared motion.
 
 ## Calibration
 
