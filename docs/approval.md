@@ -183,3 +183,13 @@ has the same tree as the reviewed head,
 and [Pages](https://github.com/postmelee/drum-vrm/actions/runs/49703456216)
 passed on that merge commit. The [deployment record](verification/character-presets.md#character-library-on-pages)
 documents the public files and browser checks. No tag or GitHub Release changed.
+
+## Guided character library approval
+
+On 2026-12-16 KST the owner approved the reviewed UI at
+`db3ec6747ad50fd3a591cfb590452a317f27a884` for [PR #69](https://github.com/postmelee/drum-vrm/pull/69),
+merge after checks, one Pages deployment, public verification and a
+documentation-only follow-up through merge. The [main merge](https://github.com/postmelee/drum-vrm/commit/faf021d3889030d8db35593a49e508e67494c9a0)
+and approved candidate share tree `e79c0f491a6e5046eaa39c7ea2327ae16329f4ea`.
+The [deployment record](verification/character-presets.md#guided-character-library-on-pages)
+covers checks and limitations. No Hub API activation, release tag or GitHub Release was included.

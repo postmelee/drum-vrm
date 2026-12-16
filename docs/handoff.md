@@ -2,8 +2,8 @@
 
 ## Next version goal
 
-Use the [Pages build](verification/character-presets.md#character-library-on-pages)
-at `319b3fc` as the public baseline. The
+Use the [Pages build](verification/character-presets.md#guided-character-library-on-pages)
+at `faf021d` as the public baseline. The
 [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
 remains at `6b8a70d`. Compare the deployed engine hash before reopening
 projects from the [local checks](verification/studio-0.3-candidate.md).
@@ -18,7 +18,7 @@ The 17 felix catux conversions remain links and
 browser-local imports. Keep private files and the development catalog
 out of the bundle. The earlier posture review covers only the first three rigs.
 
-The character library preview adds Discover and My models. Verify one file, a batch and default restoration before requesting review. Keep the Hub API on its separate branch and wait for owner review before deployment.
+Pages includes Discover and My models. Preserve the manual download workflow, stable ordering, local previews and default restoration. Hub API work remains on a separate branch.
 
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every

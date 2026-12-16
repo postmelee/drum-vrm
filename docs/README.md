@@ -28,7 +28,7 @@ A verification record describes one environment and tested revision, not univers
 
 | Scope | Evidence |
 | --- | --- |
-| Nine character presets and the browser library for VRoid Hub | [Current Pages deployment](verification/character-presets.md#character-library-on-pages) |
+| Nine character presets and the browser library for VRoid Hub | [Current Pages deployment](verification/character-presets.md#guided-character-library-on-pages) |
 | v0.3.0 with three presets, projects and studio comparison | [Release archive and checksum](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) · [Local checks](verification/studio-0.3-candidate.md) |
 | Hat transfers, roll wrists and shared motion | [v49 motion checks](verification/hat-release-and-roll-wrists.md) |
 | Common time, simplified studio and stick recovery | [Studio and motion review](verification/studio-motion.md) |
