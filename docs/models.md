@@ -2,7 +2,7 @@
 
 **English** · [한국어](models.ko.md) · [Documentation](README.md) · [Open the app](https://postmelee.github.io/drum-vrm/?lang=en)
 
-Choose one of nine bundled presets, save models from [VRoid Hub](#save-models-from-vroid-hub) in your browser or import your own character. This guide describes the repository build. [Pages v0.3.0](../README.md#which-version-am-i-using) includes AvatarSample_B, Seed-san and Twist.
+The public app lets you choose from nine presets, save [VRoid Hub downloads](#save-models-from-vroid-hub) in your browser or import your own character. The earlier [v0.3.0 archive](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) includes three presets — AvatarSample_B, Seed-san and Twist. See the [Pages deployment record](verification/character-presets.md#character-library-on-pages).
 
 ## Bundled character presets
 

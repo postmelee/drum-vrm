@@ -88,3 +88,72 @@ new successful result but the bottom prior-fit warning remains until score
 preparation. The current model result and prior footer must not be conflated;
 message clearing remains a follow-up with fit UX. Returning to the native rig
 was verified locally with the score and 12.5 s position retained.
+
+## Character library on Pages
+
+### Reviewed changes
+
+The [approval record](../approval.md#character-library-pages-approval)
+identifies the reviewed commit, merge and matching tree for
+[PR #67](https://github.com/postmelee/drum-vrm/pull/67), related to
+[#17](https://github.com/postmelee/drum-vrm/issues/17). Six presets join
+the original three. The [model guide](../models.md#bundled-character-presets)
+lists changes to the VRoid samples, creator credits and license terms.
+The [Unity-chan · Sporty record](../../public/characters/unity-chan-sporty-provenance.json)
+identifies the unmodified VRM and complete UCL package.
+
+### Local acceptance
+
+The production build under `/drum-vrm/` passed TypeScript, 480 Vitest
+tests and 14 Node tests. The notice generator covered all nine models.
+Documentation checks covered 133 files and 23 bilingual pairs. The
+existing Vite warning about the main JavaScript bundle remains.
+
+All 33 character resources returned the expected hashes from the local
+preview. The nine VRMs total 118,474,676 bytes. Each loads on demand.
+The public and built directories and Git inventory contained the same
+nine models. No unapproved development models were included.
+
+In the in-app browser on macOS, the Korean selector loaded all nine
+presets. Switching to English retained the selected model. The Hub
+panel applied Sporty without a login and showed the required credit.
+Saving a copy kept one entry in the main selector. Removing it kept
+the public preset available. The Jungle Pocket listing linked to the
+source and offered local storage. No Hub sign-in is built into the app.
+
+### Public verification
+
+On 2026-12-16 KST [main CI](https://github.com/postmelee/drum-vrm/actions/runs/49703390192)
+and [Pages run 49703456216](https://github.com/postmelee/drum-vrm/actions/runs/49703456216)
+passed for `319b3fc210c82d2a36bc6502e5e678eeadb58412`.
+The Pages workflow repeated the checks before publishing.
+The [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
+remains the earlier three-preset build. No tag or GitHub Release changed.
+
+The GitHub Pages artifact `16955769203` had one-day retention. Its downloaded
+ZIP matched GitHub's digest. All 65 public files, including seven source
+maps, nine VRMs, provenance, license documents and the UCL archive, matched
+the artifact byte for byte. The public WASM was unchanged from the previous
+deployment. The three SHA-256 values identify different files.
+
+| File | SHA-256 |
+| --- | --- |
+| GitHub Actions ZIP | `bb7a33db726661f2f6870a67457d195b43e91dc73dd8787a10bc7fab517bfd8c` |
+| Inner `artifact.tar` | `4d15c67970fde5c58fd833547c41660a655d2c405400aed9ed6b16fd8fc420dd` |
+| Deployed engine WASM | `35e000af41ce464ac9a8ff5f28110e2d70bf4cb2c6327646e8c77737ff1e5576` |
+
+The [Korean app](https://postmelee.github.io/drum-vrm/?lang=ko) opened
+with the skeleton in the in-app browser on macOS. All nine presets loaded
+in shared mode without a Hub login. Sporty's credit, source, distribution
+record and license package were accessible. The 18 source links pointed
+to distinct Hub model URLs. Both Jungle Pocket entries offered a link
+and browser storage. Switching to [English](https://postmelee.github.io/drum-vrm/?lang=en)
+and back retained the active model. The 12-second posture demo remained
+ready at 0:00 when switching to AvatarSample_A, Vita and Victoria Rubin.
+No browser console errors were observed.
+
+These checks cover availability, import and selection. They do not
+establish skin or garment clearance, full-song motion quality or video
+export on each model. Visitors supply their own files for the 17
+source-only conversions. Original mesh redistribution permissions remain
+unverified.

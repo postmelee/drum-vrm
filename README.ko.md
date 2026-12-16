@@ -14,7 +14,7 @@
 
 **짧은 연주로 시작하기** — 첫 화면에서 **데모 재생 준비**를 누른 다음 **재생**을 누르면 12초짜리 자세 검증 패턴을 볼 수 있습니다. **캐릭터**에서 AvatarSample_B, Seed-san, Twist로 바꿔 가며 [같은 연주를 비교](docs/models.ko.md#같은-연주로-모델-비교하기)해 보세요.
 
-저장소 빌드의 **캐릭터** 메뉴에서 Unity-chan · Sporty를 비롯한 **프리셋 9종**을 바로 선택할 수 있습니다. 선택한 모델만 내려받습니다. [VRoid Hub에서 받은 모델을 브라우저에 저장](docs/models.ko.md#vroid-hub-모델을-브라우저에-저장하기)할 수도 있습니다. Pages v0.3.0에는 기존 3종이 포함됩니다.
+공개 앱의 **캐릭터** 메뉴에서 Unity-chan · Sporty를 비롯한 **프리셋 9종**을 바로 선택할 수 있습니다. 선택한 모델만 내려받습니다. [VRoid Hub에서 받은 모델을 브라우저에 저장](docs/models.ko.md#vroid-hub-모델을-브라우저에-저장하기)할 수도 있습니다.
 
 **한 곡 전체 보기** — **파일 · 오디오 → 데모**에서 **투명소녀1 · 3분 13초**를 고르고 **불러오기**를 누릅니다. [데모 악보](docs/calibration.ko.md#데모-악보-사용하기)는 1,720번의 타격으로 구성되며 마지막에 양쪽 크래시와 킥을 함께 칩니다. 데모는 합성 드럼 소리로 재생됩니다. 녹음한 음원을 쓰려면 직접 WAV를 불러오세요.
 
@@ -41,7 +41,8 @@
 | 빌드 | 제공 범위 |
 | --- | --- |
 | 이 저장소 | 안내 문서는 이 소스 기준입니다. [연주 계획기 v49](docs/verification/hat-release-and-roll-wrists.md)는 하이햇을 치는 손의 교대, 스네어 롤과 손목 움직임을 개선했습니다. 계획기 번호는 동작 알고리즘의 버전을 가리킵니다. |
-| [Pages 공개 앱](https://postmelee.github.io/drum-vrm/) | [v0.3.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)은 [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7) 기준입니다. **공통 스켈레톤**으로 연주자를 바꾸고, 구간을 반복하거나 마지막 MIDI 음표 뒤의 WAV 여운을 유지할 수 있습니다. 릴리스에서 실제 배포 파일과 SHA-256 검증값을 받을 수 있습니다. |
+| [Pages 공개 앱](https://postmelee.github.io/drum-vrm/) | [`319b3fc`](https://github.com/postmelee/drum-vrm/commit/319b3fc210c82d2a36bc6502e5e678eeadb58412)에서 프리셋 9종을 바로 선택하고 VRoid Hub 모델 18종의 출처를 볼 수 있습니다. Unity-chan · Sporty는 두 목록에 모두 있습니다. [Pages 배포 기록](docs/verification/character-presets.md#character-library-on-pages)을 참고하세요. |
+| [v0.3.0 다운로드](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) | 다운로드 파일과 SHA-256 검증값은 이전 빌드 [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7) 기준입니다. AvatarSample_B, Seed-san, Twist와 **공통 스켈레톤**, 구간 반복, WAV 여운 유지 기능이 포함됩니다. |
 | [태그 v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | MIDI 재생·출력, 기본 스켈레톤, 자체 도형과 Innerscene 키트, 정적 GLB 교체를 제공한 [과거 릴리스](docs/verification/studio-0.2.md)입니다. |
 
 **업데이트 전**에 원본 MIDI, 연결한 파일, [프로젝트](docs/projects.ko.md)를 저장할 때 쓴 앱 빌드를 보관하세요. 저장한 프로젝트를 열려면 같은 WASM 엔진이 필요합니다. 다른 엔진으로 옮기려면 원본 MIDI를 다시 불러오고 편집 내용을 다시 적용하세요.
