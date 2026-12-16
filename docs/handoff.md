@@ -2,18 +2,19 @@
 
 ## Next version goal
 
-Use [v0.3.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
-at `6b8a70d` as the public baseline. Compare the deployed engine hash
-before reopening projects from the [local checks](verification/studio-0.3-candidate.md).
+Use the [Pages build](verification/character-presets.md#character-library-on-pages)
+at `319b3fc` as the public baseline. The
+[v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
+remains at `6b8a70d`. Compare the deployed engine hash before reopening
+projects from the [local checks](verification/studio-0.3-candidate.md).
 Start with the right arm around the hi-hat release in Andromeda and
 the return in Transparent Girl 1. Preserve the Tunnel and live roll gains.
 
-This checkout has [nine bundled presets](models.md#bundled-character-presets).
-Pages v0.3.0 has three. Review the Korean and English character panel
-before deployment. Unity-chan · Sporty also appears in the
-[18 Hub listings](models.md#save-models-from-vroid-hub). Verify its
-[credit and complete UCL files](../public/characters/unity-chan-sporty-provenance.json)
-in the built site. The 17 felix catux conversions remain links and
+Pages has [nine bundled presets](models.md#bundled-character-presets).
+Unity-chan · Sporty also appears in the
+[18 Hub listings](models.md#save-models-from-vroid-hub). Preserve its
+[credit and complete UCL files](../public/characters/unity-chan-sporty-provenance.json).
+The 17 felix catux conversions remain links and
 browser-local imports. Keep private files and the development catalog
 out of the bundle. The earlier posture review covers only the first three rigs.
 
@@ -120,7 +121,8 @@ before reproducing the historical per-body matrix. Keep the [ergonomics research
 and [public VRM review](verification/public-vrm-fit.md) as historical measurements.
 The [PR #64 publication](https://github.com/postmelee/drum-vrm/pull/64#issuecomment-6483189872)
 covers that earlier batch only. See the [v0.3.0 approval](approval.md#v030-studio-release)
-for the v49 scope. Later releases need [separate approval](release-policy.md).
+for the v49 scope and the [character library approval](approval.md#character-library-pages-approval)
+for the newer Pages deployment. Later releases need [separate approval](release-policy.md).
 
 ## Earlier evidence and provenance
 

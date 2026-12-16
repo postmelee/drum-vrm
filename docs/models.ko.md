@@ -2,7 +2,7 @@
 
 [English](models.md) · **한국어** · [문서 안내](README.ko.md) · [앱 열기](https://postmelee.github.io/drum-vrm/?lang=ko)
 
-기본 프리셋 9종 중 하나를 선택하거나, [VRoid Hub 모델을 브라우저에 저장](#vroid-hub-모델을-브라우저에-저장하기)하거나, 자신의 캐릭터를 불러올 수 있습니다. 이 안내는 저장소 빌드를 기준으로 합니다. [Pages v0.3.0](../README.ko.md#어떤-버전을-사용하고-있나요)에는 AvatarSample_B, Seed-san, Twist가 포함됩니다.
+공개 앱에서는 프리셋 9종 중 하나를 선택하거나, [VRoid Hub 모델을 브라우저에 저장](#vroid-hub-모델을-브라우저에-저장하기)하거나, 자신의 캐릭터를 불러올 수 있습니다. 이전 [v0.3.0 다운로드](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)에는 AvatarSample_B, Seed-san, Twist 3종이 포함됩니다. [Pages 배포 기록](verification/character-presets.md#character-library-on-pages)을 참고하세요.
 
 ## 포함된 캐릭터 프리셋
 

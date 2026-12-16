@@ -163,3 +163,23 @@ Keep the [local evidence](verification/studio-0.3-candidate.md) separate.
 Issues [#18](https://github.com/postmelee/drum-vrm/issues/18) and
 [#23](https://github.com/postmelee/drum-vrm/issues/23) retain the motion
 and preparation follow-up.
+
+## Character library Pages approval
+
+On 2026-12-16 KST the owner approved the Korean and English character
+panel and [PR #67](https://github.com/postmelee/drum-vrm/pull/67) at
+`51117d5cd54808c0e5186144f7714394f0ba7f55` for merge after checks, one
+Pages deployment of the same tree and a documentation-only follow-up
+after public verification. The approval covers nine selectable presets.
+Of the 18 Hub listings, Unity-chan · Sporty is also bundled. The other 17
+remain source links with optional browser storage. The approval excludes
+a release tag and GitHub Release.
+
+[Candidate CI](https://github.com/postmelee/drum-vrm/actions/runs/49702028343)
+passed. The [main merge](https://github.com/postmelee/drum-vrm/commit/319b3fc210c82d2a36bc6502e5e678eeadb58412)
+has the same tree as the reviewed head,
+`88b720439e1e9bbeff702f623c141b21f2205b7d`.
+[Main CI](https://github.com/postmelee/drum-vrm/actions/runs/49703390192)
+and [Pages](https://github.com/postmelee/drum-vrm/actions/runs/49703456216)
+passed on that merge commit. The [deployment record](verification/character-presets.md#character-library-on-pages)
+documents the public files and browser checks. No tag or GitHub Release changed.

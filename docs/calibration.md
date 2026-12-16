@@ -26,8 +26,8 @@ Each view selection frames the current equipment without changing its placement.
 
 Check the two rack toms together ahead of the snare, the floor tom on the right,
 and the hi-hat's pedal linkage. Some overhead cymbal overlap is expected; use the
-side views to inspect height and stick access. Compare the three public models
-with the same drum preset. A completed fit is not a whole-motion collision pass.
+side views to inspect height and stick access. Compare AvatarSample_B, Seed-san
+and Twist with the same drum preset. A completed fit is not a whole-motion collision pass.
 
 **Drums → Hardware layout** switches between a floor tom on **Floor tom · three legs** and
 **Suspended floor tom · ride stand** mounting. This is independent of the kit's appearance.
