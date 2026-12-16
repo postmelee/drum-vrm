@@ -62,11 +62,11 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
       const deep = MathUtils.smoothstep(depth, .19 - .01 * cuff, .24);
       const crossing = wide * weight * (1 - high);
       const sleeve = deep * crossing, overhang = MathUtils.smoothstep(flank, .03, .075);
-      // A flared cuff can still catch a projecting chest as the stick
-      // comes down. Finish the extra reach after the shafts pass.
+      // Lead a flared cuff with the clavicle before the stick comes
+      // down. Finish after the shafts pass without a deeper torso dip.
       const flare = crossing * cuff * overhang * MathUtils.smoothstep(front, .010, .025)
-        * MathUtils.smoothstep(dt, -.08, 0);
-      advance[limb] += .45 * sleeve * overhang + .50 * flare;
+        * MathUtils.smoothstep(dt, -.10, 0);
+      advance[limb] += .45 * sleeve * overhang + .85 * flare;
       lean += sleeve * deep * MathUtils.smoothstep(flank, .06, .115) + 1.50 * flare;
       // Give the elbow room before a close head strike on a broad torso.
       // Use the shoulder envelope so the rebound cannot reverse the lean.

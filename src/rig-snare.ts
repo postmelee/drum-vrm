@@ -104,8 +104,15 @@ export function carryRimPitch(hits: readonly Hit[], kit: readonly KitPiece[], li
   const correction = desired - Math.asin(MathUtils.clamp(shaft.dot(up), -1, 1));
   if (desired < minimumPitch || Math.abs(correction) > .065) return;
   const elapsed = Math.abs(time - hit.time);
-  const valid = 1 - MathUtils.smoothstep(Math.abs(residual), .000016 + elapsed * 5, .00003 + elapsed * 9);
-  const angle = correction * valid * (1 - MathUtils.smoothstep(elapsed, 0, WINDOW));
+  // A fast approach can rotate through 10 rad/s. Keep the strict impact
+  // tolerance but let the transfer build before the last fraction of a frame.
+  const tolerance = .00003;
+  const valid = 1 - MathUtils.smoothstep(Math.abs(residual), .000016 + elapsed * 12, tolerance + elapsed * 18);
+  // Ease out as the taper runs out of head clearance on either side of
+  // impact. Keep full support throughout the accepted contact tolerance.
+  const room = after - minimumPitch - tolerance;
+  const support = room > 0 ? MathUtils.smoothstep(desired - minimumPitch, 0, room) : 1;
+  const angle = correction * valid * support * (1 - MathUtils.smoothstep(elapsed, 0, WINDOW));
   if (!angle) return;
   const swing = new Quaternion().setFromAxisAngle(shaft.cross(up).normalize(), angle);
   tool.premultiply(swing);

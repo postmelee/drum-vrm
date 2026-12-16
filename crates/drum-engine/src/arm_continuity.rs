@@ -522,7 +522,7 @@ impl Motion {
         {
             return;
         }
-        self.hat_releases = self.limbs[1]
+        let releases = self.limbs[1]
             .windows(2)
             .filter_map(|w| {
                 let a = &self.plan.hits[w[0]];
@@ -557,15 +557,18 @@ impl Motion {
             })
             .take(MAX_PHRASES)
             .collect();
+        self.hat_releases = Some(releases);
     }
-    pub(super) fn release_weight(&self, time: f64) -> f64 {
+    pub(super) fn release_weight(&self, time: f64) -> Option<f64> {
         const EDGE: f64 = 0.05;
-        let at = self.hat_releases.partition_point(|p| p.end + EDGE <= time);
-        self.hat_releases[at..]
+        let track = self.hat_releases.as_ref()?;
+        let at = track.partition_point(|p| p.end + EDGE <= time);
+        let weight = track[at..]
             .iter()
             .take_while(|p| p.start < time + EDGE)
             .map(|p| smooth(1. + (time - p.start).min(p.end - time) / EDGE))
-            .fold(0., f64::max)
+            .fold(0., f64::max);
+        Some(weight)
     }
 
     fn recovery_end(&self, crash: f64) -> f64 {
@@ -703,6 +706,7 @@ impl Motion {
         let mut phrases: Vec<_> = self
             .hat_releases
             .iter()
+            .flatten()
             .map(|p| (p.start, p.end, p.left, p.takes_hat, None))
             .collect();
         // Include the approach into a quiet alternating run when the last
@@ -858,15 +862,15 @@ mod tests {
             left: start + 0.2,
             takes_hat: true,
         };
-        motion.hat_releases = vec![release(1.), release(1.48)];
+        motion.hat_releases = Some(vec![release(1.), release(1.48)]);
         for t in [1.5, 1.1, 1.95, 1.49, 1., 1.48] {
-            assert_eq!(motion.release_weight(t), 1.);
+            assert_eq!(motion.release_weight(t), Some(1.));
         }
         for t in [2.1, 0.8] {
-            assert_eq!(motion.release_weight(t), 0.);
+            assert_eq!(motion.release_weight(t), Some(0.));
         }
         for t in [0.975, 2.005] {
-            assert!((motion.release_weight(t) - 0.5).abs() < 1e-12);
+            assert!((motion.release_weight(t).unwrap() - 0.5).abs() < 1e-12);
         }
     }
 

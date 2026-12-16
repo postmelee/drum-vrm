@@ -33,7 +33,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v51";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v52";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -70,7 +70,7 @@ fn normalized(a: Vec3) -> Vec3 {
 fn lerp(a: Vec3, b: Vec3, t: f64) -> Vec3 {
     add(mul(a, 1.0 - t), mul(b, t))
 }
-fn smooth(t: f64) -> f64 {
+pub(crate) fn smooth(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -751,7 +751,9 @@ pub struct Motion {
     /// Time, per-hand grip roll weights and independent right elbow swivel in radians.
     rebound_path: Vec<rebound_path::Knot>,
     clearance_arcs: [Vec<clearance_arc::Arc>; 2],
-    hat_releases: Vec<arm_continuity::HatRelease>,
+    /// Absent during grip and rebound selection. Even an empty release
+    /// track enables continuous elbow fitting on the chosen route.
+    hat_releases: Option<Vec<arm_continuity::HatRelease>>,
     crash_recoveries: Vec<arm_continuity::Recovery>,
     arm_bridges: [Vec<arm_continuity::Bridge>; 2],
     strokes: [Vec<technique::Stroke>; 2],
@@ -1061,7 +1063,7 @@ impl Motion {
             grip_transfers: Vec::new(),
             rebound_path: Vec::new(),
             clearance_arcs: Default::default(),
-            hat_releases: Vec::new(),
+            hat_releases: None,
             crash_recoveries: Vec::new(),
             arm_bridges: Default::default(),
             strokes: Default::default(),
@@ -1383,7 +1385,11 @@ impl Motion {
             weight,
             self.forearm_normal(time, limb, hand.tip),
             self.grip_approach(limb),
-            self.release_weight(time),
+            self.release_weight(time)
+                .map(|release| crate::rig::GripRecovery {
+                    release,
+                    settle: if limb == 1 { settle } else { 0. },
+                }),
         );
         let output = if limb == 1 {
             self.transfer_hand(time, grip, rolled.swivel_elbow(profile.roots[limb], settle))

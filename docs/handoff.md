@@ -7,11 +7,14 @@ at `faf021d` as the public baseline. The
 [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
 remains at `6b8a70d`. Compare the deployed engine hash before reopening
 projects from the [local checks](verification/studio-0.3-candidate.md).
-Start with the remaining right elbow steps around 100.823 s in Tunnel,
-28.966 s in Andromeda and 106.846 s in Transparent Girl 1. Check the
-shared right wrist at 86.769 s in the demo. Preserve the solo right
-crash at 69.471 s in Andromeda, the left wrist return at 181.45 s in
-the demo and the cuff clearance at 86.918 s.
+Start with repeated hi-hat strokes. They account for 634 of the 762
+remaining elbow jumps in the four-score check. Review the first tom
+at 10.102 s and the right elbow at 100.702 s in Transparent Girl 1.
+Recheck the sharper turns in Tunnel at 52.286 and 58.286 s and in
+Andromeda at 38.566 s. Preserve the smaller elbow steps at 100.823 s in
+Tunnel, 28.966 s in Andromeda and 106.846 s in the demo. Protect the
+solo crash at 69.471 s in Andromeda, both wrist returns at 86.769 and
+181.45 s in the demo and the cuff clearance at 86.918 s.
 
 Pages has [nine bundled presets](models.md#bundled-character-presets).
 Unity-chan · Sporty also appears in the
@@ -26,9 +29,9 @@ Pages includes Discover and My models. Preserve the manual download workflow, st
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
 motion change against [independent songs and human takes](research/drummer-midi.md).
-Use timestamps for reproduction only. The [v51 comparison](verification/solo-crash-and-wrist-return.md)
+Use timestamps for reproduction only. The [v52 comparison](verification/shoulder-crossings.md)
 tracks the elbow path, wrist bend, actual sleeve crossings and first
-preparation against [v50](verification/crash-recovery.md).
+preparation against [v51](verification/solo-crash-and-wrist-return.md).
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
@@ -76,7 +79,7 @@ instruments and DAW integration follow this milestone.
    Check actual cuff surfaces around 31.628 and 86.918 s. Preserve the
    nine-profile wrist bend result while reducing rapid changes in wrist
    direction. Preserve reach at 185.951 s.
-   Repeat the [v51 browser timing](verification/solo-crash-and-wrist-return.md#browser-selection-to-play)
+   Repeat the [v52 browser timing](verification/shoulder-crossings.md#browser-selection-to-play)
    on lower core counts and under load. Keep the 30 s target and verify
    that serial and parallel preparation produce identical bytes.
    Preserve moving upper-plate contact at 150.915 s and the crash at 92.988 s.

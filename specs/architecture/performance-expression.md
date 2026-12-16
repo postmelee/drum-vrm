@@ -278,10 +278,12 @@ in combined peak deficits and at most 0.5 mm additional depth per category.
 After choosing rebound and before clearance, mark the first 16 qualifying
 hat releases. Give each window weight one, taper to zero over 50 ms outside
 each end with smoothstep, and take the maximum on overlaps. Ease the
-[elbow tangent](rig-contract.md) on both arms. For palm-down crossings try
-both neighbors of the best 0.08 rad step at half spacing, halving five
-times. Scale spacing and angles by grip roll weight. Retain the same cost
-and bounds and blend the refined angle by release weight.
+[elbow tangent](rig-contract.md) on both arms. For [crossings](../../crates/drum-engine/src/hand_solver.rs) use the following rules even outside a release.
+
+- During grip and rebound selection search only when palm Y is below −0.50 and the tip is inward of the shoulder. Try ±10 steps of 0.08 rad scaled by grip roll weight, keeping zero if its cost is zero.
+- After rebound, let R be smoothstep of the uncorrected elbow's outward distance over 4–16% of upper arm length. Blend that binary decision by R toward a continuous weight. Multiply inverse smoothsteps of palm Y (−0.50 to −0.30) and outward tip distance (0–35% of total arm length).
+- Refine both sides of the best step at half spacing, halving five times. Blend by the larger of R and release weight. Multiply the result and the ±0.8 rad search bound by the continuous crossing weight. Both angles already scale with grip roll.
+- Allow for the subsequent right elbow swivel when projecting onto the wrist arc. Aim 0.005 rad inside the wrist limit, keeping the bound above. Skip projection for a lever at most 10⁻¹² m. If the arm alone then exceeds its limits and the original coarse choice is feasible, bisect toward the new angle six times. Check the actual pose again after the remaining corrections.
 
 During the release, a folded right upper arm can put the elbow inside
 the torso. Before moving the wrist or tool, [try an elbow swivel](../../crates/drum-engine/src/clearance_arc.rs)

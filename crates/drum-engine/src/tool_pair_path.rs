@@ -235,6 +235,25 @@ fn penalty(clearance: f64) -> f64 {
     (posture::MARGIN - clearance).max(0.).powi(2)
 }
 
+const PITCH_LIMIT: f64 = 0.60 + 1e-9;
+
+// A pitch cone cannot reach farther than the complete legal pitch
+// range divided by the rate. Include both possible lift anchors, the
+// neighboring knots used to select inspection times and every control
+// bracketing a sample inside the inspection tolerance.
+fn repair_window(path: &[PathSample], center: usize) -> std::ops::Range<usize> {
+    let reach = (2. * PITCH_LIMIT / equipment_motion::PITCH_RATE)
+        .max(equipment_motion::MAX_LIFT / equipment_motion::LIFT_RATE)
+        + 1e-8;
+    let lo = path[center.saturating_sub(1)].time - reach;
+    let hi = path[(center + 1).min(path.len() - 1)].time + reach;
+    let first = path.partition_point(|s| s.time < lo).saturating_sub(1);
+    let last = path.partition_point(|s| s.time <= hi).min(path.len() - 1);
+    let begin = path.partition_point(|s| s.time < path[first].time - 1e-9);
+    let end = path.partition_point(|s| s.time <= path[last].time + 1e-9);
+    begin.saturating_sub(1)..(end + 1).min(path.len())
+}
+
 /// Raising/lowering one control value extends its minimal rate-limited cone
 /// through its neighbours. Max/min of Lipschitz curves preserves the bound.
 fn envelope(
@@ -254,7 +273,7 @@ fn envelope(
     } else {
         path[center].lift[limb]
     } + delta;
-    if (pitch && value.abs() > 0.60 + 1e-9)
+    if (pitch && value.abs() > PITCH_LIMIT)
         || (!pitch && !(0.0..=crate::equipment_motion::MAX_LIFT).contains(&value))
     {
         return None;
@@ -316,12 +335,12 @@ fn lift_envelope(
 
 /// The bounded repair chooses pitch/lift routes from complete static hand/tool
 /// witnesses. The later elbow planner still owns the continuous hand controls.
-pub(super) fn route(path: &mut Vec<PathSample>, inputs: &[Input], locks: &[[bool; 2]]) {
+pub(super) fn route(path: &mut [PathSample], inputs: &[Input], locks: &[[bool; 2]]) {
     route_with_reuse::<true>(path, inputs, locks);
 }
 
 fn route_with_reuse<const REUSE: bool>(
-    path: &mut Vec<PathSample>,
+    path: &mut [PathSample],
     inputs: &[Input],
     locks: &[[bool; 2]],
 ) -> usize {
@@ -374,6 +393,14 @@ fn route_with_reuse<const REUSE: bool>(
             } else {
                 at
             };
+            let window = if REUSE {
+                repair_window(path, center)
+            } else {
+                0..path.len()
+            };
+            let center = center - window.start;
+            let path = &mut path[window.clone()];
+            let locks = &locks[window];
             let mut best: Option<Repair> = None;
             for limb in [1, 0] {
                 for (pitch_delta, lift_delta) in [
@@ -483,7 +510,7 @@ fn route_with_reuse<const REUSE: bool>(
                 }
             }
             if let Some(repair) = best {
-                *path = repair.path;
+                path.copy_from_slice(&repair.path);
                 for (i, m) in repair.metrics {
                     metrics[i] = m;
                 }
@@ -659,6 +686,48 @@ mod tests {
         }
     }
     #[test]
+    fn local_cones_preserve_the_full_route_and_adjacent_lift_anchor() {
+        let mut times: Vec<_> = (0..=400).map(|i| i as f64 * 0.01).collect();
+        times.extend([1.3899999999, 1.9999999999, 2.6100000001]);
+        times.sort_by(f64::total_cmp);
+        let original: Vec<_> = times
+            .into_iter()
+            .map(|time| PathSample {
+                time,
+                lift: [0.; 2],
+                pitch: [-0.6, 0.6],
+            })
+            .collect();
+        let mut locks = vec![[false; 2]; original.len()];
+        for center in [0, 60, 200, original.len() - 1] {
+            let range = repair_window(&original, center);
+            assert!(range.len() < original.len() / 2);
+            locks[center] = [true; 2];
+            let time = original[center].time + 0.001;
+            for (limb, delta) in [(0, 1.2), (1, -1.2)] {
+                let change = |k, track: &[PathSample], anchors: &[[bool; 2]]| {
+                    let pitched = envelope(track, k, limb, true, delta, anchors).unwrap();
+                    lift_envelope(&pitched, anchors, time, k, limb, 0.005)
+                };
+                let full = change(center, &original, &locks);
+                let local = change(
+                    center - range.start,
+                    &original[range.clone()],
+                    &locks[range.clone()],
+                );
+                assert_eq!(
+                    full,
+                    local.map(|new| {
+                        let mut merged = original.clone();
+                        merged[range.clone()].copy_from_slice(&new);
+                        merged
+                    })
+                );
+            }
+            locks[center] = [false; 2];
+        }
+    }
+    #[test]
     fn route_memo_matches_sequential_repairs_of_both_limbs_and_work_budget() {
         let profile = profile();
         let mut geometry = crate::equipment::kit_geometry(&[]);
@@ -672,7 +741,7 @@ mod tests {
             });
         }
         let equipment = Arc::new(EquipmentContext::new(vec![], geometry));
-        let original: Vec<_> = (0..=20)
+        let original: Vec<_> = (-80..=100)
             .map(|i| PathSample {
                 time: i as f64 * 0.025,
                 lift: [0.1; 2],
@@ -681,6 +750,7 @@ mod tests {
             .collect();
         let inputs: Vec<_> = original
             .iter()
+            .filter(|s| (0.0..=0.5).contains(&s.time))
             .map(|s| Input {
                 cue_orientation: None,
                 time: s.time,

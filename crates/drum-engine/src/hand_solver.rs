@@ -1059,7 +1059,15 @@ pub(super) fn inward_forearm(
     weight: f64,
     normal: Vec3,
 ) -> HandSolution {
-    routed_grip(profile, limb, hand, weight, normal, GripApproach::Free, 0.)
+    routed_grip(
+        profile,
+        limb,
+        hand,
+        weight,
+        normal,
+        GripApproach::Free,
+        None,
+    )
 }
 
 /// The two wrist-flex solutions exchange which is nearer at the ±π wrap.
@@ -1120,6 +1128,54 @@ fn grip_tangent_has_bounded_slope_through_saturation() {
     }
 }
 
+// Positive reach means that the tip has crossed inward of this shoulder.
+// Carry the pivot outward until the stick clears the shoulder. When the
+// elbow is tight against the body, keep the original clearance search.
+fn crossing_weights(reach: f64, palm_y: f64, outward: f64, release: Option<f64>) -> (f64, f64) {
+    use crate::motion::smooth;
+    let original = f64::from(palm_y < -0.5 && reach > 0.);
+    let Some(release) = release else {
+        return (original, 0.);
+    };
+    let room = smooth((outward - 0.04) / 0.12);
+    let carry = smooth(1. + reach / 0.35) * smooth((-0.30 - palm_y) / 0.20);
+    (original + (carry - original) * room, release.max(room))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct GripRecovery {
+    pub release: f64,
+    pub settle: f64,
+}
+
+// On this circle, projected forearm length along the grip direction
+// equals axial - lever * cos(angle - phase). The closest neutral wrist
+// is opposite phase. Project onto its legal arc before the independent
+// elbow swivel is applied. Keep the original search radius at the ends.
+fn wrist_arc_offset(
+    offset: f64,
+    bound: f64,
+    phase_delta: f64,
+    axial: f64,
+    lever: f64,
+    lower: f64,
+) -> f64 {
+    use std::f64::consts::{PI, TAU};
+    if lever <= 1e-12 {
+        return offset;
+    }
+    let required = lower * (crate::posture::MAX_WRIST_SWING - 0.005).cos() - axial;
+    if -lever * (offset - phase_delta).cos() >= required {
+        return offset;
+    }
+    let center = (phase_delta + PI).rem_euclid(TAU);
+    let center = if center > PI { center - TAU } else { center };
+    let radius = (required / lever).clamp(-1., 1.).acos();
+    offset
+        .clamp(center - radius, center + radius)
+        .clamp(-bound, bound)
+}
+
 pub(crate) fn routed_grip(
     profile: &RigProfile,
     limb: usize,
@@ -1127,7 +1183,7 @@ pub(crate) fn routed_grip(
     weight: f64,
     normal: Vec3,
     approach: GripApproach,
-    release: f64,
+    recovery: Option<GripRecovery>,
 ) -> HandSolution {
     let Some(reference) = profile.hand_frames.as_ref().and_then(|f| f.get(limb)) else {
         return hand;
@@ -1143,9 +1199,9 @@ pub(crate) fn routed_grip(
     let root = profile.roots[limb];
     let side = if limb == 0 { -1. } else { 1. };
     let across = unit(sub(profile.roots[1], profile.roots[0]));
-    let crossing = (-side * dot(sub(hand.tip, root), across)
-        / profile.lengths[limb].iter().sum::<f64>())
-    .clamp(0., 1.);
+    let reach_across =
+        -side * dot(sub(hand.tip, root), across) / profile.lengths[limb].iter().sum::<f64>();
+    let crossing = reach_across.clamp(0., 1.);
     // Preserve attack slope in the tangent plane of the actual struck surface.
     let tangent = projected(shaft, normal);
     let toward = projected(reach, normal);
@@ -1206,9 +1262,12 @@ pub(crate) fn routed_grip(
     let phase = b.atan2(a);
     let lever = a.hypot(b);
     let cosine = required / lever.max(1e-12);
+    let release = recovery.map(|r| r.release);
     let half = match approach {
         GripApproach::Free => grip_half_angle(cosine),
-        GripApproach::Constrained(_) if release > 0. => softened_half_angle(cosine, release / 64.),
+        GripApproach::Constrained(_) if release.is_some_and(|w| w > 0.) => {
+            softened_half_angle(cosine, release.unwrap_or_default() / 64.)
+        }
         GripApproach::Constrained(_) => cosine.clamp(-1., 1.).acos(),
     };
     // Across the torso, let the elbow carry part of the pronation. Limit
@@ -1236,17 +1295,53 @@ pub(crate) fn routed_grip(
         multiply(hand.rotation, inverse(profile.contact_rotations[limb])),
         reference.palm,
     );
-    if base_palm[1] < -0.5 && crossing > 0. {
+    let outward = side * dot(sub(best.middle, root), across) / profile.lengths[limb][0];
+    let (carry, refine) = crossing_weights(reach_across, base_palm[1], outward, release);
+    if carry > 0. {
+        let anatomy = crate::posture::AnatomicalQuery::new(profile, limb, hand.tip);
+        let torso = crate::clearance::CoreQuery::new(profile, limb);
         let penalty = |h: &HandSolution| {
-            let core = crate::clearance::core_penetration(profile, limb, h);
+            let core = torso.penetration(h);
             let outer = crate::clearance::hand_clearance_to_limit(profile, limb, h, 0.);
-            let violation = crate::posture::anatomical_violation(profile, limb, h.tip, h);
+            let violation = anatomy.violation(h);
             let lift = (h.middle[1] - hand.middle[1]).max(0.);
             100. * (core * core + outer * outer + violation) + lift * lift
         };
-        let offset = elbow_offset(weight, release, |offset| {
+        let (coarse, refined) = elbow_offset(weight, refine, |offset| {
             penalty(&pose(swivel + offset)) + 0.0005 * offset * offset
         });
+        let mut offset = carry * refined;
+        if let Some(r) = recovery {
+            let angle = swivel + r.settle;
+            offset = wrist_arc_offset(
+                offset,
+                0.8 * weight * carry,
+                phase - angle,
+                dot(sub(end, center), direction),
+                lever,
+                profile.lengths[limb][1],
+            );
+            // The wrist arc can meet an arm elevation or rearward limit.
+            // Approach it from the original feasible swivel on this side.
+            let valid = |x| anatomy.arm_valid(&pose(angle + x));
+            let anchor = if base_palm[1] < -0.5 && crossing > 0. {
+                coarse
+            } else {
+                0.
+            };
+            if !valid(offset) && valid(anchor) {
+                let mut bad = offset;
+                offset = anchor;
+                for _ in 0..6 {
+                    let mid = 0.5 * (offset + bad);
+                    if valid(mid) {
+                        offset = mid;
+                    } else {
+                        bad = mid;
+                    }
+                }
+            }
+        }
         if offset != 0. {
             best = pose(swivel + offset);
         }
@@ -1257,9 +1352,13 @@ pub(crate) fn routed_grip(
 // At a palm-down crossover a single 0.08 radian bin can move the elbow
 // more than a centimetre. Subdivide around the winning bin, retaining the
 // same costs and search limits and changing only the elbow DOF.
-fn elbow_offset(weight: f64, release: f64, cost: impl Fn(f64) -> f64) -> f64 {
+fn elbow_offset(weight: f64, refine: f64, cost: impl Fn(f64) -> f64) -> (f64, f64) {
     let mut best = 0.;
     let mut score = cost(best);
+    // Every term is nonnegative. A zero at rest already wins every tie.
+    if score == 0. {
+        return (best, best);
+    }
     for step in -10..=10 {
         if step == 0 {
             continue;
@@ -1271,8 +1370,8 @@ fn elbow_offset(weight: f64, release: f64, cost: impl Fn(f64) -> f64) -> f64 {
             score = trial;
         }
     }
-    if release == 0. || score == 0. {
-        return best;
+    if refine == 0. || score == 0. {
+        return (best, best);
     }
     let coarse = best;
     let mut stride = weight * 0.04;
@@ -1289,7 +1388,7 @@ fn elbow_offset(weight: f64, release: f64, cost: impl Fn(f64) -> f64) -> f64 {
         }
         stride *= 0.5;
     }
-    coarse + (best - coarse) * release
+    (coarse, coarse + (best - coarse) * refine)
 }
 
 #[test]
@@ -1308,11 +1407,63 @@ fn constrained_release_crosses_the_tangent_without_a_jump() {
 }
 
 #[test]
+fn wrist_arc_preserves_valid_offsets_and_limits_settled_crossings() {
+    use std::f64::consts::{PI, TAU};
+    let limit = crate::posture::MAX_WRIST_SWING - 0.005;
+    // Make the legal half-width 0.2 rad around the neutral elbow.
+    let axial = 0.25 * limit.cos() - 0.08 * 0.2_f64.cos();
+    for sign in [-1., 1.] {
+        for turn in [-TAU, 0., TAU] {
+            let phase = PI + sign * 0.3 + turn;
+            let project = |x, bound| wrist_arc_offset(x, bound, phase, axial, 0.08, 0.25);
+            assert_eq!(project(sign * 0.25, 0.5), sign * 0.25);
+            assert!((project(0., 0.5) - sign * 0.1).abs() < 1e-12);
+            assert_eq!(project(0., 0.05), sign * 0.05);
+        }
+    }
+    assert_eq!(wrist_arc_offset(0.1, 0.2, 1., axial, 0., 0.25), 0.1);
+}
+
+#[test]
+fn crossing_releases_continuously_at_the_shoulder_and_palm_thresholds() {
+    let swing = |x, y| {
+        let (carry, refine) = crossing_weights(x, y, 0.3, Some(0.));
+        carry * elbow_offset(1., refine, |v| (v + 0.24).powi(2)).1
+    };
+    assert!((swing(0., -0.8) + 0.24).abs() < 1e-10);
+    assert_eq!(swing(-0.35, -0.8), 0.);
+    assert_eq!(swing(0.1, -0.30), 0.);
+    for x in [0., -0.35] {
+        assert!((swing(x - 1e-6, -0.9) - swing(x + 1e-6, -0.9)).abs() < 1e-9);
+    }
+    for y in [-0.5, -0.3] {
+        assert!((swing(0.2, y - 1e-6) - swing(0.2, y + 1e-6)).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn crossing_preserves_shoulder_clearance_and_the_original_grip_search() {
+    for reach in [-0.1, 0.1] {
+        let coarse = (f64::from(reach > 0.), 0.);
+        assert_eq!(crossing_weights(reach, -0.9, 0.5, None), coarse);
+        assert_eq!(crossing_weights(reach, -0.9, 0.04, Some(0.)), coarse);
+        assert_eq!(crossing_weights(reach, -0.9, 0.04, Some(1.)).1, 1.);
+    }
+    assert_eq!(
+        elbow_offset(1., 1., |x| {
+            assert_eq!(x, 0.);
+            0.
+        }),
+        (0., 0.)
+    );
+}
+
+#[test]
 fn release_refines_both_sides_of_a_clearance_bin_within_the_original_range() {
     for weight in [0.35, 1.] {
         for sign in [-1., 1.] {
             let select = |target: f64, release| {
-                elbow_offset(weight, release, |x| (x - sign * target * weight).powi(2))
+                elbow_offset(weight, release, |x| (x - sign * target * weight).powi(2)).1
             };
             let coarse = select(0.5999, 0.);
             assert!((select(0.6001, 0.) - coarse).abs() > 0.079 * weight);

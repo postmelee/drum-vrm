@@ -54,7 +54,7 @@ absolute-time mechanism state across motion, feedback and separate actual-marker
 inspection. The [equipment contact contract](equipment-contact.md#shared-contact-records-and-hi-hat-state)
 owns their fields, regeneration and capability limits.
 
-Planner `phrase-beam-8-beat-horizon-24-posture-v51` uses an eight-candidate beam with lookahead
+Planner `phrase-beam-8-beat-horizon-24-posture-v52` uses an eight-candidate beam with lookahead
 up to 24 events and two local quarter notes, with the time horizon clamped to
 0.35–1.20 s. The current simultaneous
 group can extend that horizon, capped at 32 events. Future hits consume limbs in each
@@ -208,9 +208,9 @@ the same packed solve as full replay.
 
 [prepared.rs](../../crates/drum-engine/src/prepared.rs) owns internal transfer format
 11, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,
-and an FNV-1a integrity checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v51` identifies
+and an FNV-1a integrity checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v52` identifies
 coupled count-in transitions, ordinary-body-aware hand assignment and selected
-fixed-bone hand curves, crash recovery and wrist easing on snare returns. Rebuild earlier prepared candidates. If the open grip has missing contacts or sampled path failures, the planner also tries the previous grip with identical equipment and body geometry. It retains the conservative plan for the song when opening the grip loses contacts or worsens a sampled failure count or depth in any class. Prepared data binds the requested profile and the selected grip.
+fixed-bone hand curves, crash recovery, wrist easing on snare returns and elbow continuity at shoulder crossings. Rebuild earlier prepared candidates. If the open grip has missing contacts or sampled path failures, the planner also tries the previous grip with identical equipment and body geometry. It retains the conservative plan for the song when opening the grip loses contacts or worsens a sampled failure count or depth in any class. Prepared data binds the requested profile and the selected grip.
 After a rigid plane and tool repair, measure speed from each source impact to the first sample at least 1/480 s inside the segment. If either joint exceeds 8 m/s, [retry with wrist flex](../../crates/drum-engine/src/physical_hand_recovery.rs) once. Both peak endpoint speeds (elbow and wrist) and the dense motion cost must decrease under the same physical checks. For repeated contacts on the same target, phase refinement tests a wrist-flex curve measured at the rebound apex against the existing paired-path and equipment checks. Long transfers can approach the destination rim diagonally, reaching clearance height near the rim.
 The base physical segments are independent per hand and retain the routed tip
 before the subsequent grip and clearance adjustments. A virtual lever combines the measured hand-local lower arm with the
@@ -314,7 +314,7 @@ Remaining torso penetration contributes 16 times its square to the cost
 alongside extra squared arm and costume proxy overlap. Advisory overlaps
 can increase. Failed searches leave the original route in place.
 
-The transfer shape remains format 11. Planner v51 rebuilds [articulation, wrist and elbow timing, rebound and accents](performance-expression.md#stroke-articulation) after routing. Rebuild v50 and older buffers. The [saved project](project-format.md)
+The transfer shape remains format 11. Planner v52 rebuilds [articulation, wrist and elbow timing, rebound and accents](performance-expression.md#stroke-articulation) after routing. Rebuild v51 and older buffers. The [saved project](project-format.md)
 also checks the exact engine module hash. Reopen an old project with its matching
 build or prepare a new performance from the original MIDI.
 
@@ -350,7 +350,8 @@ retains its mandatory 30 Hz grid and exact assigned hand impacts. Up to three
 midpoint-refinement passes add failing interiors of intervals at least 1/240 s long,
 within a total of 16,000 controls. Preparation and transfer deserialization enforce
 the same total bound. [Equipment contact](equipment-contact.md) defines the subsequent
-bounded joint pitch/lift repair; neither search certifies the continuous path.
+bounded joint pitch/lift repair. Discrete checks cannot certify the continuous path.
+For each [repair](../../crates/drum-engine/src/tool_pair_path.rs) copy the controls around both possible lift anchors out to the larger of the full pitch and lift ranges divided by their respective rate limits, plus 10 ns. Include the adjacent controls and the knots bracketing the 1 ns inspection tolerance. Preserve exact locks, candidate order and the 250,000 evaluation budget.
 
 ## Deterministic evaluation
 

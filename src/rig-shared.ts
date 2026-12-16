@@ -196,6 +196,7 @@ const gripLanes = new WeakMap<PerformancePlan, {
   hands: Hit[]; heads: HeadStroke[]; breaks: [number, number][]; spans: [number, number][];
 }>();
 const GRIP_WINDOW = .20;
+const CUFF_RELEASE = .10;
 
 function gripHits(plan: PerformancePlan) {
   let lanes = gripLanes.get(plan);
@@ -235,11 +236,11 @@ function headGrip(plan: PerformancePlan, body: RigProfile, limb: number, time: n
   let lo = 0, hi = hits.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (hits[mid].hit.time < time - GRIP_WINDOW) lo = mid + 1;
+    if (hits[mid].hit.time < time - GRIP_WINDOW - CUFF_RELEASE) lo = mid + 1;
     else hi = mid;
   }
   const root = body.roots[limb], reach = body.lengths[limb][0] + body.lengths[limb][1];
-  let carry = 0, spread = 0, lowHead = 0, elbow = 0;
+  let carry = 0, finish = 0, spread = 0, lowHead = 0, elbow = 0;
   for (let i = lo; i < hits.length && hits[i].hit.time <= time + GRIP_WINDOW; i++) {
     const { hit, alternating, next } = hits[i];
     if (hit.limb !== limb) continue;
@@ -249,13 +250,15 @@ function headGrip(plan: PerformancePlan, body: RigProfile, limb: number, time: n
     if (alternating) {
       // Keep the wrist open from an alternating edge strike through a
       // quick crossover. The tips can still be close after the flam.
-      if (next && time > hit.time && time < next.time) {
+      if (next && next.time > hit.time && time > hit.time && time < next.time + CUFF_RELEASE) {
         const width = (limb ? 1 : -1) * (hit.target[0] - next.target[0]) / reach;
         const interval = next.time - hit.time;
         const phase = elapsed / interval;
-        carry = MathUtils.smoothstep(width, .35, .70) * MathUtils.smoothstep(interval, .075, .14)
-          * (1 - MathUtils.smoothstep(interval, .17, GRIP_WINDOW))
-          * MathUtils.smoothstep(phase, 0, .55) * (1 - MathUtils.smoothstep(phase, .68, 1));
+        const travel = MathUtils.smoothstep(width, .35, .70) * MathUtils.smoothstep(interval, .075, .14)
+          * (1 - MathUtils.smoothstep(interval, .17, GRIP_WINDOW)) * MathUtils.smoothstep(phase, 0, .55);
+        carry = Math.max(carry, travel * (1 - MathUtils.smoothstep(phase, .68, 1)));
+        // The sleeve follows the wrist through the destination and first rebound.
+        finish = Math.max(finish, travel * (1 - MathUtils.smoothstep(Math.abs(time - next.time), .025, CUFF_RELEASE)));
       }
       spread += MathUtils.smoothstep(across, .08, .36) * MathUtils.smoothstep(low, .25, .55)
         * (1 - MathUtils.smoothstep(elapsed, .025, .14));
@@ -269,7 +272,7 @@ function headGrip(plan: PerformancePlan, body: RigProfile, limb: number, time: n
         * (1 - MathUtils.smoothstep(elapsed, .04, GRIP_WINDOW));
     }
   }
-  return { carry, alternating: Math.min(1, spread), lowHead: Math.min(1, lowHead), elbow: Math.min(1, elbow) };
+  return { carry, finish, alternating: Math.min(1, spread), lowHead: Math.min(1, lowHead), elbow: Math.min(1, elbow) };
 }
 
 /** A small model sits closer to the kit. On a low cross-body stroke the
@@ -327,10 +330,12 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   // Damping keeps the correction finite for a nearly forward-pointing shaft.
   const lever = Math.max(0, -side * offset.dot(right));
   const depthStart = .20 - .04 * MathUtils.smoothstep(geometry.torso.halfExtents[2], .108, .116);
-  const limit = .39 + .06 * MathUtils.smoothstep(clearance, depthStart, .24);
+  const { carry, finish, alternating, lowHead, elbow } = plan ? headGrip(plan, body, limb, time)
+    : { carry: 0, finish: 0, alternating: 0, lowHead: 0, elbow: 0 };
+  const [upper, lower] = geometry.armRadii[limb];
+  const flare = finish * MathUtils.smoothstep(clearance, .19, .24) * MathUtils.smoothstep(lower - upper, 0, .025);
+  const limit = .39 + .06 * MathUtils.smoothstep(clearance, depthStart, .24) + .10 * flare;
   const crossing = weight * MathUtils.clamp((margin - depth) * lever / (.01 + lever * lever), 0, limit);
-  const { carry, alternating, lowHead, elbow } = plan ? headGrip(plan, body, limb, time)
-    : { carry: 0, alternating: 0, lowHead: 0, elbow: 0 };
   // Expand the horizontal torso ellipse by the sleeve radius. Fade the
   // turn as the wrist clears that envelope or approaches full extension.
   let sleeve = 0;
@@ -376,7 +381,6 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const near = 1 - MathUtils.smoothstep((target.dot(front) - offset.dot(front)) / reach, .44, .98);
   // Carry the elbow forward with the crossing wrist, fading both over
   // the same range so the forearm does not sweep through the torso.
-  const [upper, lower] = geometry.armRadii[limb];
   const room = (.42 + .20 * MathUtils.smoothstep(upper - lower, 0, .016))
     * elbow * MathUtils.smoothstep(geometry.torso.halfExtents[2], .12, .14)
     * MathUtils.smoothstep(overhang, .065, .11);

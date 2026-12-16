@@ -290,7 +290,7 @@ impl Motion {
         let &[(1, start, end)] = ranges else {
             return None;
         };
-        if self.release_weight(collision) <= 0. {
+        if self.release_weight(collision).unwrap_or_default() <= 0. {
             return None;
         }
         for radius in [RADIUS, 0.08, 0.06, 0.04] {

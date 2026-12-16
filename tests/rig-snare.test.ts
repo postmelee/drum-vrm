@@ -74,6 +74,29 @@ it('retains measured taper contact through a yawed shared grip without changing 
   expect(pose).toEqual(source);
 });
 
+it('eases a fast yawed approach and rebound through the head clearance limit', () => {
+  // The measured shaft moves down through the support range on both
+  // sides of the strike. Inspect only the added pitch, independent of tip motion.
+  const correction = (dt: number) => {
+    const { pose, tool, offset } = fixture(-Math.abs(dt) * (dt < 0 ? 10 : 4));
+    const before = tool.clone();
+    carryRimPitch([hit], kit, 1, hit.time + dt, pose, tool, offset);
+    return before.angleTo(tool);
+  };
+  const impact = correction(0);
+  expect(impact).toBeGreaterThan(.001);
+  for (const side of [-1, 1]) {
+    let last = impact, peakStep = 0;
+    for (let i = 1; i <= 400; i++) {
+      const next = correction(side * i / 20000);
+      peakStep = Math.max(peakStep, Math.abs(next - last));
+      last = next;
+    }
+    expect(peakStep).toBeLessThan(impact * .08);
+    expect(last).toBeLessThan(1e-6);
+  }
+});
+
 it('keeps rejected strokes, unrelated hits, missing hoops and inactive windows unchanged', () => {
   for (const mode of ['rejected', 'other', 'missing', 'expired', 'opposite']) {
     const { pose, tool, offset } = fixture(mode === 'rejected' ? .02 : 0);

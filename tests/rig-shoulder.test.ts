@@ -95,7 +95,7 @@ it.each([0, 1])('follows the high hand into a wide crossing by hand %i between a
   } finally { shared.dispose(); }
 });
 
-it.each([0, 1])('carries hand %i across the chest after an alternating edge hit only until its next stroke', limb => {
+it.each([0, 1])('carries hand %i across the chest after an alternating edge hit and clears the cuff on arrival', limb => {
   const { body } = passage(limb), side = limb ? 1 : -1;
   const edge: Hit = {
     id: 1, limb, time: 1, tick: 480, track: 1, channel: 9, note: 38, velocity: 90,
@@ -129,6 +129,24 @@ it.each([0, 1])('carries hand %i across the chest after an alternating edge hit 
     const blocked = { ...plan, hits: [grace, edge, { ...hat, id: 3, time: 1.06 }, hat] };
     expect(sample(1.10, blocked)).toEqual(sample(1.10, { ...blocked, hits: blocked.hits.map(h =>
       h === edge ? { ...h, articulation: undefined } : h) }));
+
+    // The same crossing ends close to a deep chest. Only the flared
+    // sleeve needs the extra opening during the first rebound.
+    const geo = body.bodyGeometry!;
+    geo.torso.halfExtents[2] = .15;
+    geo.torso.center[2] = body.roots[limb][2] + .03;
+    geo.armRadii[limb] = [.07, .07];
+    shared.setCalibration(shared.getCalibration());
+    pose.set(hat.target, limb * 12 + 9);
+    pose.set([side * .05, .82, .45], (1 - limb) * 12 + 9);
+    pose[limb * 12 + 7] = pose[(1 - limb) * 12 + 7] + .05;
+    expect(sample(1.16)).toEqual(sample(1.16, plain));
+    geo.armRadii[limb][0] = .04;
+    shared.setCalibration(shared.getCalibration());
+    const rebound = sample(1.18);
+    expect(rebound.z).toBeGreaterThan(sample(1.18, plain).z + .01);
+    expect(sample(1.26)).toEqual(sample(1.26, plain));
+    expect(sample(1.18)).toEqual(rebound);
   } finally { shared.dispose(); }
 });
 
@@ -202,12 +220,13 @@ it.each([0, 1])('finishes a low crossing over a projecting chest for a flared cu
   geo.torso.halfExtents = [.25, .17, .14];
   geo.torso.center[2] = root[2] + .025;
   geo.armRadii[limb] = [.045, .065];
-  const before = at(.92), impact = at(1);
+  const before = at(.90), approach = at(.92), impact = at(1);
   // Hold total chest depth constant while removing the forward offset.
   geo.torso.center[2] = root[2];
   geo.torso.halfExtents[2] += .025;
   const ordinary = at(1);
-  expect(before.offsets[limb].z).toBeCloseTo(at(.92).offsets[limb].z, 8);
+  expect(before.offsets[limb].z).toBeCloseTo(at(.90).offsets[limb].z, 8);
+  expect(approach.offsets[limb].z).toBeGreaterThan(at(.92).offsets[limb].z);
   expect(impact.offsets[limb].z).toBeGreaterThan(ordinary.offsets[limb].z);
   expect(impact.lean).toBeGreaterThan(ordinary.lean);
   expect(impact.lean).toBeLessThan(.24);
