@@ -6,12 +6,18 @@ use super::{
     distance, dot, forearm_roll, lerp, mul, smooth, sub, two_bone_lengths, Motion,
 };
 use crate::{
-    model::{Instrument, Vec3},
+    model::{Hit, Instrument, Vec3},
     rig::{HandSolution, RigProfile},
 };
 
 const HZ: f64 = 960.;
 const MAX_PHRASES: usize = 16;
+
+fn hat_to_crash(a: &Hit, b: &Hit) -> bool {
+    matches!(a.instrument, Instrument::Hihat | Instrument::OpenHat)
+        && b.instrument == Instrument::Crash
+        && (0.12..=0.35).contains(&(b.time - a.time))
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct HatRelease {
@@ -123,6 +129,58 @@ fn effort(hands: &[HandSolution]) -> f64 {
         cost += d * d * 0.5;
     }
     cost + peak * peak + speed * speed * 1.2 + coarse_peak * coarse_peak
+}
+
+fn smoother_return(old: &[Sample], new: &[Sample]) -> bool {
+    // Anatomical, physical tool, arm and torso limits apply at each
+    // sample. Compare the two broader proxies over the whole gesture.
+    let mut before = [0_f64; 2];
+    let mut after = [0_f64; 2];
+    for (a, b) in old.iter().zip(new) {
+        let limits = |s: &Sample| {
+            let [tool, _, shaft, skin, core, anatomy, palm] = s.before[0];
+            [
+                tool, shaft, skin, core, anatomy, palm, s.pair[0], s.pair[1], s.pair[3],
+            ]
+        };
+        if limits(a)
+            .into_iter()
+            .zip(limits(b))
+            .any(|(x, y)| y < x.min(0.) - 1e-10)
+        {
+            return false;
+        }
+        for (s, minima) in [(a, &mut before), (b, &mut after)] {
+            minima[0] = minima[0].min(s.before[0][1]);
+            minima[1] = minima[1].min(s.pair[2]);
+        }
+    }
+    let wrist = |s: &Sample| s.hands[0].end;
+    let peak = |path: &[Sample]| {
+        path.windows(17)
+            .map(|w| distance(add(wrist(&w[0]), wrist(&w[16])), mul(wrist(&w[8]), 2.)))
+            .fold(0., f64::max)
+    };
+    let speed = |path: &[Sample]| {
+        path.windows(2)
+            .map(|w| distance(wrist(&w[0]), wrist(&w[1])))
+            .fold(0., f64::max)
+    };
+    // The cylindrical stick proxy can overestimate a tapered shaft.
+    // Never add a new warning class or increase combined peak deficits.
+    // Keep the physical stick margin even if the proxy already overlaps.
+    before
+        .into_iter()
+        .zip(after)
+        .all(|(x, y)| y >= x - 0.0005 && (x < 0. || y >= 0.))
+        && after.iter().sum::<f64>() >= before.iter().sum::<f64>()
+        && old
+            .iter()
+            .zip(new)
+            .all(|(a, b)| b.pair[3] >= a.pair[3].min(crate::posture::MARGIN) - 1e-10)
+        && speed(new) <= speed(old)
+        && peak(old) >= 0.02
+        && peak(new) < peak(old) * 0.9
 }
 
 impl Motion {
@@ -469,10 +527,7 @@ impl Motion {
             .filter_map(|w| {
                 let a = &self.plan.hits[w[0]];
                 let b = &self.plan.hits[w[1]];
-                if !matches!(a.instrument, Instrument::Hihat | Instrument::OpenHat)
-                    || b.instrument != Instrument::Crash
-                    || !(0.12..=0.35).contains(&(b.time - a.time))
-                {
+                if !hat_to_crash(a, b) {
                     return None;
                 }
                 let k = self.limbs[0].partition_point(|&id| self.plan.hits[id].time < a.time);
@@ -513,6 +568,129 @@ impl Motion {
             .fold(0., f64::max)
     }
 
+    fn recovery_end(&self, crash: f64) -> f64 {
+        let right = &self.limbs[1];
+        let next = right.partition_point(|&id| self.plan.hits[id].time <= crash);
+        right
+            .get(next)
+            .map_or(crash + 0.2, |&id| self.plan.hits[id].time.min(crash + 0.2))
+    }
+
+    // A crossed hand can change swivel bins on both sides of a crash
+    // even while the other hand rests. Keep the planned grip and clearance
+    // path. Only guide the elbow when the full window is free of left hits.
+    fn solo_recoveries(&self, budget: usize) -> Vec<(f64, f64, f64)> {
+        let left = &self.limbs[0];
+        self.limbs[1]
+            .windows(2)
+            .filter_map(|w| {
+                let a = &self.plan.hits[w[0]];
+                let b = &self.plan.hits[w[1]];
+                if !hat_to_crash(a, b) {
+                    return None;
+                }
+                let start = a.time - 0.15;
+                let end = self.recovery_end(b.time);
+                let i = left.partition_point(|&id| self.plan.hits[id].time < start - 0.1);
+                if left
+                    .get(i)
+                    .is_some_and(|&id| self.plan.hits[id].time <= end + 0.1)
+                {
+                    return None;
+                }
+                Some((start, end, a.time))
+            })
+            .take(budget)
+            .collect()
+    }
+
+    // A constrained roll can come to rest for just one or two ticks
+    // between two fast turns. Round the reversal away from contacts,
+    // then certify the resulting hand path with the clearance arcs in place.
+    fn ease_crash_returns(&mut self) {
+        let mut budget = MAX_PHRASES;
+        for i in 1..self.limbs[0].len() {
+            if budget == 0 {
+                break;
+            }
+            let a = &self.plan.hits[self.limbs[0][i - 1]];
+            let b = &self.plan.hits[self.limbs[0][i]];
+            if a.instrument != Instrument::Crash
+                || b.instrument != Instrument::Snare
+                || b.articulation == "sideStick"
+                || !(0.2..=0.55).contains(&(b.time - a.time))
+            {
+                continue;
+            }
+            let first = self
+                .forearm_roll
+                .partition_point(|s| s.0 < (a.time + 0.05).max(b.time - 0.2));
+            let end = self.forearm_roll.partition_point(|s| s.0 <= b.time - 0.02);
+            let track = &self.forearm_roll[first..end];
+            if !track.windows(2).any(|w| {
+                let t = w[1].0;
+                w[0].1[0] > 0. && w[1].1[0] == 0. && self.forearm_controls(t + 0.02, 0).0 > 0.
+            }) {
+                continue;
+            }
+            budget -= 1;
+            let start = track[0].0;
+            let stop = track.last().unwrap().0;
+            let n = ((stop - start) * HZ).ceil() as usize;
+            let times = |i: usize| start + (stop - start) * i as f64 / n as f64;
+            let Some(old) = (0..=n)
+                .map(|j| self.arc_sample(times(j)))
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
+            let original: Vec<_> = track.iter().map(|s| s.1[0]).collect();
+            // With a close shaft crossing, keep half the planned turn in
+            // reserve for the change of wrist offset on a shared rig.
+            let blend = if old.iter().any(|s| s.pair[2] < 0.) {
+                0.5
+            } else {
+                1.
+            };
+            // Sample the continuous roll on a regular grid. Event knots
+            // can be much closer than the regular control spacing.
+            let mut eased: Vec<_> = track
+                .iter()
+                .map(|&(t, [v, _], _)| {
+                    let mean = (-2i32..=2)
+                        .map(|j| {
+                            self.forearm_controls(t + f64::from(j) / 120., 0).0
+                                * f64::from(3 - j.abs())
+                        })
+                        .sum::<f64>()
+                        / 9.;
+                    v + blend * (mean - v) * smooth((t - start).min(stop - t) / 0.04)
+                })
+                .collect();
+            // Preserve both endpoint values and the original roll rate
+            // even where the filtered weights fade into the source track.
+            let last = track.len() - 1;
+            for j in 1..last {
+                let step = (track[j].0 - track[j - 1].0) * forearm_roll::ROLL_RATE;
+                let room = (stop - track[j].0) * forearm_roll::ROLL_RATE;
+                eased[j] = eased[j]
+                    .clamp(eased[j - 1] - step, eased[j - 1] + step)
+                    .clamp(original[last] - room, original[last] + room);
+            }
+            for (row, v) in self.forearm_roll[first..end].iter_mut().zip(eased) {
+                row.1[0] = v;
+            }
+            let new = (0..=n)
+                .map(|j| self.arc_sample(times(j)))
+                .collect::<Option<Vec<_>>>();
+            if !new.is_some_and(|new| smoother_return(&old, &new)) {
+                for (row, v) in self.forearm_roll[first..end].iter_mut().zip(original) {
+                    row.1[0] = v;
+                }
+            }
+        }
+    }
+
     pub(super) fn prepare_arm_continuity(&mut self) {
         if self
             .profile
@@ -521,6 +699,7 @@ impl Motion {
         {
             return;
         }
+        self.ease_crash_returns();
         let mut phrases: Vec<_> = self
             .hat_releases
             .iter()
@@ -578,6 +757,7 @@ impl Motion {
             }
         }
         phrases.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let remaining = MAX_PHRASES.saturating_sub(phrases.len());
         for (a, b, t, hat, roll) in phrases.into_iter().take(MAX_PHRASES) {
             if let Some((start, rim)) = roll {
                 for l in 0..2 {
@@ -589,15 +769,7 @@ impl Motion {
             // across the kit after the crash. Inspect its rebound up to the
             // next right-hand stroke, without extending the grip adjustment.
             let recovery = roll.is_none() && !hat;
-            let end = if recovery {
-                let right = &self.limbs[1];
-                let next = right.partition_point(|&id| self.plan.hits[id].time <= b);
-                right
-                    .get(next)
-                    .map_or(b + 0.2, |&id| self.plan.hits[id].time.min(b + 0.2))
-            } else {
-                b
-            };
+            let end = if recovery { self.recovery_end(b) } else { b };
             self.ease_arm(
                 1,
                 a,
@@ -610,6 +782,9 @@ impl Motion {
                 },
             );
         }
+        for (start, end, hat) in self.solo_recoveries(remaining) {
+            self.ease_arm(1, start, end, hat, Focus::Recovery);
+        }
     }
 }
 
@@ -617,6 +792,62 @@ impl Motion {
 mod tests {
     use super::*;
     use crate::motion::inspection_tests::crossed_swing;
+
+    #[test]
+    fn returning_wrist_requires_a_quieter_turn_and_real_stick_clearance() {
+        let m = crossed_swing(0.);
+        let path = |offset: f64| {
+            (0..17)
+                .map(|i| {
+                    let mut s = m.arc_sample(-0.125).unwrap();
+                    s.hands[0].end[0] += if i == 8 { offset } else { 0. };
+                    s.before[0] = [1.; 7];
+                    s.pair = [1.; 4];
+                    s
+                })
+                .collect::<Vec<_>>()
+        };
+        let old = path(0.012);
+        let mut candidate = path(0.005);
+        assert!(smoother_return(&old, &candidate));
+        assert!(!smoother_return(&old, &path(0.0119)));
+        assert!(!smoother_return(&path(0.009), &candidate));
+        candidate[3].pair[3] = 0.0019;
+        assert!(!smoother_return(&old, &candidate));
+        candidate[3].pair[3] = 0.002;
+        candidate[1].before[0][4] = -0.0001;
+        assert!(!smoother_return(&old, &candidate));
+        candidate[1].before[0][4] = 0.;
+        candidate[3].pair[2] = -0.0001;
+        assert!(!smoother_return(&old, &candidate));
+    }
+
+    #[test]
+    fn solo_crash_respects_both_comparison_margins_and_the_next_right_stroke() {
+        let mut m = super::super::inspection_tests::two_strokes();
+        let mut hit = m.plan.hits[0].clone();
+        let mut add = |time, instrument, limb| {
+            hit.time = time;
+            hit.instrument = instrument;
+            hit.limb = Some(limb);
+            hit.clone()
+        };
+        m.plan.hits = vec![
+            add(0.5, Instrument::Snare, 0),
+            add(1., Instrument::Hihat, 1),
+            add(1.28, Instrument::Crash, 1),
+            add(1.45, Instrument::Ride, 1),
+            add(1.6, Instrument::Snare, 0),
+        ];
+        m.limbs = [vec![0, 4], vec![1, 2, 3], vec![], vec![]];
+        assert_eq!(m.solo_recoveries(1), vec![(0.85, 1.45, 1.)]);
+        assert!(m.solo_recoveries(0).is_empty());
+        m.plan.hits[4].time = 1.54;
+        assert!(m.solo_recoveries(1).is_empty());
+        m.plan.hits[4].time = 1.6;
+        m.plan.hits[0].time = 0.8;
+        assert!(m.solo_recoveries(1).is_empty());
+    }
 
     #[test]
     fn release_windows_fade_only_at_outer_edges_and_allow_seeks() {

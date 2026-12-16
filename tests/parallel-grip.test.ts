@@ -97,6 +97,34 @@ it.each([false, true])('reuses the same workers for sparse refinement, failure=%
   children.forEach(c => expect(c.terminate).toHaveBeenCalledOnce());
 });
 
+it.each(['ok', 'worker', 'replay'])('reuses equipment workers for curve fits with ordered replay and serial recovery (%s)', async failure => {
+  const children = [child(), child(), child()];
+  const owner = {
+    ...search,
+    begin_curves: vi.fn(() => 'track input'),
+    finish_curves: vi.fn(() => {
+      if (failure === 'replay') throw new Error('stale curve result');
+      return open;
+    }),
+  };
+  search.start.mockReturnValueOnce(owner);
+  let next = 0;
+  const job = planGrip({ plan: '{}', profile: '{}', slices: 3 }, false, () => children[next++] as unknown as Worker);
+  children.forEach(c => c.send(Uint8Array.of(0, 1)));
+  await vi.waitFor(() => expect(children[2].postMessage).toHaveBeenLastCalledWith('track input'));
+  children[1].send('second');
+  children[2].send(failure === 'worker' ? null : 'third');
+  children[0].send('first');
+  expect(await job).toBe(open);
+  expect(owner.begin_curves).toHaveBeenCalledOnce();
+  if (failure === 'worker') expect(owner.finish_curves).not.toHaveBeenCalled();
+  else expect(owner.finish_curves).toHaveBeenCalledWith(['first', 'second', 'third']);
+  expect(owner.free).toHaveBeenCalledTimes(failure === 'worker' ? 1 : 0);
+  expect(owner.finish).not.toHaveBeenCalled();
+  expect(wasm.from_grip_candidate).toHaveBeenCalledTimes(failure === 'ok' ? 0 : 1);
+  children.forEach(c => expect(c.terminate).toHaveBeenCalledOnce());
+});
+
 it('releases all sample workers and solves the same grip locally when one fails', async () => {
   const children = [child(), child(), child()];
   let next = 0;

@@ -6,7 +6,7 @@ use crate::{
     rig::{GripApproach, HandSolution, RigProfile},
 };
 
-const ROLL_RATE: f64 = 8.;
+pub(super) const ROLL_RATE: f64 = 8.;
 
 /// At a lone constrained contact the forward and backward rate limits
 /// would meet at a sharp minimum. Ease into that grip and back out without

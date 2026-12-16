@@ -95,6 +95,71 @@ it.each([0, 1])('follows the high hand into a wide crossing by hand %i between a
   } finally { shared.dispose(); }
 });
 
+it.each([0, 1])('carries hand %i across the chest after an alternating edge hit only until its next stroke', limb => {
+  const { body } = passage(limb), side = limb ? 1 : -1;
+  const edge: Hit = {
+    id: 1, limb, time: 1, tick: 480, track: 1, channel: 9, note: 38, velocity: 90,
+    instrument: 'snare', articulation: 'rimshotEdge', target: [-side * .05, .82, .49],
+  };
+  const grace: Hit = { ...edge, id: 0, time: .98, limb: 1 - limb, articulation: 'center' };
+  const hat: Hit = { ...edge, id: 2, time: 1.16, instrument: 'openHat', articulation: 'open', target: [-side * .47, .98, .45] };
+  const plan: PerformancePlan = {
+    schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [], kit: [], hits: [grace, edge, hat],
+  };
+  const model = new NativeHumanoidRigAdapter();
+  model.getProfile = model.setCalibration = () => structuredClone(body);
+  const shared = new SharedHumanoidRigAdapter(model);
+  try {
+    const pose = createRestRigPose(shared.setCalibration(shared.getCalibration()));
+    pose.set([-side * .21, .95, .46], limb * 12 + 9);
+    pose.set([-side * .08, .82, .61], (1 - limb) * 12 + 9);
+    new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -side * .9).toArray(pose, 57 + 4 * limb);
+    const sample = (time: number, score = plan) => {
+      let attached!: Float32Array;
+      shared.applyAt(pose, score, time, p => attached = p);
+      for (const i of [9, 21]) expect(attached.slice(i, i + 3)).toEqual(pose.slice(i, i + 3));
+      return new Vector3().fromArray(attached, limb * 12 + 6);
+    };
+    const plain = { ...plan, hits: [grace, { ...edge, articulation: undefined }, hat] };
+    const middle = sample(1.10);
+    expect(middle.z).toBeGreaterThan(sample(1.10, plain).z + .01);
+    expect(sample(1)).toEqual(sample(1, plain));
+    expect(sample(1.16)).toEqual(sample(1.16, plain));
+    expect(sample(1.10)).toEqual(middle);
+    const blocked = { ...plan, hits: [grace, edge, { ...hat, id: 3, time: 1.06 }, hat] };
+    expect(sample(1.10, blocked)).toEqual(sample(1.10, { ...blocked, hits: blocked.hits.map(h =>
+      h === edge ? { ...h, articulation: undefined } : h) }));
+  } finally { shared.dispose(); }
+});
+
+it('rounds the onset of the elbow reserve on a lateral return without moving the tip', () => {
+  const { body } = passage(1);
+  delete body.bodyGeometry;
+  delete body.handFrames![1].palmRollRange;
+  body.gripOffsets[1] = [0, 0, 0];
+  body.tipOffsets[1] = [0, 0, .32];
+  const model = new NativeHumanoidRigAdapter();
+  model.getProfile = model.setCalibration = () => structuredClone(body);
+  const shared = new SharedHumanoidRigAdapter(model);
+  try {
+    const pose = createRestRigPose(shared.setCalibration(shared.getCalibration()));
+    const root = new Vector3(...body.roots[1]), reach = body.lengths[1][0] + body.lengths[1][1];
+    new Quaternion().toArray(pose, 61);
+    new Quaternion().toArray(pose, 73);
+    const wrist = (fraction: number) => {
+      pose.set(root.clone().add(new Vector3(fraction * reach, 0, .32)).toArray(), 21);
+      let result!: Float32Array;
+      shared.applyAt(pose, null, 0, p => result = p);
+      expect(result.slice(21, 24)).toEqual(pose.slice(21, 24));
+      return new Vector3().fromArray(result, 18);
+    };
+    const a = wrist(.785), b = wrist(.805), c = wrist(.825);
+    expect(a.x).toBeLessThan(b.x);
+    expect(c.x).toBeGreaterThan(b.x);
+    expect(a.add(c).addScaledVector(b, -2).length()).toBeLessThan(.005 * reach);
+  } finally { shared.dispose(); }
+});
+
 it('preserves adjacent contacts, simultaneous strokes, long waits and unsupported pairs', () => {
   for (const mode of ['near', 'same', 'paired', 'pairedEnd', 'busy', 'rest', 'fallback', 'unmapped', 'fixed']) {
     const { at, hits, levers, body } = passage(1);

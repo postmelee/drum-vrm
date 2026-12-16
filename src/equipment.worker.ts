@@ -4,8 +4,12 @@ import type { SliceInput } from './equipment-slices';
 
 let search: EquipmentSearch | undefined;
 let offset: number, stride: number;
-self.onmessage = async ({ data }: MessageEvent<WithModule<SliceInput> | Float64Array>) => {
+self.onmessage = async ({ data }: MessageEvent<WithModule<SliceInput> | Float64Array | string>) => {
   try {
+    if (typeof data === 'string') {
+      self.postMessage(search?.curve_slice(data, offset, stride) ?? null);
+      return;
+    }
     if (data instanceof Float64Array) {
       self.postMessage(search?.sample(offset, stride, data) ?? null);
       return;

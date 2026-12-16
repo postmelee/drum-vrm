@@ -23,13 +23,16 @@ export function easeWrist(target: Vector3, offset: Vector3, tool: Quaternion, fo
   lengths: readonly number[], hits: readonly Hit[], limb: number, time: number, gap: number, shaftGap: number) {
   const [upper, lower] = lengths, reach = upper + lower;
   const arm = target.clone().sub(offset), distance = arm.length(), extension = distance / reach;
-  if (extension <= .40 || extension >= .99 || gap <= .12 || shaftGap <= .11 || lower <= 0) return;
+  if (extension <= .40 || extension >= 1.06 || gap <= .12 || shaftGap <= .15 || lower <= 0) return;
   const cosine = (lower ** 2 + distance ** 2 - upper ** 2) / (2 * distance * lower);
   const minimum = forward.angleTo(arm) - Math.acos(MathUtils.clamp(cosine, -1, 1));
   if (minimum <= .78) return;
+  // Keep helping through full extension. Turning the offset toward the
+  // target shortens the required reach. Let the approaching shafts ease
+  // out that turn before the hands pass one another.
   const turn = .115 * MathUtils.smoothstep(minimum, .78, 1.40) * freeTurn(hits, limb, time, .01, .095)
-    * MathUtils.smoothstep(extension, .40, .70) * (1 - MathUtils.smoothstep(extension, .93, .99))
-    * MathUtils.smoothstep(gap, .12, .26) * MathUtils.smoothstep(shaftGap, .11, .23);
+    * MathUtils.smoothstep(extension, .40, .70) * (1 - MathUtils.smoothstep(extension, .94, 1.06))
+    * MathUtils.smoothstep(gap, .12, .26) * MathUtils.smoothstep(shaftGap, .15, .30);
   const axis = offset.clone().cross(target);
   if (!turn || axis.lengthSq() < 1e-12) return;
   const swing = new Quaternion().setFromAxisAngle(axis.normalize(), Math.min(turn, offset.angleTo(target)));

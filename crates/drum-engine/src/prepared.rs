@@ -237,6 +237,17 @@ impl Motion {
         midi_hash: &str,
         profile_json: &str,
     ) -> Result<Self, String> {
+        Self::read_tracks(json, midi_hash, profile_json, false)
+    }
+
+    // A slice worker receives only the tracks preceding physical curve
+    // fitting. Only the public import path may install a playable evaluator.
+    pub(super) fn read_tracks(
+        json: &str,
+        midi_hash: &str,
+        profile_json: &str,
+        curve_input: bool,
+    ) -> Result<Self, String> {
         if json.len() > MAX_BYTES {
             return Err("준비된 연주 전달 크기가 한계를 초과합니다.".into());
         }
@@ -511,6 +522,15 @@ impl Motion {
         }) {
             return Err("준비된 연주의 양손 경로가 유효하지 않습니다.".into());
         }
+        if curve_input {
+            if !hand_pose_segments.is_empty()
+                || !p.grip_choices.is_empty()
+                || !p.rebound_choices.is_empty()
+            {
+                return Err("Unexpected finalized tracks in curve input".into());
+            }
+            return Ok(motion);
+        }
         if !hand_pose_segments.is_empty() {
             if motion
                 .profile
@@ -623,6 +643,48 @@ mod tests {
         m.profile
             .as_ref()
             .map_or(String::new(), |p| serde_json::to_string(p).unwrap())
+    }
+
+    #[test]
+    fn curve_workers_replay_the_serial_fit_across_band_edges() {
+        use crate::physical_hand_path::slices::{checksum, Work};
+        let fixture = sample(true);
+        let new = || {
+            Motion::initialize_grip(
+                fixture.plan.clone(),
+                fixture.profile.clone().unwrap(),
+                false,
+            )
+            .unwrap()
+        };
+        let serial = new().finish_planning(None).unwrap();
+        let mut owner = new();
+        let pitches = owner.prepare_equipment_path(None).unwrap();
+        owner.prepare_hand_controls().unwrap();
+        let tracks = owner.prepared_json();
+        let tag = checksum(tracks.as_bytes());
+        let profile = profile_json(&owner);
+        let parts = (0..3)
+            .map(|offset| {
+                let worker =
+                    Motion::read_tracks(&tracks, &owner.plan.midi_hash, &profile, true).unwrap();
+                let mut work = Work::slice(offset, 3).unwrap();
+                worker.fit_hand_curves(&mut work);
+                work.result(tag).unwrap()
+            })
+            .collect();
+        let replay = owner
+            .finish_curves(pitches, Work::replay(tag, parts).unwrap())
+            .unwrap();
+        assert_eq!(replay.prepared_json(), serial.prepared_json());
+        assert!(!replay.hand_pose_segments.is_empty());
+        assert!(Motion::read_tracks(
+            &serial.prepared_json(),
+            &serial.plan.midi_hash,
+            &profile,
+            true
+        )
+        .is_err());
     }
     #[test]
     fn transfer_rejects_changed_count_in_body_and_elbow_witnesses() {

@@ -35,3 +35,20 @@ it.each([0, 1])('reserves elbow bend only between strokes of hand %i', limb => {
   expect(sample(1, .4, .3, target.clone().sub(offset))).toEqual(offset);
   expect(sample(1)).toEqual(middle);
 });
+
+it('keeps the grip turning through full extension while backing off as shafts approach', () => {
+  const offset = new Vector3(-.22, 0, .24);
+  const turn = (extension: number, shaftGap = .30) => {
+    const target = offset.clone().add(new Vector3(.36 * extension, 0, 0));
+    const link = offset.clone(), tool = new Quaternion();
+    easeWrist(target, link, tool, offset.clone().normalize(), [.18, .18], [], 1, 0, .4, shaftGap);
+    expect(link.distanceTo(target)).toBeLessThanOrEqual(offset.distanceTo(target));
+    return link.angleTo(offset);
+  };
+  expect(turn(1)).toBeCloseTo(.115 / 2);
+  expect(turn(.99)).toBeGreaterThan(turn(1));
+  expect(turn(1.01)).toBeLessThan(turn(1));
+  expect(turn(1.06)).toBeCloseTo(0);
+  expect(turn(1, .225)).toBeCloseTo(turn(1) / 2);
+  expect(turn(1, .15)).toBeCloseTo(0);
+});

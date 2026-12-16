@@ -236,8 +236,8 @@ same drum. Require unedited strokes, valid contacts, reach and the
 existing tip speed limit. Reject the whole change on failure. Repeated
 side sticks on one hand keep their planted target.
 
-After rebound and clearance, [check both arm paths](../../crates/drum-engine/src/arm_continuity.rs)
-in up to 16 phrases in time order. Recompute the same checks when
+After rebound and clearance, [check both arm paths](../../crates/drum-engine/src/arm_continuity.rs).
+First check up to 16 left crash-to-snare returns, then up to 16 hat releases and rolls. Recompute the same checks when
 restoring a prepared performance. The sampled corrections use song time
 alone. They keep the tip path, grip length and both bone lengths.
 
@@ -250,11 +250,30 @@ alone. They keep the tip path, grip length and both bone lengths.
 - End the hat adjustment at the crash. After the isolated simultaneous
   snare, also inspect the right elbow up to 200 ms past the crash or the
   next right-hand strike, whichever comes first.
+- Give paired releases and rolls priority in time order. Use remaining slots
+  for right-hand hat-to-crash phrases with no left hit from 250 ms before the
+  hat through 100 ms after the same recovery interval. Apply the elbow guide
+  without changing grip search or offering a correction to the resting arm.
 - For a roll, stop at the first following rim target. For each hand whose
   next rim hit is within 350 ms of that first rim and whose next hit
   returns to the same head center within 350 ms, include 100 ms past
   the return. Leave 100 ms on each side for comparison. Skip windows
   overlapping the count-in.
+
+For a left crash to snare in 200–550 ms, exclude side sticks. Use roll controls
+from the later of 50 ms after the crash and 200 ms before the snare through
+20 ms before the snare. Try easing if a positive roll drops to zero and is
+positive 20 ms later. Sample at 120 Hz around each control with weights
+1, 2, 3, 2, 1 divided by 9. Fade over 40 ms at each end with smoothstep,
+preserving endpoints and the 8/s rate bound. Halve the blend if the original
+cylindrical stick estimate overlaps anywhere in the window. Inspect at most
+16 qualifying returns separately from elbow guides. Compare evenly spaced poses at
+at least 960 Hz. Require a peak change between consecutive eight-tick wrist
+displacements of at least 20 mm, a reduction over 10% and no higher peak speed.
+Keep tool, torso, arm, skin, palm and anatomical limits at each sample and
+retain up to 2 mm of existing physical stick clearance. For equipment/body
+and cylindrical stick estimates, allow no new warning category, no increase
+in combined peak deficits and at most 0.5 mm additional depth per category.
 
 After choosing rebound and before clearance, mark the first 16 qualifying
 hat releases. Give each window weight one, taper to zero over 50 ms outside

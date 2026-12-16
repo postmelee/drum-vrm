@@ -16,6 +16,8 @@ mod math;
 mod optimizer;
 #[path = "physical_hand_recovery.rs"]
 mod recovery;
+#[path = "curve_slices.rs"]
+pub(crate) mod slices;
 
 pub(crate) const MAX_SEGMENTS: usize = hand_coordination::MAX_CONTROL_KNOTS * 6;
 const CHECK_HZ: f64 = 480.;
@@ -1275,14 +1277,14 @@ fn make_segment(
     })
 }
 pub(crate) fn plan(
-    inputs: &[HandCoordinationInput],
+    mut checks: Vec<f64>,
+    work: &mut slices::Work,
     swivels: &[SwivelSample],
     orientations: &[OrientationSample],
     spans: &[Vec<[f64; 2]>; 2],
     source_times: &[Vec<f64>; 2],
     input: impl Fn(f64) -> HandCoordinationInput,
 ) -> Vec<Segment> {
-    let mut checks: Vec<_> = inputs.iter().map(|sample| sample.time).collect();
     checks.extend(spans.iter().flatten().flatten().copied());
     let spans = canonical(spans, source_times, swivels, orientations, &input);
     let shared_times = shared_sample_times(&spans, swivels, &checks);
@@ -1292,10 +1294,14 @@ pub(crate) fn plan(
     let mut attempted: [Vec<Attempt>; 2] = std::array::from_fn(|i| vec![None; spans[i].len()]);
     // A first hand may only become feasible after the counterpart is repaired.
     // Revisit a failure once, only when an overlapping counterpart changed.
-    for _ in 0..2 {
+    let end_time = shared_times.last().copied().unwrap_or_default();
+    for pass in 0..2 {
         let before = accepted.len();
         for limb in 0..2 {
             for (index, &[start, end]) in spans[limb].iter().enumerate() {
+                if !work.in_range(start, end_time, true) {
+                    continue;
+                }
                 if attempted[limb][index].is_some_and(|(generation, range)| {
                     !accepted[generation..]
                         .iter()
@@ -1309,54 +1315,72 @@ pub(crate) fn plan(
                 {
                     continue;
                 }
-                attempted[limb][index] = Some((accepted.len(), [start, end]));
-                let phase_samples =
-                    samples(start, end, &shared_times, swivels, orientations, &input);
-                let original_valid = phase_samples
-                    .iter()
-                    .all(|s| physical_valid(s, &evaluated(s, &selected), limb));
-                let Some(base) = make_segment(
-                    limb,
-                    start,
-                    end,
-                    &source_times[limb],
-                    swivels,
-                    orientations,
-                    &input,
-                ) else {
-                    continue;
+                // Include closed endpoints and the entire possible merge, even
+                // if the local result never needed a wider interval. A different
+                // earlier fit can change both the decision and its coefficients.
+                let merge = coalesced_span(&spans[limb], index, &source_times[limb]);
+                let scope = merge.unwrap_or([start, end]);
+                let key = (pass, limb, index);
+                let make = |[a, b]: [f64; 2]| {
+                    make_segment(
+                        limb,
+                        a,
+                        b,
+                        &source_times[limb],
+                        swivels,
+                        orientations,
+                        &input,
+                    )
                 };
-                let mut fitted =
-                    optimize_segment(base, &phase_samples, &selected, Some(original_valid));
-                // One adjacent ordinary-span coalescing gives a correction room
-                // before/after a too-short inherited C1 boundary. Own source
-                // contacts and held cues remain immutable; there is no recursion.
-                if fitted.is_none() && !original_valid {
-                    if let Some([a, b]) = coalesced_span(&spans[limb], index, &source_times[limb]) {
-                        attempted[limb][index] = Some((accepted.len(), [a, b]));
-                        let overlaps = |s: &Segment| s.limb == limb && s.start < b && s.end > a;
-                        if !selected
-                            .iter()
-                            .any(|s| overlaps(s) && (s.start < a || s.end > b))
-                        {
-                            let outside: Vec<_> =
-                                selected.iter().filter(|s| !overlaps(s)).cloned().collect();
-                            if let Some(merged) = make_segment(
-                                limb,
-                                a,
-                                b,
-                                &source_times[limb],
-                                swivels,
-                                orientations,
-                                &input,
-                            ) {
-                                let merged_samples =
-                                    samples(a, b, &shared_times, swivels, orientations, &input);
-                                fitted = optimize_segment(merged, &merged_samples, &outside, None);
-                            }
-                        }
+                let fit = || {
+                    let Some(base) = make([start, end]) else {
+                        return (false, None);
+                    };
+                    let phase_samples =
+                        samples(start, end, &shared_times, swivels, orientations, &input);
+                    let original_valid = phase_samples
+                        .iter()
+                        .all(|s| physical_valid(s, &evaluated(s, &selected), limb));
+                    let fitted =
+                        optimize_segment(base, &phase_samples, &selected, Some(original_valid));
+                    // Only a failed invalid interval may try its two neighbors.
+                    let Some([a, b]) = merge.filter(|_| fitted.is_none() && !original_valid) else {
+                        return (false, fitted);
+                    };
+                    let overlaps = |s: &Segment| s.limb == limb && s.start < b && s.end > a;
+                    if selected
+                        .iter()
+                        .any(|s| overlaps(s) && (s.start < a || s.end > b))
+                    {
+                        return (true, None);
                     }
+                    let outside: Vec<_> =
+                        selected.iter().filter(|s| !overlaps(s)).cloned().collect();
+                    let result = make([a, b]).and_then(|segment| {
+                        let rows = samples(a, b, &shared_times, swivels, orientations, &input);
+                        optimize_segment(segment, &rows, &outside, None)
+                    });
+                    (true, result)
+                };
+                let cached =
+                    work.replay_fit(key, scope, &selected)
+                        .and_then(|(merged, parameters)| {
+                            let bounds = if merged { merge? } else { [start, end] };
+                            let proposal = if let Some(p) = parameters {
+                                let mut segment = make(bounds)?;
+                                segment.parameters = p;
+                                Some(segment)
+                            } else {
+                                None
+                            };
+                            Some((merged, proposal))
+                        });
+                let (merged, fitted) = cached.unwrap_or_else(fit);
+                if work.in_range(start, end_time, false) {
+                    work.record(key, scope, &selected, merged, fitted.as_ref());
                 }
+                attempted[limb][index] =
+                    Some((accepted.len(), if merged { scope } else { [start, end] }));
                 if let Some(segment) = fitted {
                     accepted.push((limb, segment.start, segment.end));
                     selected.retain(|s| {
@@ -1370,6 +1394,9 @@ pub(crate) fn plan(
         if accepted.len() == before {
             break;
         }
+    }
+    if matches!(work, slices::Work::Slice { .. }) {
+        return selected;
     }
     recovery::ease_reversals(&mut selected, |s| {
         samples(s.start, s.end, &shared_times, swivels, orientations, &input)

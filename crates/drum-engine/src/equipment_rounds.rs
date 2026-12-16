@@ -1,6 +1,7 @@
 //! Keep the adaptive equipment grid on the grip owner. Persistent slice
-//! workers see a read-only copy of its pending times and return ordinals.
+//! workers return equipment ordinals, then speculate on physical hand curves.
 use super::{prepared, Motion};
+use crate::physical_hand_path::slices::{checksum, Work};
 use crate::{equipment_motion::PathSample, initialize_grip, Performance};
 use wasm_bindgen::prelude::*;
 
@@ -25,6 +26,7 @@ pub struct EquipmentSearch {
     motion: Motion,
     rounds: EquipmentRounds,
     complete: Option<[Vec<f64>; 2]>,
+    curve_tag: Option<u64>,
 }
 
 fn error(s: String) -> JsValue {
@@ -44,6 +46,7 @@ impl EquipmentSearch {
             motion,
             rounds,
             complete: None,
+            curve_tag: None,
         })
     }
 
@@ -78,7 +81,45 @@ impl EquipmentSearch {
         })
     }
 
+    pub fn begin_curves(&mut self) -> Result<String, JsValue> {
+        if self.complete.is_none() || self.curve_tag.is_some() {
+            return Err(error("Missing equipment path".into()));
+        }
+        self.motion.prepare_hand_controls().map_err(error)?;
+        let json = self.motion.prepared_json();
+        self.curve_tag = Some(checksum(json.as_bytes()));
+        Ok(json)
+    }
+    pub fn curve_slice(&self, json: &str, offset: usize, stride: usize) -> Result<String, JsValue> {
+        let mut work = Work::slice(offset, stride).map_err(error)?;
+        let profile = self
+            .motion
+            .requested_grip_profile
+            .as_ref()
+            .or(self.motion.profile.as_ref());
+        let profile_json = serde_json::to_string(&profile).map_err(|e| error(e.to_string()))?;
+        let motion = Motion::read_tracks(json, &self.motion.plan.midi_hash, &profile_json, true)
+            .map_err(error)?;
+        if !motion.hand_swivels.is_empty() {
+            motion.fit_hand_curves(&mut work);
+        }
+        work.result(checksum(json.as_bytes())).map_err(error)
+    }
+    pub fn finish_curves(self, parts: Vec<String>) -> Result<Performance, JsValue> {
+        let tag = self
+            .curve_tag
+            .ok_or_else(|| error("Missing curve inputs".into()))?;
+        let work = Work::replay(tag, parts).map_err(error)?;
+        let pitches = self
+            .complete
+            .ok_or_else(|| error("Missing equipment path".into()))?;
+        let motion = self.motion.finish_curves(pitches, work).map_err(error)?;
+        Ok(Performance { motion })
+    }
     pub fn finish(self) -> Result<Performance, JsValue> {
+        if self.curve_tag.is_some() {
+            return Err(error("Already preparing curves".into()));
+        }
         let unsupported = self
             .complete
             .ok_or_else(|| JsValue::from_str("장비 경로 준비가 완료되지 않았습니다."))?;

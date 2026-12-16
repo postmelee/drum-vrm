@@ -7,9 +7,11 @@ at `faf021d` as the public baseline. The
 [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
 remains at `6b8a70d`. Compare the deployed engine hash before reopening
 projects from the [local checks](verification/studio-0.3-candidate.md).
-Start with the right elbow step at 69.471 s in Andromeda, then review
-the right wrist at 181.45 s and cuff clearance at 86.85 s in Transparent
-Girl 1. Preserve the hi-hat release, crash return and live roll gains.
+Start with the remaining right elbow steps around 100.823 s in Tunnel,
+28.966 s in Andromeda and 106.846 s in Transparent Girl 1. Check the
+shared right wrist at 86.769 s in the demo. Preserve the solo right
+crash at 69.471 s in Andromeda, the left wrist return at 181.45 s in
+the demo and the cuff clearance at 86.918 s.
 
 Pages has [nine bundled presets](models.md#bundled-character-presets).
 Unity-chan · Sporty also appears in the
@@ -24,9 +26,9 @@ Pages includes Discover and My models. Preserve the manual download workflow, st
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
 motion change against [independent songs and human takes](research/drummer-midi.md).
-Use timestamps for reproduction only. The [v50 comparison](verification/crash-recovery.md)
+Use timestamps for reproduction only. The [v51 comparison](verification/solo-crash-and-wrist-return.md)
 tracks the elbow path, wrist bend, actual sleeve crossings and first
-preparation against [v49](verification/hat-release-and-roll-wrists.md).
+preparation against [v50](verification/crash-recovery.md).
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
@@ -61,8 +63,8 @@ instruments and DAW integration follow this milestone.
    Keep the open crash/snare chords in Tunnel and the two-handed hat pickup
    in Andromeda. Protect both elbows in Tunnel near 58.35 s and the right
    elbow in Andromeda near 107.67 s. Protect the wrist at 107.7 s.
-   Check the sharper shared elbow turn on the approach to the ride
-   around 108.175 s and the change in Tunnel at 52.286 s. Keep the
+   Preserve the smoother shared elbow turn on the approach to the ride
+   around 108.175 s and both elbows in Tunnel at 52.286 s. Keep the
    receiving wrist at 58.286 s, the early release at 52.286 s and the
    left crash at 66.429 s. Keep the left elbow at 107.7, 19.2 and 69 s.
    Preserve the softer wrist changes near 33.2 s in 5/8 and the elbow
@@ -74,10 +76,9 @@ instruments and DAW integration follow this milestone.
    Check actual cuff surfaces around 31.628 and 86.918 s. Preserve the
    nine-profile wrist bend result while reducing rapid changes in wrist
    direction. Preserve reach at 185.951 s.
-   Profile the planning workers on the critical path. The [v50 browser
-   runs](verification/crash-recovery.md#browser-selection-to-play)
-   averaged 33.568 s to Play. The Node comparison showed no clear gain.
-   Repeat both checks when changing worker or installation costs.
+   Repeat the [v51 browser timing](verification/solo-crash-and-wrist-return.md#browser-selection-to-play)
+   on lower core counts and under load. Keep the 30 s target and verify
+   that serial and parallel preparation produce identical bytes.
    Preserve moving upper-plate contact at 150.915 s and the crash at 92.988 s.
    Protect the 168.184 s roll, elbow release at 170.650 s, wrist recovery at
    191.804 s and sleeve clearance at 92.988 s. Preserve the 102.824 and

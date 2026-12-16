@@ -33,7 +33,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v50";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v51";
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -1101,6 +1101,12 @@ impl Motion {
         provisional_source_pitches: [Vec<f64>; 2],
     ) -> Result<Self, String> {
         let mut motion = self;
+        motion.prepare_hand_controls()?;
+        motion.finish_curves(provisional_source_pitches, Default::default())
+    }
+
+    fn prepare_hand_controls(&mut self) -> Result<(), String> {
+        let motion = self;
         if let Some(profile) = &motion.profile {
             if profile.torso_pivot.is_some() {
                 let count = ((motion.plan.duration + PRE_ROLL + TAIL) / crate::body_motion::STEP)
@@ -1166,34 +1172,67 @@ impl Motion {
                 let control_times =
                     prepared::control_times(&motion.plan, &motion.count_in.transition_times())?;
                 let inputs: Vec<_> = control_times.into_iter().map(make_input).collect();
-                let check_count =
-                    ((motion.plan.duration + PRE_ROLL + TAIL) * 30.0).ceil() as usize + 1;
-                // Hand repair must see the same refined route interiors that
-                // final inspection will measure, not just a coarser grid.
-                let mut times = motion.inspection_times();
-                times.extend((0..check_count).map(|i| i as f64 / 30.0 - PRE_ROLL));
-                times.extend(motion.plan.hits.iter().map(|hit| hit.time));
-                times.sort_by(f64::total_cmp);
-                times.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-                let checks: Vec<_> = times.into_iter().map(make_input).collect();
+                let checks: Vec<_> = motion
+                    .hand_check_times()
+                    .into_iter()
+                    .map(make_input)
+                    .collect();
                 let hands = crate::hand_coordination::plan_with_checks(
                     &inputs,
                     &checks,
                     &motion.hand_source_times(),
                 )?;
-                let segments = crate::physical_hand_path::plan(
-                    &checks,
-                    &hands.swivels,
-                    &hands.orientations,
-                    &motion.hand_path_spans(),
-                    &motion.hand_source_times(),
-                    make_input,
-                );
                 motion.hand_swivels = hands.swivels;
                 motion.hand_orientations = hands.orientations;
-                motion.hand_pose_segments = segments;
             }
         }
+        Ok(())
+    }
+    fn hand_check_times(&self) -> Vec<f64> {
+        let check_count = ((self.plan.duration + PRE_ROLL + TAIL) * 30.0).ceil() as usize + 1;
+        // Hand repair must see the same refined route interiors that
+        // final inspection will measure, not just a coarser grid.
+        let mut times = self.inspection_grid(false);
+        times.extend((0..check_count).map(|i| i as f64 / 30.0 - PRE_ROLL));
+        times.extend(self.plan.hits.iter().map(|hit| hit.time));
+        times.sort_by(f64::total_cmp);
+        times.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        times
+    }
+    fn fit_hand_curves(
+        &self,
+        work: &mut crate::physical_hand_path::slices::Work,
+    ) -> Vec<crate::physical_hand_path::Segment> {
+        crate::physical_hand_path::plan(
+            self.hand_check_times(),
+            work,
+            &self.hand_swivels,
+            &self.hand_orientations,
+            &self.hand_path_spans(),
+            &self.hand_source_times(),
+            |time| self.hand_coordination_input(time),
+        )
+    }
+    fn finish_curves(
+        mut self,
+        provisional_source_pitches: [Vec<f64>; 2],
+        mut work: crate::physical_hand_path::slices::Work,
+    ) -> Result<Self, String> {
+        if !self.hand_swivels.is_empty() {
+            self.hand_pose_segments = self.fit_hand_curves(&mut work);
+            if matches!(work, crate::physical_hand_path::slices::Work::Replay(_)) {
+                crate::physical_hand_path::validate(
+                    &self.hand_pose_segments,
+                    &self.hand_swivels,
+                    &self.hand_orientations,
+                    &self.hand_path_spans(),
+                    &self.hand_source_times(),
+                    &self.inspection_times(),
+                    |time| self.hand_coordination_input(time),
+                )?;
+            }
+        }
+        let mut motion = self;
         motion.prepare_forearm_roll();
         motion.prepare_grip_transfers(None)?;
         motion.prepare_rebound_path(None)?;
@@ -1417,11 +1456,16 @@ impl Motion {
     /// as cue/hand controls. With no equipment track, hand controls still retain
     /// the posture checks, including every assigned hand-impact time.
     fn inspection_times(&self) -> Vec<f64> {
+        self.inspection_grid(true)
+    }
+    fn inspection_grid(&self, controls: bool) -> Vec<f64> {
         let mut times = tool_pair_path::check_times(&self.equipment_path);
         times.extend(crate::count_in::control_times_for_plan(&self.plan));
         times.extend(self.count_in.transition_times());
-        times.extend(self.hand_swivels.iter().map(|sample| sample.time));
-        times.extend(self.hand_orientations.iter().map(|sample| sample.time));
+        if controls {
+            times.extend(self.hand_swivels.iter().map(|sample| sample.time));
+            times.extend(self.hand_orientations.iter().map(|sample| sample.time));
+        }
         times.extend(
             self.plan
                 .hits

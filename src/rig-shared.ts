@@ -168,9 +168,22 @@ function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion,
   // At the reach boundary a fully aligned stick has no remaining swing.
   // Ease the reserve out 2% of an arm length before that singularity.
   const room = Math.max(0, .965 - (target.length() - offset.length()) / reach);
-  const reserve = Math.min(room, Math.max(.10 * lift, .18 * lateral * spread, .30 * folded * spread));
+  // A hard minimum abruptly arrests the wrist on the approach to a
+  // distant cymbal. This smooth reserve stays below both limits.
+  const demand = Math.max(.10 * lift, .18 * lateral * spread, .30 * folded * spread);
+  const soft = demand * room / Math.max(1e-8, Math.hypot(demand, room));
+  // A straight-ahead rebound needs its full lift allowance to keep
+  // both the upper arm down and the grip aligned.
+  const reserve = MathUtils.lerp(Math.min(demand, room), soft, MathUtils.smoothstep(lateral * spread, 0, .30));
   const limit = MathUtils.lerp(Math.PI / 6, .66, lateral * spread);
-  const axis = reachSwing(target, offset, (.985 - reserve) * reach, limit);
+  // Round the onset of the reach correction on high or lateral swings.
+  // The quadratic joins the free and constrained distances tangentially.
+  const radius = (.985 - reserve) * reach;
+  const band = .08 * reach * Math.max(lateral * spread, lift);
+  const distance = target.distanceTo(offset);
+  const overlap = band - Math.abs(distance - radius);
+  const rounded = overlap > 0 ? Math.min(distance, radius) - overlap ** 2 / (4 * band) : radius;
+  const axis = reachSwing(target, offset, rounded, limit);
   const angle = axis.length();
   if (!angle) return;
   const swing = new Quaternion().setFromAxisAngle(axis.normalize(), angle);
@@ -178,7 +191,7 @@ function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion,
   offset.applyQuaternion(swing);
 }
 
-interface HeadStroke { hit: Hit; alternating: boolean }
+interface HeadStroke { hit: Hit; alternating: boolean; next?: Hit }
 const gripLanes = new WeakMap<PerformancePlan, {
   hands: Hit[]; heads: HeadStroke[]; breaks: [number, number][]; spans: [number, number][];
 }>();
@@ -190,15 +203,23 @@ function gripHits(plan: PerformancePlan) {
     const hands = plan.hits.filter(h => h.limb === 0 || h.limb === 1).sort((a, b) => a.time - b.time);
     const heads: HeadStroke[] = [];
     const spans: [number, number][] = [[Infinity, -Infinity], [Infinity, -Infinity]];
+    const pending: (HeadStroke | undefined)[] = [];
     for (const [i, hit] of hands.entries()) {
-      const span = spans[hit.limb!];
+      const limb = hit.limb!, span = spans[limb];
+      const last = pending[limb];
+      if (last) {
+        last.next = hit;
+        pending[limb] = undefined;
+      }
       span[0] = Math.min(span[0], hit.time);
       span[1] = hit.time;
       if (!['snare', 'tomHigh', 'tomMid', 'tomLow'].includes(hit.instrument)) continue;
       const alternating = [hands[i - 1], hands[i + 1]].some(other => other && other.limb !== hit.limb
         && (other.pieceId ?? other.instrument) === (hit.pieceId ?? hit.instrument)
         && hit.time !== other.time && Math.abs(hit.time - other.time) < .24);
-      heads.push({ hit, alternating });
+      const head = { hit, alternating };
+      if (alternating && hit.articulation === 'rimshotEdge') pending[limb] = head;
+      heads.push(head);
     }
     lanes = { hands, heads, spans, breaks: handBreaks(plan, hands) };
     gripLanes.set(plan, lanes);
@@ -218,14 +239,24 @@ function headGrip(plan: PerformancePlan, body: RigProfile, limb: number, time: n
     else hi = mid;
   }
   const root = body.roots[limb], reach = body.lengths[limb][0] + body.lengths[limb][1];
-  let spread = 0, lowHead = 0, elbow = 0;
+  let carry = 0, spread = 0, lowHead = 0, elbow = 0;
   for (let i = lo; i < hits.length && hits[i].hit.time <= time + GRIP_WINDOW; i++) {
-    const { hit, alternating } = hits[i];
+    const { hit, alternating, next } = hits[i];
     if (hit.limb !== limb) continue;
     const across = (limb ? 1 : -1) * (root[0] - hit.target[0]) / reach;
     const low = (root[1] - hit.target[1]) / reach;
     const elapsed = Math.abs(hit.time - time);
     if (alternating) {
+      // Keep the wrist open from an alternating edge strike through a
+      // quick crossover. The tips can still be close after the flam.
+      if (next && time > hit.time && time < next.time) {
+        const width = (limb ? 1 : -1) * (hit.target[0] - next.target[0]) / reach;
+        const interval = next.time - hit.time;
+        const phase = elapsed / interval;
+        carry = MathUtils.smoothstep(width, .35, .70) * MathUtils.smoothstep(interval, .075, .14)
+          * (1 - MathUtils.smoothstep(interval, .17, GRIP_WINDOW))
+          * MathUtils.smoothstep(phase, 0, .55) * (1 - MathUtils.smoothstep(phase, .68, 1));
+      }
       spread += MathUtils.smoothstep(across, .08, .36) * MathUtils.smoothstep(low, .25, .55)
         * (1 - MathUtils.smoothstep(elapsed, .025, .14));
     }
@@ -238,7 +269,7 @@ function headGrip(plan: PerformancePlan, body: RigProfile, limb: number, time: n
         * (1 - MathUtils.smoothstep(elapsed, .04, GRIP_WINDOW));
     }
   }
-  return { alternating: Math.min(1, spread), lowHead: Math.min(1, lowHead), elbow: Math.min(1, elbow) };
+  return { carry, alternating: Math.min(1, spread), lowHead: Math.min(1, lowHead), elbow: Math.min(1, elbow) };
 }
 
 /** A small model sits closer to the kit. On a low cross-body stroke the
@@ -298,7 +329,8 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   const depthStart = .20 - .04 * MathUtils.smoothstep(geometry.torso.halfExtents[2], .108, .116);
   const limit = .39 + .06 * MathUtils.smoothstep(clearance, depthStart, .24);
   const crossing = weight * MathUtils.clamp((margin - depth) * lever / (.01 + lever * lever), 0, limit);
-  const { alternating, lowHead, elbow } = plan ? headGrip(plan, body, limb, time) : { alternating: 0, lowHead: 0, elbow: 0 };
+  const { carry, alternating, lowHead, elbow } = plan ? headGrip(plan, body, limb, time)
+    : { carry: 0, alternating: 0, lowHead: 0, elbow: 0 };
   // Expand the horizontal torso ellipse by the sleeve radius. Fade the
   // turn as the wrist clears that envelope or approaches full extension.
   let sleeve = 0;
@@ -326,7 +358,8 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   // Hold the upper stick open as the opposite hand passes underneath.
   // Tip the advancing stick up so its butt drops below the crossing shaft.
   const ordinary = Math.max(crossing, alternating * spread, .23 * sleeve);
-  const angle = -side * MathUtils.lerp(ordinary, pass > 0 ? .34 : .30, Math.abs(pass));
+  const spreadAngle = MathUtils.lerp(ordinary, Math.max(ordinary, .40), carry * shaftRoom);
+  const angle = -side * MathUtils.lerp(spreadAngle, pass > 0 ? .34 : .30, Math.abs(pass));
   if (angle) {
     // Keep the lower shaft below the opposing butt. Ease out as soon
     // as the other wrist itself lifts, even on a level rebound.
@@ -497,7 +530,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   // Both arms use the same unmodified pose, independent of evaluation order.
   const left = new Vector3().fromArray(pose, 9), right = new Vector3().fromArray(pose, 21);
   const gap = left.distanceTo(right);
-  const spread = MathUtils.smoothstep(gap, .30, .50);
+  const spread = MathUtils.smoothstep(gap, .18, .54);
   // Count-in contacts use the middle of each shaft. Widely separated
   // tips can still be touching there, so fade yaw about the tip as well.
   const midpoint = (point: Vector3, limb: number) => {
