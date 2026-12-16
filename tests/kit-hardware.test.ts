@@ -25,10 +25,27 @@ function snapshot(root: THREE.Object3D) {
 }
 
 describe('shared numeric hardware rendering', () => {
+  it('keeps the tilted head at the strike point with no shell face competing for its depth', () => {
+    for (const preset of ['studio', 'vintage', 'electronic'] as const) {
+      const piece = DEFAULT_KIT.find(p => p.id === 'tomHigh')!;
+      const { root } = createPieceModel(piece, resolvePieceVisual(preset, piece.id), preset, DEFAULT_KIT, false);
+      try {
+        root.updateMatrixWorld(true);
+        const head = root.getObjectByName('contactSurface')!;
+        const normal = new THREE.Vector3(0, 1, 0).transformDirection(head.matrixWorld);
+        const start = new THREE.Vector3(...piece.position).addScaledVector(normal, .1);
+        const hits = new THREE.Raycaster(start, normal.negate()).intersectObject(head.parent!);
+        expect(hits[0].object).toBe(head);
+        expect(hits[0].distance).toBeCloseTo(.1, 6);
+        expect(hits.filter(hit => hit.object !== head).every(hit => hit.distance > .101)).toBe(true);
+      } finally { disposeModel(root); }
+    }
+  });
+
   it('renders a connected suspended floor tom from the shared mount graph without hidden legs', () => {
     const kit = structuredClone(DEFAULT_KIT).filter(piece=>piece.id==='tomLow'||piece.id==='ride');
     const floor=kit.find(piece=>piece.id==='tomLow')!, ride=kit.find(piece=>piece.id==='ride')!;
-    floor.position=[.50,.76,.55];floor.radius=.1651;floor.mount={kind:'standClamp',supportPieceId:'ride'};
+    floor.position=[.50,.76,.55];floor.radius=.1651;floor.mount={kind:'standClamp',supportPieceId:'ride'};delete floor.standRotation;
     ride.position=[.72,1.22,.68];
     const geometry=solveKitGeometry(kit), layer=new KitHardwareLayer();
     expect(geometry.unresolvedPieceIds).toEqual([]);
@@ -64,6 +81,93 @@ describe('shared numeric hardware rendering', () => {
     }
     hardware.dispose();
     expect(geometry.unresolvedPieceIds).toEqual([]);
+  });
+
+  it('keeps the two ball posts level with short outward arms on the tilted Studio shells', () => {
+    const kit = measuredKit(), geometry = solveKitGeometry(kit);
+    expect(geometry.unresolvedPieceIds).toEqual([]);
+    const posts = geometry.supports.filter(part => part.role === 'tomPost');
+    const balls = geometry.supports.filter(part => part.role === 'tomBall');
+    const receiver = geometry.supports.find(part => part.role === 'tomYoke')!;
+    expect(posts.map(p => p.start)).toEqual([receiver.start, receiver.end]);
+    expect(posts.map(p => p.end)).toEqual(balls.map(b => b.start));
+    expect(posts).toHaveLength(2);
+    for (const [index, id] of ['tomHigh', 'tomMid'].entries()) {
+      const post = posts[index];
+      expect(post.end[0]).toBe(post.start[0]);
+      expect(post.end[2]).toBe(post.start[2]);
+      expect(post.end[1] - post.start[1]).toBeCloseTo(.115, 7);
+      const piece = kit.find(value => value.id === id)!;
+      const normal = new THREE.Vector3(...piece.geometry!.surface.normal);
+      expect(normal.z).toBeLessThan(-.2);
+      const arms = geometry.supports.filter(part => part.pieceId === id && part.role === 'tomArm');
+      expect(arms).toHaveLength(1);
+      const arm = arms[0];
+      expect(arm.start).toEqual(post.end);
+      expect(arm.end[1]).toBe(arm.start[1]);
+      expect((arm.end[0] - arm.start[0]) * (index === 0 ? -1 : 1)).toBeGreaterThan(0);
+      expect(new THREE.Vector3(...arm.start).distanceTo(new THREE.Vector3(...arm.end))).toBeLessThan(.09);
+      const bracket = geometry.supports.find(part => part.pieceId === id && part.role === 'suspensionBracket')!;
+      expect(bracket.end).toEqual(arm.end);
+      const body = geometry.bodies.find(value => value.pieceId === id)!;
+      const radial = new THREE.Vector3(...bracket.start).sub(new THREE.Vector3(...body.center));
+      expect(Math.abs(radial.dot(normal))).toBeLessThan(1e-7);
+      expect(radial.length()).toBeCloseTo(piece.geometry!.surface.radius, 7);
+    }
+  });
+
+  it('routes by the facing shell edges when the tom positions and input order are reversed', () => {
+    const kit = measuredKit().filter(piece => ['kick', 'tomHigh', 'tomMid'].includes(piece.id));
+    const high = kit.find(p => p.id === 'tomHigh')!, mid = kit.find(p => p.id === 'tomMid')!;
+    [high.position, mid.position] = [mid.position, high.position];
+    const { supports, unresolvedPieceIds } = solveKitGeometry(kit.reverse());
+    expect(unresolvedPieceIds).toEqual([]);
+    const arms = supports.filter(part => part.role === 'tomArm');
+    expect(arms).toHaveLength(2);
+    const right = arms.find(part => part.pieceId === high.id)!;
+    const left = arms.find(part => part.pieceId === mid.id)!;
+    expect(left.end[0]).toBeLessThan(left.start[0]);
+    expect(left.start[0]).toBeLessThan(right.start[0]);
+    expect(right.start[0]).toBeLessThan(right.end[0]);
+  });
+
+  it('keeps each fitted detail inside its own capsule and joins the suspended L-arm around a full ring', () => {
+    const material = new THREE.MeshBasicMaterial();
+    for (const preset of ['studio', 'vintage', 'electronic'] as const) {
+      const kit = measuredKit(preset);
+      const low = kit.find(p => p.id === 'tomLow')!;
+      low.mount = { kind: 'standClamp', supportPieceId: 'ride' };
+      delete low.standRotation;
+      const geometry = solveKitGeometry(kit);
+      const runs: THREE.Vector3[][] = [];
+      for (const segment of geometry.supports) {
+        if (!['tomSocket', 'tomMast', 'tomPost', 'tomYoke', 'tomArm', 'tomBall', 'tomClamp', 'suspensionBracket',
+          'floorLeg', 'tripodLeg', 'tripodBrace'].includes(segment.role ?? '')) continue;
+        const part = createHardwarePart(segment, { chrome: material, dark: material, rubber: material }, geometry);
+        part.updateMatrixWorld(true);
+        const axis = new THREE.Line3(new THREE.Vector3(...segment.start), new THREE.Vector3(...segment.end));
+        const points: THREE.Vector3[] = [], nearest = new THREE.Vector3();
+        let maxDistance = 0;
+        part.traverse(node => {
+          if (!(node instanceof THREE.Mesh)) return;
+          const positions = node.geometry.getAttribute('position');
+          for (let i = 0; i < positions.count; i++) {
+            const point = new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(node.matrixWorld);
+            const closest = axis.distanceSq() ? axis.closestPointToPoint(point, true, nearest) : axis.start;
+            maxDistance = Math.max(maxDistance, point.distanceTo(closest));
+            if (segment.role === 'tomArm' && !points.some(p => p.distanceToSquared(point) < 1e-14)) points.push(point);
+          }
+          node.geometry.dispose();
+        });
+        expect(maxDistance, JSON.stringify(segment)).toBeLessThanOrEqual(segment.radius + 1e-7);
+        if (segment.role === 'tomArm' && segment.pieceId === low.id) runs.push(points);
+      }
+      expect(runs).toHaveLength(2);
+      const [horizontal, vertical] = runs;
+      const ring = horizontal.filter(p => vertical.some(q => p.distanceToSquared(q) < 1e-14));
+      expect(ring).toHaveLength(12);
+    }
+    material.dispose();
   });
 
   it('aligns native tilted cymbal spindles with the measured radial axis, not the bow normal', () => {
@@ -104,7 +208,7 @@ describe('shared numeric hardware rendering', () => {
       const allowed = new THREE.Box3(a.clone().min(b).sub(extent), a.clone().max(b).add(extent)).expandByScalar(1e-7);
       const saved = mesh.userData.renderBounds;
       const actual = saved ? new THREE.Box3(new THREE.Vector3(...saved.min), new THREE.Vector3(...saved.max)) : new THREE.Box3().setFromObject(mesh, true);
-      expect(allowed.containsBox(actual)).toBe(true);
+      expect(allowed.containsBox(actual), JSON.stringify({ segment, actual })).toBe(true);
       if (a.distanceTo(b) > 1e-8) expect(new THREE.Vector3(0, 1, 0).applyQuaternion(mesh.quaternion).distanceTo(b.sub(a).normalize())).toBeLessThan(1e-7);
     }
     for (const mesh of pedals) {
@@ -147,7 +251,7 @@ describe('shared numeric hardware rendering', () => {
 
   it('keeps every mechanical detail inside its capsule, including joints and double braces', () => {
     const material = new THREE.MeshBasicMaterial();
-    const roles = ['tubeLower', 'tubeMiddle', 'tubeUpper', 'collar', 'memoryLock', 'tripodLeg', 'tripodBrace', 'rubberFoot', 'boom', 'boomTail', 'boomPivot', 'cymbalTilter', 'cymbalSleeve', 'tomPost', 'tomSocket', 'tomYoke', 'tomBall', 'mountBall', 'standClamp', 'standLink', 'tomArm', 'tomClamp', 'basketNeck', 'basketTilter', 'basketArm', 'basketGrip', 'suspensionBracket', 'floorLeg', 'cymbalFelt', 'pedalLink', 'rod'];
+    const roles = ['tubeLower', 'tubeMiddle', 'tubeUpper', 'collar', 'memoryLock', 'tripodLeg', 'tripodBrace', 'rubberFoot', 'boom', 'boomTail', 'boomPivot', 'cymbalTilter', 'cymbalSleeve', 'tomMast', 'tomPost', 'tomSocket', 'tomYoke', 'tomBall', 'mountBall', 'standClamp', 'standLink', 'tomArm', 'tomClamp', 'basketNeck', 'basketTilter', 'basketArm', 'basketGrip', 'suspensionBracket', 'floorLeg', 'cymbalFelt', 'pedalLink', 'rod'];
     for (const role of roles) for (const length of [0, .025, .35]) {
       const part = createHardwarePart({pieceId: 'crash', role, start: [0, 0, 0], end: [0, length, 0], radius: .025}, {chrome: material, dark: material, rubber: material});
       part.updateMatrixWorld(true);
@@ -204,6 +308,25 @@ describe('shared numeric hardware rendering', () => {
 });
 
 describe('body contacts remain independent of shared hardware', () => {
+  it('keeps the shell cap below the actual head without moving its strike point', () => {
+    for (const piece of DEFAULT_KIT.filter(p => ['snare', 'tomHigh', 'tomMid', 'tomLow'].includes(p.id))) {
+      for (const preset of ['studio', 'vintage', 'electronic'] as const) {
+        const body = createPieceModel(piece, resolvePieceVisual(preset, piece.id), preset, DEFAULT_KIT, false);
+        body.root.updateMatrixWorld(true);
+        const head = body.root.getObjectByName('contactSurface')!;
+        const normal = new THREE.Vector3(0, 1, 0).transformDirection(head.matrixWorld);
+        const strike = new THREE.Vector3(...piece.position);
+        const ray = new THREE.Raycaster(strike.clone().addScaledVector(normal, .1), normal.negate());
+        const hits = ray.intersectObject(head.parent!);
+        expect(hits[0].object).toBe(head);
+        expect(hits[0].point.distanceTo(strike)).toBeLessThan(1e-6);
+        const cap = hits.find(hit => hit.object !== head)!;
+        expect(cap.distance - hits[0].distance).toBeCloseTo(.004, 6);
+        disposeModel(body.root);
+      }
+    }
+  });
+
   it('keeps each procedural cymbal contact at the strike point across supported sizes', () => {
     const piece = DEFAULT_KIT.find(value => value.id === 'hihat')!;
     for (const preset of ['studio', 'vintage', 'electronic'] as const) for (const scale of [.65, 1, 1.4]) {
@@ -222,7 +345,9 @@ describe('body contacts remain independent of shared hardware', () => {
     alignInstrumentBody(body, pivot, piece, resolvePieceVisual('studio', 'snare', { scale: 1.2, rotation: 45 }));
     const geometry = measureInstrumentGeometry(pivot, piece, 'mesh-bounds');
     const bounds = new THREE.Box3().setFromObject(pivot);
-    expect(geometry.body.halfExtents[1] * 2).toBeCloseTo(bounds.max.y - bounds.min.y, 7);
+    const rotation = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion(...geometry.body.rotation ?? [0, 0, 0, 1])).elements;
+    const worldHeight = 2 * (Math.abs(rotation[1]) * geometry.body.halfExtents[0] + Math.abs(rotation[5]) * geometry.body.halfExtents[1] + Math.abs(rotation[9]) * geometry.body.halfExtents[2]);
+    expect(worldHeight).toBeCloseTo(bounds.max.y - bounds.min.y, 7);
     expect(geometry.body.halfExtents[1] * 2).toBeGreaterThan(.135);
     const target = new THREE.Vector3(...piece.position), ray = new THREE.Raycaster(target.clone().add(new THREE.Vector3(0, 1, 0)), new THREE.Vector3(0, -1, 0));
     expect(ray.intersectObject(body, true)[0].point.distanceTo(target)).toBeLessThan(1e-7);

@@ -3,12 +3,15 @@ import { beforeAll, expect, it } from 'vitest';
 import { makeDemo, makeInterpretationDemo } from '../src/demo';
 import { createMeasuredInstrumentBody } from '../src/instrument-body';
 import { disposeModel, resolvePieceVisual } from '../src/model-procedural';
-import { sampleHihatOpening, resolveContactEvent } from '../src/contact-events';
+import { sampleHihatOpening, resolveContactEvent, rigContactMarker, shoulderContact } from '../src/contact-events';
 import { fittedCalibration } from '../src/automatic-fit';
 import { DEFAULT_KIT } from '../src/kit-default';
-import { fit_kit, initSync, inspect_midi, Performance } from '../src/wasm/drum_engine';
-import { createRestRigPose, legacyPositionToNative, NativeHumanoidRigAdapter } from '../src/rig-humanoid';
-import { outputFrameCount, type Hit, type KitFitProposal, type MidiInfo, type PerformancePlan, type Selection } from '../src/types';
+import { fit_kit, initSync, inspect_midi, plan_midi, Performance } from '../src/wasm/drum_engine';
+import { createRestRigPose, legacyPositionToNative, NativeHumanoidRigAdapter, stickGripSlide } from '../src/rig-humanoid';
+import { SharedHumanoidRigAdapter } from '../src/rig-shared';
+import { STICK_PROFILE } from '../src/stick-geometry';
+import { outputFrameCount, pieceInstrument, type Hit, type KitFitProposal, type MidiInfo, type PerformancePlan, type PoseInspection, type Selection } from '../src/types';
+import { WASM_FULL_SCORE_MS } from './wasm-integration';
 
 beforeAll(() => {
   initSync({ module: readFileSync(new URL('../src/wasm/drum_engine_bg.wasm', import.meta.url)) });
@@ -85,7 +88,10 @@ function measuredNativeFit(rig: NativeHumanoidRigAdapter, kit: PerformancePlan['
     finally { disposeModel(built.root); }
   }
   measured.find(piece => piece.id === 'openHat')!.geometry = structuredClone(measured.find(piece => piece.id === 'hihat')!.geometry);
-  const seat = rig.getAutomaticCalibration(measured), initialProfile = rig.setCalibration(seat, measured);
+  // Native startup retains its authored reference seat. Imported avatars have
+  // a separate automatic-seat path; silently lowering the native fixture here
+  // would exercise a different performance from the browser's reference rig.
+  const seat = rig.getCalibration(), initialProfile = rig.setCalibration(seat, measured);
   const profile = JSON.stringify(initialProfile);
   const key = JSON.stringify([profile, measured]);
   let proposal = nativeFits.get(key);
@@ -121,10 +127,33 @@ function measuredNativeFit(rig: NativeHumanoidRigAdapter, kit: PerformancePlan['
   return { proposal: structuredClone(proposal), profile: JSON.stringify(fittedProfile) };
 }
 
+// Group by physical head across both hands. A rimshot anchors its entire run.
+function expectedHeadRadii(plan: PerformancePlan) {
+  const radii = new Map<number, number>();
+  for (const piece of plan.kit) {
+    const geometry = piece.geometry;
+    const instrument = pieceInstrument(piece);
+    if (!geometry || geometry.surface.radialProfile || !['snare', 'tomHigh', 'tomMid', 'tomLow'].includes(instrument)) continue;
+    const radius = geometry.surface.radius * piece.radius / geometry.referenceRadius;
+    const hits = plan.hits.filter(h => h.pieceId === piece.id && (h.articulation === 'center' || h.articulation === 'rimshot'));
+    for (let start = 0, end = 0; start < hits.length; start = end) {
+      end = start + 1;
+      while (end < hits.length && hits[end].timeUs! - hits[end - 1].timeUs! <= 450_000) end++;
+      const run = hits.slice(start, end);
+      if (run.some(h => h.articulation === 'rimshot')) continue;
+      const mean = run.reduce((sum, h) => sum + h.velocity, 0) / run.length;
+      const fraction = instrument === 'snare' ? (mean < 80 ? .07 : mean < 96 ? .035 : 0) : (mean < 80 ? .035 : 0);
+      for (const h of run) radii.set(h.id, Math.min(.012, radius * fraction));
+    }
+  }
+  return radii;
+}
+
 function prepareNative(bytes: Uint8Array, selection: Selection, fitted = true) {
-  const source = new Performance(bytes, JSON.stringify(selection));
-  const original = JSON.parse(source.plan_json()) as PerformancePlan;
-  source.free();
+  // Match the browser worker: parse first, then prepare once with the measured
+  // rig. The legacy constructor has separate coverage above; constructing it
+  // here would also solve an unused unmeasured performance before the real one.
+  const original = JSON.parse(plan_midi(bytes, JSON.stringify(selection))) as PerformancePlan;
   const rig = new NativeHumanoidRigAdapter();
   let profile = JSON.stringify(rig.getProfile());
   const input = structuredClone(original);
@@ -146,6 +175,7 @@ function prepareNative(bytes: Uint8Array, selection: Selection, fitted = true) {
   const plan = JSON.parse(performance.plan_json()) as PerformancePlan;
   const sourceFacts = (hit: Hit) => [hit.sourceEventId, hit.tick, hit.timeUs, hit.time, hit.note, hit.velocity];
   expect(plan.hits.map(sourceFacts)).toEqual(original.hits.map(sourceFacts));
+  const headRadii = expectedHeadRadii(plan);
   for (const [index, hit] of plan.hits.entries()) {
     expect([hit.instrument, hit.pieceId]).toEqual([input.hits[index].instrument, input.hits[index].pieceId]);
     const piece = plan.kit.find(piece => piece.id === hit.pieceId)!, geometry = piece.geometry;
@@ -155,9 +185,29 @@ function prepareNative(bytes: Uint8Array, selection: Selection, fitted = true) {
       // JSON's JS/Rust float round trip can change the last representable bit.
       hit.target.forEach((value, axis) => expect(value).toBeCloseTo(piece.position[axis] + displacement[axis], 12));
     } else if (geometry.surface.radialProfile) {
-      resolveContactEvent(contact, plan.kit, plan.hihatMotion)!.position.forEach((value, axis) => expect(value).toBeCloseTo(hit.target[axis], 12));
+      const target = resolveContactEvent(contact, plan.kit, plan.hihatMotion)!.position;
+      if (contact.toolPart === 'stickShoulder') {
+        expect(contact.surfaceId).toBe('edge');
+        rig.applyPose(performance.evaluate_rig_at(hit.time));
+        const sample = rig.getContactSamples()[hit.limb!];
+        const display = legacyPositionToNative(target);
+        const measured = shoulderContact(contact, sample)!;
+        expect(Math.hypot(...measured.map((value, k) => value - display[k]))).toBeLessThan(1e-6);
+        expect(Math.hypot(...sample.actual.map((value, k) => value - display[k]))).toBeGreaterThan(.069);
+      } else target.forEach((value, axis) => expect(value).toBeCloseTo(hit.target[axis], 12));
       expect(contact.localNormal?.every(Number.isFinite)).toBe(true);
     } else {
+      if (contact.toolPart === 'stickBead') {
+        expect(['sideStick', 'rimshot']).toContain(hit.articulation);
+        rig.applyPose(performance.evaluate_rig_at(hit.time));
+        const samples = rig.getContactSamples(), target = legacyPositionToNative(resolveContactEvent(contact, plan.kit)!.position);
+        if (hit.articulation === 'rimshot') {
+          hit.target.forEach((v, i) => expect(target[i]).toBeCloseTo(i === 0 ? -v : v, 10));
+        }
+        const marker = rigContactMarker(contact, samples)!;
+        expect(Math.hypot(...marker.map((value, k) => value - target[k]))).toBeLessThan(1e-6);
+        expect(Math.hypot(...samples[hit.limb!].actual.map((value, k) => value - target[k]))).toBeGreaterThan(.014);
+      }
       const scale = piece.radius / geometry.referenceRadius;
       const center = piece.position.map((value, axis) => value + geometry.surface.center[axis] * scale);
       const delta = hit.target.map((value, axis) => value - center[axis] - displacement[axis]);
@@ -165,18 +215,173 @@ function prepareNative(bytes: Uint8Array, selection: Selection, fitted = true) {
       expect(Math.hypot(...delta)).toBeLessThanOrEqual(geometry.surface.radius * scale * .95 + 1e-9);
       // This demo uses center heads, bow hats and edgeward crash contacts.
       const fraction = ({ bell: .12, inner: .38, outer: .62, edge: .86, rimshotEdge: .86, sideStick: .86, crash: .88, china: .88, splash: .88 } as Record<string, number>)[hit.articulation ?? ""] ?? (['hihat', 'openHat'].includes(hit.instrument) ? .62 : 0);
-      expect(Math.hypot(...delta)).toBeCloseTo(geometry.surface.radius * scale * fraction, 10);
+      expect(Math.hypot(...delta)).toBeCloseTo(headRadii.get(hit.id) ?? geometry.surface.radius * scale * fraction, 10);
     }
   }
   if (fitted) {
-    const repeated = Performance.from_json_with_profile(JSON.stringify(input), profile);
-    try { expect((JSON.parse(repeated.plan_json()) as PerformancePlan).hits).toEqual(plan.hits); }
-    finally { repeated.free(); }
+    // The worker prepares once, then the main thread restores the prepared
+    // motion. Check that boundary instead of solving an unused second song.
+    if (!plan.midiHash) throw new Error('Parsed MIDI must retain its source hash');
+    const restored = Performance.from_prepared_json(performance.prepared_json(), plan.midiHash, profile);
+    try {
+      const restoredPlan = JSON.parse(restored.plan_json()) as PerformancePlan;
+      expect(restoredPlan.hits).toEqual(plan.hits);
+      expect(restoredPlan.contactEvents).toEqual(plan.contactEvents);
+      for (const event of plan.contactEvents!.filter(e => e.toolPart === 'stickShoulder' || e.toolPart === 'stickBead').reverse()) {
+        expect([...restored.evaluate_rig_at(event.time)]).toEqual([...performance.evaluate_rig_at(event.time)]);
+      }
+      for (const time of [plan.duration, 0, plan.duration / 2]) {
+        expect(Array.from(restored.evaluate_rig_at(time))).toEqual(Array.from(performance.evaluate_rig_at(time)));
+      }
+    } finally { restored.free(); }
   }
   expect(plan.sourceEvents).toEqual(original.sourceEvents);
   if (fitted) expect(plan.hits.filter(hit => hit.limb === null)).toHaveLength(0);
   return { rig, performance, plan, close() { performance.free(); rig.dispose(); } };
 }
+
+// 120 BPM, 480 ticks to the first onset, 24 ticks of sustain.
+function snarePhrase(note: number | number[], spacing = 504) {
+  const notes = typeof note === 'number' ? [note, note, note, note] : note;
+  const track = notes.flatMap((n, i) => {
+    const delay = i ? spacing - 24 : 480;
+    return [0x80 | (delay >> 7), delay & 0x7f, 0x99, n, 94, 24, 0x89, n, 0];
+  });
+  return new Uint8Array([
+    77, 84, 104, 100, 0, 0, 0, 6, 0, 0, 0, 1, 1, 224,
+    77, 84, 114, 107, 0, 0, 0, track.length + 4, ...track, 0, 0xff, 47, 0,
+  ]);
+}
+
+it('slides a rigid tool through a supported cross-stick run and returns to matched grip on seek', () => {
+  const selection: Selection = { tracks: [0], channel: 9, mappingProfile: 'logicDkdGm' };
+  for (const note of [37, 40]) {
+    const { performance, plan, rig, close } = prepareNative(snarePhrase(note), selection);
+    try {
+      expect(plan.hits.map(h => h.time)).toEqual([.5, 1.025, 1.55, 2.075]);
+      const contacts = plan.hits.map(h =>
+        (JSON.parse(performance.inspect_pose_at(h.time)) as PoseInspection).snareHoopContact!);
+      const dual = plan.hits.filter((_, i) => contacts[i].dualContact);
+      if (note === 40) {
+        expect(contacts.every(c => c.butt === undefined)).toBe(true);
+        expect(dual.length).toBeGreaterThan(0);
+        for (const hit of dual) {
+          expect(plan.contactEvents!.find(e => e.hitId === hit.id && e.role === 'primary')?.toolPart).toBe('stickBead');
+        }
+        continue;
+      }
+      expect(dual).toHaveLength(4);
+      const first = plan.hits[0], limb = first.limb!;
+      const event = plan.contactEvents!.find(e => e.hitId === first.id && e.role === 'primary')!;
+      const support = legacyPositionToNative(resolveContactEvent(event, plan.kit)!.position);
+      const profile = rig.getProfile();
+      for (const { butt, gapMeters, headMarker, tipErrorMeters } of contacts) {
+        if (!butt) throw new Error('Missing cross-stick measurement');
+        expect(headMarker).toBe('stickBead');
+        expect(tipErrorMeters).toBeLessThan(1e-6);
+        expect(butt.status).toBe('contact');
+        expect(butt.gripFromTipMeters).toBeGreaterThan(.07);
+        expect(butt.gripFromTipMeters).toBeLessThan(butt.beadGripLimitMeters!);
+        expect(butt.distanceFromTipMeters - butt.gripFromTipMeters).toBeCloseTo(.05, 6);
+        expect(butt.beadGripLimitMeters).toBeCloseTo(.235974, 5);
+        expect(butt.distanceFromTipMeters).toBeGreaterThan(.23);
+        expect(butt.distanceFromTipMeters).toBeLessThan(butt.beadGripLimitMeters!);
+        expect(Math.abs(butt.gapMeters)).toBeLessThan(1e-6);
+        expect(butt.gapMeters).toBeCloseTo(gapMeters, 8);
+        const gap = Math.hypot(...butt.stickPoint.map((value, i) => value - butt.hoopPoint[i]));
+        expect(gap).toBeCloseTo(butt.gapMeters, 8);
+      }
+      expect(plan.hits.every(h => h.limb === first.limb && h.articulation === 'sideStick')).toBe(true);
+      const shared = new SharedHumanoidRigAdapter(new NativeHumanoidRigAdapter());
+      shared.setCalibration(rig.getCalibration(), plan.kit);
+      try {
+        for (const t of [1.82, 1.025, .7625, .5, 1.55, 1.2875, .55, 2.04, 2.075, 0, .5, 2.5]) {
+          const pose = performance.evaluate_rig_at(t);
+          const planted = t >= first.time && t <= plan.hits.at(-1)!.time;
+          const extension = profile.tipOffsets[limb][2];
+          const butt = contacts[0].butt!;
+          const slide = stickGripSlide(pose, profile, limb);
+          expect(slide).toBeCloseTo(planted ? extension - butt.gripFromTipMeters : 0, 6);
+          rig.applyPose(pose);
+          shared.applyAt(pose, plan, t);
+          for (const samples of [rig.getContactSamples(), shared.getContactSamples()]) {
+            const hand = samples[limb];
+            expect(hand.errorMeters).toBeLessThan(1e-6);
+            const at = (back: number) => hand.actual.map((v,k) => v - back * hand.shaftDirection![k]);
+            const mid = at(.5 * (extension + STICK_PROFILE.buttLength));
+            expect(Math.hypot(...mid.map((v,k) => v - hand.shaftMidpoint![k]))).toBeLessThan(1e-6);
+            if (!planted) continue;
+            const marker = rigContactMarker(event, samples)!;
+            expect(Math.hypot(...support.map((v,k) => v - marker[k]))).toBeLessThan(1e-6);
+            const hoop = legacyPositionToNative(butt.hoopPoint);
+            const section = at(butt.distanceFromTipMeters);
+            const gap = Math.hypot(...section.map((v,k) => v-hoop[k])) - STICK_PROFILE.terminal.at(-1)![1];
+            if (plan.hits.some(h => h.time === t)) expect(Math.abs(gap)).toBeLessThan(1e-6);
+            else expect(gap).toBeGreaterThan(.001);
+          }
+        }
+      } finally { shared.dispose(); }
+    } finally { close(); }
+  }
+}, WASM_FULL_SCORE_MS);
+
+it.each([504, 432])('eases into and out of cross-stick between ordinary snare hits spaced %i ticks apart', spacing => {
+  const { performance, plan, rig, close } = prepareNative(snarePhrase([38, 37, 37, 38], spacing),
+    { tracks: [0], channel: 9, mappingProfile: 'logicDkdGm' });
+  try {
+    const profile = rig.getProfile();
+    const frames = plan.hits.map(h => performance.evaluate_rig_at(h.time));
+    const side = plan.hits[1].limb!;
+    expect(plan.hits.every(h => h.limb === side)).toBe(true);
+    const rate = 240;
+    const slides = Array.from({ length: 3 * spacing / 4 + 1 }, (_, i) =>
+      stickGripSlide(performance.evaluate_rig_at(plan.hits[0].time + i / rate), profile, side));
+    const peak = Math.max(...slides);
+    expect(peak).toBeGreaterThan(.12);
+    expect(peak).toBeLessThan(.13);
+    expect(Math.max(...slides.slice(1).map((x, i) => Math.abs(x - slides[i]) * rate))).toBeLessThan(.7);
+    // Leave room for both normal strokes and settle before the first pivot.
+    expect(slides[20]).toBe(0);
+    expect(slides.at(-21)).toBe(0);
+    expect(slides[spacing / 4 - 14]).toBeCloseTo(peak, 6);
+    expect(slides[spacing / 2 + 14]).toBeCloseTo(peak, 6);
+    for (const i of [3, 1, 2, 0, 2, 3]) {
+      const hit = plan.hits[i], limb = hit.limb!;
+      const frame = performance.evaluate_rig_at(hit.time);
+      expect([...frame]).toEqual([...frames[i]]);
+      rig.applyPose(frame);
+      const hand = rig.getContactSamples()[limb];
+      expect(hand.errorMeters).toBeLessThan(1e-6);
+      const inspection = JSON.parse(performance.inspect_pose_at(hit.time)) as PoseInspection;
+      const slide = stickGripSlide(frame, profile, limb);
+      if (hit.note === 37) {
+        expect(inspection.snareHoopContact?.butt?.status).toBe('contact');
+        expect(slide).toBeGreaterThan(.1);
+      } else {
+        expect(inspection.snareHoopContact).toBeUndefined();
+        expect(slide).toBe(0);
+        expect(Math.hypot(...legacyPositionToNative(hit.target).map((v,k) => v - hand.actual[k]))).toBeLessThan(1e-6);
+      }
+    }
+  } finally { close(); }
+}, WASM_FULL_SCORE_MS);
+
+it('retains the ordinary grip when a dense mixed phrase cannot support a safe slide', () => {
+  const { performance, plan, rig, close } = prepareNative(snarePhrase([38, 37, 37, 38], 240),
+    { tracks: [0], channel: 9, mappingProfile: 'logicDkdGm',
+      handOverrides: { '0:0': 0, '0:2': 0, '0:4': 0, '0:6': 0 } });
+  try {
+    const profile = rig.getProfile();
+    expect(plan.hits.every(h => h.limb === 0)).toBe(true);
+    for (const h of plan.hits) {
+      expect(stickGripSlide(performance.evaluate_rig_at(h.time), profile, h.limb!)).toBe(0);
+      if (h.note === 37) {
+        const inspection = JSON.parse(performance.inspect_pose_at(h.time)) as PoseInspection;
+        expect(inspection.snareHoopContact?.dualContact).toBe(false);
+      }
+    }
+  } finally { close(); }
+}, WASM_FULL_SCORE_MS);
 
 it('candidate seat and pedal measurements restore the accepted rig and equal the applied profile', () => {
   const rig = new NativeHumanoidRigAdapter();
@@ -214,7 +419,7 @@ it('candidate seat and pedal measurements restore the accepted rig and equal the
   } finally { rig.dispose(); }
 });
 
-it('the automatically fitted browser demo keeps right-hand hats and left-hand backbeats with the actual native rig', () => {
+it('the browser reference demo keeps right-hand hats and left-hand backbeats with the actual native rig', () => {
   const session = prepareNative(makeDemo(), { tracks: [1], channel: 9 });
   try {
     const { rig, performance, plan } = session;
@@ -234,8 +439,10 @@ it('the automatically fitted browser demo keeps right-hand hats and left-hand ba
     for (const hit of [hats[0], backbeats[0], fillCrashes[0]]) {
       rig.applyPose(performance.evaluate_rig_at(hit.time));
       const sample = rig.getContactSamples()[hit.limb!];
-      const target = legacyPositionToNative(hit.target);
-      expect(Math.hypot(...sample.actual.map((value, axis) => value - target[axis]))).toBeLessThan(1e-6);
+      const event = plan.contactEvents!.find(e => e.hitId === hit.id && e.role === 'primary')!;
+      const target = legacyPositionToNative(resolveContactEvent(event, plan.kit, plan.hihatMotion)!.position);
+      const actual = event.toolPart === 'stickShoulder' ? shoulderContact(event, sample)! : sample.actual;
+      expect(Math.hypot(...actual.map((value, axis) => value - target[axis]))).toBeLessThan(1e-6);
     }
 
     // A tilted measured head's contact center is not its layout anchor.
@@ -260,14 +467,12 @@ it('the automatically fitted browser demo keeps right-hand hats and left-hand ba
       expect(inspection.toolPairClearanceMeters).toBeGreaterThanOrEqual(-1e-5);
     }
   } finally { session.close(); }
-},60_000); // Includes two complete WASM equipment/joint plans, not just pose evaluation.
+},WASM_FULL_SCORE_MS); // Fitted 193-hit plan and worker-to-main restoration.
 
 it('an explicitly out-of-reach snare preserves source events and reports unavailable contacts', () => {
   // The product default may become playable as fitting improves. Use a real
   // impossible placement instead of depending on a defect in the default kit.
-  const source = new Performance(makeDemo(), JSON.stringify({ tracks: [1], channel: 9 }));
-  const input = JSON.parse(source.plan_json()) as PerformancePlan;
-  source.free();
+  const input = JSON.parse(plan_midi(makeDemo(), JSON.stringify({ tracks: [1], channel: 9 }))) as PerformancePlan;
   const originalEvents = structuredClone(input.sourceEvents);
   const originalHits = input.hits.map(hit => [hit.id, hit.tick, hit.timeUs, hit.note, hit.velocity]);
   input.kit.find(piece => piece.id === 'snare')!.position[2] += 3;
@@ -290,35 +495,41 @@ it('an explicitly out-of-reach snare preserves source events and reports unavail
   } finally { performance.free(); rig.dispose(); }
 }, 60_000);
 
+const interpretationSelection: Selection = {
+  tracks: [1], channel: 0, mappingProfile: 'logicDkdGm', countInNote75: true,
+  hihatPolicy: 'shortOpenClose', hihatOpenness: .2,
+};
+// Both assertions compare against the same unedited performance. Share the
+// data alone, releasing the live WASM instance and scene as soon as possible.
+let unedited: PerformancePlan | undefined;
+function interpretationBaseline() {
+  if (!unedited) {
+    const session = prepareNative(makeInterpretationDemo(), interpretationSelection);
+    try { unedited = session.plan; }
+    finally { session.close(); }
+  }
+  return structuredClone(unedited);
+}
+
 it('the browser interpretation study preserves groove roles without disabling two-hand solo rolls', () => {
-  const session = prepareNative(makeInterpretationDemo(), {
-    tracks: [1], channel: 0, mappingProfile: 'logicDkdGm', countInNote75: true,
-    hihatPolicy: 'shortOpenClose', hihatOpenness: .2,
-  });
-  try {
-    const hats = session.plan.hits.filter(hit => hit.instrument === 'hihat' || hit.instrument === 'openHat');
-    expect(hats.filter(hit => hit.limb !== 1).map(hit => [hit.time, hit.limb])).toEqual([]);
-    const backbeats = session.plan.hits.filter(hit => hit.instrument === 'snare' && hit.tick < 10 * 480);
-    expect(backbeats).toHaveLength(3);
-    expect(backbeats.map(hit => hit.limb)).toEqual([0, 0, 0]);
-    const soloRoll = session.plan.hits.filter(hit => hit.instrument === 'snare' && hit.tick >= 11 * 480 && hit.tick < 17 * 480);
-    expect(soloRoll).toHaveLength(24);
-    expect(new Set(soloRoll.map(hit => hit.limb))).toEqual(new Set([0, 1]));
-  } finally { session.close(); }
+  const { hits } = interpretationBaseline();
+  const hats = hits.filter(hit => hit.instrument === 'hihat' || hit.instrument === 'openHat');
+  expect(hats.filter(hit => hit.limb !== 1).map(hit => [hit.time, hit.limb])).toEqual([]);
+  const backbeats = hits.filter(hit => hit.instrument === 'snare' && hit.tick < 10 * 480);
+  expect(backbeats).toHaveLength(3);
+  expect(backbeats.map(hit => hit.limb)).toEqual([0, 0, 0]);
+  const soloRoll = hits.filter(hit => hit.instrument === 'snare' && hit.tick >= 11 * 480 && hit.tick < 17 * 480);
+  expect(soloRoll).toHaveLength(24);
+  expect(new Set(soloRoll.map(hit => hit.limb))).toEqual(new Set([0, 1]));
 }, 60_000);
 
 it('an explicit source-event hand edit overrides an automatic solo-roll hand choice', () => {
-  const bytes = makeInterpretationDemo(), selection: Selection = {
-    tracks: [1], channel: 0, mappingProfile: 'logicDkdGm', countInNote75: true,
-    hihatPolicy: 'shortOpenClose', hihatOpenness: .2,
-  };
-  const baseline = prepareNative(bytes, selection);
+  const baseline = interpretationBaseline();
   // This unaccompanied solo roll permits either hand. The measured kit's
   // opposite-hand hi-hat is not guaranteed reachable merely because RH is.
-  const roll = baseline.plan.hits.find(hit => hit.instrument === 'snare' && hit.tick >= 11 * 480 && hit.tick < 17 * 480 && hit.limb === 1)!;
+  const roll = baseline.hits.find(hit => hit.instrument === 'snare' && hit.tick >= 11 * 480 && hit.tick < 17 * 480 && hit.limb === 1)!;
   expect(roll).toBeDefined();
-  baseline.close();
-  const session = prepareNative(bytes, { ...selection, handOverrides: { [roll.sourceEventId!]: 0 } });
+  const session = prepareNative(makeInterpretationDemo(), { ...interpretationSelection, handOverrides: { [roll.sourceEventId!]: 0 } });
   try {
     expect(session.plan.hits.find(hit => hit.sourceEventId === roll.sourceEventId)?.limb).toBe(0);
     expect(session.plan.handOverrides).toEqual({ [roll.sourceEventId!]: 0 });

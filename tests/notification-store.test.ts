@@ -65,10 +65,23 @@ describe('notification lifecycle', () => {
     expect(store.history.filter(n=>!n.dismissed)).toHaveLength(9);
   });
   it('keeps stable visible order and adjusts capacity without resetting time', () => {
-    const ids=[1,2,3].map(i=>store.post('x','success',{title:String(i)}));
+    const ids=[1,2,3].map(i=>store.post('x','info',{title:String(i)}));
     vi.advanceTimersByTime(1000); store.setCapacity(1); expect(store.visible.map(n=>n.id)).toEqual([ids[0]]);
     store.setCapacity(3); expect(store.visible.map(n=>n.id)).toEqual(ids);
-    vi.advanceTimersByTime(3000); expect(store.visible).toHaveLength(0);
+    vi.advanceTimersByTime(4000); expect(store.visible).toHaveLength(0);
+  });
+  it('replaces ordinary successes across operations without losing history or warnings', () => {
+    const action={label:'View',run:vi.fn()};
+    store.post('midi','success',{title:'Ready',action});
+    const warning=store.post('mapping','warning',{title:'Check mapping',required:true});
+    const loading=store.begin('model',{title:'Loading'});
+    store.finish(loading,'success',{title:'Loaded'});
+    expect(store.visible.map(n=>n.id)).toEqual([warning,loading]);
+    expect(store.history.map(n=>n.title)).toEqual(['Loaded','Check mapping','Ready']);
+    expect(store.history[2].action).toBe(action);
+    store.pause(loading,'focus',true);
+    store.post('export','success',{title:'Exported'});
+    expect(store.visible.map(n=>n.id)).toContain(loading);
   });
   it('coalesces nested work, preserves warning severity and cancels stale completion', async () => {
     const feedback = new NotificationFeedback(store, () => ({label:'Details',run:vi.fn()}));

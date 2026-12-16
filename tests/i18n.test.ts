@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { bindAttribute, bindStaticTranslations, bindText, boundText, getLocale, joinMessages, localizedUrl, msg, onLocaleChange, raw, resolveLocale, setLocale, translate } from '../src/i18n';
-import { studioTemplate } from '../src/studio-template';
+import { mountStudioChrome, studioTemplate } from '../src/studio-template';
 import { DEMO_CATALOG } from '../src/demo-catalog';
 
 const change = (locale: 'en' | 'ko') => setLocale(locale, { persist: false, updateUrl: false });
@@ -92,5 +92,34 @@ describe('UI locale selection and messages', () => {
     change('ko');
     expect(translate(DEMO_CATALOG[3].label)).toBe('투명소녀1 · 3분 13초');
     expect(DEMO_CATALOG[3].filename.normalize('NFC')).toBe('투명소녀1.mid');
+  });
+
+  it('labels the compact transport and keeps one reachable target for each disclosure', () => {
+    const ids = [...studioTemplate.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const [, id] of studioTemplate.matchAll(/aria-controls="([^"]+)"/g)) expect(ids).toContain(id);
+    expect(studioTemplate).toMatch(/id="roll-toggle"[^>]*aria-expanded="false"[^>]*aria-controls="roll-detail"/);
+    expect(studioTemplate).toContain('id="roll-detail" hidden');
+    expect(studioTemplate).toMatch(/id="loop"[^>]*aria-label="Repeat"[^>]*aria-pressed="false"/);
+    change('ko');
+    expect(translate('Piano roll')).toBe('피아노 롤');
+    expect(translate('Repeat')).toBe('반복');
+    expect(translate('Set start at playhead')).toBe('현재 위치를 시작점으로');
+    expect(translate('Set end at playhead')).toBe('현재 위치를 끝점으로');
+  });
+
+  it('toggles the same piano roll and synchronizes its accessible state', () => {
+    const toggle = element([], { 'aria-expanded': 'false' }) as HTMLButtonElement;
+    const roll = { hidden: true };
+    const root = {
+      querySelectorAll: () => [],
+      querySelector: (selector: string) => selector === '#roll-toggle' ? toggle : roll,
+    };
+    mountStudioChrome(root as unknown as HTMLElement);
+    for (const expanded of [true, false, true]) {
+      toggle.onclick!(new Event('click') as PointerEvent);
+      expect(roll.hidden).toBe(!expanded);
+      expect(toggle.getAttribute('aria-expanded')).toBe(String(expanded));
+    }
   });
 });

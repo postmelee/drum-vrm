@@ -9,6 +9,9 @@ repository = "https://github.com/postmelee/drum-vrm"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O4", "--converge"]
+
 [dependencies]
 midly = { version = "=0.5.3", default-features = false, features = ["std", "strict"] }
 serde = { version = "=1.0.229", features = ["derive"] }

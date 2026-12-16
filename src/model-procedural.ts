@@ -30,7 +30,7 @@ export function resolvePieceVisual(preset: KitPresetId, id: PieceId, override: P
   const rotation = override.rotation ?? 0;
   if (!Number.isFinite(rotation) || rotation < -360 || rotation > 360) throw new Error(msg("Rotation must be between -360° and 360°.", "회전은 -360°–360° 범위여야 합니다."));
   const instrument = canonicalPieceId(id);
-  const tilt = override.tilt ?? (instrument === 'crash' || instrument === 'crashRight' ? 12 : instrument === 'ride' ? 10 : instrument === 'tomHigh' || instrument === 'tomMid' ? 8 : instrument === 'snare' ? 4 : 0);
+  const tilt = override.tilt ?? (instrument === 'crashRight' ? 15 : instrument === 'crash' ? 12 : instrument === 'ride' ? 10 : instrument === 'tomHigh' || instrument === 'tomMid' ? 25 : instrument === 'snare' ? 4 : 0);
   if (!Number.isFinite(tilt) || tilt < -30 || tilt > 30) throw new Error(msg("Tilt must be between -30° and 30°.", "기울기는 -30°–30° 범위여야 합니다."));
   return { ...defaults, ...override, scale, rotation, tilt };
 }
@@ -89,6 +89,27 @@ function mesh(root: THREE.Object3D, geometry: THREE.BufferGeometry, material: TH
 function cylinder(root: THREE.Object3D, radius: number, height: number, material: THREE.Material, segments = 48) {
   return mesh(root, new THREE.CylinderGeometry(radius, radius, height, segments), material);
 }
+
+/** Keep the original ten-sided lug's full width at both shoulders. The
+ * narrower tension rods terminate inside each hoop in the same draw call. */
+function shellLug(depth: number) {
+  const shoulder = depth * .35;
+  const profile = [
+    [.003, -depth / 2], [.003, -shoulder - .001], [.009, -shoulder],
+    [.0065, -shoulder * .6], [.0065, shoulder * .6], [.009, shoulder],
+    [.003, shoulder + .001], [.003, depth / 2 - .003],
+  ];
+  return new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 10);
+}
+
+function kickLug(depth: number) {
+  const reach = .16 * depth;
+  if (reach <= .035) return new THREE.CylinderGeometry(.009, .009, .07, 10);
+  return new THREE.LatheGeometry([
+    new THREE.Vector2(0, -.035), new THREE.Vector2(.009, -.035), new THREE.Vector2(.009, .035),
+    new THREE.Vector2(.003, .035), new THREE.Vector2(.003, reach),
+  ], 10);
+}
 export interface PieceModel { root: THREE.Group; ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; cymbal?: THREE.Group; }
 
 /** Procedural models keep the canonical playing surface fixed while changing their silhouette. */
@@ -136,12 +157,15 @@ export function createPieceModel(piece: KitPiece, visual: PieceVisualSettings, p
     const depth = electronic ? .075 : .4 * modelDepth;
     bass.position.set(...pieceAnchors(piece).mount); bass.rotation.x = Math.PI / 2;
     cylinder(bass, drumRadius, depth, shell);
+    const lug = electronic ? undefined : kickLug(depth);
     for (const side of [-1, 1]) {
       cylinder(bass, drumRadius + .012, .018, metal).position.y = side * depth / 2;
       cylinder(bass, drumRadius - .004, .008, dark).position.y = side * (depth / 2 + .012);
-      if (!electronic) for (let i = 0; i < 10; i++) {
+      if (lug) for (let i = 0; i < 10; i++) {
         const angle = i / 10 * Math.PI * 2;
-        cylinder(bass, .009, .07, metal, 10).position.set(Math.sin(angle) * (drumRadius + .008), side * depth * .34, Math.cos(angle) * (drumRadius + .008));
+        const fastener = mesh(bass, lug, metal);
+        fastener.scale.y = side;
+        fastener.position.set(Math.sin(angle) * (drumRadius + .008), side * depth * .34, Math.cos(angle) * (drumRadius + .008));
       }
     }
     ring.geometry.dispose(); ring.geometry = new THREE.RingGeometry(.08, .10, 36); ring.position.set(x, y + .008, z);
@@ -173,11 +197,6 @@ export function createPieceModel(piece: KitPiece, visual: PieceVisualSettings, p
         // 2 mm resting rim gap, independent of the top cymbal's opening travel.
         bottom.rotation.x = Math.PI; bottom.position.y = -.090;
       }
-      const etched = mat(0x88713f, .68, .46);
-      for (const fraction of [.36, .52, .68, .84]) {
-        const line = mesh(cymbal, new THREE.TorusGeometry(radius * fraction, .0006, 4, 64), etched);
-        line.rotation.x = Math.PI / 2; line.position.y = -.022 - (fraction - .24) / .76 * .022;
-      }
     }
     cylinder(cymbal, .015, .015, dark).position.y = electronic ? .022 : .011;
     ring.geometry.dispose(); ring.geometry = new THREE.RingGeometry(radius * .24, radius * .31, 40);
@@ -185,15 +204,21 @@ export function createPieceModel(piece: KitPiece, visual: PieceVisualSettings, p
   }
   const depth = electronic ? .04 : (instrument === 'snare' ? .13 : instrument === 'tomLow' ? .29 : .22) * modelDepth;
   const drum = new THREE.Group(); drum.userData.hitResponseRole = 'shell'; drum.position.set(x, y - depth / 2, z); root.add(drum);
-  cylinder(drum, radius, depth, shell);
+  // Recess the shell cap into the head. Coincident top faces z-fight in
+  // grazing views. Keep both the playing plane and the bottom rim fixed.
+  cylinder(drum, radius, depth - .004, shell).position.y = -.002;
   const surface = cylinder(drum, radius - .007, .008, head); surface.position.y = depth / 2 - .004; surface.name = 'contactSurface';
   for (const side of [1, -1]) {
     const rim = mesh(drum, new THREE.TorusGeometry(radius, electronic ? .009 : .007, 8, 64), electronic ? dark : metal);
+    if (side > 0 && !electronic && instrument === 'snare') rim.userData.snareHoop = true;
     rim.rotation.x = Math.PI / 2; rim.position.y = side * depth / 2 - .003;
   }
-  if (!electronic) for (let i = 0; i < (preset === 'vintage' ? 6 : 8); i++) {
-    const angle = i / (preset === 'vintage' ? 6 : 8) * Math.PI * 2;
-    cylinder(drum, .009, depth * .7, metal, 10).position.set(Math.sin(angle) * (radius + .005), 0, Math.cos(angle) * (radius + .005));
+  if (!electronic) {
+    const lug = shellLug(depth), count = preset === 'vintage' ? 6 : 8;
+    for (let i = 0; i < count; i++) {
+      const angle = i / count * Math.PI * 2;
+      mesh(drum, lug, metal).position.set(Math.sin(angle) * (radius + .005), 0, Math.cos(angle) * (radius + .005));
+    }
   }
   return finish({ root, ring });
 }

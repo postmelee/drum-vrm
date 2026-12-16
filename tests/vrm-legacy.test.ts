@@ -61,6 +61,55 @@ describe('VRM 0.0 preflight and original terms', () => {
 });
 
 describe('real GLTF/VRM loader to shared adapter', () => {
+  it.each(['0.0', '1.0'] as const)('recovers a skinned finger base from the %s hierarchy without node names', async version => {
+    const doc: Record<string, any> = humanoidDocument(version);
+    const humanoid = (doc.extensions.VRM ?? doc.extensions.VRMC_vrm).humanoid;
+    const joints = doc.nodes.map((_: unknown, i: number) => i);
+    doc.skins = [{ joints }];
+    for (const side of ['left', 'right']) {
+      const bone = side + 'IndexProximal';
+      if (version === '0.0') humanoid.humanBones = humanoid.humanBones.filter((b: { bone: string }) => b.bone !== bone);
+      else delete humanoid.humanBones[bone];
+    }
+    doc.nodes.forEach((n: { name: string }, i: number) => { n.name = 'joint' + i; });
+    const file = new File([encodeGLB(doc)], 'incomplete.vrm');
+    const { vrm, info } = await loadLocalVRM(file);
+    expect(info.inferredFingers?.map(b => b.bone)).toEqual(['leftIndexProximal', 'rightIndexProximal']);
+    expect(info.fingers).toEqual({ left: 15, right: 15 });
+    const rig = new VRMHumanoidRigAdapter(vrm, 'incomplete');
+    rig.applyPose(createRestRigPose(rig.getProfile()));
+    for (const side of ['left', 'right'] as const) {
+      const a = vrm.humanoid.getRawBoneNode(`${side}IndexProximal`)!;
+      const b = vrm.humanoid.getRawBoneNode(`${side}IndexIntermediate`)!;
+      const c = vrm.humanoid.getRawBoneNode(`${side}IndexDistal`)!;
+      expect(a.parent).toBe(vrm.humanoid.getRawBoneNode(`${side}Hand`));
+      const first = b.getWorldPosition(new Vector3()).sub(a.getWorldPosition(new Vector3()));
+      const second = c.getWorldPosition(new Vector3()).sub(b.getWorldPosition(new Vector3()));
+      expect(first.length()).toBeCloseTo(.028, 6);
+      expect(second.length()).toBeCloseTo(.020, 6);
+      expect(first.angleTo(second)).toBeGreaterThan(.25);
+    }
+    expect(Math.max(...rig.getContactSamples().map(s => s.errorMeters))).toBeLessThan(1e-6);
+    rig.dispose();
+  });
+
+  it('skips ambiguous, unskinned, already assigned and incomplete finger chains', () => {
+    const doc = source(), bones = doc.extensions.VRM.humanoid.humanBones;
+    const base = bones.find((b: { bone: string }) => b.bone === 'rightIndexProximal');
+    bones.splice(bones.indexOf(base), 1);
+    expect(inspect(doc).fingers.right).toBe(14);
+    doc.skins = [{ joints: doc.nodes.map((_: unknown, i: number) => i) }];
+    const children = doc.nodes[base.node].children;
+    children.push(doc.nodes.push({}) - 1);
+    expect(inspect(doc).inferredFingers).toBeUndefined();
+    children.pop();
+    bones.push({ bone: 'leftEye', node: base.node });
+    expect(inspect(doc).inferredFingers).toBeUndefined();
+    bones.pop();
+    doc.extensions.VRM.humanoid.humanBones = bones.filter((b: { bone: string }) => b.bone !== 'rightIndexDistal');
+    expect(inspect(doc).fingers.right).toBe(13);
+  });
+
   it.each([[true, .86], [true, 1.12], [false, 1]] as const)('matches v1 with legacy fingers=%s, proportion=%s and repeatable actual contacts', async (fingers, proportion) => {
     const rigs: VRMHumanoidRigAdapter[] = [];
     for (const version of ['0.0', '1.0'] as const) {

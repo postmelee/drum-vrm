@@ -6,15 +6,85 @@ For detailed reasoning, see [calibration](calibration.md) and [rig compatibility
 
 ## Semantic body boundary
 
-The built-in skeleton, VRM 0.0/1.0 and mapped FBX imports share
-[NormalizedHumanoidRigAdapter](../../src/rig-humanoid.ts). Measure semantic rest joints
-and actual segment lengths; do not branch animation on an avatar's name, model
-filename or creator. Source-specific drum extraction belongs in appearance adapters.
+The built-in skeleton, VRM 0.0/1.0 and mapped FBX imports share [NormalizedHumanoidRigAdapter](../../src/rig-humanoid.ts).
+Measure semantic rest joints and actual segment lengths. Never branch on avatar name, filename or creator. Appearance adapters handle source-specific drum extraction.
+Solve on normalized bones, convert explicitly to raw bones and attach sticks and contact markers to the raw hands.
+Reject negative or nonuniform skeletal scale and never stretch to reach. Missing optional fingers reduce grip detail without invalidating the body.
 
-Use normalized humanoid bones for solving and explicit normalized-to-raw conversion.
-Attach sticks and contact markers to actual raw hands. Reject negative/nonuniform
-skeletal transforms rather than silently stretching a character to reach a target.
-Missing optional fingers reduce grip detail without rejecting a valid body.
+## Shared skeleton
+
+The default [shared adapter](../../src/rig-shared.ts) uses the native profile, seat, kit and poses. It measures the displayed VRM or mapped FBX once, adjusting a pose copy while preserving the plan, assignments, timing and bone lengths.
+With unchanged profile and layout, a swap pauses and checks the pose without fitting, planning, restoring the evaluator or synthesizing audio. `fitted` fits and plans for the measured body. Switching back prepares the native setup. [Projects](project-format.md) retain mode and model reference.
+Apply [clavicle and torso motion](performance-expression.md#shared-shoulder-motion) before arm IK. For the nearest stick shoulder or bead hit, compensate grip swing with the [surface offset](equipment-contact.md). Fade to zero within 45 ms or halfway to the adjacent such hit on this hand, whichever comes first.
+
+- [Advance the displayed pelvis](../../src/rig-seat.ts) by half the mean arm length difference plus the pelvis-relative shoulder depth difference (native minus model). Limit advance to 0–120 mm and resulting depth to 0.50 m.
+  With mesh estimates and both pedals, raise by 5% of the pelvis-relative shoulder height deficit (up to 10 mm and 1.20 m seat height). Reduce the advance by 12.5% of the arm length deficit, capped at 22 mm and at the advance itself.
+  Apply both changes together only if positive. Limit their combined displacement by the smaller leg reserve. Use the flat pedal's ankle distance with sole depth and board yaw, between the absolute segment length difference plus 1 µm and 97% of leg length.
+  Deduct the maximum ankle displacement over 0.18 rad of board travel from both margins. If either knee lacks room, retain the original advance.
+- Per side, cap the largest shoulder swing needed to reach hand-played kit centres within 90% of arm plus wrist-to-tip length at 0.32 rad. Apply it by smoothstep over 0–0.16 rad of native turn.
+- Index hand hits once, ignoring pedals. Ease toward opposite-side targets beyond 98.5% of extended reach.
+  For same-side shoulder hits lean toward the lip beyond 95.6% of the shortened reach (70 mm back). For ordinary same-side hits beyond 91%, weight by smoothstep of the preceding hand gap (320–500 ms, zero without a predecessor, shared by simultaneous hits).
+  Ease over 220 ms on each side, adding up to 80 ms before impact by smoothstep of shoulder-to-target distance (105–108% of extended reach).
+  After a single natural-grip crossing, weight backward lean by smoothsteps of shoulder-relative width
+  (0.75–1.15 arm lengths), height (−0.30–0.12) and time to the next hand hit (320–500 ms, zero if absent).
+  Limit this rotation to 0.22 rad and 35 mm of arc at the resting shoulder's YZ radius about the torso pivot.
+  To peak at 145 ms, ramp speed linearly up and down in the first and last quarters, cruising in between.
+  Fade by smoothstep to 320 ms. Divide by the reach weight sum above one. Cap total lean at 0.40 rad.
+- With a natural grip and mesh estimates, turn the tool about its tip to advance the wrist.
+  Target shoulder-relative wrist depth is torso half-depth plus forearm radius, 50 mm for the sleeve
+  and any forward Z offset of the resting torso centre from the shoulder. Cap the sum at 290 mm.
+  With lateral lever x toward the other side (metres, floored at zero), clamp
+  the depth deficit times x / (0.01 + x²) to 0–0.39 rad. Raise the cap by up to 0.06 rad using smoothstep of the depth sum before the sleeve allowance. End at 240 mm and lower the start from 200 to 160 mm by smoothstep of chest half-depth (108–116 mm). Weight by smoothsteps for cross-body reach
+  (0.50–1.02 arm lengths), lower of tip and unadjusted wrist height above shoulder (inverse, −0.16–0.40 arm lengths), tip gap
+  (140–420 mm), source shaft midpoint gap (shaft diameter to 80 mm, preserving count-in contact)
+  and the strongest crossing weight. In mm, rise is other tip Y minus own Y, lead is
+  other tip Z minus own Z + 0.2 × rise, and h is own wrist Y minus other wrist Y. Compare h (−150 to −25)
+  times inverse lead (150–300), rise (160–340) times lead (260–400), rise (80–160) times lead (310–390)
+  times rise + h (0–110), and −h (20–230) times other wrist Z minus own Z (0–200) times lead (120–380).
+  Use the normalized axis up + k × torso forward, where k = −0.2 + 0.4 × lead (280–300) × inverse rise (160–260) × inverse weight of −h (30–90) keeps the lower shaft under the opposite butt.
+  Add 0.3 outward and 0.3 + 0.75 × crossing weight forward to the straight-wrist bias. Fade forward over 0.44–0.98 arm lengths of wrist depth. Cap total bias at 0.85.
+- With the same natural grip and mesh estimates, spread the grips for adjacent opposite-hand hits on one snare or tom (0 < Δt < 240 ms).
+  Per hand sum smoothstep products for inward and downward target offsets from the resting shoulder (0.08–0.36 and 0.25–0.55 arm lengths)
+  and inverse time distance (25–140 ms). Cap this weight w at 1. Let L be torso half-width + forearm radius − outward shoulder offset from torso centre.
+  Use metres and floor wrist-to-tip length R at 10⁻⁶. The alternating angle is w × clamp(min(L / R, 4.5 × (target wrist depth − 0.16)), 0, 0.4) rad.
+- For snare or tom `center` and `rimshot`, sum weights per hand up to 1. The low-head weight H sums the products of downward offset (0.20–0.50 arm lengths), inverse absolute lateral offset (0.17–0.45) and inverse time distance (65–155 ms) per hit.
+  Estimate wrist position in the torso plane from the rest shoulder, using the same forward offset as above. Expand both torso radii by forearm radius. The gap is the smaller expanded radius times (normalized elliptical radius − 1).
+  Multiply H by the shaft midpoint weight, inverse gap (−25 to 70 mm) and inverse wrist extension (74–95% of arm length) to get sleeve weight S. Add 0.65 × S to the outward elbow bias before the existing cap. For extra elbow room sum products of downward offset (0–0.36 arm lengths), inverse inward offset (0.55–0.90) and inverse time distance (40–200 ms). Cap at one, multiply by 0.42–0.62 (smoothstep of upper arm radius minus forearm radius over 0–16 mm) and smoothsteps of chest half-depth (120–140 mm) and L (65–110 mm). Add this to the outward and forward biases before the cap.
+  Use the largest of crossing, alternating and 0.23 × S rad. Multiply k by 1 − max(w, H) before normalization to keep a level turn at full spread.
+- Turn the wrist-to-tip vector toward the target, aiming for a shoulder-to-wrist distance within 98.5% of arm length.
+  Natural grip subtracts the largest of three reserves, with smoothstep weights computed before the turn.
+  Reserve up to 10 percentage points as the wrist rises from shoulder level to 54% of arm length above it.
+  For a lateral return, multiply sideways wrist distance (45–82% of arm length) by inverse forward distance
+  (12–45%), both from the shoulder, and original tip separation (30–50 cm). This weight reserves up to
+  18 points and raises the turn cap from 30° to 0.66 rad. For a folded wrist, reserve up to 30 points
+  using the negative cosine between shoulder-to-wrist and wrist-to-tip (0.18–0.65), inverse shoulder-to-tip
+  distance (80–130% of arm length) and the same separation weight. Limit the reserve to
+  `max(0, 0.965 − (shoulder-to-tip distance − wrist-to-tip length) / arm length)`.
+- With a natural grip and no slide, [ease wrist bend](../../src/rig-wrist.ts) before the arm solve. Subtract the forearm cone half-angle about the shoulder-to-wrist line from the angle between that line and the hand heading. Turn the link toward the shoulder-to-tip direction by at most 0.115 rad about the tip. Multiply smoothsteps of the difference (0.78–1.40 rad), time to the closest strike of that hand (10–95 ms), tip gap (120–260 mm), shaft midpoint gap (110–230 mm), and extension (40–70%, fading over 93–99%). Stop at alignment and preserve minimum reach.
+  Transport the elbow and knee bend planes, bias elbows toward a straight wrist (weight 0.8) and solve each two-segment limb analytically. Report errors against the original target. Use absolute time throughout.
+- For natural grip, take one analytic roll step about the shaft using the signed change in hand/forearm
+  alignment, easing in over 0.30–0.98 rad of wrist swing. Cap by 0.68 rad and remaining palm roll.
+  Fade near a vertical shaft, weak gradient or full extension. Dampen folding at short reach and limit
+  wrist distance to 99% of arm length. Transport the bend plane with up to 0.22 rad of corrective swivel.
+  Skip roll on saturated arms. Preserve tip, shaft and lengths without pose search or frame history.
+- For natural grip, lower a high elbow about the unit shoulder-to-wrist axis. For upper arm vector
+  `u`, rotate by `−clamp((axis × u).y / |u|, −0.40, 0.40)` rad times smoothsteps of elbow height
+  (−0.20–0.35 upper arm lengths), wrist height (−0.22–0.12 arm lengths), both above shoulder, and
+  inverse post-roll wrist bend (0.60–0.90 rad). Fixed palms skip both corrections.
+- With two natural grips, both clavicles and mesh estimates, add up to 0.45 rad per low crossing to [shoulder advance](../../src/rig-shoulder.ts) before saturation. Weight by timing, width, inverse height and smoothstep D of chest half-depth plus forearm radius and forward chest offset (190–240 mm). Lower the start from 190 to 180 mm by smoothstep of forearm radius minus upper arm radius (0–15 mm). Multiply clavicle advance by smoothstep of L (30–75 mm). For [forward torso lean](../../src/rig-shared.ts), multiply the original weight by D again and by smoothstep of L (60–115 mm). For `center` and `rimshot`, also add 1.2 × shoulder timing × smoothstep of L (115–155 mm) × inverse smoothsteps of inward offset (0.65–0.95 arm lengths) and shoulder height weight (0.60–0.85). Multiply tanh of the sum by 0.16–0.24 rad according to smoothstep of chest half-depth (120–140 mm) and add it to the forward tilt before the combined cap.
+- After [settling both elbows](performance-expression.md#shared-elbow-posture), use the turned torso ellipse to [check the sleeve](../../src/rig-elbow.ts) at the elbow and the nearest forearm section. As the wrist reaches outward (0–28% of arm length) with a gap below 8 mm, swivel by up to 0.34 rad within the remaining 0.45 rad crossing allowance. Fade on inward arms and bent wrists. Apply the swivel as the tip drops from 35% to 82% of arm length below the shoulder. Keep both wrists, shoulders and sticks fixed.
+- During [hand rests](../../src/rig-rest.ts) of at least 2 s, reserve 650 ms at both ends for the body. Paired stick clicks interrupt a rest. Pedals do not.
+  Only high, uncrossed waits with mesh estimates, two natural grips, both clavicles and a torso pivot qualify. Ease the body in over 700 ms and out over 600 ms using song time.
+  Take the larger torso half-width plus forearm radius minus shoulder offset from the midline. Across 112–145 mm, ease the grip reserve from 650 to 200 ms and the full grip weight boundary from 1,350/1,250 to 470 ms at either end.
+  Tilt the chest back up to 0.10 rad and return before the next attack. Lower the clavicles by up to 0.10 rad. Pivot each grip about its fixed tip by up to 0.085 rad down, 0.12 rad inward or 0.24 rad outward.
+  Aim each wrist at torso half-width plus forearm radius and 70 mm from the midline. Add up to 0.50 rad of downward elbow swivel, fading as clearance falls or wrist bend rises from 0.76 to 0.98 rad.
+- Preserve measured shoe depth. Otherwise use ankle-to-toe drop plus 15 mm, clamped to 25–250 mm,
+  or 25 mm without toes. Native ankle and toe centres sit 25 and 15 mm above the sole plane with
+  a 12 mm marker radius. Segment length and pedal socket stay fixed.
+
+These visual heuristics apply to the selected rig. The planner checks posture and clearance on the reference body.
+Measure markers and wrist angles on the selected rig. Accurate contact can coexist with excessive wrist angles
+or clothing overlap. Check the rendered model and use fitted mode when necessary.
 
 ## Coordinate and tool contract
 
@@ -28,7 +98,7 @@ are not raw bone quaternions. Hand/socket orientation and the model's rest basis
 applied explicitly. The 77-float pose appends a coordinated torso quaternion at
 offset 73; it describes spine facing, not a fifth tool. The humanoid adapter accepts
 the older 73-float buffer without that rotation. The [engine contract](engine-contract.md)
-owns the complete buffer layout.
+owns the complete buffer layout. A [cross-stick regrip](performance-expression.md#stroke-articulation) moves the socket along the shaft using the wrist, rotation and tip in this same buffer.
 
 Measure the transformed stick endpoint or foot-local sole socket against the target;
 this does not measure every skin, glove or shoe vertex. Numeric skeletal-proxy
@@ -86,6 +156,25 @@ stay outside the Rust profile and saved project. Their overlaps guide visual
 ranking and warnings rather than rejecting an otherwise valid physical-tool pose.
 Rendering/visual checks remain separate; [calibration](calibration.md) defines
 hard structural/tool constraints and the advisory-body policy.
+
+## Ordinary upper-body core
+
+`clearance::upper_body_core` derives a separate torso from semantic shoulders and pelvis,
+regardless of measured sleeves or body mesh. Half-width is `clamp(0.44 × shoulderSpan, .055, .30)` m;
+half-depth is `clamp(0.29 × shoulderSpan, .045, .20)` m. The cap extends from pelvis Y + .04 m
+to mean shoulder Y − .025 m. Upper-arm radius is `clamp(.085 × upperLength, .015, .035)` m,
+forearm radius is 80% of it, and wrist-to-grip hand radius is `clamp(.10 × lowerLength, .015, .030)` m.
+The complete butt-to-tip stick uses its maximum physical profile radius.
+
+Only a connected shoulder socket may overlap. An upper arm moving monotonically outward
+on its own side has one proximal intersection interval in the convex torso; its elbow
+must certify exit. Other directions exclude only the local socket of two upper-arm radii,
+then check the entire remaining arm. Forearms, hands and tools have no socket exemption.
+Body-relative forward/backward arm limits rotate with the shoulder frame. Core-aware
+candidate selection and temporal diagnostics are separate from static fit completion;
+failed finite fallback paths remain visible. The core is an engineering approximation,
+not anatomical segmentation or skin collision. Measured garment fields are unchanged.
+Hot candidate checks use analytic radial/vertical lower bounds only to prove a nonnegative result, including the full query’s Lipschitz/roundoff reserve. Possible intersections retain the exact refined query; inspection distances and negative costs are unchanged.
 
 ## Model import
 
@@ -218,7 +307,7 @@ matte/unlit choices remain overrides.
 `public/characters/*-provenance.json` owns each bundled VRM's exact file identity,
 creator, source and distribution terms. The preset selector fetches only the chosen
 same-origin file, verifies its byte size and SHA-256, and passes it through the same
-preflight, adapter and automatic-fit transaction as a local import. Bundled status does not bypass size/resource checks,
+preflight, adapter and selected motion mode as a local import. Bundled status does not bypass size/resource checks,
 alter bone lengths, or select avatar-specific motion rules. The default skeleton
 requires no VRM download; local uploads remain local.
 
@@ -229,6 +318,33 @@ export modified avatar data. A preset is a reproducible input, not a compatibili
 certificate: the Twist bounded-fit limitation and approach-contact warnings remain
 visible. The [model guide](../../docs/models.md#bundled-character-presets) links the
 individual provenance records.
+
+### Private development presets
+
+The optional [local catalog](../../docs/models.md#private-local-presets) uses
+the same import limits and validates per-file digests, companion names and
+FBX configuration. The [Vite middleware](../../scripts/local-character-library.ts)
+requires explicit loopback hosting and matching same-origin HTTP POST requests.
+It serves only registered digests, with no-store responses. Direct file serving
+of the library is denied. This boundary does not authenticate local OS users.
+The production build includes no catalog assets or endpoint.
+
+### Startup choice
+
+[Character defaults](../../src/character-default.ts) are independent of
+motion plans. Browser storage holds one opt-in choice in IndexedDB for the
+origin. A skeleton or catalog ID needs no saved file. An explicitly saved
+standalone VRM includes its bytes and SHA-256. Reopening checks the digest,
+size and normal VRM import rules. A standalone FBX cannot be saved here.
+An FBX catalog choice requires validated companion configuration. Startup
+allows five seconds for the local catalog request and twenty seconds for
+the selected model and companion transfers. Manual imports remain available.
+
+The saved choice takes priority over a single `preferred: true` development
+entry. An absent choice and catalog, an ambiguous catalog preference or a
+failed import leaves the native skeleton usable. Selecting another character
+or restoring a project leaves the preference untouched. Clearing it releases
+the stored copy and preserves the live rig. The startup rig uses shared motion.
 
 ## Calibration
 
@@ -256,19 +372,76 @@ failures rather than altering limb lengths or source times.
 
 ## Hands, feet and repeatability
 
-The grip uses a measured diagonal hand-local mount and available finger curl.
-The default `natural` palm preference is oblique inward/downward (45° between
-those directions), with up/inward/down retained as explicit alternatives. This is
-an engineering starting pose, not a claim that one grip suits every drummer.
-Symmetric palms-up is not a complete traditional grip. The thumb solver jointly
-minimizes pad-to-shaft distance and distal-axis misalignment with bounded rotations
-about the model's rest joints; it never extends finger bones. Missing optional
-fingers retain reduced grip detail. Optional measured `handFrames` let the common solver
-orient the shaft toward each target, recover the wrist from the rotated grip/tool
-offset, and solve the real two-bone arm. Four analytic roll refinements reduce wrist
-swing while preserving segment lengths and the calibrated grip. Desired palm direction
-is an initial preference; the shared posture gate limits actual wrist swing to 0.60 rad.
-The bend plane is transported across the front workspace before planned elbow swivel.
+The shared matched-grip shaft is 30° from the measured hand-local forward direction toward the orthogonal across-palm direction: `shaft = cos(30°) × forward + sin(30°) × across`.
+Finger curl, thumb opposition, the mount and physical grip/tool offsets are all measured against that same shaft. This is one authored grip rather than a universal anatomical angle.
+The default `natural` palm preference uses the inward shaft-relative frame as its roll origin and allows the palm to open upward. Up, inward and down remain explicit alternatives.
+For VRM 0.0 and 1.0, a missing non-thumb proximal mapping can be inferred only on an unbranched hand → unassigned base → mapped intermediate → mapped distal chain in one skin. The loader counts the recovered joints and leaves the source file intact. Other missing chains retain reduced detail.
+Each finger bends from the previous segment around the shaft inflated by its estimated pad radius (0.24 × proximal length). The knuckles stay outside this radius. The first tangent allows up to 0.9 mm extra space to spread curl over the joints. The distal bend is capped at 70°. The thumb pad slides along the thumb side at the barrel radius plus 0.34 × proximal thumb length and aligns within the existing joint limits. These proportions approximate soft tissue. Optional measured `handFrames` let the common solver
+orient the shaft toward each target, recover the wrist from the rotated grip/tool offset and solve the real two-bone arm. All hand modes use the established
+body-relative anatomical elbow pole; changing the palm does not rotate that pole.
+With optional `palmRollRange`, static fitting first tries a rigid twist around the
+actual wrist-to-tip line. A feasible twist preserves the previous shoulder, elbow,
+wrist and contact exactly. Shared `HandEnvironment` applies intended-piece whole-tool clearance inside candidate selection across contact, ready, cue, graph and route searches; an obstructed first witness cannot hide the existing alternatives. Otherwise a bounded ±45° shaft-yaw refinement searches
+for a reachable posture using the same fixed-length arm and calibrated mount.
+An overextended approach can first receive the shortest rigid rotation of its
+actual wrist-to-tip offset onto the reach cone defined by the existing 165° elbow
+bound; a remaining overextension after yaw refinement receives the same check.
+This changes the initial pitch prior only through a real orientation witness,
+accepted only with exact contact, the full anatomical limits and palm policy.
+Reach and shared anatomical constraints outrank comfort preferences. Within feasible
+static candidates, natural grip softly prefers 30° roll toward palm-up and limits the upward palm elevation to 60°; this is not a
+global-optimum guarantee. The independent actual wrist-swing limit stays 0.60 rad. Shared anatomical acceptance uses a numeric norm tolerance of `1e−10`, above optimizer roundoff but far below a visible angle; the squared violation remains measurable and no joint bound changes. The shared grip does not guarantee thumb-up at every hit or a clear whole performance; high contacts can still require pronation.
+During playback the natural grip rolls toward an inward palm, with slight pronation proportional to cross-body reach. The forearm rotation preserves the routed tip and the authored finger grip. The fixed-length arm seeks the original stroke’s wrist flexion around the new neutral bend, with bounded elbow swivel. Equipment, torso, paired limbs and anatomical checks limit the roll along the sampled path. Paired count-in contacts retain their authored grip.
+During a change of surface, the grip blends the two normals at the current tip with normalized smoothstep interpolation over 40–60% of the transfer. The intended piece still switches at halfway. Repeats and actual impacts retain their own normal.
+Keep wrist and target fixed as elbow solutions merge. For a free roll use width w = 0.2. Direction search retains the clamped inverse cosine. Once the direction is fixed, constrained rolls use w = [hat release](performance-expression.md#movement-between-hits) weight / 64 during that transfer only. For cosine c use π at or below −1−w and `acos((c+1+w)²/(4w)−1)` between −1−w and −1+w. Elsewhere retain the clamped inverse cosine.
+At ±π the two elbow solutions exchange which is nearer. Ease the swivel to zero
+without moving the wrist or tool. As the projected elbow lever divided by forearm
+length decreases from 0.12 to 0.04, smoothstep widens the blend from 0.12 to
+0.85 rad. Cap it at π minus the half-angle between solutions and skip zero width.
+After fixing both grips, a right-hand crossover can shed extra elbow lift introduced by grip roll. The soft ceiling uses the higher of the routed elbow and the elevation of the upper arm at 42° from vertically down. Swivel around the shoulder–wrist axis preserves the hand and stick trajectories. The existing joint and clearance checks bound the correction.
+
+Choosing the conservative contact route preserves the requested natural grip for subsequent motion. Preparation compares crossing-hand approach angles on representative strikes and rebounds. Between different surfaces a right-hand return can also use a forward arc joining the two contact poses. Candidate arcs retain source times, the rigid tool socket and segment lengths; they must pass sampled comparisons for joint limits, body, equipment and the other hand. Clearance can still limit inward roll.
+
+For repeated cross-body strokes on a conservative contact route, preparation also rotates the distal chain around the elbow-to-tip line. This preserves wrist flexion and the routed tip. During an inward surface change it can interpolate both arm segments between the actual contact poses at their calibrated lengths. A time-linked search chooses compatible poses against both hands, equipment and body proxies at inspection times and 120 Hz. The unmodified route is available at each sample.
+
+After these passes, either arm can turn about the shoulder or elbow to clear
+a stick or the ordinary torso core. Both arms can move together when one
+cannot separate the sticks alone. The tip can move between strikes.
+A recovery across a strike keeps the tip path fixed. It can swivel an elbow
+at fixed wrist and tool, or pivot the chain about the shoulder-to-tip axis
+at fixed wrist bend. A tilt about the tip can change wrist bend and refit
+the elbow. All preserve segment lengths, grip and source contacts.
+[The engine contract](engine-contract.md) defines the inspection grid,
+correction limits and residual diagnostics.
+
+Planner v45 / internal prepared format 11 stores one unit quaternion per selected
+bounded-hand control. `OrientationControl` aliases a quaternion; the JSON value is
+`[x, y, z, w]`, or `null` for a hand without a bounded palm policy. `Qapproach` is
+the geometric target/pitch approach frame, and encoding is
+`residual = inverse(Qapproach) × Qactual`. Older formats require rebuilding.
+The ordinary path uses one sign-invariant shortest-arc slerp with smoothstep
+weights and the existing elbow controls. Replay reconstructs
+`Qactual = QcurrentApproach × residual`, without an intermediate legacy hand solve.
+The base curves reproduce their selected endpoint poses before the natural forearm adjustment; the hit keeps its contact point. Static
+arm-preserving witnesses retain the old arm at those controls; interpolation does
+not guarantee preservation of the legacy arm or a pure wrist-only twist between them.
+Playback evaluates the natural roll from its prepared weight at the requested time. No yaw search runs during playback. The planner
+retains the original orientation controls rather than inserting isolated interior
+repair anchors. Palm, wrist, reach and complete-tool checks still assess the actual
+pose. Selected per-hand physical phase curves can replace a failing interval while retaining its routed tip and selected impact poses; they couple fixed-length elbow/wrist/tool reconstruction and undergo separate dense validation. The [engine contract](engine-contract.md) owns storage and restoration. Unresolved interiors remain visible in diagnostics.
+Actual tool rotation, wrist displacement and body-relative upper-arm direction
+receive duration-aware squared-rate costs at graph transitions and inspected
+samples. Residual-quaternion changes are not a substitute for these
+physical measurements. These are motion preferences, not hard physiological speed
+limits; the relative swivel bound does not bound the complete moving elbow or
+wrist. Playback uses no frame history, and final path inspection remains necessary.
+`palmReference: shaftHeading` transports the natural preference with horizontal
+shaft yaw; absence keeps a world-space preference. Legacy hands without a bounded
+palm policy retain `None` orientation controls and the original four unconstrained
+roll refinements.
+`RigContactSample.palmNormal` measures the actual rendered hand normal in renderer
+world coordinates (+Y up; reflect X when comparing with the engine profile);
+its range is review evidence, not a universal technique threshold.
 This is not a complete anatomical or skin-clearance model. Profiles without hand frames
 retain the previous fixed-orientation path. [Calibration](calibration.md) owns the numeric rules.
 With hand frames, bounded joint pitch/lift repair adjusts the shared tool path
@@ -308,8 +481,8 @@ applied. Dynamic hair/clothing integration is outside this deterministic contrac
 [equipment.rs](../../crates/drum-engine/src/equipment.rs) defines common numeric
 bodies, supports and pedal boxes; [kit-hardware.ts](../../src/kit-hardware.ts)
 renders those returned shapes. Appearance adapters replace shell/head/cymbal bodies
-while preserving their role and hardware identity. Displayed static bounds are
-measured for planning; appearance replacement may therefore require a new layout
+while preserving their role and hardware identity. Displayed static bounds preserve
+the measured body axes through optional box rotation (missing means identity); the same oriented bounds feed fitting and final motion clearance. They are measured for planning; appearance replacement may therefore require a new layout
 transaction, while original MIDI identity and audio remain unchanged. Deliberate
 calibration can move/rebuild hardware with the bodies. The
 [equipment/contact contract](equipment-contact.md) owns geometry validation,

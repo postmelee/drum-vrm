@@ -15,6 +15,60 @@ This contract describes the checked-out implementation. Public availability is
 tracked in the [project README](../README.md),
 which identifies the deployed release separately from development work.
 
+## Next version completion goal
+
+Human playing motion is the primary quality goal. Review preparation, impact,
+rebound, rest and re-entry at normal speed in context. Preserve the timing and
+dynamics of the source. Check movement changes on independent full arrangements
+and [recorded drummer performances](../docs/research/drummer-midi.md) across
+tempos and meters. Use song timestamps to reproduce issues, never to choose
+an engine correction.
+
+Complete one performance from source to the final audio fade. Use the
+[reviewed full song](../public/demos/transparent-girl-1-provenance.json)
+and a matching, privately relinked DAW mix. Preserve the 1,720 arranged hits,
+the paired count-in and the explicitly approved final chord. Require a
+repeatable project, complete playback and seek checks, and review of the
+rendered performance through the ending. The native skeleton and three public
+profiles must also retain the three shorter regression scores. Assignment,
+marker accuracy, interval clearance and the owner's visual review are separate
+acceptance checks. The [work entrypoint](../docs/handoff.md) links the evidence.
+
+## Studio direction and development principles
+
+The long-term goal is a studio where musicians play their own MIDI parts on
+one stage. The sequence below describes future work after the one-song goal.
+
+1. Drive camera cuts and later keyframes from the same song time as the drummer.
+   Keep free orbit available for inspection. Editing a shot must leave prepared
+   motion intact. Compare identical times during playback, seeking and export.
+2. Add bass as a second independent performance. Give each track its own input,
+   player and stage placement. Check that changing one part leaves the other
+   intact. Extend to guitar and other instruments after that test.
+3. Develop ensemble staging, lighting and direction. Later explore DAW track
+   assignment, host transport and an embedded view. Host support and live MIDI
+   with limited lookahead require separate design and validation.
+
+Keep the studio responsible for project time, tempo, audio, stage and output.
+Each instrument prepares its own musical interpretation and motion, evaluates
+it at an absolute time, then applies it through a display adapter. A drummer's
+limbs, kit and `PerformancePlan` belong to the drum engine. Introduce shared
+abstractions when a second use demonstrates the need.
+
+Prioritize accurate playing and fast preparation. Keep real kit proportions,
+mounting directions, striking surfaces and pedal travel. Use simple meshes
+and omit fine detail when it adds weight without clarifying how the kit works.
+Keep decorations inside the checked collision geometry. Changes to supports
+or contacts require new physical checks. Reuse the shared skeleton when
+changing appearance.
+
+**Make the common action simple.** Leave the performance, playback and position
+in view. Show detailed editing when requested. Keep one clear control for each
+action, labels and keyboard access in both languages, and a visible way to
+recover from errors. Use [shared feedback](architecture/notifications.md)
+and keep measurements in Analysis. New UI should reduce the steps to hear,
+inspect or correct a passage.
+
 ## Invariants
 
 | ID | Required behavior |
@@ -40,6 +94,9 @@ drums or a local WAV aligned to the same export clock.
 
 The shared semantic humanoid path serves the built-in skeleton and imported VRM 0.0/1.0 and mapped FBX
 characters, with target-dependent neutral wrists and instrument-relative ready poses.
+The default [shared skeleton](architecture/rig-contract.md#shared-skeleton)
+reuses a prepared song when only the visible character changes. Fitted mode plans
+against the selected body. Both preserve source times and actual bone lengths.
 Seat/contact calibration and explicit static kit fitting can be retained in a
 [local project](architecture/project-format.md), with exact external files relinked. Drum bodies
 can be replaced while retaining common hardware. Output uses fixed-frame browser

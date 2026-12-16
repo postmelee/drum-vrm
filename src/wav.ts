@@ -1,5 +1,7 @@
 import { msg } from './i18n';
-import { outputDuration, PRE_ROLL, SAMPLE_RATE, type PerformancePlan } from './types';
+import { readWavTempos, type WavTempo } from './wav-tempo';
+import { FPS, outputAtSong, songAtOutput, outputFrameCount, SAMPLE_RATE } from './studio-time';
+import type { PerformancePlan } from './types';
 
 export const MAX_WAV_BYTES = 100 * 1024 * 1024;
 export const MAX_WAV_DURATION = 300;
@@ -13,7 +15,7 @@ export interface WavInfo {
   duration: number;
   encoding: 'pcm' | 'float';
 }
-export interface LocalWav { name: string; buffer: AudioBuffer; info: WavInfo; }
+export interface LocalWav { name: string; buffer: AudioBuffer; info: WavInfo; tempos: WavTempo[]; }
 export interface WavAlignmentInfo {
   offsetSeconds: number;
   effectiveOffsetSeconds: number;
@@ -103,6 +105,7 @@ function validatePcm(source: WavPcm): number {
 export async function loadLocalWav(file: File): Promise<LocalWav> {
   if (file.size > MAX_WAV_BYTES) fail(msg("WAV files must be no larger than 100 MiB.", "WAV 파일은 100 MiB 이하로 준비해 주세요."));
   const bytes = await file.arrayBuffer(), info = inspectWav(bytes);
+  const tempos = readWavTempos(bytes, info);
   const context = new AudioContext({ sampleRate: SAMPLE_RATE });
   try {
     if (context.sampleRate !== SAMPLE_RATE) fail(msg("This browser cannot prepare WAV audio at 48 kHz.", "이 브라우저에서는 WAV를 48 kHz로 준비할 수 없습니다."));
@@ -111,17 +114,21 @@ export async function loadLocalWav(file: File): Promise<LocalWav> {
     catch { return fail(msg("The browser could not decode the WAV file. Export it again as PCM WAV.", "브라우저가 WAV를 디코딩하지 못했습니다. PCM WAV로 다시 내보내 주세요.")); }
     validatePcm({ sampleRate: buffer.sampleRate, channels: Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i)) });
     if (buffer.numberOfChannels !== info.channels || Math.abs(buffer.length - Math.round(info.frames * SAMPLE_RATE / info.sampleRate)) > 2) fail(msg("The decoded WAV duration or channels differ from the file information.", "디코딩한 WAV 길이·채널이 파일 정보와 다릅니다."));
-    return { name: file.name, buffer, info };
+    return { name: file.name, buffer, info, tempos };
   } finally { await context.close().catch(() => {}); }
 }
 
 /** Positive offset places WAV sample zero later in song time. Align in integer
  * output samples once; mono is copied equally, never gain-normalized or mixed. */
-function align(source: WavPcm, plan: PerformancePlan, offsetSeconds: number, allocate: (length: number) => AlignedWavPcm['channels']): AlignedWavPcm {
+function align(source: WavPcm, plan: PerformancePlan, offsetSeconds: number, keepEnding: boolean, allocate: (length: number) => AlignedWavPcm['channels']): AlignedWavPcm {
   if (!Number.isFinite(offsetSeconds) || Math.abs(offsetSeconds) > MAX_WAV_OFFSET) fail(msg("WAV offset must be a finite value between −300 and 300 seconds.", "WAV 오프셋은 −300초부터 300초까지의 유한한 값이어야 합니다."));
   if (!Number.isFinite(plan.duration) || plan.duration <= 0 || plan.duration > 300) fail(msg("Invalid MIDI duration for WAV alignment.", "WAV를 정렬할 MIDI 길이가 유효하지 않습니다."));
-  const sourceLength = validatePcm(source), length = Math.round(outputDuration(plan) * SAMPLE_RATE);
-  const shift = Math.round((PRE_ROLL + offsetSeconds) * SAMPLE_RATE);
+  const sourceLength = validatePcm(source), samplesPerFrame = SAMPLE_RATE / FPS;
+  const shift = Math.round(outputAtSong(offsetSeconds) * SAMPLE_RATE);
+  // A start completely outside the original transport is still a
+  // no-overlap error. An offset typo must not generate minutes of silence.
+  const overlaps = shift < outputFrameCount(plan) * samplesPerFrame && shift + sourceLength > 0;
+  const length = outputFrameCount(plan, keepEnding && overlaps ? shift + sourceLength : 0) * samplesPerFrame;
   const sourceStart = Math.min(sourceLength, Math.max(0, -shift));
   const outputStart = Math.min(length, Math.max(0, shift));
   const copied = Math.max(0, Math.min(sourceLength - sourceStart, length - outputStart));
@@ -130,7 +137,7 @@ function align(source: WavPcm, plan: PerformancePlan, offsetSeconds: number, all
   return {
     channels, sampleRate: SAMPLE_RATE,
     info: {
-      offsetSeconds, effectiveOffsetSeconds: shift / SAMPLE_RATE - PRE_ROLL,
+      offsetSeconds, effectiveOffsetSeconds: songAtOutput(shift / SAMPLE_RATE),
       sourceDurationSeconds: sourceLength / SAMPLE_RATE, outputDurationSeconds: length / SAMPLE_RATE,
       copiedSeconds: copied / SAMPLE_RATE, trimmedStartSeconds: sourceStart / SAMPLE_RATE,
       trimmedEndSeconds: (sourceLength - sourceStart - copied) / SAMPLE_RATE,
@@ -140,14 +147,14 @@ function align(source: WavPcm, plan: PerformancePlan, offsetSeconds: number, all
   };
 }
 
-export function alignWavPcm(source: WavPcm, plan: PerformancePlan, offsetSeconds: number): AlignedWavPcm {
-  return align(source, plan, offsetSeconds, length => [new Float32Array(length), new Float32Array(length)]);
+export function alignWavPcm(source: WavPcm, plan: PerformancePlan, offsetSeconds: number, keepEnding = false): AlignedWavPcm {
+  return align(source, plan, offsetSeconds, keepEnding, length => [new Float32Array(length), new Float32Array(length)]);
 }
 
 /** Preview and export receive this same aligned buffer, replacing drum synthesis. */
-export function alignWavToPlan(source: AudioBuffer, plan: PerformancePlan, offsetSeconds: number): { buffer: AudioBuffer; info: WavAlignmentInfo } {
+export function alignWavToPlan(source: AudioBuffer, plan: PerformancePlan, offsetSeconds: number, keepEnding = false): { buffer: AudioBuffer; info: WavAlignmentInfo } {
   let buffer: AudioBuffer | undefined;
-  const result = align({ sampleRate: source.sampleRate, channels: Array.from({ length: source.numberOfChannels }, (_, i) => source.getChannelData(i)) }, plan, offsetSeconds, length => {
+  const result = align({ sampleRate: source.sampleRate, channels: Array.from({ length: source.numberOfChannels }, (_, i) => source.getChannelData(i)) }, plan, offsetSeconds, keepEnding, length => {
     buffer = new AudioBuffer({ numberOfChannels: 2, length, sampleRate: SAMPLE_RATE });
     return [buffer.getChannelData(0), buffer.getChannelData(1)];
   });

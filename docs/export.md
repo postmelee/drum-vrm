@@ -8,12 +8,13 @@ before assuming that a local change is on the public site.
 1. Load MIDI and prepare the performance in **Files / Audio**.
 2. In the same panel, choose **Load WAV…** under **Performance audio**. The WAV
    replaces synthesized drum sound for both preview and video; it is not mixed with it.
-3. Set **WAV start position** relative to MIDI song time, then press
-   **Apply offset**. Start at zero if both files were exported from the
-   same timeline origin. Positive values delay the WAV; negative values advance it.
-4. Review the displayed trimming/padding information, play a recognizable hit and
-   seek near the end to check alignment. The app does not automatically match beats
-   or remove silence from your WAV. Keep count-in and leading silence when comparing origins.
+3. Set **WAV start position** relative to MIDI time. Positive values delay the WAV and
+   negative values advance it. Try zero if both files share the same origin. When
+   **Use tempo markers** appears, press it to fill the field from matching tempo changes.
+   This suggestion uses metadata and leaves your audio unchanged until you apply it.
+4. Select **Keep WAV ending after MIDI** if the mix continues beyond the drum part.
+   Press **Apply audio settings**. Compare a clear hit near the start, another in the
+   middle and the last crash. Check that the fade ends naturally.
 5. If a video is needed, open **Export** and press **Export video**. Keep **Export without audio** off to include
    the selected WAV. Download the completed file and check its sound and picture.
 
@@ -26,7 +27,7 @@ The 0.5-second preparation window is added automatically. Do not add it again to
 the offset. With an offset of +0.25 seconds, WAV sample zero starts at output
 0.75 seconds. A negative offset can use the preparation window; only audio before
 output zero is cut. Audio beyond the video end is cut, and missing portions are silent.
-The video duration remains determined by the selected MIDI tracks.
+By default, selected MIDI tracks set the duration. Keeping the ending can extend an overlapping WAV to the five-minute project limit plus the standard margins, rounded up to a video frame.
 
 Supported input is one RIFF/WAVE file, at most 100 MiB and five minutes, mono/stereo,
 8–192 kHz, uncompressed PCM 8/16/24/32-bit or Float 32-bit. The browser prepares

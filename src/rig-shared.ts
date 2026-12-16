@@ -1,0 +1,623 @@
+import { MathUtils, Quaternion, Vector3 } from 'three';
+import { resolveContactEvent, stickSurfaceOffset } from './contact-events';
+import { STICK_PROFILE } from './stick-geometry';
+import { lowerElbows } from './rig-elbow';
+import { handBreaks, restGrip, restMotion } from './rig-rest';
+import { sharedModelSeat } from './rig-seat';
+import { shoulderReach } from './rig-shoulder';
+import { easeWrist } from './rig-wrist';
+import { carryBeadPitch, carryRimPitch } from './rig-snare';
+import {
+  CROSS_STICK_SLIDE, NativeHumanoidRigAdapter, solveBentChain, stickGripSlide,
+  type HumanoidCalibration, type HumanoidRigAdapter,
+} from './rig-humanoid';
+import { RIG_POSE_FLOATS, type ContactEvent, type Vec3, type Hit, type KitPiece, type PerformancePlan, type RigProfile } from './types';
+
+/** Smallest rotation of a link around its root to put its end within the
+ * given distance of the target. The returned vector encodes axis × radians. */
+function reachSwing(target: Vector3, link: Vector3, radius: number, limit: number) {
+  if (target.distanceToSquared(link) <= radius * radius) return new Vector3();
+  const axis = link.clone().cross(target);
+  if (axis.lengthSq() < 1e-14) return new Vector3();
+  const cosine = (target.lengthSq() + link.lengthSq() - radius * radius) / (2 * target.length() * link.length());
+  const angle = link.angleTo(target) - Math.acos(MathUtils.clamp(cosine, -1, 1));
+  return axis.normalize().multiplyScalar(MathUtils.clamp(angle, 0, limit));
+}
+
+/** Calculate a bounded lean for each half of the kit once, at calibration.
+ * Use the smooth torso turn for timing. Following the moving tips instead
+ * would throw the whole upper body toward a distant cymbal at impact. */
+function sideLeans(body: RigProfile, kit: readonly KitPiece[]) {
+  const leans = [new Vector3(), new Vector3()];
+  if (!body.torsoPivot) return leans;
+  const pivot = new Vector3(...body.torsoPivot);
+  for (const piece of kit) {
+    const instrument = piece.instrument ?? piece.id;
+    if (instrument === 'kick' || instrument === 'pedalHat') continue;
+    const side = piece.position[0] < body.pelvis[0] ? 0 : 1;
+    const shoulder = new Vector3(...body.roots[side]).sub(pivot);
+    const target = new Vector3(...piece.position).sub(pivot);
+    const offset = new Vector3(...body.gripOffsets[side]).add(new Vector3(...body.tipOffsets[side]));
+    const [a, b] = body.lengths[side];
+    const lean = reachSwing(target, shoulder, .9 * (a + b + offset.length()), .32);
+    if (lean.lengthSq() > leans[side].lengthSq()) leans[side] = lean;
+  }
+  return leans;
+}
+
+// Index hand assignments once. Both hands have the same approach time
+// on a simultaneous hit, even if pedals sound before or during the rest.
+interface Reach { hit: Hit; rest: number; approach: number; lip?: Vec3 }
+const reaches = new WeakMap<PerformancePlan, Reach[]>();
+const LEAN_SECONDS = .22;
+const EXTRA_LEAD = .08;
+const RETURN_PEAK = .145;
+const RETURN_SECONDS = .32;
+
+// Ramp speed over the first and last quarters. A constant middle
+// speed avoids piling the fastest shoulder motion on top of torso yaw.
+function returnWeight(elapsed: number) {
+  if (elapsed >= RETURN_PEAK) return 1 - MathUtils.smoothstep(elapsed, RETURN_PEAK, RETURN_SECONDS);
+  const t = elapsed / RETURN_PEAK;
+  const u = Math.min(t, 1 - t);
+  const distance = u < .25 ? 8 * u * u / 3 : (4 * u - .5) / 3;
+  return t < .5 ? distance : 1 - distance;
+}
+
+function handReach(body: RigProfile, plan: PerformancePlan, time: number) {
+  if (!body.torsoPivot) return;
+  let hits = reaches.get(plan);
+  if (!hits) {
+    const hands = plan.hits.filter(h => h.limb === 0 || h.limb === 1).sort((a, b) => a.time - b.time);
+    const lips = new Map<number, Vec3>();
+    for (const e of plan.contactEvents ?? []) {
+      if (e.toolPart !== 'stickShoulder' || e.status !== 'planned' || e.hitId === null) continue;
+      const point = resolveContactEvent(e, plan.kit);
+      if (point) lips.set(e.hitId, point.position);
+    }
+    hits = [];
+    for (const [i, hit] of hands.entries()) {
+      const paired = hands[i - 1]?.time === hit.time;
+      const previous = hands[paired ? i - 2 : i - 1];
+      const sameSide = hit.limb === 0 ? hit.target[0] <= 0 : hit.target[0] >= 0;
+      const approach = sameSide && previous ? MathUtils.smoothstep(hit.time - previous.time, .32, .50) : 0;
+      // Short arms can need help reaching a cymbal with the shoulder
+      // even on the same side, where normal strokes use no extra lean.
+      const lip = sameSide ? lips.get(hit.id) : undefined;
+      if (sameSide && !approach && !lip) continue;
+      const rest = paired || sameSide ? 0 : (hands[i + 1]?.time ?? hit.time) - hit.time;
+      hits.push({ hit, rest, approach, lip });
+    }
+    reaches.set(plan, hits);
+  }
+  let lo = 0, hi = hits.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (hits[mid].hit.time < time - RETURN_SECONDS) lo = mid + 1;
+    else hi = mid;
+  }
+  // Ease in ahead of the strike and out afterwards. Avoid a sudden torso
+  // jump from following the moving stick tip during a fast rebound.
+  const sum = new Vector3();
+  let weight = 0;
+  const pivot = new Vector3(...body.torsoPivot);
+  for (let i = lo; i < hits.length && hits[i].hit.time <= time + LEAN_SECONDS + EXTRA_LEAD; ++i) {
+    const { hit, rest, approach, lip }: Reach = hits[i];
+    const side = hit.limb!;
+    const shoulder = new Vector3(...body.roots[side]).sub(pivot);
+    const offset = new Vector3(...body.gripOffsets[side]).add(new Vector3(...body.tipOffsets[side]));
+    const [a,b] = body.lengths[side];
+    // Give the returning sticks room in front of the shoulders after a
+    // high, wide crossing. Use elapsed score time so a fast vertical tip
+    // reversal cannot jerk the head back. Finish before the next hand hit.
+    const elapsed = time - hit.time;
+    if (elapsed > 0 && rest > RETURN_SECONDS && body.handFrames?.[side].palmReference === 'shaftHeading') {
+      const width = Math.abs(hit.target[0] - body.roots[side][0]) / (a + b);
+      const height = (hit.target[1] - body.roots[side][1]) / (a + b);
+      const room = MathUtils.smoothstep(width, .75, 1.15) * MathUtils.smoothstep(height, -.3, .12)
+        * MathUtils.smoothstep(rest, RETURN_SECONDS, .50);
+      // Limit the added shoulder arc to 35 mm even on a long torso.
+      const radius = Math.hypot(shoulder.y, shoulder.z);
+      sum.x -= Math.min(.22, .035 / Math.max(radius, 1e-6)) * room * returnWeight(elapsed);
+    }
+    // A wide crossing needs an earlier approach on shorter arms. A
+    // same-side stroke after a long rest can start with almost zero yaw,
+    // so allow some room for the raised stick before the hands come down.
+    const target = new Vector3(...(lip ?? hit.target)).sub(pivot);
+    if (lip) offset.z -= STICK_PROFILE.terminal.at(-1)![0];
+    const reach = a + b + offset.length();
+    const lean = reachSwing(target, shoulder, (lip ? .956 : approach ? .91 : .985) * reach, .4);
+    if (!lean.lengthSq()) continue;
+    const lead = elapsed < 0 ? EXTRA_LEAD * MathUtils.smoothstep(target.distanceTo(shoulder) / reach, 1.05, 1.08) : 0;
+    const w = (lip ? 1 : approach || 1) * (1 - MathUtils.smoothstep(Math.abs(elapsed), 0, LEAN_SECONDS + lead));
+    sum.addScaledVector(lean, w);
+    weight += w;
+  }
+  // The return can outlast the original 220 ms reach.
+  return sum.lengthSq() ? sum.divideScalar(Math.max(weight, 1)) : undefined;
+}
+
+/** Reserve elbow bend from the uncorrected wrist in one swing about the tip.
+ * Allow a little more rotation on a wide lateral return to avoid locking
+ * the elbow at full extension on shorter arms. */
+function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion, reach: number,
+  natural: boolean, spread: number) {
+  const lift = natural ? MathUtils.smoothstep((target.y - offset.y) / reach, 0, .54) : 0;
+  // A wrist far out to the side and near the shoulder's depth can leave
+  // the forearm pointing across the grip during an otherwise easy return.
+  const lateral = natural ? MathUtils.smoothstep(Math.abs(target.x - offset.x) / reach, .45, .82)
+    * (1 - MathUtils.smoothstep((target.z - offset.z) / reach, .12, .45)) : 0;
+  // A close target can leave the stick pointing back along the arm. Fold
+  // the elbow further here so the wrist doesn't take the entire turn.
+  const folded = natural && spread && target.lengthSq() < (1.3 * reach) ** 2
+    ? MathUtils.smoothstep(-offset.clone().normalize().dot(target.clone().sub(offset).normalize()), .18, .65)
+      * (1 - MathUtils.smoothstep(target.length() / reach, .8, 1.3)) : 0;
+  // At the reach boundary a fully aligned stick has no remaining swing.
+  // Ease the reserve out 2% of an arm length before that singularity.
+  const room = Math.max(0, .965 - (target.length() - offset.length()) / reach);
+  const reserve = Math.min(room, Math.max(.10 * lift, .18 * lateral * spread, .30 * folded * spread));
+  const limit = MathUtils.lerp(Math.PI / 6, .66, lateral * spread);
+  const axis = reachSwing(target, offset, (.985 - reserve) * reach, limit);
+  const angle = axis.length();
+  if (!angle) return;
+  const swing = new Quaternion().setFromAxisAngle(axis.normalize(), angle);
+  rotation.premultiply(swing);
+  offset.applyQuaternion(swing);
+}
+
+interface HeadStroke { hit: Hit; alternating: boolean }
+const gripLanes = new WeakMap<PerformancePlan, { hands: Hit[]; heads: HeadStroke[]; breaks: [number, number][] }>();
+const GRIP_WINDOW = .20;
+
+function gripHits(plan: PerformancePlan) {
+  let lanes = gripLanes.get(plan);
+  if (!lanes) {
+    const hands = plan.hits.filter(h => h.limb === 0 || h.limb === 1).sort((a, b) => a.time - b.time);
+    const heads: HeadStroke[] = [];
+    for (const [i, hit] of hands.entries()) {
+      if (!['snare', 'tomHigh', 'tomMid', 'tomLow'].includes(hit.instrument)) continue;
+      const alternating = [hands[i - 1], hands[i + 1]].some(other => other && other.limb !== hit.limb
+        && (other.pieceId ?? other.instrument) === (hit.pieceId ?? hit.instrument)
+        && hit.time !== other.time && Math.abs(hit.time - other.time) < .24);
+      heads.push({ hit, alternating });
+    }
+    lanes = { hands, heads, breaks: handBreaks(plan, hands) };
+    gripLanes.set(plan, lanes);
+  }
+  return lanes;
+}
+
+/** A low head directly ahead of one shoulder can trap that wrist against
+ * the chest even on an isolated backbeat. Time both this opening and the
+ * wider spread for alternating hands from the score. */
+function headGrip(plan: PerformancePlan, body: RigProfile, limb: number, time: number) {
+  const hits = gripHits(plan).heads;
+  let lo = 0, hi = hits.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (hits[mid].hit.time < time - GRIP_WINDOW) lo = mid + 1;
+    else hi = mid;
+  }
+  const root = body.roots[limb], reach = body.lengths[limb][0] + body.lengths[limb][1];
+  let spread = 0, lowHead = 0, elbow = 0;
+  for (let i = lo; i < hits.length && hits[i].hit.time <= time + GRIP_WINDOW; i++) {
+    const { hit, alternating } = hits[i];
+    if (hit.limb !== limb) continue;
+    const across = (limb ? 1 : -1) * (root[0] - hit.target[0]) / reach;
+    const low = (root[1] - hit.target[1]) / reach;
+    const elapsed = Math.abs(hit.time - time);
+    if (alternating) {
+      spread += MathUtils.smoothstep(across, .08, .36) * MathUtils.smoothstep(low, .25, .55)
+        * (1 - MathUtils.smoothstep(elapsed, .025, .14));
+    }
+    if (hit.articulation === 'center' || hit.articulation === 'rimshot') {
+      lowHead += (1 - MathUtils.smoothstep(Math.abs(across), .17, .45)) * MathUtils.smoothstep(low, .20, .50)
+        * (1 - MathUtils.smoothstep(elapsed, .065, .155));
+      // Carry the elbow through successive strokes. The sleeve may graze
+      // the flank even if the wrist already has room in front of the body.
+      elbow += MathUtils.smoothstep(low, 0, .36) * (1 - MathUtils.smoothstep(across, .55, .90))
+        * (1 - MathUtils.smoothstep(elapsed, .04, GRIP_WINDOW));
+    }
+  }
+  return { alternating: Math.min(1, spread), lowHead: Math.min(1, lowHead), elbow: Math.min(1, elbow) };
+}
+
+/** A small model sits closer to the kit. On a low cross-body stroke the
+ * original stick heading can then put its wrist behind the chest surface.
+ * Turn about the fixed tip and give the elbow a lateral and forward bias.
+ * Read both hands from the source pose, including when seeking backwards. */
+function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Quaternion,
+  target: Vector3, offset: Vector3, tool: Quaternion, opening: number, shaftRoom: number,
+  plan: PerformancePlan | null | undefined, time: number, pass: number) {
+  const geometry = body.bodyGeometry;
+  if (geometry?.source !== 'mesh-estimate') return;
+  const side = limb ? 1 : -1, i = limb * 12, other = (1 - limb) * 12;
+  const right = new Vector3(1, 0, 0).applyQuaternion(torso);
+  right.y = 0;
+  right.normalize();
+  const front = new Vector3(-right.z, 0, right.x);
+  const [a, b] = body.lengths[limb], reach = a + b;
+  const across = -side * target.dot(right) / reach;
+  const depth = target.dot(front) - offset.dot(front);
+  // A thick jacket can put the torso centre ahead of the shoulder line.
+  // Both depths come from the same rest pose, before the planned turn.
+  const advance = Math.max(0, geometry.torso.center[2] - body.roots[limb][2]);
+  // Reserve space for the oblique forearm as well as the wrist. The elbow
+  // trails the wrist, so its sleeve can still catch the front of the torso.
+  const clearance = advance + geometry.torso.halfExtents[2] + geometry.armRadii[limb][1];
+  const margin = Math.min(.29, clearance + .05);
+  // The opposite tip can rise much faster than its wrist on a rebound.
+  // Fade over its forward travel in the kit, with a small allowance for
+  // height, so a vertical snap alone won't jerk this hand backwards.
+  const rise = pose[other + 10] - pose[i + 10];
+  const lead = pose[other + 11] - pose[i + 11] + .2 * rise;
+  const wristHeight = pose[i + 7] - pose[other + 7];
+  const over = MathUtils.smoothstep(wristHeight, -.15, -.025)
+    * (1 - MathUtils.smoothstep(lead, .15, .30));
+  // Once the other stick clears the crossing both above and ahead, the
+  // lower wrist can come forward again instead of retreating into the chest.
+  const under = MathUtils.smoothstep(rise, .16, .34) * MathUtils.smoothstep(lead, .26, .40);
+  // A pitched-up stick opens a path earlier than a level stick lifted
+  // with its hand. Require more forward travel for this narrower opening.
+  const pitchLift = rise + wristHeight;
+  const pitched = MathUtils.smoothstep(rise, .08, .16) * MathUtils.smoothstep(lead, .31, .39)
+    * MathUtils.smoothstep(pitchLift, 0, .11);
+  // A raised hand can also carry a level shaft clear. Use wrist travel
+  // for the gradual release, so a fast tip reversal cannot open it alone.
+  const raised = MathUtils.smoothstep(-wristHeight, .02, .23)
+    * MathUtils.smoothstep(pose[other + 8] - pose[i + 8], 0, .20)
+    * MathUtils.smoothstep(lead, .12, .38);
+  // During rebound the tip can clear the shoulder while the wrist still
+  // crosses the chest. Keep the opening until both have risen.
+  const crossingHeight = target.y - Math.max(0, offset.y);
+  const weight = MathUtils.smoothstep(across, .5, 1.02)
+    * (1 - MathUtils.smoothstep(crossingHeight / reach, -.16, .4))
+    * opening * Math.max(over, under, pitched, raised);
+  // The lateral lever is the derivative of forward wrist travel under yaw.
+  // Damping keeps the correction finite for a nearly forward-pointing shaft.
+  const lever = Math.max(0, -side * offset.dot(right));
+  const depthStart = .20 - .04 * MathUtils.smoothstep(geometry.torso.halfExtents[2], .108, .116);
+  const limit = .39 + .06 * MathUtils.smoothstep(clearance, depthStart, .24);
+  const crossing = weight * MathUtils.clamp((margin - depth) * lever / (.01 + lever * lever), 0, limit);
+  const { alternating, lowHead, elbow } = plan ? headGrip(plan, body, limb, time) : { alternating: 0, lowHead: 0, elbow: 0 };
+  // Expand the horizontal torso ellipse by the sleeve radius. Fade the
+  // turn as the wrist clears that envelope or approaches full extension.
+  let sleeve = 0;
+  if (lowHead) {
+    const r = geometry.armRadii[limb][1];
+    const rx = geometry.torso.halfExtents[0] + r, rz = geometry.torso.halfExtents[2] + r;
+    const wrist = target.clone().sub(offset);
+    const x = wrist.dot(right) + body.roots[limb][0] - geometry.torso.center[0];
+    if (rx > 0 && rz > 0) {
+      const gap = (Math.hypot(x / rx, (depth - advance) / rz) - 1) * Math.min(rx, rz);
+      sleeve = lowHead * shaftRoom * (1 - MathUtils.smoothstep(gap, -.025, .070))
+        * (1 - MathUtils.smoothstep(wrist.length() / reach, .74, .95));
+    }
+  }
+  // For a low roll, estimate the lateral distance from the shoulder to
+  // the outside of the sleeve. Limit the turn on a shallow chest.
+  const overhang = geometry.torso.halfExtents[0] + geometry.armRadii[limb][1]
+    - side * (body.roots[limb][0] - geometry.torso.center[0]);
+  const spread = MathUtils.clamp(Math.min(overhang / Math.max(1e-6, offset.length()), (margin - .16) * 4.5), 0, .4);
+  // Hold the upper stick open as the opposite hand passes underneath.
+  // Tip the advancing stick up so its butt drops below the crossing shaft.
+  const ordinary = Math.max(crossing, alternating * spread, .23 * sleeve);
+  const angle = -side * MathUtils.lerp(ordinary, pass > 0 ? .34 : .30, Math.abs(pass));
+  if (angle) {
+    // Keep the lower shaft below the opposing butt. Ease out as soon
+    // as the other wrist itself lifts, even on a level rebound.
+    const lowPass = MathUtils.smoothstep(lead, .28, .30) * (1 - MathUtils.smoothstep(rise, .16, .26))
+      * (1 - MathUtils.smoothstep(-wristHeight, .03, .09));
+    // On a shared head, yaw alone preserves the planned strike pitch.
+    const tilt = (-.2 + .4 * lowPass) * (1 - Math.max(alternating, lowHead));
+    const axis = new Vector3(0, 1, 0).addScaledVector(front, tilt * (1 - Math.abs(pass)))
+      .addScaledVector(right, side * 1.3 * Math.max(0, -pass)).normalize();
+    const swing = new Quaternion().setFromAxisAngle(axis, angle);
+    tool.premultiply(swing);
+    offset.applyQuaternion(swing);
+  }
+  const near = 1 - MathUtils.smoothstep((target.dot(front) - offset.dot(front)) / reach, .44, .98);
+  // Carry the elbow forward with the crossing wrist, fading both over
+  // the same range so the forearm does not sweep through the torso.
+  const [upper, lower] = geometry.armRadii[limb];
+  const room = (.42 + .20 * MathUtils.smoothstep(upper - lower, 0, .016))
+    * elbow * MathUtils.smoothstep(geometry.torso.halfExtents[2], .12, .14)
+    * MathUtils.smoothstep(overhang, .065, .11);
+  return right.multiplyScalar(side * (.3 + .65 * sleeve + room)).addScaledVector(front, (.3 + .75 * weight) * near + room);
+}
+
+/** Transport the native elbow/knee bend instead of choosing a new plane from
+ * the avatar's rest pose. The answer has no preceding-frame dependency. */
+function bendPole(pose: Float32Array, limb: number, direction: Vector3, source: RigProfile) {
+  const i = limb * 12;
+  const origin = new Vector3().fromArray(pose, i);
+  const axis = new Vector3().fromArray(pose, i + 6).sub(origin).normalize();
+  const bend = new Vector3().fromArray(pose, i + 3).sub(origin);
+  bend.addScaledVector(axis, -axis.dot(bend));
+  if (bend.lengthSq() < 1e-10 || direction.lengthSq() < 1e-10) return new Vector3(...source.bendPoles[limb]);
+  return bend.applyQuaternion(new Quaternion().setFromUnitVectors(axis, direction.normalize()));
+}
+
+/** Roll a natural grip around the fixed shaft. The signed derivative of
+ * hand/forearm alignment is shaft · (hand × forearm). Use one bounded step,
+ * then transport the elbow along the new shoulder-to-wrist direction. */
+function relaxGrip(body: RigProfile, limb: number, root: Vector3, middle: Vector3, end: Vector3,
+  offset: Vector3, tool: Quaternion, forward: Vector3, pass: number) {
+  const frame = body.handFrames?.[limb];
+  if (frame?.palmReference !== 'shaftHeading' || !frame.palmRollRange) return;
+  const [a, b] = body.lengths[limb], reach = a + b;
+  const arm = end.clone().sub(root), distance = arm.length();
+  if (distance >= .99 * reach || distance <= Math.abs(a - b) + 1e-6) return;
+  const forearm = end.clone().sub(middle).normalize();
+  // A deliberately lowered wrist needs less axial roll while passing
+  // underneath. Full roll can snap back as the elbow reaches extension.
+  const weight = MathUtils.smoothstep(forward.angleTo(forearm), .30, .98) * (1 - .46 * Math.max(0, -pass));
+  if (!weight) return;
+  const shaft = new Vector3(...body.tipOffsets[limb]).applyQuaternion(tool).normalize();
+  const side = new Vector3(shaft.z, 0, -shaft.x).multiplyScalar(frame.desiredPalm[0]);
+  const palm = new Vector3(...frame.palm).applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert()).applyQuaternion(tool);
+  const current = Math.atan2(shaft.dot(side.clone().cross(palm)), side.dot(palm));
+  const [low, high] = frame.palmRollRange;
+  const slope = shaft.dot(forward.clone().cross(forearm));
+  // Fade out at a vertical shaft, an ambiguous roll or a saturated reach.
+  const confidence = MathUtils.smoothstep(side.length(), .06, .24)
+    * MathUtils.smoothstep(Math.abs(slope), .08, .18)
+    * (1 - MathUtils.smoothstep(distance / reach, .985, .99));
+  const step = MathUtils.clamp(2 * slope, -.68, .68) * weight * confidence;
+  let roll = MathUtils.clamp(step, Math.min(0, low - current), Math.max(0, high - current));
+  // Avoid folding an already short arm. A conservative bound on the increase
+  // in squared reach follows from 1 - cos(x) <= x²/2 and |sin(x)| <= |x|.
+  const tangent = shaft.clone().cross(offset), opening = -arm.dot(tangent);
+  roll *= Math.max(MathUtils.smoothstep(distance / reach, .60, .76),
+    MathUtils.smoothstep(opening * roll / (reach * reach), -.003, .004));
+  const radial = tangent.cross(shaft);
+  const growth = Math.max(0, arm.clone().add(offset).dot(radial)) * roll * roll + Math.max(0, 2 * opening * roll);
+  if (growth > 0) roll *= Math.min(1, ((.99 * reach) ** 2 - distance ** 2) / growth);
+  if (!roll) return;
+  const swing = new Quaternion().setFromAxisAngle(shaft, roll);
+  const wrist = end.clone().add(offset).sub(offset.applyQuaternion(swing));
+  if (wrist.distanceTo(root) <= Math.abs(a - b) + 1e-6) return;
+  tool.premultiply(swing);
+  forward.applyQuaternion(swing);
+  end.copy(wrist);
+  const axis = end.clone().sub(root).normalize();
+  const pole = middle.clone().sub(root).applyQuaternion(new Quaternion().setFromUnitVectors(arm.normalize(), axis));
+  const elbow = solveBentChain(root, end, [a, b], pole).sub(root);
+  // Dampen upward drift using the vertical component of elbow motion per
+  // radian of swivel. The denominator stays finite at a vertical arm.
+  const lift = axis.clone().cross(elbow).y / a;
+  const elevation = Math.acos(MathUtils.clamp((root.y - middle.y) / a, -1, 1));
+  const rise = (root.y + elbow.y - middle.y) / a + .10 * Math.abs(roll) * MathUtils.smoothstep(elevation, .78, 1.39);
+  const swivel = -lift * Math.max(0, rise) / (.06 + lift * lift);
+  middle.copy(elbow.applyAxisAngle(axis, MathUtils.clamp(swivel, -.22, .22))).add(root);
+}
+
+/** Let a high elbow settle around the shoulder-to-wrist axis. The vertical
+ * derivative vanishes for straight reaches and vertical axes. Leave a low
+ * wrist or a large existing wrist bend alone. */
+function settleElbow(root: Vector3, middle: Vector3, end: Vector3, forward: Vector3, upper: number, lower: number) {
+  const high = MathUtils.smoothstep((middle.y - root.y) / upper, -.20, .35)
+    * MathUtils.smoothstep((end.y - root.y) / (upper + lower), -.22, .12);
+  if (!high) return;
+  const bend = end.clone().sub(middle).angleTo(forward);
+  const room = 1 - MathUtils.smoothstep(bend, .60, .90);
+  if (!room) return;
+  const arm = middle.clone().sub(root), axis = end.clone().sub(root).normalize();
+  const slope = axis.clone().cross(arm).y / upper;
+  const angle = -MathUtils.clamp(slope, -.40, .40) * high * room;
+  middle.copy(arm.applyAxisAngle(axis, angle)).add(root);
+}
+
+const surfaceHits = new WeakMap<PerformancePlan, ContactEvent[][]>();
+
+/** Before/after a lip or bead strike the shared rig may adjust its grip for reach.
+ * Transfer the fixed point on the shaft across that swing, fading to the
+ * ordinary tip anchor outside the contact. No per-avatar plan or IK search. */
+function surfaceAnchor(plan: PerformancePlan, limb: number, time: number) {
+  let lanes = surfaceHits.get(plan);
+  if (!lanes) {
+    lanes = [0, 1].map(hand => (plan.contactEvents ?? []).filter(event =>
+      event.limb === hand && event.status === 'planned' && (event.toolPart === 'stickShoulder' || event.toolPart === 'stickBead')
+    ).sort((a, b) => a.time - b.time));
+    surfaceHits.set(plan, lanes);
+  }
+  const events = lanes[limb];
+  let low = 0, high = events.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (events[mid].time < time) low = mid + 1;
+    else high = mid;
+  }
+  const prev = events[low - 1], next = events[low];
+  const event = prev && (!next || time - prev.time <= next.time - time) ? prev : next;
+  if (!event?.localNormal || Math.abs(event.time - time) >= .045) return;
+  const part = event.toolPart, normal = event.localNormal;
+  if (part !== 'stickBead' && part !== 'stickShoulder') return;
+  const window = prev && next ? Math.min(.045, .5 * (next.time - prev.time)) : .045;
+  const weight = 1 - MathUtils.smoothstep(Math.abs(time - event.time), 0, window);
+  const offset = (tool: Quaternion) => stickSurfaceOffset(new Vector3(0, 0, 1).applyQuaternion(tool).toArray(), normal, part);
+  return { weight, offset, bead: part === 'stickBead' ? event : undefined };
+}
+
+/** Adapt the presentation only. Physical anchors remain fixed even if
+ * the chain saturates, so attached-marker inspection reports the residual. */
+function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, leans: Vector3[], cross?: Vector3,
+  plan?: PerformancePlan | null, time = 0, clavicles?: readonly (Vec3 | null)[]) {
+  if (![73, RIG_POSE_FLOATS].includes(pose.length) || !pose.every(Number.isFinite)) throw new Error('Humanoid pose requires 73 or 77 finite floats.');
+  const result = pose.slice();
+  const torso = pose.length === 77 ? new Quaternion().fromArray(pose, 73) : new Quaternion();
+  const lanes = plan && pose.length === 77 && body.torsoPivot && clavicles ? gripHits(plan) : undefined;
+  const rest = lanes && clavicles?.[0] && clavicles[1] ? restMotion(lanes.breaks, time, pose, body) : undefined;
+  const shoulders = lanes && clavicles && shoulderReach(body, clavicles, lanes.hands, time, rest?.weight);
+  if (pose.length === 77) {
+    const facing = new Vector3(0, 0, 1).applyQuaternion(torso);
+    const yaw = Math.atan2(facing.x, facing.z), lean = leans[yaw < 0 ? 0 : 1];
+    // Spread the added tilt over a wider turn. A short torso should not
+    // throw the shoulders to full extension on a small change in facing.
+    const turn = lean.clone().multiplyScalar(MathUtils.smoothstep(Math.abs(yaw), 0, .16));
+    if (cross) turn.add(cross);
+    if (shoulders) {
+      turn.y += shoulders.yaw;
+      turn.x += shoulders.lean;
+    }
+    if (rest) turn.x += rest.tilt;
+    const angle = Math.min(.4, turn.length());
+    if (angle > 0) torso.premultiply(new Quaternion().setFromAxisAngle(turn.normalize(), angle));
+    torso.toArray(result, 73);
+  }
+  const translation = new Vector3().fromArray(pose, 48).sub(new Vector3(...source.pelvis));
+  for (const [i, key] of (['pelvis', 'chest', 'head'] as const).entries()) {
+    for (let j = 0; j < 3; j++) result[48 + i * 3 + j] += body[key][j] - source[key][j];
+  }
+  // Leave the planned shaft approach alone when the tips come together.
+  // Both arms use the same unmodified pose, independent of evaluation order.
+  const left = new Vector3().fromArray(pose, 9), right = new Vector3().fromArray(pose, 21);
+  const gap = left.distanceTo(right);
+  const spread = MathUtils.smoothstep(gap, .30, .50);
+  // Count-in contacts use the middle of each shaft. Widely separated
+  // tips can still be touching there, so fade yaw about the tip as well.
+  const midpoint = (point: Vector3, limb: number) => {
+    const back = .5 * (source.tipOffsets[limb][2] + STICK_PROFILE.buttLength);
+    return point.add(new Vector3(0, 0, -back).applyQuaternion(new Quaternion().fromArray(pose, 57 + 4 * limb)));
+  };
+  const shaftGap = midpoint(left, 0).distanceTo(midpoint(right, 1));
+  const diameter = 2 * STICK_PROFILE.terminal.at(-1)![1];
+  const shaftRoom = MathUtils.smoothstep(shaftGap, diameter, .08);
+  const opening = MathUtils.smoothstep(gap, .14, .42) * shaftRoom;
+  for (let limb = 0; limb < 4; limb++) {
+    const i = limb * 12, q = 57 + limb * 4;
+    const root = new Vector3(...body.roots[limb]);
+    if (limb < 2 && body.torsoPivot) {
+      if (shoulders) root.add(shoulders.offsets[limb]);
+      const pivot = new Vector3(...body.torsoPivot);
+      root.sub(pivot).applyQuaternion(torso).add(pivot);
+    }
+    root.add(translation);
+    const target = new Vector3().fromArray(pose, i + 9);
+    const tool = new Quaternion().fromArray(pose, q);
+    const slide = limb < 2 ? stickGripSlide(pose, source, limb) : 0;
+    const lever = new Vector3(...body.gripOffsets[limb]).add(new Vector3(...body.tipOffsets[limb]));
+    lever.z -= slide;
+    const offset = lever.clone().applyQuaternion(tool);
+    const lengths = body.lengths[limb];
+    const frame = limb < 2 ? body.handFrames?.[limb] : undefined;
+    const pass = (limb ? 1 : -1) * (shoulders?.pass ?? 0);
+    let bias: Vector3 | undefined;
+    if (limb < 2) {
+      const delta = target.clone().sub(root), natural = frame?.palmReference === 'shaftHeading';
+      const anchor = plan && surfaceAnchor(plan, limb, time);
+      const before = anchor?.offset(tool);
+      if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, opening, shaftRoom, plan, time, pass);
+      if (rest) restGrip(body, limb, target, offset, tool, rest.grip);
+      if (natural && plan && body.bodyGeometry?.source === 'mesh-estimate') {
+        carryRimPitch(gripHits(plan).hands, plan.kit, limb, time, pose, tool, offset);
+      }
+      const current = anchor?.offset(tool);
+      if (anchor && before && current) {
+        // Swing about the supported section, using its shorter wrist lever.
+        // Rotating about the bead first could leave a short arm overextended.
+        const pivot = new Vector3(...before).multiplyScalar(anchor.weight);
+        const link = offset.clone().addScaledVector(new Vector3(...current), -anchor.weight);
+        accommodateGrip(delta.sub(pivot), link, tool, lengths[0] + lengths[1], natural, spread);
+        const bead = anchor.bead;
+        if (plan && bead) {
+          const piece = plan.kit.find(p => p.id === bead.pieceId);
+          const head = resolveContactEvent(bead, plan.kit);
+          if (piece && head) carryBeadPitch(piece, head.position, new Quaternion().fromArray(pose, q), tool, anchor.weight);
+        }
+        offset.copy(lever).applyQuaternion(tool);
+        const after = anchor.offset(tool);
+        if (after) {
+          target.sub(pivot).addScaledVector(new Vector3(...after), anchor.weight);
+          target.toArray(result, i + 9);
+        }
+      } else accommodateGrip(delta, offset, tool, lengths[0] + lengths[1], natural, spread);
+      if (natural && frame && plan && !slide) {
+        const heading = new Vector3(...frame.forearm)
+          .applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert()).applyQuaternion(tool);
+        easeWrist(target.clone().sub(root), offset, tool, heading, lengths, gripHits(plan).hands, limb, time, gap, shaftGap);
+      }
+      if (slide > 0) {
+        // Fade ordinary yaw accommodation during a regrip. Keep the
+        // planned hinge and shaft heading through the entire supported run.
+        const weight = MathUtils.smoothstep(slide, 0, CROSS_STICK_SLIDE);
+        tool.slerp(new Quaternion().fromArray(pose, q), weight);
+        target.lerp(new Vector3().fromArray(pose, i + 9), weight).toArray(result, i + 9);
+        offset.copy(lever).applyQuaternion(tool);
+      }
+    }
+    const end = target.sub(offset);
+    const pole = bendPole(pose, limb, end.clone().sub(root), source);
+    const forward = frame && new Vector3(...frame.forearm).applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert()).applyQuaternion(tool);
+    if (forward) {
+      // Keep the combined bias shorter than the unit bend pole so the
+      // projected plane cannot reverse as the two directions oppose.
+      if (bias) pole.normalize().add(bias.addScaledVector(forward, -.8).clampLength(0, .85));
+      else pole.normalize().addScaledVector(forward, -.8);
+    }
+    const middle = solveBentChain(root, end, lengths, pole);
+    if (forward) relaxGrip(body, limb, root, middle, end, offset, tool, forward, pass);
+    if (forward && frame?.palmReference === 'shaftHeading') settleElbow(root, middle, end, forward, lengths[0], lengths[1]);
+    root.toArray(result, i); middle.toArray(result, i + 3); end.toArray(result, i + 6);
+    tool.toArray(result, q);
+  }
+  lowerElbows(result, body, torso, shoulders?.offsets, rest?.weight);
+  return result;
+}
+
+/** The reference owns the planning profile only. The imported model owns the
+ * single visible hierarchy, including its hand-local sticks and sole sockets. */
+export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
+  private readonly reference = new NativeHumanoidRigAdapter();
+  private body?: RigProfile;
+  private leans: Vector3[] = [];
+  private detached = false;
+  readonly model: HumanoidRigAdapter;
+
+  constructor(model: HumanoidRigAdapter) {
+    this.model = model;
+  }
+  get root() { return this.model.root; }
+  describeRig() { return this.reference.describeRig(); }
+  calibrate(kit: readonly KitPiece[]) { return this.reference.calibrate(kit); }
+  getProfile() { return this.reference.getProfile(); }
+  getCalibration() { return this.reference.getCalibration(); }
+  getAutomaticCalibration(kit?: readonly KitPiece[]) { return this.reference.getAutomaticCalibration(kit); }
+  measureCalibration(value: HumanoidCalibration, kit: readonly KitPiece[]) {
+    return this.reference.measureCalibration(value, kit);
+  }
+  setCalibration(value: HumanoidCalibration, kit?: readonly KitPiece[]) {
+    const profile = this.reference.setCalibration(value, kit);
+    const seat = sharedModelSeat(this.reference.getCalibration(), profile, this.model.getProfile(), kit, this.model.sharedSoleDepths);
+    const body = this.model.setCalibration(seat, kit);
+    this.model.sharedSoleDepths?.forEach((depth, i) => { body.gripOffsets[i + 2][1] = -depth; });
+    this.body = body;
+    this.leans = sideLeans(body, kit ?? []);
+    return profile;
+  }
+  applyPose(pose: Float32Array) {
+    this.applyAt(pose, null, 0);
+  }
+  applyAt(pose: Float32Array, plan: PerformancePlan | null, songTime: number, present?: (attached: Float32Array) => Float32Array) {
+    if (!this.body) this.setCalibration(this.getCalibration());
+    const reach = plan ? handReach(this.body!, plan, songTime) : undefined;
+    const attached = attachPose(pose, this.reference.profile, this.body!, this.leans, reach, plan, songTime, this.model.sharedClavicles);
+    this.model.applyPose(present ? present(attached) : attached, true);
+  }
+  getContactSamples() { return this.model.getContactSamples(); }
+  getPlayerPosition() { return this.model.getPlayerPosition(); }
+  setVisualOptions(options: { bodyColor?: string }) { this.model.setVisualOptions(options); }
+  setFirstPerson(enabled: boolean) { this.model.setFirstPerson?.(enabled); }
+  setSkeletonVisible(visible: boolean) { this.model.setSkeletonVisible(visible); }
+  setModelVisible(visible: boolean) { this.model.setModelVisible(visible); }
+
+  /** Transfer the same live root to fitted mode without releasing its assets. */
+  detachModel() {
+    this.detached = true;
+    this.reference.dispose();
+    return this.model;
+  }
+  dispose() {
+    if (!this.detached) this.detachModel().dispose();
+  }
+}

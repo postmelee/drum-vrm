@@ -1,5 +1,5 @@
 import { VRMHumanBoneName } from '@pixiv/three-vrm';
-import { msg } from './i18n';
+import { msg } from './i18n.ts';
 
 export const FBX_BONES = Object.values(VRMHumanBoneName);
 export const FBX_REQUIRED = ['hips', 'spine', 'head', ...['left', 'right'].flatMap(side =>

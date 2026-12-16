@@ -89,10 +89,22 @@ pub fn target(piece: &KitPiece, articulation: &str, observer: Vec3) -> Vec3 {
         );
     }
     let (center, normal, radius) = surface(piece);
-    let delta = sub(observer, center);
-    let direction = sub(delta, mul(normal, dot(delta, normal)));
+    add(
+        center,
+        mul(
+            sector_direction(center, normal, observer),
+            radius * radial_fraction(piece.instrument, articulation),
+        ),
+    )
+}
+fn sector_direction(center: Vec3, normal: Vec3, observer: Vec3) -> Vec3 {
+    // An imported surface can be nearly unit length. Even a small residual
+    // normal component would dominate when the player is directly overhead.
+    let squared = dot(normal, normal);
+    let project = |v| sub(v, mul(normal, dot(v, normal) / squared));
+    let direction = project(sub(observer, center));
     let length = distance(direction, [0.; 3]);
-    let direction = if length > 1e-8 {
+    if length > 1e-8 {
         mul(direction, 1. / length)
     } else {
         let axis = (0..3)
@@ -100,22 +112,17 @@ pub fn target(piece: &KitPiece, articulation: &str, observer: Vec3) -> Vec3 {
             .unwrap();
         let mut basis = [0.; 3];
         basis[axis] = 1.;
-        let projected = sub(basis, mul(normal, dot(basis, normal)));
+        let projected = project(basis);
         mul(projected, 1. / distance(projected, [0.; 3]).max(1e-9))
-    };
-    add(
-        center,
-        mul(
-            direction,
-            radius * radial_fraction(piece.instrument, articulation),
-        ),
-    )
+    }
 }
 
 fn inverse(q: [f64; 4]) -> [f64; 4] {
     [-q[0], -q[1], -q[2], q[3]]
 }
-fn radial_frame(piece: &KitPiece) -> Option<(&crate::equipment::RadialSurfaceProfile, Vec3, f64)> {
+pub(crate) fn radial_frame(
+    piece: &KitPiece,
+) -> Option<(&crate::equipment::RadialSurfaceProfile, Vec3, f64)> {
     let geometry = piece.geometry.as_ref()?;
     let profile = geometry.surface.radial_profile.as_ref()?;
     let scale = piece.radius / geometry.reference_radius;
@@ -124,6 +131,19 @@ fn radial_frame(piece: &KitPiece) -> Option<(&crate::equipment::RadialSurfacePro
         add(piece.position, mul(profile.origin, scale)),
         scale,
     ))
+}
+/// The playable footprint uses the authored radial frame when present, not a
+/// tangent plane sampled at a different point on the curved bow. Padding is in
+/// planning metres; each caller retains its own existing region fraction.
+pub fn inside_playable_region(piece: &KitPiece, point: Vec3, fraction: f64, padding: f64) -> bool {
+    if let Some((profile, origin, scale)) = radial_frame(piece) {
+        let local = crate::rig::rotate(inverse(profile.rotation), sub(point, origin));
+        return local[0].hypot(local[2])
+            <= profile.points.last().unwrap()[0] * scale * fraction + padding;
+    }
+    let (center, normal, radius) = surface(piece);
+    let delta = sub(point, center);
+    distance(sub(delta, mul(normal, dot(delta, normal))), [0.; 3]) <= radius * fraction + padding
 }
 fn radial_height(points: &[[f64; 2]], radius: f64) -> (f64, f64) {
     let index = points
@@ -192,6 +212,48 @@ pub fn mechanism_offset(piece: &KitPiece, opening: f64) -> Vec3 {
         }),
     }
 }
+/// Let quieter phrases land a little nearer the player. Start a roll from
+/// one common point. After assignment a quiet alternating roll may use one
+/// fixed point per hand. An explicit rimshot keeps its centre anchor.
+fn head_contacts(plan: &mut PerformancePlan, observer: Vec3) {
+    for piece in &plan.kit {
+        if piece.geometry.is_none()
+            || radial_frame(piece).is_some()
+            || !matches!(
+                piece.instrument,
+                Instrument::Snare | Instrument::TomHigh | Instrument::TomMid | Instrument::TomLow
+            )
+        {
+            continue;
+        }
+        let (center, normal, radius) = surface(piece);
+        let toward = sector_direction(center, normal, observer);
+        let mut head: Vec<_> = plan
+            .hits
+            .iter_mut()
+            .filter(|h| {
+                h.piece_id == piece.id && matches!(h.articulation.as_str(), "center" | "rimshot")
+            })
+            .collect();
+        for run in head.chunk_by_mut(|a, b| b.time_us.saturating_sub(a.time_us) <= 450_000) {
+            if run.iter().any(|h| h.articulation == "rimshot") {
+                continue;
+            }
+            let velocity = run.iter().map(|h| h.velocity as usize).sum::<usize>() / run.len();
+            // Keep ordinary fills centred on the more distant toms. Their
+            // approach from the snare can already be near the reach limit.
+            let fraction: f64 = match (piece.instrument, velocity) {
+                (Instrument::Snare, 0..=79) => 0.07,
+                (Instrument::Snare, 80..=95) | (_, 0..=79) => 0.035,
+                _ => continue,
+            };
+            let point = add(center, mul(toward, (fraction * radius).min(0.012)));
+            for hit in run {
+                hit.target = point;
+            }
+        }
+    }
+}
 pub fn apply(plan: &mut PerformancePlan, profile: &RigProfile) {
     plan.hihat_motion = crate::hihat_motion::prepare(plan);
     plan.diagnostics
@@ -222,6 +284,7 @@ pub fn apply(plan: &mut PerformancePlan, profile: &RigProfile) {
             }
         }
     }
+    head_contacts(plan, observer);
     if static_opening {
         plan.diagnostics.push(Diagnostic::new("HIHAT_SURFACE_STATIC", "The selected hi-hat surface has no movable upper cymbal. Openness changes the pedal state; the displayed strike surface remains fixed.".into()));
     }
@@ -249,7 +312,7 @@ pub fn valid_target(piece: &KitPiece, target: Vec3) -> bool {
         );
         let radius = local[0].hypot(local[2]);
         let allowance = distance(mechanism_offset(piece, 1.), [0.; 3]) / scale;
-        return radius <= profile.points.last().unwrap()[0] * 0.95 + allowance + 1e-9
+        return inside_playable_region(piece, target, 0.95, (allowance + 1e-9) * scale)
             && (local[1] - radial_height(&profile.points, radius).0).abs() <= allowance + 1e-6;
     }
     let (center, normal, radius) = surface(piece);
@@ -290,12 +353,14 @@ mod tests {
         piece.position = [0.4, 0.9, 0.7];
         piece.radius = 0.32;
         piece.geometry = Some(crate::equipment::PieceGeometry {
+            hoop: None,
             version: 1,
             source: "mesh-bounds".into(),
             reference_radius: 0.20,
             body: crate::equipment::LocalBox {
                 center: [0.08, 0.04, -0.06],
                 half_extents: [0.23, 0.09, 0.23],
+                rotation: None,
             },
             surface: crate::equipment::Surface {
                 center: [0.08, 0.12, -0.06],
@@ -307,6 +372,77 @@ mod tests {
         });
         piece
     }
+    #[test]
+    fn quieter_head_runs_share_a_bounded_point_on_the_measured_plane() {
+        // At 100 PPQ, 90 ticks is exactly the 450 ms repeat boundary.
+        let track = [
+            0, 0x99, 38, 50, 45, 0x99, 48, 60, 45, 0x99, 38, 100, 91, 0x99, 38, 80, 91, 0x99, 38,
+            96, 91, 0x99, 38, 50, 10, 0x99, 38, 70, 0, 0xff, 0x2f, 0,
+        ];
+        let mut midi = b"MThd\0\0\0\x06\0\0\0\x01\0\x64MTrk".to_vec();
+        midi.extend((track.len() as u32).to_be_bytes());
+        midi.extend(track);
+        let selection = Selection {
+            tracks: vec![0],
+            ..Selection::default()
+        };
+        let mut plan = crate::build_plan(&midi, &selection).unwrap();
+        let profile = RigProfile::primitive();
+        let observer = mul(add(profile.roots[0], profile.roots[1]), 0.5);
+        let mut snare = tilted_piece([0., 0.6, 0.8]);
+        snare.id = "snare".into();
+        snare.instrument = Instrument::Snare;
+        let (center, normal, radius) = surface(&snare);
+        let tom = plan
+            .kit
+            .iter_mut()
+            .find(|p| p.instrument == Instrument::TomHigh)
+            .unwrap();
+        let original = tom.position;
+        assert_eq!(plan.hits[1].target, original);
+        tom.geometry = Some(crate::equipment::local_geometry(tom));
+        let (tom_center, _, tom_radius) = surface(tom);
+        *plan
+            .kit
+            .iter_mut()
+            .find(|p| p.instrument == Instrument::Snare)
+            .unwrap() = snare.clone();
+        plan.hits[6].articulation = "rimshot".into();
+        let source = plan.hits.clone();
+        apply(&mut plan, &profile);
+        let hits = &plan.hits;
+        assert_eq!(hits[0].target, hits[2].target);
+        assert!((distance(hits[0].target, center) - 0.012).abs() < 1e-12);
+        assert!(
+            (distance(hits[1].target, tom_center) - (0.035 * tom_radius).min(0.012)).abs() < 1e-12
+        );
+        assert!((distance(hits[3].target, center) - 0.035 * radius).abs() < 1e-12);
+        for i in [0, 2, 3] {
+            let shift = sub(hits[i].target, center);
+            assert!(dot(shift, normal).abs() < 1e-12);
+            assert!(dot(shift, sub(observer, center)) > 0.);
+            assert!(valid_target(&snare, hits[i].target));
+        }
+        assert!(hits[4..].iter().all(|hit| hit.target == center));
+        let targets: Vec<_> = hits.iter().map(|h| h.target).collect();
+        apply(&mut plan, &profile);
+        for ((h, original), point) in plan.hits.iter().zip(source).zip(targets) {
+            assert_eq!(h.target, point);
+            assert_eq!(h.time_us, original.time_us);
+            assert_eq!(h.velocity, original.velocity);
+            assert_eq!(h.source_event_id, original.source_event_id);
+        }
+    }
+    #[test]
+    fn nearly_unit_normal_keeps_an_overhead_sector_in_the_plane() {
+        let piece = tilted_piece([0., 0.999999, 0.]);
+        let (center, normal, _) = surface(&piece);
+        let direction = sector_direction(center, normal, add(center, [0., 0.4, 0.]));
+        assert!(dot(direction, normal).abs() < 1e-12);
+        assert!((dot(direction, direction) - 1.).abs() < 1e-12);
+        assert!(valid_target(&piece, add(center, mul(direction, 0.012))));
+    }
+
     #[test]
     fn measured_tilt_scale_and_translation_preserve_the_playing_plane() {
         let piece = tilted_piece([0.0, 0.6, 0.8]);
@@ -375,6 +511,67 @@ mod tests {
                     height > 0.
                 );
             }
+        }
+    }
+    #[test]
+    fn radial_playable_region_and_projection_follow_rigid_tilt() {
+        let mut base = tilted_piece([0., 1., 0.]);
+        let origin = [0.02, 0.04, 0.05];
+        let points = vec![[0., 0.02], [0.04, 0.01], [0.12, -0.01], [0.2, -0.03]];
+        // Historical projected-plane radii need not equal the radial surface.
+        base.geometry.as_mut().unwrap().surface.radius = 0.12;
+        base.geometry.as_mut().unwrap().surface.radial_profile =
+            Some(crate::equipment::RadialSurfaceProfile {
+                origin,
+                rotation: [0., 0., 0., 1.],
+                points: points.clone(),
+                bell_radius: None,
+            });
+        let scale = base.radius / base.geometry.as_ref().unwrap().reference_radius;
+        let world_origin = add(base.position, mul(origin, scale));
+        let observer = add(world_origin, [0.3, 0.7, -0.5]);
+        let base_target = target(&base, "crash", observer);
+        let translation = [0.4, -0.2, 0.3];
+        for degrees in [0_f64, 15., 20., 25.] {
+            let angle = degrees.to_radians() / 2.;
+            let rotation = [angle.sin(), 0., 0., angle.cos()];
+            let mut piece = base.clone();
+            piece.position = add(base.position, translation);
+            piece
+                .geometry
+                .as_mut()
+                .unwrap()
+                .surface
+                .radial_profile
+                .as_mut()
+                .unwrap()
+                .rotation = rotation;
+            let transform = |point| {
+                add(
+                    add(world_origin, translation),
+                    crate::rig::rotate(rotation, sub(point, world_origin)),
+                )
+            };
+            let hit = target(&piece, "crash", transform(observer));
+            assert!(distance(hit, transform(base_target)) < 1e-12);
+            assert!(valid_target(&piece, hit));
+            assert!(inside_playable_region(&piece, hit, 0.96, 0.));
+            let up = crate::rig::rotate(rotation, [0., 1., 0.]);
+            let (projected, _) = project_surface(&piece, add(hit, mul(up, 0.08)));
+            assert!(distance(projected, hit) < 1e-12);
+            let radius = 0.2 * 0.98;
+            let outside = transform(add(
+                world_origin,
+                mul([radius, radial_height(&points, radius).0, 0.], scale),
+            ));
+            assert!(!inside_playable_region(&piece, outside, 0.96, 0.));
+            assert!(!valid_target(&piece, outside));
+            let below = sub(hit, mul(up, 0.01));
+            assert!(inside_playable_region(&piece, below, 0.96, 0.));
+            assert!(
+                !valid_target(&piece, below),
+                "footprint does not grant surface contact"
+            );
         }
     }
     #[test]

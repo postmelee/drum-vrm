@@ -1,7 +1,7 @@
 // Numeric acceptance of one measured Studio layout, independent of MIDI.
 // node scripts/reference-layout-review.mjs --mode inputs --output .local/reference-layout/inputs-<id>
 // node scripts/reference-layout-review.mjs --mode fit --input <input.json> --output <new-directory>
-// node scripts/reference-layout-review.mjs --mode review --output <new-directory> [--models native,twist]
+// node scripts/reference-layout-review.mjs --mode review --output <new-directory> [--models native,twist] [--studies catalog]
 // Review repeats original fitting, checks the adopted setup's fit idempotence,
 // repeats preparation, then evaluates ordered/reversed poses.
 // Inputs are geometry-only in-memory copies of unchanged licensed public VRMs.
@@ -16,17 +16,20 @@ import { Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin } from '@pixiv/three-vrm';
 import * as wasm from '../src/wasm/drum_engine.js';
+import { regressionTimes, reviewStudy, studyIds, preservesArrangement } from './lib/review-studies.mjs';
 import { motionReviewLandmarks } from './lib/review-landmarks.mjs';
-import { KINEMATIC_HALF_WINDOW_SECONDS, motionValidity, summarizeMotionSamples } from './lib/review-motion-metrics.mjs';
+import { KINEMATIC_HALF_WINDOW_SECONDS, motionValidity, sampledToolPathsPassed, sampledUpperBodyPathsPassed, summarizeMotionSamples } from './lib/review-motion-metrics.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 process.chdir(root);
 const args = process.argv.slice(2), options = {};
 for (let index = 0; index < args.length; index += 2) {
-  if (!['--mode', '--output', '--input', '--models', '--hardware'].includes(args[index]) || !args[index + 1]) throw Error('Expected --mode, --output, --input, --models or --hardware followed by a value');
+  if (!['--mode', '--output', '--input', '--models', '--studies', '--hardware'].includes(args[index]) || !args[index + 1]) throw Error('Expected --mode, --output, --input, --models, --studies or --hardware followed by a value');
   options[args[index].slice(2)] = args[index + 1];
 }
 const mode = options.mode ?? 'review';
+if (mode !== 'review' && options.studies) throw Error('--studies is only available in review mode');
+const selectedStudies = mode === 'review' ? studyIds(options.studies) : [];
 const hardware = options.hardware ?? 'floor-legs';
 if (!['floor-legs','suspended-floor'].includes(hardware)) throw Error('Unknown hardware preset');
 if (mode === 'fit' && options.hardware) throw Error('Quick fit preserves the hardware encoded in its input');
@@ -48,6 +51,7 @@ wasm.initSync({ module: binary });
 const sourceFiles = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'crates/drum-engine', 'src', 'shared'], { encoding: 'utf8' })
   .split('\n').filter(Boolean).sort().map(path => ({ path, sha256: hash(fs.readFileSync(path)) }));
 const environment = {
+  selectedStudies, studyHelperHash: hash(fs.readFileSync('scripts/lib/review-studies.mjs')),
   createdAt: new Date().toISOString(), hardware: mode === 'fit' ? 'input-defined' : hardware, node: process.version, platform: `${process.platform}/${process.arch}`,
   commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   worktree: execFileSync('git', ['status', '--short'], { encoding: 'utf8' }).trim(),
@@ -96,6 +100,7 @@ function layoutMetrics(kit, nominal) {
       radiusRatioToNominal: piece.radius / baseline.radius,
       anchorDeltaFromNominal: piece.position.map((v, axis) => v - baseline.position[axis]),
       bodyHalfExtents: piece.geometry?.body.halfExtents.map(v => v * scale),
+      bodyRotation: piece.geometry?.body.rotation ?? [0, 0, 0, 1],
       surfaceNormal: piece.geometry?.surface.normal,
     };
   });
@@ -165,7 +170,8 @@ if (mode === 'fit') {
     unresolved: result.equipment.unresolvedPieceIds, scale: result.fit.scale, fitMs: result.fitMs, output }, null, 2));
   if (!result.fit.complete || result.fit.layoutViolations?.length || result.equipment.unresolvedPieceIds.length) process.exitCode = 1;
 } else {
-  const vite = await createServer({ root, configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom' });
+  const vite = await createServer({ root, configFile: false, cacheDir: resolve(output, 'vite-cache'),
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom' });
   try {
     const [native, vrm, demos, scene, bodies, models, calibration, checkpoints, layouts, automaticFit, review, contacts] = await Promise.all([
       'rig-humanoid', 'rig-vrm', 'demo', 'scene', 'instrument-body', 'model-procedural', 'kit-calibration', 'review-checkpoints', 'kit-layout-presets', 'automatic-fit', 'performance-review', 'contact-events',
@@ -177,10 +183,7 @@ if (mode === 'fit') {
       try { piece.geometry = built.geometry; } finally { models.disposeModel(built.root); }
     }
     nominal.find(piece => piece.id === 'openHat').geometry = structuredClone(nominal.find(piece => piece.id === 'hihat').geometry);
-    const studies = mode === 'review' ? [
-      { id: 'posture', bytes: demos.makePostureDemo(), selection: { tracks: [1], channel: 0, mappingProfile: 'logicDkdGm', countInNote75: true } },
-      { id: 'interpretation', bytes: demos.makeInterpretationDemo(), selection: { tracks: [1], channel: 0, mappingProfile: 'logicDkdGm', countInNote75: true, hihatPolicy: 'shortOpenClose', hihatOpenness: .2 } },
-    ].map(study => ({ ...study, source: JSON.parse(wasm.plan_midi(study.bytes, JSON.stringify(study.selection))) })) : [];
+    const studies = selectedStudies.map(id => reviewStudy(id, demos, wasm));
     const summary = [];
     for (const id of ids) {
       let rig, modelHash = null, provenanceFile = null;
@@ -247,7 +250,9 @@ if (mode === 'fit') {
               poseDeterministic &&= JSON.stringify(Array.from(pose)) === JSON.stringify(sample.pose);
               markerDifference = Math.max(markerDifference, maxNumericDifference(rig.getContactSamples(), sample.markers));
             }
-            const sequenceTimes = [...new Set([...review.reviewTimes(plan), ...times])].sort((a, b) => a - b);
+            const sequenceTimes = [...new Set([
+              ...review.reviewTimes(plan), ...regressionTimes(study.id), ...times,
+            ])].sort((a, b) => a - b);
             const ordered = sequenceTimes.map(time => run.evaluate_rig_at(time));
             const shuffled = new Array(sequenceTimes.length);
             for (const index of review.reviewOrder(sequenceTimes.length)) shuffled[index] = run.evaluate_rig_at(sequenceTimes[index]);
@@ -276,7 +281,8 @@ if (mode === 'fit') {
             const impactMeasurements = [], missingImpactMarkers = [];
             for (const event of planned) {
               rig.applyPose(run.evaluate_rig_at(event.time));
-              const actual = rig.getContactSamples().find(sample => sample.limb === event.limb)?.actual;
+              const markers = rig.getContactSamples();
+              const actual = contacts.rigContactMarker(event, markers);
               const measured = actual && contacts.measurePlannedContact(event, plan.kit, [-actual[0], actual[1], actual[2]], plan.hihatMotion);
               if (measured) impactMeasurements.push(measured);
               else missingImpactMarkers.push(event.id);
@@ -288,11 +294,21 @@ if (mode === 'fit') {
             let planDeterministic;
             try { planDeterministic = JSON.stringify(JSON.parse(repeated.plan_json())) === JSON.stringify(plan); }
             finally { repeated.free(); }
+            // Exercise the actual worker-transfer boundary as well as direct
+            // construction. Exact impact locks must survive serialization.
+            let preparedRoundTrip = false, preparedRoundTripError = null;
+            try {
+              const restored = wasm.Performance.from_prepared_json(run.prepared_json(), plan.midiHash ?? '', JSON.stringify(fittedProfile));
+              try {
+                preparedRoundTrip = restored.plan_json() === run.plan_json()
+                  && samples.every(sample => JSON.stringify(Array.from(restored.evaluate_rig_at(sample.time))) === JSON.stringify(sample.pose));
+              } finally { restored.free(); }
+            } catch (error) { preparedRoundTripError = String(error); }
             const record = { id: study.id, midiHash: hash(study.bytes), selection: study.selection, plannerVersion: plan.plannerVersion,
               prepareMs, hitCount: plan.hits.length, unassigned: plan.hits.filter(hit => hit.limb === null).map(hit => ({ id: hit.id, sourceEventId: hit.sourceEventId, time: hit.time, pieceId: hit.pieceId })),
               layoutRoundTripMaxDifference: maxNumericDifference(applied, plan.kit), layoutAfterSeekUnchanged: JSON.stringify(JSON.parse(run.plan_json()).kit) === beforeSeek,
-              sourcePreserved: JSON.stringify(plan.sourceEvents) === JSON.stringify(study.source.sourceEvents) && JSON.stringify(study.source) === sourceBefore,
-              poseDeterministic, markerDifference, planDeterministic, posesFinite: samples.every(sample => sample.pose.every(Number.isFinite)),
+              sourcePreserved: preservesArrangement(study, plan) && JSON.stringify(plan.sourceEvents) === JSON.stringify(study.source.sourceEvents) && JSON.stringify(study.source) === sourceBefore,
+              poseDeterministic, markerDifference, planDeterministic, preparedRoundTrip, preparedRoundTripError, posesFinite: samples.every(sample => sample.pose.every(Number.isFinite)),
               diagnostics: plan.diagnostics, landmarks, samples, sequence, motionValidity: validity, kinematics, posture, phaseReview,
               impactMeasurements, missingImpactMarkers,
               markerContactMaximumErrorMeters, actualContactsPassed,
@@ -306,26 +322,27 @@ if (mode === 'fit') {
           && result.candidateMeasurementRestored && result.candidateMeasurementMatchesApplied && result.appliedFitIdempotent
           && result.studies.every(study => study.layoutRoundTripMaxDifference < 1e-12
             && study.layoutAfterSeekUnchanged && study.sourcePreserved && study.poseDeterministic && study.markerDifference === 0 && study.planDeterministic && study.posesFinite
-            && study.sequence.maxOrderDifference === 0 && study.sequence.nonfiniteValues === 0 && study.actualContactsPassed);
+            && study.sequence.maxOrderDifference === 0 && study.sequence.nonfiniteValues === 0 && study.actualContactsPassed && study.preparedRoundTrip);
         // Note assignment is reported separately: stable layout is not proof
         // that a given motion/score is fully playable, or collision free.
         result.motionCoveragePassed = result.studies.every(study => study.unassigned.length === 0);
         result.motionValidityPassed = result.studies.every(study => study.motionValidity.passed
           && study.kinematics.observations > 0 && study.kinematics.invalidObservations === 0);
-        result.sampledToolPathsPassed = result.studies.every(study => study.sequence.proxy.toolSamples === study.sequence.samples
-          && study.sequence.proxy.toolIntersectingSamples === 0
-          && study.sequence.proxy.toolEquipmentMinimumMeters >= 0 && study.sequence.proxy.toolPairMinimumMeters >= 0);
-        result.passed = result.layoutPassed && result.motionCoveragePassed && result.motionValidityPassed && result.sampledToolPathsPassed;
+        result.sampledToolPathsPassed = result.studies.every(study => sampledToolPathsPassed(study.sequence));
+        result.sampledUpperBodyPathsPassed = result.studies.every(study => sampledUpperBodyPathsPassed(study.sequence));
+        result.passed = result.layoutPassed && result.motionCoveragePassed && result.motionValidityPassed
+          && result.sampledToolPathsPassed && result.sampledUpperBodyPathsPassed;
         result.verificationScope = 'numeric-layout-motion-and-adapter-markers';
         result.renderedReview = { status: 'not-performed-by-this-script', requiredViews: ['front', 'top', 'left', 'right'],
           scope: 'Actual textured skin/clothing and instrument visibility at the recorded semantic landmarks.' };
         write(`${id}-review.json`, result);
         summary.push({ id, passed: result.passed, layoutPassed: result.layoutPassed, motionCoveragePassed: result.motionCoveragePassed,
           motionValidityPassed: result.motionValidityPassed, sampledToolPathsPassed:result.sampledToolPathsPassed,
+          sampledUpperBodyPathsPassed: result.sampledUpperBodyPathsPassed,
           fitComplete: result.fit.complete, layoutViolations: result.fit.layoutViolations,
           fittedSeat, seatOffset: result.fit.seatOffset, appliedFitIdempotent: result.appliedFitIdempotent,
           equipmentUnresolved: result.equipment.unresolvedPieceIds, scale: result.fit.scale, fitMs: Math.round(result.fitMs), repeatFitMs: Math.round(result.repeatFitMs),
-          studies: result.studies.map(({ id, prepareMs, unassigned, layoutRoundTripMaxDifference, sequence, motionValidity, kinematics, posture, phaseReview, markerContactMaximumErrorMeters, actualContactsPassed }) => ({ id, prepareMs: Math.round(prepareMs), unassigned: unassigned.length, layoutRoundTripMaxDifference, sequence, motionValidity, kinematics, posture, phaseReview, markerContactMaximumErrorMeters, actualContactsPassed })) });
+          studies: result.studies.map(({ id, prepareMs, unassigned, layoutRoundTripMaxDifference, sequence, motionValidity, kinematics, posture, phaseReview, markerContactMaximumErrorMeters, actualContactsPassed, preparedRoundTrip, preparedRoundTripError }) => ({ id, prepareMs: Math.round(prepareMs), unassigned: unassigned.length, layoutRoundTripMaxDifference, sequence, motionValidity, kinematics, posture, phaseReview, markerContactMaximumErrorMeters, actualContactsPassed, preparedRoundTrip, preparedRoundTripError })) });
         if (!result.passed) process.exitCode = 1;
       } finally { rig.dispose(); }
     }

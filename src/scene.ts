@@ -1,8 +1,10 @@
+import { PRE_ROLL } from './studio-time';
 import { msg, raw } from './i18n';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hitPieceId, pieceInstrument, type Hit, type Instrument, type PieceId, type KitPiece, type KitGeometry, type PerformancePlan, type RigProfile, type Vec3 } from './types';
 import { createRestRigPose, NativeHumanoidRigAdapter, type HumanoidRigAdapter, type RigContactSample } from './rig-humanoid';
+import { SharedHumanoidRigAdapter } from './rig-shared';
 import { sameKitLayout, validateKitLayout } from './kit-calibration';
 import { applyKitHardwarePreset, type KitHardwarePresetId } from './kit-layout-presets';
 import { canonicalPieceId, disposeModel, disposeModelSource, resolvePieceVisual, type KitPresetId, type PieceVisualOptions, type PieceVisualSettings, type PieceModel } from './model-procedural';
@@ -11,8 +13,9 @@ import { KitMechanismLayer } from './kit-mechanisms';
 import { createStickGeometry } from './stick-geometry';
 import { DEFAULT_KIT } from './kit-default';
 export { DEFAULT_KIT } from './kit-default';
-import { contactFeedbackEvents, latestContactEvent, measurePlannedContact, resolveContactEvent, sampleHihatOpening } from './contact-events';
+import { contactFeedbackEvents, latestContactEvent, measurePlannedContact, rigContactMarker, shaftElevationDegrees, resolveContactEvent, sampleHihatOpening } from './contact-events';
 import { createContactResponseTrack, placeContactMarker } from './hit-response';
+import { cymbalContacts, followCymbal, mountedContact, type CymbalContacts } from './cymbal-contact';
 import type { ContactEvent } from './types';
 import { KitHardwareLayer, solveKitGeometry } from './kit-hardware';
 import { createMeasuredInstrumentBody } from './instrument-body';
@@ -243,12 +246,13 @@ export class DrumScene {
   private readonly raycaster = new THREE.Raycaster();
   private readonly resizeObserver: ResizeObserver;
   private visuals: KitVisual[] = [];
+  private cymbalTracks: CymbalContacts = [[], []];
   private plan: PerformancePlan | null = null;
   private kit: readonly KitPiece[] = DEFAULT_KIT;
   private preset: KitPresetId = 'studio';
-  private readonly overrides = new Map<PieceId, PieceVisualOptions>();
-  private readonly imported = new Map<PieceId, ImportedModel>();
-  private readonly proceduralOverrides = new Set<PieceId>();
+  private overrides = new Map<PieceId, PieceVisualOptions>();
+  private imported = new Map<PieceId, ImportedModel>();
+  private proceduralOverrides = new Set<PieceId>();
   private readonly pieceLoadVersions = new Map<PieceId, number>();
   private readonly libraries = new Map<KitPresetId, Partial<Record<Instrument, THREE.Group>>>();
   private readonly libraryPromises = new Map<KitPresetId, Promise<Partial<Record<Instrument, THREE.Group>>>>();
@@ -270,7 +274,7 @@ export class DrumScene {
   private cameraView: CameraView = 'stage';
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private hitResponse: HitResponseSettings = { enabled: !this.reducedMotion.matches, strength: .65 };
-  private songTime = -.5;
+  private songTime = -PRE_ROLL;
   private savedCamera: CameraState | null = null;
   private transition: CameraTransition | null = null;
   private pointerStart: { id: number; x: number; y: number; dragged: boolean } | null = null;
@@ -316,38 +320,52 @@ export class DrumScene {
     for (const visual of this.visuals) {
       visual.hits = plan.hits.filter(hit => canonicalPieceId(hitPieceId(hit)) === visual.id).sort((a, b) => a.time - b.time);
       visual.contacts = contactFeedbackEvents(plan, visual.id);
-      visual.responseTrack = createContactResponseTrack(visual.contacts, visual.instrument);
+      visual.responseTrack = createContactResponseTrack(visual.contacts, visual.instrument, this.kit.find(piece => piece.id === visual.id), plan.hihatMotion);
     }
-    this.mechanisms?.setHits(plan.hits); this.updateHitResponses();
+    this.cymbalTracks = cymbalContacts(plan, this.visuals);
+    this.mechanisms?.setHits(plan.hits); this.refreshResponsePose();
   }
   clearPlan(): void {
     this.setStickTrace(null);
-    this.plan = null; this.songTime = -.5;
+    this.plan = null; this.songTime = -PRE_ROLL;
+    this.cymbalTracks = [[], []];
     for (const visual of this.visuals) { visual.hits = []; visual.contacts = []; visual.responseTrack = createHitResponseTrack([], visual.instrument); }
     this.lastPose = createRestRigPose(this.rig.getProfile(), this.kit); this.rig.applyPose(this.lastPose); this.mechanisms?.setHits([]); this.updateHitResponses();
   }
-  setRig(adapter: HumanoidRigAdapter): void {
+  /** Reuse an idle pose only after the caller has checked profile and kit identity. */
+  getIdlePose(): Float32Array | undefined {
+    return !this.plan ? this.lastPose?.slice() : undefined;
+  }
+  setRig(adapter: HumanoidRigAdapter, initialPose?: Float32Array, songTime=this.songTime): void {
     if (adapter === this.rig) return;
     // Configure the candidate before transferring ownership. A calibration or
     // pose failure must not dispose the currently displayed character.
     adapter.calibrate(this.kit);
-    const readyPose = !this.plan ? createRestRigPose(adapter.getProfile(), this.kit) : null;
-    if (readyPose) adapter.applyPose(readyPose);
+    const readyPose = initialPose ?? (!this.plan ? createRestRigPose(adapter.getProfile(), this.kit) : null);
+    if (readyPose) this.presentPose(adapter, readyPose, songTime);
     adapter.root.visible = this.characterVisible && !this.editorMode;
     adapter.setSkeletonVisible(this.skeletonVisible); adapter.setModelVisible(this.modelVisible);
     adapter.setVisualOptions({ bodyColor: this.theme === 'light' ? '#5c626b' : '#c3c9d1' });
     adapter.setFirstPerson?.(!this.editorMode && this.cameraView === 'player');
     const previous = this.rig;
-    this.scene.add(adapter.root); this.rig = adapter;
-    if (readyPose) { this.lastPose = readyPose; this.songTime = -.5; }
-    this.setStickTrace(null); previous.dispose();
+    // Switching motion modes changes the driver of the same live model.
+    // Unload resources only when the displayed character actually changes.
+    if (previous.root !== adapter.root) this.scene.add(adapter.root);
+    this.rig = adapter;
+    if (readyPose) {
+      this.lastPose = readyPose; this.songTime = this.plan ? songTime : -PRE_ROLL;
+      if (this.plan) this.updateHitResponses();
+    }
+    this.setStickTrace(null);
+    if (previous.root !== adapter.root) previous.dispose();
+    else if (previous instanceof SharedHumanoidRigAdapter) previous.detachModel();
     if (!this.editorMode && this.cameraView === 'player') this.setCamera('player');
   }
   /** Common-engine idle pose; never replace a prepared performance's pose. */
   applyReadyPose(pose: Float32Array): void {
     if(this.plan)return;
     if(pose.length!==77||!pose.every(Number.isFinite))throw new Error(msg("Invalid ready-pose data.", "기본 자세 데이터가 잘못되었습니다."));
-    this.rig.applyPose(pose);this.lastPose=pose;this.songTime=-.5;this.updateHitResponses();
+    this.rig.applyPose(pose);this.lastPose=pose;this.songTime=-PRE_ROLL;this.updateHitResponses();
   }
   getRigProfile(): RigProfile { return this.rig.getProfile(); }
   getKitLayout(): KitPiece[] { return structuredClone(this.kit) as KitPiece[]; }
@@ -421,14 +439,25 @@ export class DrumScene {
    * Only exact impact times have a surface-contact expectation. */
   getImpactMeasurements() {
     const samples = this.rig.getContactSamples();
-    return (this.plan?.contactEvents ?? []).filter(event => event.status === 'planned' && Math.abs(event.time - this.songTime) < .002).flatMap(event => {
+    return (this.plan?.contactEvents ?? []).filter(event => event.status === 'planned' && Math.abs(event.time - this.songTime) < .002).flatMap(source => {
+      const id = source.pieceId === 'openHat' ? 'hihat' : source.pieceId;
+      const binding = source.toolPart === 'stickTip' || source.toolPart === 'stickShoulder'
+        ? this.visuals.find(v => v.id === id && v.response.mounted)?.response : undefined;
+      const event = binding ? mountedContact(source, this.kit, binding) : source;
+      const sample = samples.find(sample => sample.limb === event.limb);
       const marker = event.toolPart === 'beater'
         ? this.mechanisms?.actualContact(event.pieceId ?? '')
-        : samples.find(sample => sample.limb === event.limb)?.actual;
+        : rigContactMarker(event, samples);
       if (!marker) return [];
       const actual = event.toolPart === 'beater' ? marker : legacyPointToDisplay(marker);
       const measured = measurePlannedContact(event, this.kit, actual, this.plan?.hihatMotion);
-      return measured ? [{ ...measured, toolPart: event.toolPart, limb: event.limb, pieceId: event.pieceId }] : [];
+      // Express the displayed shaft in the instrument's untilted frame for elevation.
+      let axis = sample?.shaftDirection;
+      if (axis && binding) {
+        const local = new THREE.Vector3(...legacyPointToDisplay(axis)).applyQuaternion(binding.pivot.quaternion.clone().invert());
+        axis = legacyPointToDisplay(local.toArray());
+      }
+      return measured ? [{ ...measured, shaftElevationDegrees: shaftElevationDegrees(event, this.kit, axis), toolPart: event.toolPart, limb: event.limb, pieceId: event.pieceId }] : [];
     });
   }
   /** World-space trajectories measured from actual hand-local stick markers. */
@@ -455,7 +484,7 @@ export class DrumScene {
   }
   setGridVisible(visible: boolean): void { this.grid.visible = visible; }
   setHitResponse(settings: HitResponseSettings): void {
-    this.hitResponse = validateHitResponse(settings); this.updateHitResponses();
+    this.hitResponse = validateHitResponse(settings); this.refreshResponsePose();
   }
   getHitResponse(): HitResponseSettings { return { ...this.hitResponse }; }
   setEditorMode(enabled: boolean): void {
@@ -470,7 +499,7 @@ export class DrumScene {
     } else if (this.savedCamera) {
       this.moveCamera(this.savedCamera);
     }
-    this.rig.setFirstPerson?.(!enabled && this.cameraView === 'player'); this.updateHitResponses(); this.updateSelection();
+    this.rig.setFirstPerson?.(!enabled && this.cameraView === 'player'); this.refreshResponsePose(); this.updateSelection();
   }
   async setKitPreset(preset: KitPresetId): Promise<void> {
     if (!['studio', 'vintage', 'electronic', 'library', 'batoski', 'smoj'].includes(preset)) throw new Error(msg("Unsupported drum kit.", "지원하지 않는 드럼 키트입니다."));
@@ -547,6 +576,31 @@ export class DrumScene {
       },
     };
   }
+  /** Keep the previous source models alive until routed hardware and the
+   * replacement rig are ready. Only setRig transfers character ownership. */
+  async adoptProject(appearance: Awaited<ReturnType<DrumScene['prepareProjectAppearance']>>,
+                     plan: PerformancePlan, adapter: HumanoidRigAdapter): Promise<void> {
+    const previous = { kit:this.kit, plan:this.plan, preset:this.preset, imported:this.imported,
+      overrides:this.overrides, proceduralOverrides:this.proceduralOverrides };
+    this.imported = new Map();
+    this.overrides = new Map();
+    this.proceduralOverrides = new Set();
+    this.plan = plan;
+    try {
+      appearance.apply(plan.kit);
+      await this.whenEquipmentReady();
+      this.setRig(adapter);
+    } catch (error) {
+      const rejected = this.imported;
+      this.plan = previous.plan; this.kit = previous.kit; this.preset = previous.preset;
+      this.imported = previous.imported; this.overrides = previous.overrides;
+      this.proceduralOverrides = previous.proceduralOverrides;
+      try { this.rebuildKit(); await this.whenEquipmentReady(); }
+      finally { rejected.forEach(model => disposeModelSource(model.root)); }
+      throw error;
+    }
+    previous.imported.forEach(model => disposeModelSource(model.root));
+  }
   getPieceVisual(id: PieceId): PieceVisualSettings {
     const canonical = canonicalPieceId(id);
     const visual = resolvePieceVisual(this.preset, canonical, this.overrides.get(canonical));
@@ -592,20 +646,31 @@ export class DrumScene {
     this.selected = canonical; this.updateSelection(); this.onPieceSelect?.(canonical);
   }
   applyPose(pose: Float32Array, songTime: number): void {
-    this.rig.applyPose(pose); this.lastPose = pose; this.songTime = songTime; this.updateHitResponses();
+    this.presentPose(this.rig, pose, songTime);
+    this.lastPose = pose; this.songTime = songTime; this.updateHitResponses();
+  }
+  private presentPose(rig: HumanoidRigAdapter, pose: Float32Array, time: number): void {
+    const strength = this.plan && this.hitResponse.enabled && !this.reducedMotion.matches && !this.editorMode ? this.hitResponse.strength : 0;
+    const present = (p: Float32Array) => followCymbal(p, this.cymbalTracks, time, strength);
+    if (rig instanceof SharedHumanoidRigAdapter) rig.applyAt(pose, this.plan, time, present);
+    else rig.applyPose(present(pose));
+  }
+  private refreshResponsePose(): void {
+    if (this.plan && this.lastPose) this.presentPose(this.rig, this.lastPose, this.songTime);
+    this.updateHitResponses();
   }
   private updateHitResponses(): void {
+    this.mechanisms?.apply(this.songTime, sampleHihatOpening(this.plan?.hihatMotion, this.songTime), this.lastPose);
     for (const visual of this.visuals) {
       const contact = latestContactEvent(visual.contacts, this.songTime);
       const resolved = contact && this.plan ? resolveContactEvent(contact, this.kit, this.plan.hihatMotion, this.songTime) : null;
       const age = contact ? this.songTime - contact.time : Infinity;
       const envelope = this.hitResponse.enabled && age >= 0 && age < .35 ? Math.exp(-age * 12) * (contact!.velocity / 127) * this.hitResponse.strength : 0;
-      if (resolved?.normal) placeContactMarker(visual.ring, visual.root, resolved.position, resolved.normal);
+      applyHitResponse(visual.response, evaluateHitResponse(visual.responseTrack, this.songTime, this.hitResponse, this.reducedMotion.matches || this.editorMode, visual.response.fallback), resolved?.position);
+      if (resolved?.normal) placeContactMarker(visual.ring, visual.root, resolved.position, resolved.normal, visual.response);
       visual.ring.material.opacity = envelope * .7;
       visual.ring.visible = !!resolved && envelope > .002;
-      applyHitResponse(visual.response, evaluateHitResponse(visual.responseTrack, this.songTime, this.hitResponse, this.reducedMotion.matches || this.editorMode || visual.instrument === 'hihat', visual.response.fallback), visual.instrument === 'hihat' ? undefined : resolved?.position);
     }
-    this.mechanisms?.apply(this.songTime, sampleHihatOpening(this.plan?.hihatMotion, this.songTime), this.lastPose);
   }
   render(): void {
     if (!this.exportMode) { this.updateCameraTransition(); this.controls.update(); }
@@ -698,7 +763,7 @@ export class DrumScene {
     if (!this.editorMode) this.savedCamera = null;
     this.controls.update(); this.controls.enabled = !this.exportMode;
   }
-  private motionPreferenceChanged = (): void => { if (this.reducedMotion.matches) this.finishCameraTransition(); this.updateHitResponses(); };
+  private motionPreferenceChanged = (): void => { if (this.reducedMotion.matches) this.finishCameraTransition(); this.refreshResponsePose(); };
   private clearSelection(): void {
     if (this.selectionBox) { this.scene.remove(this.selectionBox); this.selectionBox.geometry.dispose(); this.selectionBox.material.dispose(); this.selectionBox = null; }
   }
@@ -738,23 +803,24 @@ export class DrumScene {
       const source = this.imported.get(piece.id)?.root ?? (isLibraryPreset(this.preset) && !this.proceduralOverrides.has(piece.id) ? library?.[pieceInstrument(piece)] : undefined);
       const built = createMeasuredInstrumentBody(piece, settings, this.preset, nextKit, source, this.imported.has(piece.id));
       nextGroup.add(built.root); piece.geometry = built.geometry;
-      const response = bindHitResponse(built.root, piece.position, this.imported.has(piece.id));
+      const response = bindHitResponse(built.root, piece.position, this.imported.has(piece.id), piece);
       built.root.userData.pieceId = piece.id;
       // Different physical cymbals may share a library body and sound voice, but
       // their selection, hardware, contact and feedback are always independent.
       const instrument = pieceInstrument(piece);
       const hits = this.plan?.hits.filter(hit => canonicalPieceId(hitPieceId(hit)) === piece.id).sort((a, b) => a.time - b.time) ?? [];
       const contacts = this.plan ? contactFeedbackEvents(this.plan, piece.id) : [];
-      visuals.push({ ...built, id: piece.id, instrument, hits, contacts, response, responseTrack: createContactResponseTrack(contacts, instrument) });
+      visuals.push({ ...built, id: piece.id, instrument, hits, contacts, response, responseTrack: createContactResponseTrack(contacts, instrument, piece, this.plan?.hihatMotion) });
     }} catch (error) { disposeModel(nextGroup); throw error; }
     const hihat = nextKit.find(piece => piece.id === 'hihat'), openHat = nextKit.find(piece => piece.id === 'openHat');
     if (hihat?.geometry && openHat) openHat.geometry = structuredClone(hihat.geometry);
     this.clearSelection(); disposeModel(this.kitGroup); this.kitGroup.add(...[...nextGroup.children]);
     this.kit = nextKit; this.visuals = visuals;
+    this.cymbalTracks = this.plan ? cymbalContacts(this.plan, visuals) : [[], []];
     if (this.equipmentResult && this.equipmentKey === JSON.stringify(nextKit)) this.bindMechanisms(this.equipmentResult);
     // Rejections remain observable through whenEquipmentReady/diagnostics even
     // for synchronous appearance edits; never report an unhandled background error.
     void this.refreshEquipmentGeometry().catch(() => {});
-    this.updateHitResponses(); this.updateSelection();
+    this.refreshResponsePose(); this.updateSelection();
   }
 }

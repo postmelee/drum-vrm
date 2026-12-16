@@ -2,61 +2,70 @@
 
 **English** · [한국어](README.ko.md)
 
-Turn drum MIDI from a DAW into a video of a 3D drummer, directly in your browser. Rust/WASM plans the performance; Three.js renders the drummer and kit.
+Turn a drum MIDI track into a 3D performance in your browser. Watch a drummer play the part, inspect a tricky fill one hit at a time, then export a video with your own mix. Your MIDI, WAV and model files stay on your device.
 
-**[Try the app](https://postmelee.github.io/drum-vrm/?lang=en) · [Documentation](docs/README.md) · [Technical design](specs/README.md)**
+**[Open the app](https://postmelee.github.io/drum-vrm/?lang=en) · [한국어로 실행](https://postmelee.github.io/drum-vrm/?lang=ko) · [Guides](docs/README.md) · [Technical design](specs/README.md)**
 
-## Features
+![Posture study on the reference skeleton in the repository build of Drum VRM](docs/images/studio-v49.png)
 
-- Upload MIDI, select tracks and channels, and review a piano roll with bars, beats and notes.
-- Automatically compare General MIDI, Logic Drum Kit Designer (GM mode), and Songsterr Downloader mappings on MIDI import, or select one manually, retain source events, and inspect count-in, hi-hat control and unassigned-hit diagnostics.
-- Play, pause, reset and seek with synthesized drums or a local WAV replacement.
-- Choose a reference skeleton, a bundled VRM 1.0 sample from the character dropdown, or your own local VRM or FBX; all use the same measured-body motion solver.
-- Automatically fit the seat and hand-played kit when loading a character; undo or adjust contact points and palm direction manually. Replace drum bodies while keeping shared stands and pedals.
-- Choose Studio, Vintage or Electronic procedural kits, or models by Innerscene, Batoski and smoj.
-- Use a white/black workspace, focused settings and a separate Analysis panel, stage/front/top/player views and optional hit feedback. Task results appear in shared toasts; the toolbar bell reopens session history and unresolved notices.
-- Export 1280 × 720 video at 30 fps with the selected audio as MP4 or WebM, depending on browser codecs.
-- Inspect individual source notes, omit a mistaken strike or choose its hand without rewriting the MIDI. Review measured contact errors and stick paths.
-- Save a local project with interpretation, appearance, calibration, audio offset and view settings; relink original files when reopening.
-- Process selected MIDI, WAV and models in the browser without automatically uploading them.
-
-### Which version am I using?
-
-| Version | Availability |
-| --- | --- |
-| Repository / local build | Includes VRM 0.0/1.0 and mapped FBX local import and the MIDI interpretation, phrase planning, body/kit fitting, motion inspection, WAV and local-project features described here. See the separate Pages row for the public build. |
-| [Pages build](https://postmelee.github.io/drum-vrm/) | Manually published, separately from repository changes. [Current batch verification and publication record](docs/verification/detailed-hardware.md) identifies the tested build, deployment and known limits; [previous public batch](docs/verification/character-presets.md#pages-publication) retains its exact commit. |
-| [Tagged v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | Historical release: MIDI playback/export, reference skeleton, procedural/Innerscene kits and static drum GLB replacement. [Original verification](docs/verification/studio-0.2.md). |
-
-The guides describe this repository build. Check the deployed commit before assuming a newer local change is public; detailed development checks remain in the linked [verification records](docs/README.md#verification).
+*This preview and guide show the repository build with planner v49. [The public build](#which-version-am-i-using) has different controls.*
 
 ## Use the app
 
-The interface defaults to English and remembers your language choice when browser storage is available. Use **EN / 한국어** in the toolbar to switch languages without reloading your files or losing the current playback position. Direct links: [English](https://postmelee.github.io/drum-vrm/?lang=en) · [한국어](https://postmelee.github.io/drum-vrm/?lang=ko).
+**Try a short performance.** Select **Prepare demo** and then **Play** to watch the 12-second Posture study. Open **Character** to [compare the same performance](docs/models.md#compare-the-same-performance-across-models) on AvatarSample_B, Seed-san and Twist.
 
-1. Open **Files / Audio** and choose a `.mid`/`.midi` file, or expand **Demo**, choose a [demo score](docs/calibration.md#try-a-demo-score), and press **Load**. The initial **Prepare demo** button uses the 12-second Posture study; [review it with the three public characters](docs/models.md#compare-the-same-performance-across-models).
-2. Review tracks, channels and mapping under **MIDI settings**; diagnostics are in **Analysis**. Count-in and short open/close hi-hat interpretation are explicit policies, offered when relevant notes exist; the app does not claim to identify the producing DAW. Press **Apply settings** after changes. New uploads compare all supported mappings by playable-note coverage and prepare with the best candidate. Equivalent ties prefer GM; conflicting ties are marked provisional for review. You can override the choice here. Songsterr Downloader combined/separate named tracks both work; use channel 10 and only the drum tracks. This is a compatibility heuristic, not exporter identification or link importing; see the [mapping limits](specs/architecture/midi-interpretation.md#songsterr-downloader-compatibility).
-3. Press **Play**. Seek on the timeline and use the viewpoint buttons or drag/scroll to adjust the camera. **Player** view locks rotation, panning and zoom; closing drum editing restores the previous view.
-4. Open **Character** and choose a bundled sample from the dropdown, or use **Import VRM / FBX…** for your own file. [Model choices and terms](docs/models.md); [seat, contact-point and drum-part fitting](docs/calibration.md).
-5. In **Files / Audio → Performance audio**, [load a WAV and adjust its start offset](docs/export.md). Play and seek to review its synchronization.
-6. [Save a local project](docs/projects.md) to retain settings and explicit note edits. **Export** remains available for video; the selected audio is included unless **Export without audio** is selected.
+**Try a whole song.** In **Files / Audio → Demo**, choose **Transparent Girl 1 · 3 min 13 s** and press **Load**. The [arrangement](docs/calibration.md#try-a-demo-score) has 1,720 strikes and ends on both crashes and the kick. The demo uses synthesized drums. Supply your own WAV for a recorded soundtrack.
 
-Drum appearance changes do not change the sound, and the app does not reproduce the source DAW's instruments. Export adds 0.5 seconds of preparation and a 0.25-second tail: an exactly 30-second song produces 923 frames, approximately 30.7667 seconds.
+### Use your own music
+
+1. **Import MIDI.** Choose a `.mid` or `.midi` file. Check the drum tracks, channels and mapping in **MIDI settings**. Press **Apply settings** after changes.
+2. **Review the part.** Press **Play** and seek on the timeline. Expand **Piano roll** to see bars, beats and notes. To loop a passage, turn on **Repeat**, move to each boundary and press **Set start** and **Set end**. The loop applies only to preview.
+3. **Choose a drummer.** Keep the reference skeleton, select a sample or use **Character → Import VRM / FBX…**. The default **Shared skeleton** reuses the performance and kit when you change characters. Switch to **Motion → Fit to character** to recalculate the seat, kit and motion for one body.
+4. **Align your mix.** Under **Files / Audio → Performance audio**, choose **Load WAV…**. A WAV replaces the synthesized drums. Adjust the start position, select **Keep WAV ending after MIDI** for a longer fade, then press **Apply audio settings**. [Check the timing](docs/export.md) at the beginning and end.
+5. **Save or export.** [Save project](docs/projects.md) writes a local `.drumvrm.json` with note data, edits and settings. Keep the original files and matching engine build to reopen it. **Export → Export video** renders 1280 × 720 at 30 fps with your selected audio. Choose **Export without audio** for a silent video.
+
+The app starts in English. **EN / 한국어** changes languages without disturbing files or playback position. The browser remembers the choice when storage is available.
+
+## Playing and inspecting the drums
+
+- **Hand and foot movement.** The planner looks ahead across a phrase to assign hands, prepare the next strike and follow the rebound. It preserves MIDI timing and bone lengths. The kick and hi-hat use separate pedals.
+- **Stick contact.** The engine checks whether the kit and available time allow [snare rimshots, cross-stick grips and hi-hat edge strikes](specs/architecture/performance-expression.md#stroke-articulation). Moving cymbals respond to strike position and velocity, including repeated strikes during a swing.
+- **MIDI interpretation.** Imports compare General MIDI, Logic Drum Kit Designer (GM mode) and Songsterr Downloader by playable-note coverage. Equivalent ties favor GM. Review conflicting ties, count-ins and short open/close hi-hat pairs in **MIDI settings**. For [Songsterr Downloader files](specs/architecture/midi-interpretation.md#songsterr-downloader-compatibility), select only drum tracks and channel 10. The app reads exported files and cannot identify the source DAW or import a link.
+- **Corrections.** In [Analysis](docs/calibration.md#inspect-a-problem-passage), inspect unassigned hits, marker errors and stick paths. Omit a strike or choose a hand without changing the original MIDI. The toolbar bell reopens session messages and outstanding warnings.
+- **Stage and kit.** Orbit in **Stage** or compare **Front**, **Top**, both sides and the fixed **Player** view. Toggle hit feedback and switch between light and dark backgrounds. [Adjust the seat, contacts and palm direction](docs/calibration.md) or undo a fit. Choose Studio, Vintage, Electronic or models by Innerscene, Batoski and smoj. Changing drum bodies keeps the shared hardware and leaves audio unchanged.
+
+## Which version am I using?
+
+| Build | What it covers |
+| --- | --- |
+| This repository | The guides describe this checkout. [Planner v49](docs/verification/hat-release-and-roll-wrists.md) refines hi-hat handoffs, snare rolls and wrist movement. The planner number identifies the motion algorithm. |
+| [Public app on Pages](https://postmelee.github.io/drum-vrm/) | The [last recorded deployment](https://github.com/postmelee/drum-vrm/pull/64#issuecomment-6483189872) used `6dea42f` from PR #64. It predates the **Shared skeleton** selector and the option to keep the WAV ending after MIDI. |
+| [Tagged v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | [Historical release](docs/verification/studio-0.2.md) with MIDI playback and export, the reference skeleton, procedural and Innerscene kits and static GLB replacement. |
+
+**Before upgrading**, keep your original MIDI, any linked assets and the build used to save your [project](docs/projects.md). Opening a saved project requires the same WASM engine. To move to a different engine, prepare the MIDI again and reapply your edits.
 
 ## Supported input and limits
 
 | Input | Supported boundary |
 | --- | --- |
-| MIDI | `.mid` / `.midi`, SMF 0/1 with PPQ timing; 10 MiB; 300 seconds across selected tracks; 512 tracks; 200,000 events; 50,000 selected supported hits. |
-| WAV | PCM or float, mono/stereo; up to 100 MiB and 300 seconds. Start offset ±300 seconds. [Formats and trimming](docs/export.md). |
-| Character | Self-contained VRM 0.0/1.0 or rigged binary FBX 7.4/7.5, up to 50 MiB. FBX supports folder import, remaining-bone dropdowns, a 3D preview, local PNG/JPEG suggestions and automatic file settings/matte/unlit appearance. [Bone, image and format limits](docs/models.md#supported-files). |
-| Drum appearance | Self-contained static GLB 2.0 `.glb`, up to 25 MiB; embedded resources, no skinned models. [Preparation and fitting](docs/calibration.md#replace-drum-bodies-while-keeping-hardware). |
+| MIDI | `.mid` / `.midi`, SMF 0/1 with PPQ timing. Up to 10 MiB, 300 seconds across selected tracks, 512 tracks, 200,000 events and 50,000 selected supported hits. |
+| WAV | Mono or stereo PCM or float, up to 100 MiB and 300 seconds. Start offset ±300 seconds. [Formats and trimming](docs/export.md). |
+| Character | Self-contained VRM 0.0/1.0 or rigged binary FBX 7.4/7.5, up to 50 MiB. FBX supports folder import, manual bone mapping, a 3D preview, local PNG/JPEG suggestions and automatic, matte and unlit appearance modes. [Bone, image and format limits](docs/models.md#supported-files). |
+| Drum appearance | Static GLB 2.0 (`.glb`) with embedded resources, up to 25 MiB. Skinned models are unsupported. [Preparation and fitting](docs/calibration.md#replace-drum-bodies-while-keeping-hardware). |
 
-Humanoid motion preparation has a separate [6,000-control-time budget](specs/architecture/engine-contract.md#preparation-and-worker-boundary); dense scores may reach it before the MIDI input limits. Setup replanning can be cancelled without losing the current setup.
+Dense scores can reach the [6,000 control times](specs/architecture/engine-contract.md#preparation-and-worker-boundary) allowed for humanoid motion before reaching the MIDI input limits. You can cancel replanning without losing the current setup.
 
-SMF 2, SMPTE timing and malformed files are rejected with a reason. Unmapped notes are reported and excluded from drum synthesis; supported hits the rig cannot perform retain their original sound, time and source-note display, but do not show an impact effect. The planner does not move notes or stretch bones to hide reach problems.
+SMF 2, SMPTE timing and malformed files are rejected with a reason. Unmapped notes are reported and excluded from drum synthesis. Supported hits the rig cannot perform retain their original sound, time and source-note display, but do not show an impact effect. The planner reports unreachable strikes.
 
-Motion is rule-based. Dense hits, distant targets, body proportions and clothing can still produce awkward poses or intersections. The [model guide](docs/models.md) distinguishes input acceptance from measured compatibility. Generic humanoid GLB mapping, detailed collision/skin calibration, explicit playing styles, expression controls, higher resolutions and 3D motion export remain future work. Save a project to retain appearance and calibration across sessions; source files must be relinked and exact replay requires the same engine build.
+A full song can take tens of seconds to prepare. Fast passages, distant targets, clothing and differing body proportions can still cause abrupt motion or overlap. Check the rendered pose as well as the contact markers. [Verification records](docs/README.md#verification) document the tested scores and models.
+
+For later visits, choose a [browser default](docs/models.md#browser-default). The local development server can also load [private presets](docs/models.md#private-local-presets). A saved project uses its own model.
+
+## Browser and export requirements
+
+The verified target is desktop Chromium on macOS with WebGL, WASM, Web Audio and WebCodecs. Use HTTPS or localhost for export. The app tests MP4 (H.264/AAC) and WebM (VP9/Opus or VP8/Opus) with a short encode/decode trial. It reports audio failures. Actual support depends on the browser and OS.
+
+Video includes 0.5 s of preparation and a 0.25 s tail. A 30-second score produces 923 frames, about 30.77 s. Hair and clothing dynamics reset for repeatable seeking and export. Audio and encoded output stay in memory. Safari, Firefox, mobile and maximum-length performance need separate verification.
 
 ## Local development
 
@@ -69,7 +78,7 @@ npm run build:wasm
 npm run dev
 ```
 
-Open `/drum-vrm/` on the local URL printed by the server; use `/drum-vrm/?lang=ko` for Korean. `src/wasm/` is generated; rebuild it after Rust changes with `npm run build:wasm`.
+Open `/drum-vrm/` on the local URL printed by the server. Use `/drum-vrm/?lang=ko` for Korean. `src/wasm/` is generated. Rebuild it after Rust changes with `npm run build:wasm`.
 
 ```sh
 cargo fmt --check
@@ -77,38 +86,30 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 npm run typecheck
 npm test
+npm run docs:check
 npm run licenses
 npm run build
 npm run preview
 ```
 
-`npm run licenses` generates notices from installed npm dependencies, the Cargo lock graph and original license texts; fetch or build the locked Rust dependencies first. Production output is `dist/`, with Vite base path `/drum-vrm/`.
-
-## Browser and export requirements
-
-The verified target is desktop Chromium on macOS with WebGL, WASM, Web Audio and WebCodecs. Export requires HTTPS or localhost. MP4 (H.264/AAC), WebM (VP9/Opus) and WebM (VP8/Opus) are probed using the actual configuration and a short encode/decode trial. A failed audio combination is not silently accepted as successful silent output.
-
-Codec support depends on browser and OS. PCM and encoded output remain in memory, so longer songs need more memory; the five-minute input limit is not a performance guarantee. Safari, Firefox, mobile and maximum-length performance need separate verification. Hair/clothing dynamics reset to keep seeking and export repeatable.
+`npm run licenses` generates notices from installed npm dependencies, the Cargo lock graph and original license texts. Fetch or build the locked Rust dependencies first. Production output is `dist/`, with Vite base path `/drum-vrm/`.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    MIDI[Drum MIDI] --> Engine[Rust / WASM<br/>analysis and motion plan]
-    Engine --> Pose[Pose at a requested time]
-    Pose --> Rig[Shared rig adapter<br/>skeleton or VRM]
-    Rig --> Scene[Three.js scene]
-    Engine --> Synth[Synthesized drums]
-    WAV[Local WAV and offset] --> Audio[Selected audio on shared clock]
-    Synth --> Audio
-    Scene --> Video[Video export]
-    Audio --> Video
-```
+Rust interprets MIDI and builds a `PerformancePlan`. The WASM evaluator computes the pose at a requested song time, so playback, seeking and video export can follow the same motion. A `RigAdapter` applies the pose to the measured skeleton, VRM or FBX in Three.js. The selected WAV or synthesized drums share the song clock.
 
-Read the [architecture](specs/architecture/overview.md), [MIDI interpretation contract](specs/architecture/midi-interpretation.md), [body and kit calibration](specs/architecture/calibration.md), [VRM compatibility](specs/architecture/rig-compatibility.md), [performance-expression design](specs/architecture/performance-expression.md), and [dependency rationale](specs/architecture/dependencies.md). [Requirements](specs/requirements.md) describe scope; [issues](https://github.com/postmelee/drum-vrm/issues) track implementation work.
+See the [architecture diagram](specs/architecture/overview.md), [MIDI interpretation](specs/architecture/midi-interpretation.md), [body and kit calibration](specs/architecture/calibration.md), [rig compatibility](specs/architecture/rig-compatibility.md) and [dependency choices](specs/architecture/dependencies.md).
+
+## Roadmap
+
+The current goal is natural motion through a complete song in sync with a WAV. [Future studio work](specs/requirements.md#studio-direction-and-development-principles) includes camera cuts and keyframes, separate bass and guitar parts on one stage, and eventually DAW integration. Technique profiles, expression controls, generic humanoid GLB mapping, finer skin clearance, higher resolutions and 3D motion export also remain future work. [Issues](https://github.com/postmelee/drum-vrm/issues) track implementation.
 
 ## Research and licenses
 
-Performance research draws on **Keiichi Nagata's [Yamaha DTX402 Series — Drum Score / Instruction](https://data.yamaha.com/files/download/other_assets/7/1224887/DTX_DrumScore_Instruction_eng.pdf)** (© 2018 Yamaha Corporation), other grip instruction and animation research. We design and test our own motion rules from these references. See [performance foundations and source credits](docs/performance-foundations.md) and the [research/reuse register](docs/research/references.md) for authors, source locations and rights boundaries. Technique profiles and a 0–100 visual expression control are planned.
+The project develops its own motion rules using **Keiichi Nagata’s [Yamaha DTX402 Series — Drum Score / Instruction](https://data.yamaha.com/files/download/other_assets/7/1224887/DTX_DrumScore_Instruction_eng.pdf)** (© 2018 Yamaha Corporation), grip instruction and animation research. See [performance foundations](docs/performance-foundations.md), the [research and reuse register](docs/research/references.md) and [recorded drummer MIDI studies](docs/research/drummer-midi.md). Citation does not imply endorsement.
 
-Original project code is [MIT](LICENSE). Third-party materials retain their own terms; citation does not imply endorsement. [Distribution notices](public/licenses.txt) contain versions, sources and license texts, including Mediabunny's MPL-2.0 corresponding-source link. The [bundled drum assets](public/models/README.md) preserve Innerscene's CC0 and Batoski/smoj's CC BY 3.0 provenance, attribution and adaptations. The bundled `투명소녀1.mid` has separate [source and distribution terms](public/demos/transparent-girl-1-provenance.json); permission to distribute it with this project does not place it under MIT. The [bundled VRM samples](docs/models.md#bundled-character-presets) retain their VRM Public License settings and additional terms; Seed-san requires credit. No external sound samples, motion datasets or ML weights are bundled. Paper licenses are not assumed to cover data or weights.
+- Original code is [MIT](LICENSE). [Distribution notices](public/licenses.txt) list dependencies, versions, sources, licenses and the Mediabunny MPL-2.0 corresponding-source link.
+- [Drum assets](public/models/README.md) retain Innerscene’s CC0 and Batoski and smoj’s CC BY 3.0 provenance, credits and adaptations.
+- [`투명소녀1.mid`](public/demos/transparent-girl-1-provenance.json) has separate permission for distribution with this project. MIT does not cover the song.
+- [Bundled VRM samples](docs/models.md#bundled-character-presets) retain their VRM Public License settings and additional terms. Include the required creator credit when publishing a Seed-san video. The export does not add it automatically.
+- External sound samples, motion datasets and ML weights are excluded. Check data and weight licenses separately from paper licenses.

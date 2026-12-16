@@ -6,6 +6,19 @@ import { DEFAULT_KIT, DEFAULT_PEDALS } from '../src/kit-default';
 import { pedalToolRotation } from '../src/pedal-frame';
 
 describe('semantic humanoid and hand-local tools', () => {
+  it('keeps the native toe markers clear of both boards without changing the reference sockets', () => {
+    const rig = new NativeHumanoidRigAdapter(), profile = rig.getProfile();
+    rig.applyPose(createRestRigPose(profile, DEFAULT_KIT));
+    for (const [i, side] of (['left', 'right'] as const).entries()) {
+      const toe = rig.humanoid.getRawBoneNode(`${side}Toes`)!.getWorldPosition(new Vector3());
+      const sole = rig.getContactSamples()[i + 2];
+      expect(sole.errorMeters).toBeLessThan(1e-6);
+      expect(toe.y - sole.actual[1]).toBeCloseTo(.015, 6);
+      expect(profile.gripOffsets[i + 2][1]).toBe(-.025);
+      expect(profile.tipOffsets[i + 2][2]).toBe(Math.sqrt(.16 ** 2 + .035 ** 2));
+    }
+    rig.dispose();
+  });
   it('places independently authored shoe soles on yawed pedals without changing leg lengths', () => {
     const source=new NativeHumanoidRigAdapter(), original=source.getProfile();
     source.humanoid.resetNormalizedPose(); source.humanoid.update(); source.root.updateMatrixWorld(true);
@@ -30,6 +43,7 @@ describe('semantic humanoid and hand-local tools', () => {
     kit.find(piece=>piece.id==='pedalHat')!.pedalForward=[-.6,0,.8];
     for(let side=0;side<2;side++){
       expect(measured.gripOffsets[side+2][1]).toBeCloseTo(-shoes[side].depth,6);
+      expect(rig.sharedSoleDepths[side]).toBeCloseTo(shoes[side].depth,6);
       expect(measured.tipOffsets[side+2]).toEqual(original.tipOffsets[side+2]);
     }
     const calibration=rig.getAutomaticCalibration(kit), profile=rig.setCalibration(calibration,kit);
@@ -94,7 +108,6 @@ describe('semantic humanoid and hand-local tools', () => {
     const profile = rig.getProfile(); expect(profile.lengths[0][0]).toBeCloseTo(.30); expect(profile.lengths[0][1]).toBeCloseTo(.27);
     expect(profile.lengths[0][0]).not.toBe(.43);
     rig.root.traverse(node => { expect(Math.min(node.scale.x, node.scale.y, node.scale.z)).toBeGreaterThan(0); });
-    expect(rig.humanoid.getNormalizedBoneNode('leftIndexIntermediate')!.quaternion.angleTo(new Quaternion())).toBeGreaterThan(.5);
     expect(rig.getContactSamples().every(sample => sample.errorMeters < 1e-6)).toBe(true);
     for (const side of ['left', 'right']) {
       const socket = rig.root.getObjectByName(`${side}HandToolSocket`)!;
@@ -106,9 +119,19 @@ describe('semantic humanoid and hand-local tools', () => {
         // A diagonal shaft can have any roll. The actual proximal/distal joints
         // must lie on opposite radial sides, with clearance from its centre.
         expect(points[0].x * points[2].x + points[0].y * points[2].y, `${side} ${finger}`).toBeLessThan(0);
-        expect(Math.hypot(points[1].x, points[1].y)).toBeGreaterThan(.006);
-        expect(Math.hypot(points[1].x, points[1].y)).toBeLessThan(.03);
+        const padRadius = points[0].distanceTo(points[1]) * .24;
+        for (const [a, b] of [[points[0], points[1]], [points[1], points[2]]]) {
+          const start = new Vector3(a.x, a.y, 0), step = new Vector3(b.x - a.x, b.y - a.y, 0);
+          const u = Math.max(0, Math.min(1, -start.dot(step) / step.lengthSq()));
+          const gap = start.addScaledVector(step, u).length() - .006 - padRadius;
+          expect(gap).toBeGreaterThan(-1e-6);
+          expect(gap).toBeLessThan(.001);
+        }
       }
+      const distal = rig.root.getObjectByName(side + 'ThumbDistal')!;
+      const axis = new Vector3(side === 'left' ? 1 : -1, 0, 0).transformDirection(distal.matrixWorld);
+      const shaft = rig.getContactSamples()[side === 'left' ? 0 : 1].shaftDirection!;
+      expect(axis.dot(new Vector3(...shaft))).toBeGreaterThan(.99);
     }
     profile.roots[0][0] = 9; expect(rig.getProfile().roots[0][0]).not.toBe(9); rig.dispose();
   });
@@ -142,9 +165,13 @@ describe('semantic humanoid and hand-local tools', () => {
       const forearm = hand.getWorldPosition(new Vector3()).sub(lower.getWorldPosition(new Vector3())).normalize();
       const forward = new Vector3(side === 'left' ? .065 : -.065, 0, .008).normalize().applyQuaternion(hand.getWorldQuaternion(new Quaternion()));
       const palm = new Vector3(0, -1, 0).applyQuaternion(hand.getWorldQuaternion(new Quaternion()));
-      const desired = palmOrientation === 'natural' ? new Vector3(limb === 0 ? -1 : 1, -1, 0).normalize() : palmOrientation === 'up' ? new Vector3(0, 1, 0) : palmOrientation === 'down' ? new Vector3(0, -1, 0) : new Vector3(limb === 0 ? -1 : 1, 0, 0);
+      const desired = palmOrientation === 'up' ? new Vector3(0, 1, 0) : palmOrientation === 'down' ? new Vector3(0, -1, 0) : new Vector3(limb === 0 ? -1 : 1, 0, 0);
       desired.addScaledVector(forearm, -desired.dot(forearm)).normalize();
       expect(forward.dot(forearm)).toBeGreaterThan(1 - 1e-10); expect(palm.dot(desired)).toBeGreaterThan(1 - 1e-10);
+      expect(profile.handFrames![limb].palmReference).toBe(palmOrientation === 'natural' ? 'shaftHeading' : undefined);
+      const sample = rig.getContactSamples()[limb];
+      expect(new Vector3(...sample.palmNormal!).distanceTo(palm)).toBeLessThan(1e-10);
+      expect(profile.handFrames![limb].palmRollRange).toEqual(palmOrientation === 'natural' ? [-Math.PI / 2, Math.PI / 2] : [-.15, .15]);
       const forearmPalm = new Vector3(0, -1, 0).applyQuaternion(lower.getWorldQuaternion(new Quaternion()));
       forearmPalm.addScaledVector(forearm, -forearmPalm.dot(forearm)).normalize();
       expect(forearmPalm.dot(palm)).toBeGreaterThan(1 - 1e-10);

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
-import { ENGINE_MESSAGE_TEMPLATES, engineMessage } from '../src/engine-messages';
+import { diagnosticTitle, ENGINE_MESSAGE_TEMPLATES, engineMessage } from '../src/engine-messages';
 import { setLocale, translate } from '../src/i18n';
 import { importGuidance } from '../src/import-guidance';
 import { inspectWav } from '../src/wav';
@@ -24,6 +24,7 @@ describe('engine presentation boundary', () => {
     const messages = [
       '준비·타격·회수·종료 경로 표본 119곳에서 팔·스틱과 악기/받침대의 대리 형상 겹침이 남았습니다(최대 31.2 mm). 원본 시각과 타점은 유지합니다.',
       '191.804초 카운트인 track-1-event-9: 양손 준비·복귀 구간에 실제 손 타격이 있습니다. 원본 cue와 실제 타격은 유지합니다.',
+      '1.000초 카운트인 track-1-event-2: 다음 실제 타격의 준비 구간이 이미 시작됩니다. 원본 cue와 실제 타격은 유지합니다.',
       'tick 480의 박자표 충돌: 트랙 2의 3/4를 선택했습니다 (트랙 1 우선, 동일 트랙 마지막 이벤트).',
       '트랙 2 / 채널 10 / MIDI 음표 52: 91개의 원본 이벤트를 보존했지만 선택한 매핑으로 연주할 수 없습니다.',
     ];
@@ -55,6 +56,11 @@ describe('engine presentation boundary', () => {
     expect(translate(posture)).toContain('손 타격 자세 3개');
     const sampledPosture = engineMessage('3 sampled hand poses exceed the common posture limits during preparation, contact, recovery or rest. Original contact times are preserved; inspect the marked interval.');
     expect(translate(sampledPosture)).toContain('준비·타격·회수·대기 중 손 자세 표본 3개');
+    const limits = engineMessage('Of 5 affected time samples, 4 exceed arm limits and 3 violate the selected palm orientation. A sample can fail both checks.');
+    expect(translate(limits)).toContain('시각 표본 5개 중 4개는 팔 자세 한계를, 3개는 선택한 손바닥 방향 범위');
+    expect(translate(diagnosticTitle('POSTURE_LIMIT'))).toBe('팔 자세·손바닥 방향 제한');
+    expect(translate(diagnosticTitle('CONTACT_PITCH_LIMIT'))).toBe('타격 각도 미해결');
+    expect(translate(engineMessage('2 provisional impact pitches remain unresolved in the final source poses. Original contact times are preserved; inspect the marked interval.'))).toContain('각도 2개');
     const tool=engineMessage('3 sampled whole-stick paths intersect drum equipment (minimum signed proxy clearance -4.2 mm). Original contact times are preserved; inspect the marked interval.');
     expect(translate(tool)).toContain('스틱 전체 경로 표본 3개');
     expect(translate(tool)).toContain('4.2 mm');

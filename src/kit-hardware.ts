@@ -3,6 +3,7 @@ import { kit_geometry } from './wasm/drum_engine';
 import { pieceInstrument, type KitPiece, type KitGeometry, type Vec3 } from './types';
 import { createHardwarePart } from './hardware-parts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 /** Shared mounting frames are kit data, never an avatar or model-preset rule. */
 export interface PieceAnchors { contact: Vec3; mount: Vec3; }
@@ -48,6 +49,29 @@ export function solveKitGeometry(kit: readonly KitPiece[]): KitGeometry {
   return JSON.parse(kit_geometry(JSON.stringify(kit))) as KitGeometry;
 }
 
+/** A tapered aluminium plate with rubber tread, one mesh on the original
+ * hinge. The centre tread reaches exactly the planned sole plane. */
+function footboard([x, y, z]: Vec3): THREE.BufferGeometry {
+  const plate = new RoundedBoxGeometry(2 * x, 1.84 * y, 2 * z, 1, y * .48).translate(0, -.08 * y, 0);
+  const grips = [-1, 0, 1].map(side =>
+    new RoundedBoxGeometry((side ? .34 : .72) * x, .18 * y, (side ? 1.45 : 1.76) * z, 1, .08 * y)
+      .translate(side * .61 * x, .91 * y, 0));
+  const parts = [plate, ...grips];
+  for (const shape of parts) {
+    const pos = shape.getAttribute('position'), color = new THREE.Color(shape === plate ? 0xb4b8bb : 0x25272a);
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      pos.setX(i, pos.getX(i) * (1 + .27 * Math.min(0, pos.getZ(i) / z)));
+      color.toArray(colors, 3 * i);
+    }
+    shape.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+  const merged = mergeGeometries(parts, false);
+  parts.forEach(shape => shape.dispose());
+  if (!merged) throw new Error('Cannot build pedal tread');
+  return merged;
+}
+
 /** Render semantic hardware inside the exact routed collision primitives. */
 export function createPieceHardware(piece: KitPiece, kit: readonly KitPiece[], geometry = solveKitGeometry(kit)): THREE.Group {
   const root = new THREE.Group(); root.name = `Hardware/${piece.id}`;
@@ -66,12 +90,14 @@ export function createPieceHardware(piece: KitPiece, kit: readonly KitPiece[], g
   }
   for (const [index, segment] of geometry.supports.entries()) {
     if (canonical(segment.pieceId) !== piece.id) continue;
-    const part = createHardwarePart(segment, { chrome: metal, dark, rubber });
+    const part = createHardwarePart(segment, { chrome: metal, dark, rubber }, geometry);
     part.name = `support/${segment.role ?? 'rod'}/${index}`; root.add(part);
   }
   for (const [index, pedal] of geometry.pedals.entries()) {
     if (canonical(pedal.pieceId) !== piece.id) continue;
-    const mesh = add(new THREE.BoxGeometry(...pedal.halfExtents.map(value => value * 2) as Vec3), dark, pedal.center);
+    const mesh = pedal.kind === 'board'
+      ? add(footboard(pedal.halfExtents), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .35, roughness: .46 }), pedal.center)
+      : add(new RoundedBoxGeometry(...pedal.halfExtents.map(value => value * 2) as Vec3, 1, pedal.halfExtents[1] * .5), dark, pedal.center);
     if (pedal.rotation) mesh.quaternion.fromArray(pedal.rotation);
     mesh.name = pedal.kind === 'board' ? pedal.pieceId === 'kick' ? 'contactSurface' : 'pedalContactSurface' : `pedalBase/${index}`;
     mesh.userData.pieceId = pedal.pieceId; mesh.userData.hitResponseRole = pedal.kind === 'board' ? 'pedal' : 'hardware';

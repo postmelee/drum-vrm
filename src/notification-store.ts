@@ -98,6 +98,14 @@ export class NotificationStore {
     this.records.set(n.id, n); return n;
   }
   private remember(n: Notice) {
+    // Ordinary successes share one stage slot. Keep the action in history
+    // and leave a card alone while someone is interacting with it.
+    if (n.kind === 'success' && !n.required) {
+      for (const older of this.records.values()) {
+        if (older !== n && older.kind === 'success' && !older.required && !this.pauses.get(older.id)?.size)
+          older.dismissed = true;
+      }
+    }
     this.historyIds.unshift(n.id); this.historyIds = this.historyIds.slice(0, 20);
   }
   private clearDelay(id: number) { clearTimeout(this.delays.get(id)); this.delays.delete(id); }

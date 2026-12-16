@@ -1,11 +1,32 @@
 import { engineMessage } from './engine-messages';
 import { msg } from './i18n';
 import { Performance, ready_pose } from './wasm/drum_engine';
-import { initializeWasm } from './wasm-runtime';
+import { initializeWasm, startWorkerJob } from './wasm-runtime';
 import type { PoseInspection, KitPiece, KitFitProposal, MidiInfo, PerformancePlan, RigProfile, Selection } from './types';
 import { applyKitLayout, validateKitLayout } from './kit-calibration';
 import { FitClient } from './fit-client';
 import type { EngineRequest, PreparedResponse } from './engine-protocol';
+
+interface PreparedCache {
+  keys: string[];
+  prepared: string;
+  // One immutable MIDI snapshot, only for plans built from original bytes.
+  request?: { bytes: Uint8Array; settings: string; midiHash: string };
+  // A non-owning identity check. Forked projects only copy the serialized data.
+  installed?: Performance;
+  // A null candidate borrows the installed evaluator during audio preflight.
+  // Only inactive, independently owned candidates may be freed by the cache.
+  preflight?: { candidate: Performance | null; plan: PerformancePlan };
+}
+
+// Demo defaults and the settings panel can assemble the same fields in
+// different orders. Preserve array order and all nested values in the key.
+function planningSettings(selection: Selection, profile: RigProfile | null, layout: KitPiece[] | null) {
+  return JSON.stringify([selection, profile, layout], (_, value) =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+      : value);
+}
 
 export class EngineClient {
   private readonly fitter = new FitClient();
@@ -17,8 +38,19 @@ export class EngineClient {
   private sourcePlan: PerformancePlan | null = null;
   private profile: RigProfile | null = null;
   private layout: KitPiece[] | null = null;
-  private cache: { keys:string[]; response:PreparedResponse } | null = null;
+  private cache: PreparedCache | null = null;
   constructor(private readonly createWorker=()=>new Worker(new URL('./engine.worker.ts',import.meta.url),{type:'module'})) {}
+
+  /** Reopening in this tab still validates the original assets and builds an
+   * independent evaluator. Only the last completed worker response can be
+   * reused, subject to the same exact input key as an ordinary restoration. */
+  forkForProject(): EngineClient {
+    const next = new EngineClient(this.createWorker);
+    if (this.cache && !this.cache.preflight && this.performance) {
+      next.cache = { keys: [...this.cache.keys], prepared: this.cache.prepared, request: this.cache.request };
+    }
+    return next;
+  }
 
   async fitKit(profile: RigProfile, kit: readonly KitPiece[]): Promise<KitFitProposal> { return this.fitter.fit(profile,validateKitLayout(kit)); }
   cancelFit() { this.fitter.cancel(); }
@@ -37,12 +69,30 @@ export class EngineClient {
     this.worker?.terminate();this.worker=null;
     const reject=this.reject;this.reject=null;reject?.(new DOMException(msg("Preparation canceled.", "준비를 취소했습니다."),'AbortError'));
   }
-  private begin() { if(this.reject)this.stopWorker();return ++this.generation; }
-  cancel() { ++this.generation;this.stopWorker();this.cache=null; }
+  private clearCache() {
+    this.cache?.preflight?.candidate?.free();
+    this.cache=null;
+  }
+  private install(candidate:Performance,cache:PreparedCache) {
+    this.performance?.free();
+    this.performance=candidate;
+    cache.installed=candidate;
+  }
+  /** A late audio failure must never discard a newer request's candidate. */
+  discardPreflight(plan:PerformancePlan) {
+    if(this.cache?.preflight?.plan===plan)this.clearCache();
+  }
+  private begin(restoring=false) {
+    if(this.reject)this.stopWorker();
+    if(!restoring&&this.cache?.preflight)this.clearCache();
+    return ++this.generation;
+  }
+  cancel() { ++this.generation;this.stopWorker();this.clearCache(); }
   private request<T>(payload:EngineRequest,generation:number):Promise<T> {
     this.assertCurrent(generation);
     const requestId=++this.requestId;
     return new Promise((resolve,reject)=>{
+      const firstRequest = !this.worker;
       const worker=this.worker??this.createWorker();this.worker=worker;this.reject=reject;
       const done=()=>{if(this.worker===worker)this.reject=null;};
       const fail=(error:Error)=>{if(this.worker!==worker)return;worker.terminate();this.worker=null;this.reject=null;reject(error);};
@@ -54,7 +104,11 @@ export class EngineClient {
       };
       worker.onerror=()=>fail(new Error(msg("The analysis engine could not run. Try again.", "분석 엔진을 실행하지 못했습니다. 다시 시도해 주세요.")));
       worker.onmessageerror=()=>fail(new Error(msg("The analysis engine response could not be read. Try again.", "분석 엔진 응답을 읽지 못했습니다. 다시 시도해 주세요.")));
-      try{worker.postMessage({...payload,requestId});}catch(error){fail(error instanceof Error?error:new Error(String(error)));}
+      try {
+        const job = {...payload, requestId};
+        if (firstRequest) startWorkerJob(worker, job);
+        else worker.postMessage(job);
+      } catch(error) { fail(error instanceof Error ? error : new Error(String(error))); }
     });
   }
   inspect(bytes:Uint8Array){return this.request<MidiInfo>({kind:'inspect',bytes},this.begin());}
@@ -69,17 +123,21 @@ export class EngineClient {
     const key=this.key(source,profile);
     const cached=this.cache?.keys.includes(key)?this.cache:null;
     // A failed replacement must not leave an unrelated candidate available.
-    if(!cached)this.cache=null;
-    const response=cached?.response??await this.request<PreparedResponse>({kind:'prepare',plan:source,profile},generation);
-    this.assertCurrent(generation);await this.initialize();this.assertCurrent(generation);
-    // The opaque worker transfer is validated by Rust against this source/body.
-    let candidate:Performance|null=null;
+    if(!cached)this.clearCache();
+    const {prepared}=cached??await this.request<PreparedResponse>({kind:'prepare',plan:source,profile},generation);
+    if(!cached){this.assertCurrent(generation);await this.initialize();this.assertCurrent(generation);}
+    // Take exclusive ownership before yielding again. A canceled caller frees
+    // the claimed instance, never the active evaluator or a newer preflight.
+    let candidate=cached?.preflight?.candidate;
+    if(cached)delete cached.preflight;
     try{
-      candidate=Performance.from_prepared_json(response.prepared,source.midiHash??'',profile?JSON.stringify(profile):'');
+      candidate??=Performance.from_prepared_json(prepared,source.midiHash??'',profile?JSON.stringify(profile):'');
+      // Read the canonical plan even if the caller edited its preflight copy.
       const plan=JSON.parse(candidate.plan_json()) as PerformancePlan;
-      this.cache={keys:[key,this.key(plan,profile)],response};
-      return {candidate,plan};
-    }catch(error){candidate?.free();if(generation===this.generation)this.cache=null;throw error;}
+      const cache:PreparedCache=cached??{keys:[key,this.key(plan,profile)],prepared};
+      this.cache=cache;
+      return {candidate,plan,cache};
+    }catch(error){candidate?.free();if(generation===this.generation)this.clearCache();throw error;}
   }
   /** Expensive planning completes in a worker before the scene is changed.
    * Commit is synchronous and rejects a canceled/superseded candidate. */
@@ -92,24 +150,59 @@ export class EngineClient {
     const dispose=()=>{if(pending){pending=false;prepared?.candidate.free();}};
     return {
       plan:prepared?.plan??null,
+      // Test the proposed rig at the paused playhead before releasing the old one.
+      evaluate:(time:number)=>{
+        if(!pending)throw new Error('Prepared setup already consumed');
+        this.assertCurrent(generation);
+        return prepared?.candidate.evaluate_rig_at(time);
+      },
       commit:()=>{
         if(!pending)throw new Error('Prepared setup already consumed');
         try{this.assertCurrent(generation);}catch(error){dispose();throw error;}
         pending=false;this.profile=nextProfile;this.layout=validated;
-        if(prepared){this.performance?.free();this.performance=prepared.candidate;}
+        if(prepared)this.install(prepared.candidate,prepared.cache);
         return prepared?.plan??null;
       },dispose,
     };
   }
   async setSetup(profile:RigProfile,layout:readonly KitPiece[]|null){return (await this.prepareSetup(profile,layout)).commit();}
-  async plan(bytes:Uint8Array,selection:Selection,commit=true) {
+  async plan(bytes:Uint8Array,selection:Selection,commit=true,onWorkerPlan?:(draft:PerformancePlan)=>Promise<void>|void) {
     const generation=this.begin(),profile=this.profile?structuredClone(this.profile):null,layout=this.layout?structuredClone(this.layout):null;
-    this.cache=null;
-    const response=await this.request<PreparedResponse>({kind:'plan',bytes,selection:structuredClone(selection),profile,layout},generation);
+    const settings=planningSettings(selection,profile,layout);
+    const previous=this.cache?.request;
+    // The caller can mutate a file buffer or selection after yielding. Never
+    // compare by object identity or use only the MIDI hash as a cache key.
+    const reuse=previous && previous.settings===settings && previous.bytes.length===bytes.length
+      && previous.bytes.every((value,index)=>bytes[index]===value);
+    const active=this.cache;
+    if(reuse && this.performance && active?.installed===this.performance){
+      await this.initialize();this.assertCurrent(generation);
+      try{
+        // The caller owns its copy, including during audio generation.
+        const plan=JSON.parse(this.performance.plan_json()) as PerformancePlan;
+        if(commit)this.sourcePlan=structuredClone(plan);
+        else active.preflight={candidate:null,plan};
+        return plan;
+      }catch(error){this.clearCache();throw error;}
+    }
+    const snapshot=reuse?previous.bytes:Uint8Array.from(bytes);
+    const cached=reuse?this.cache?.prepared:undefined;
+    this.clearCache();
+    const response=cached && previous ? {prepared:cached,plan:{midiHash:previous.midiHash}}
+      : await this.request<PreparedResponse>({kind:'plan',bytes:snapshot,selection:structuredClone(selection),profile,layout},generation);
     this.assertCurrent(generation);await this.initialize();this.assertCurrent(generation);
     let candidate:Performance|null=null;
     try{
-      candidate=Performance.from_prepared_json(response.prepared,response.plan.midiHash??'',profile?JSON.stringify(profile):'');
+      const midiHash=response.plan.midiHash??'';
+      // Allow speculative work on the worker's copy while WASM validates
+      // the transfer. Only the canonical evaluator plan can be committed.
+      if(onWorkerPlan && 'hits' in response.plan){
+        // Synchronous evaluator installation can otherwise block the
+        // browser from starting another worker until validation finishes.
+        await onWorkerPlan(response.plan);
+        this.assertCurrent(generation);
+      }
+      candidate=Performance.from_prepared_json(response.prepared,midiHash,profile?JSON.stringify(profile):'');
       const plan=JSON.parse(candidate.plan_json()) as PerformancePlan;
       // restorePlan resets derived targets to the requested kit anchors before
       // replanning. That exact input is another representation of this already
@@ -117,10 +210,11 @@ export class EngineClient {
       // Keep the captured request layout: Rust's resulting kit may add fields.
       const keys=[this.key(plan,profile)];
       if(layout)keys.push(this.key(applyKitLayout(plan,layout),profile));
-      this.cache={keys,response};
-      if(commit){this.sourcePlan=structuredClone(plan);this.performance?.free();this.performance=candidate;}else candidate.free();
+      this.cache={keys,prepared:response.prepared,request:{bytes:snapshot,settings,midiHash:plan.midiHash??''}};
+      if(commit){this.sourcePlan=structuredClone(plan);this.install(candidate,this.cache);}
+      else this.cache.preflight={candidate,plan};
       return plan;
-    }catch(error){candidate?.free();if(generation===this.generation)this.cache=null;throw error;}
+    }catch(error){candidate?.free();if(generation===this.generation)this.clearCache();throw error;}
   }
   /** Exact saved/source plans are rebuilt in the worker, never automatically fit.
    * Reuse an unchanged prepared candidate after file/audio preflight. */
@@ -128,14 +222,32 @@ export class EngineClient {
     // applyKitLayout replaces targets, but retains nested source/directive data.
     // Capture all of it before yielding so the installed evaluator and future
     // setup replans cannot observe different versions of a caller-owned plan.
-    const generation=this.begin(),kit=validateKitLayout(layout),source=applyKitLayout(structuredClone(plan),kit),nextProfile=structuredClone(profile);
-    const {candidate,plan:restored}=await this.prepareEvaluator(source,nextProfile,generation);
+    const generation=this.begin(true);
+    let candidate:Performance|undefined;
     try{
-      this.assertCurrent(generation);
+      const kit=validateKitLayout(layout),source=applyKitLayout(structuredClone(plan),kit),nextProfile=structuredClone(profile);
+      const active=this.cache;
+      let restored:PerformancePlan,cache:PreparedCache;
+      if(this.performance && active?.installed===this.performance && active.preflight?.candidate===null
+          && active.keys.includes(this.key(source,nextProfile))){
+        // Claim the marker before yielding. Cancellation can invalidate the
+        // transaction, but the running evaluator remains owned by this client.
+        delete active.preflight;
+        await this.initialize();this.assertCurrent(generation);
+        restored=JSON.parse(this.performance.plan_json()) as PerformancePlan;
+        cache=active;
+      }else{
+        const prepared=await this.prepareEvaluator(source,nextProfile,generation);
+        candidate=prepared.candidate;
+        this.assertCurrent(generation);
+        restored=prepared.plan;
+        cache=prepared.cache;
+      }
       if(source.engineVersion!==restored.engineVersion||source.plannerVersion!==restored.plannerVersion)throw new Error(msg("The project uses a different engine version. Prepare the original MIDI again.", "프로젝트 엔진 버전이 다릅니다. 원본 MIDI를 다시 준비해 주세요."));
-      if(commit){this.performance?.free();this.performance=candidate;this.sourcePlan=structuredClone(source);this.profile=nextProfile;this.layout=kit;}else candidate.free();
+      if(commit){if(candidate)this.install(candidate,cache);this.sourcePlan=source;this.profile=nextProfile;this.layout=kit;}
+      else cache.preflight={candidate:candidate??null,plan:restored};
       return restored;
-    }catch(error){candidate.free();throw error;}
+    }catch(error){candidate?.free();if(generation===this.generation)this.clearCache();throw error;}
   }
   evaluate(time:number){return this.profile?this.performance?.evaluate_rig_at(time):this.performance?.evaluate_at(time);}
   inspectPose(time:number):PoseInspection|null{return this.performance?JSON.parse(this.performance.inspect_pose_at(time)):null;}

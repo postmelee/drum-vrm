@@ -69,12 +69,12 @@ below are design concepts, not a shipped JSON schema.
 The implemented subset now includes common static fit and target-dependent neutral
 wrists (T01–T02), instrument-relative ready poses and velocity-scaled lift/pitch (T03),
 explicit short open/close hi-hat control (T06), and a bounded phrase beam that can
-alternate available hands during rapid snare repetitions (T07/T09). The
+alternate available hands during rapid snare/tom repetitions and mixed fills (T07/T09). The
 [engine](engine-contract.md), [calibration](calibration.md) and
 [MIDI interpretation](midi-interpretation.md) contracts own their precise behavior.
 
 [Equipment/contact](equipment-contact.md) adds deterministic articulation regions,
-whole-stick equipment checks and an explicit tip-to-tip count-in gesture. These
+whole-stick equipment checks and an explicit mid-shaft count-in gesture. These
 are bounded contact approximations, not complete T08 shaft/rim mechanics or the
 proposed expression budget. [Primary contact research](../../docs/research/articulation-and-tool-contact.md)
 explains why a relaxed setup and region-specific approach take precedence over
@@ -85,6 +85,268 @@ push-pull, collision-safe crossed arms, articulation-specific rim/shaft contact 
 manual sticking styles. Velocity is an input to motion amplitude, not proof of a
 particular technique. The separate [audio path](audio-export-contract.md) can use
 synthesized drums or an aligned user WAV without changing gesture semantics.
+
+## Stroke articulation
+
+[Stroke selection](../../crates/drum-engine/src/stroke_technique.rs) runs after
+the two arms have routes and again on prepared restore. It uses the same
+numeric profile in both directions of playback. The [teaching sources and
+recorded motion](../../docs/research/stick-articulation-and-motion.md) guide the
+choice of contact. The thresholds and angles below are engineering choices.
+
+* On measured, hand-calibrated kits, an explicit cymbal edge, a crash-family
+  articulation or a plain open/closed hat with velocity at least 96 can use
+  the [stick shoulder](equipment-contact.md). Pedal position controls height.
+  Infer no shoulder from an explicit bow or bell. The upper lip, the incoming
+  shaft direction and the steepest nearby outward descent determine the
+  pitch. Limit both pitch and correction to 0.42 rad. Preserve the routed
+  tip when no valid radial profile or feasible shoulder path exists.
+* For tips, measure the axis from the local tangent. Aim heads at
+  −0.11 − 0.08 × velocity/127 rad, rimshots at −0.065, ride bells at −0.16,
+  and ride bow and hats at −0.075. Apply 45% of the difference capped at
+  ±0.065 rad. Retain the routed pitch for cross-stick and crash fallback.
+  [Measured snare constraints](equipment-contact.md) can refine these initial choices.
+  The review angle is the displayed
+  grip-to-tip elevation from the **instrument plane**, positive toward its
+  upper normal. It differs from the direction of travel and the bow tangent.
+* Allow 49% of each adjacent same-hand gap up to 110 ms. Leave gaps with
+  less than 22 ms available and tightly spaced two-hand rolls alone. A
+  shoulder needs at least 45 ms per side. Check arm reach, palm, posture,
+  upper body, both sticks and equipment at impact and at up to 5 ms spacing.
+  Check shoulder contacts every 0.25 ms within that first interval and
+  reserve 0.4 µm along the support normal for Float32 rounding. Rejected
+  adjustments leave the earlier route available. Sampling does not prove
+  continuous clearance.
+* The procedural acoustic snare can propose a separate `rimshot`, `rimshotEdge` or
+  `sideStick` correction even for a flam. Require 30 ms on both sides and
+  check windows capped at 65, 50 and 35 ms in order. Keep the first safe
+  result with wrist shares of 0.28, 0.15 and 0 respectively.
+  For a [central rimshot](../../crates/drum-engine/src/snare_bead.rs), fix the head target under
+  the bead's 14 mm section. Preserve heading and bisect the tip-to-butt pitch
+  over 0–0.08 rad for 22 steps, aiming for 0.4 µm of shaft clearance above the hoop.
+  Require a turn of at most 0.42 rad, all taper stations clear of the head,
+  contact on the cylindrical shaft and less than 1 µm of gap. Otherwise keep the routed tip.
+  After a shared grip turns, preserve the pitch error relative to shaft tangency at
+  the new heading. Limit the correction to ±0.065 rad, weighted by the bead anchor.
+  For a rejected central stroke, retry the first two windows at each additional
+  upward approach rate of 0.25, 0.50 and 0.75 m/s. Finally try a 0.02 rad
+  outward heading change on the first window with the same shortest-swing limit.
+  For a flam preceded by an opposite-hand centre hit on the same snare and
+  point (within 1 µm) by 12–45 ms, try a [paired release](../../crates/drum-engine/src/snare_bead.rs).
+  Reserve 65 ms after the leading hit, excluding any existing stroke correction
+  or next approach. Use a 0.15 wrist share and try outward/backward speed pairs
+  (1, 1), (1.5, 1.75), (2.1, 1) m/s in order. Extra displacements use each
+  rate times `|t| × (1−p)³`. Require both strokes to pass and sample the release
+  at ≥4,000 Hz for 3 mm stick separation and both sticks clear of the hoop.
+* A [cross-stick grip](../../crates/drum-engine/src/cross_stick.rs) can replace the ordinary side-stick pivots.
+  Group consecutive same-hand side sticks on one snare when targets agree
+  within 1 µm and spacing is 90–650 ms. For an adjacent ordinary same-hand hit reserve
+  the gap minus 90 ms, capped at 420 ms. For another side-stick run reserve
+  49% of the gap up to 360 ms. Use 360 ms at a free end. Require at least
+  180 ms on both sides and an axial tip extension of at least 200 mm.
+  Retain the hit target and MIDI time. Record the actual support as the primary
+  `stickBead` point. First rotate the support 52.5° toward the other hand,
+  turn 0.93 rad from the inward radius and leave 50 mm from grip to hoop.
+  With an adjacent ordinary hit also try 80% of the radial distance, 60° and
+  0.97 rad. Finally try full radial distance, 45° and 1.12, 1.17 or 1.22 rad.
+  All alternatives use 40 mm from grip to hoop. Require 80–190 mm from tip
+  to grip and a slide of at least 120 mm. Check taper clearance at impact
+  and maximum lift. Reserve 60 ms before and after the run for bead support.
+  Smoothstep the slide, forearm pole, grip orientation and wrist in the remaining
+  time. Let w be half the inter-hit gap in ms, or 65 ms outside the run.
+  Divide time to the nearest hit by w and cap at one to obtain p. With a = p(2−p),
+  pivot by `min(0.08, 0.055w/65) × a × (1 + clamp(w/130 − 1, 0, 0.8) × (1−a))` rad.
+  Check the impacts, the
+  inspection grid and at least 400 Hz, including both arms, the other hand,
+  equipment, hoop, 1 mm core and 3 mm stick separation. Reject active cues.
+  The rig derives slide from the wrist-to-tip vector in tool space. Require
+  lateral residuals below 1 µm, shortening above 1 µm and at least 80 mm
+  of remaining grip distance within 1 µm. Move the full stick and tip marker
+  together. Shared attachment fades out ordinary heading changes over the
+  first 120 mm of slide. Recompute the socket at every seek.
+  Over the same 120 mm, smoothstep between matched and open finger rotations for complete finger chains. Keep the thumb opposed, guide the index along the shaft and fan the remaining fingers over the head. Compute both poses at attachment from measured links. They do not guarantee skin or cloth clearance.
+* For the fallback side stick, the shaft from tip to butt must rise by 0–0.42 rad.
+  Keep the routed angle if hoop clearance is at least 0.8 mm. Otherwise
+  try raising the shaft to 0.025 rad above tangency with a 0.065 rad limit.
+  Keep the tip planted for the inner 20% of each accepted window. The
+  butt lifts by up to 0.065 rad as the support fades out. Check the
+  actual gap separately. This motion alone cannot establish a butt strike.
+  [Connect consecutive supports](../../crates/drum-engine/src/side_stick.rs) on the same hand and snare
+  if both pivots passed, the points match within 1 µm and the gap is 90–650 ms.
+  Interpolate the hand rotation and elbow pole with smoothstep. Lift by 0.065 rad
+  (retry at 0.035) over at most 120 ms or half the interval on each side.
+  Check at 400 Hz or finer and at inspection times. Require reach, orientation,
+  anatomy, 1 mm core and 3 mm tool-pair clearance, and clear equipment and hoop.
+  Keep the original travel if the support fails.
+* A shared grip can turn the shaft around the bead.
+  [Rim pitch transfer](../../src/rig-snare.ts) uses the nearest same-hand hit
+  within 65 ms of an edge rimshot. It computes tangency for the old and
+  new headings on the 25–70 mm taper against the measured hoop. The local
+  search uses 18 refinements across ±8 mm transverse to the heading. Apply
+  at most 0.065 rad of pitch correction while preserving the reference
+  angular error and fading at the window ends. Reject a missing hoop, an
+  unsupported taper, an incompatible impact pitch or insufficient head
+  clearance. Keep the tip fixed and rotate the wrist offset with the shaft.
+  Check the resulting attachment independently because reach and grip
+  adjustments still follow. A native contact alone cannot certify it.
+* Planner v42 uses the available time on each side of impact, capped at
+  80 ms per side. For signed time `t` in seconds relative to impact, window
+  `w` and phase `p = min(1, |t|/w)`, the lift envelope is
+  `speed × |t| × (1 − p)³` metres. With `v = velocity/127`, speeds are
+  `0.44 + 1.50v` before and `0.25 + 0.90v` after impact in m/s.
+  Sample routed wrist height at impact (`y`) and 4 ms before and after
+  (`a`, `b`). Divide `2y − a − b` by the sum of both available lifts at
+  those samples. Clamp this fraction `c` to 0–0.42 and use zero for no lift.
+  The wrist takes `c + (0.28 − c) × smoothstep(0, 0.42, p)` of the lift.
+  This softens a sudden downward exit. On a constant-speed route the stick
+  reverses without adding wrist speed at impact. The remaining lift drives
+  stick rotation, damped with a 40 mm lever scale for near-vertical grips.
+* Use the same 4 ms samples to estimate the change in wrist velocity
+  `Δv` after accounting for the vertical lift share `c`. With the routed
+  wrist-to-tip vector `r` in metres, cap the magnitude of
+  `ω = (r × Δv) / (r · r + 0.04²)` at 4 rad/s. Pivot around the moving
+  tip by the rotation vector `0.5 × ω × |t| × (1 − p)³`. The pivot preserves
+  the planned tip rebound and vanishes at impact. It can soften only the
+  part of the velocity change perpendicular to the lever. Check arm and
+  palm limits at the posture inspector's interior samples as well as on
+  the clearance grid. If the pivot fails, retry the stroke without it
+  under the same checks.
+* The elbow starts rising before wrist recovery. Project the signed offset
+  `0.12 × v × t × (1 − p)³` metres onto the elbow's arc with a 100 mm
+  damping scale, then solve the arm with fixed bone lengths. The offset
+  crosses zero at impact with matching speeds even for unequal windows.
+  The relative timing scales with the gap between hits.
+* If an outward upper arm approaches within 12 mm of the shoulder plane, retain up to 2 mm of its earlier outward margin during roll and rebound. Aim for 0.1 mm elbow clearance with at most 1 mm of additional outward correction. Refine the elbow swivel twice at most, within 0.10 rad total. Keep both arm lengths, the wrist and the stick fixed. Final clearance still requires inspection.
+* Overlapping head gestures begin
+  105 ms before the accent, peak 35 ms after it and end at 246 ms. Saturate
+  the combined displacement below 13 mm without moving the shoulder roots.
+
+## Movement between hits
+
+When a quiet alternating snare roll ends toward a side stick, the
+[rim return](../../crates/drum-engine/src/snare_roll.rs) can separate
+one or two successive rim strokes within 350 ms of the first. Keep the
+radius and normalize the radial direction plus 0.25 times the outward
+unit shoulder axis projected onto the head. Each hand must come from
+a center hit within 700 ms and return to center within 350 ms on the
+same drum. Require unedited strokes, valid contacts, reach and the
+existing tip speed limit. Reject the whole change on failure. Repeated
+side sticks on one hand keep their planted target.
+
+After rebound and clearance, [check both arm paths](../../crates/drum-engine/src/arm_continuity.rs)
+in up to 16 phrases in time order. Recompute the same checks when
+restoring a prepared performance. The sampled corrections use song time
+alone. They keep the tip path, grip length and both bone lengths.
+
+- For a right-hand hat to crash in 120–350 ms, start 150 ms before the
+  hat. The first left stroke during the transfer must be another hat
+  or a simultaneous snare at least 400 ms from its own neighbors.
+- For at least three quiet alternating center hits with gaps up to 70 ms
+  and a side stick by the last hand within 350 ms, start up to 350 ms
+  before the run and at most 500 ms before the last center hit.
+- End the hat adjustment at the crash. After the isolated simultaneous
+  snare, also inspect the right elbow up to 200 ms past the crash or the
+  next right-hand strike, whichever comes first.
+- For a roll, stop at the first following rim target. For each hand whose
+  next rim hit is within 350 ms of that first rim and whose next hit
+  returns to the same head center within 350 ms, include 100 ms past
+  the return. Leave 100 ms on each side for comparison. Skip windows
+  overlapping the count-in.
+
+After choosing rebound and before clearance, mark the first 16 qualifying
+hat releases. Give each window weight one, taper to zero over 50 ms outside
+each end with smoothstep, and take the maximum on overlaps. Ease the
+[elbow tangent](rig-contract.md) on both arms. For palm-down crossings try
+both neighbors of the best 0.08 rad step at half spacing, halving five
+times. Scale spacing and angles by grip roll weight. Retain the same cost
+and bounds and blend the refined angle by release weight.
+
+For a roll, check wrists before elbows. Start 100 ms before the run or
+500 ms before the last center hit, whichever comes later. Stop at the
+first rim. On the 960 Hz grid rank changes between consecutive eight-tick
+wrist displacements of at least 6 mm. Try up to six per arm. Within 16 ms
+of a same-hand hit, use its time and wrist position. Otherwise guide the
+wrist toward the line between the endpoints. Skip points within 22 ms of
+another selection and corrections enclosing another same-hand impact.
+Try half-widths of 56, 48, 36, 24, 16 and 12 ticks and add quarter and
+three-quarter blends to the choices below. Apply the same effort and
+clearance tests.
+
+At 960 Hz rank combined elbow and wrist velocity changes over 1.2 m/s.
+Try up to ten points per arm, giving the receiving hat priority. Compare
+the cost within 100 ms on either side. Sum squared changes at one and
+four ticks (half weight at four), add both squared peaks and 1.2 times
+the squared peak wrist speed. A candidate must reduce cost by at least
+1% against the current choice and preserve the existing geometry and
+posture limits at the interior samples and exact impacts.
+
+Aim the elbow between neighboring positions, then solve the measured
+arm again. Use half-widths of 80, 56, 36, 24 or 16 ticks, full or half
+blend, or a full blend with either sign of 0.05 rad swivel. Ease at both
+ends and avoid overlapping corrections on the same arm. At a receiving
+hat the grip can pivot toward the impact wrist for up to 24 ticks per
+side if no other same-hand hit intervenes. Keep the impact rotation.
+
+## Shared shoulder motion
+
+[Shoulder reach](../../src/rig-shoulder.ts) uses absolute score time. Require
+a shaft-heading grip and a directly mapped clavicle with a 10–300 mm lever
+pointing at least 40% outward. Leave unsupported sides unchanged. Weight each
+hit with two smoothsteps from 0 at −300 ms to 1 at −22 ms and 0 at +280 ms.
+Let `w` be this weight, `e = w (0.60 + 0.40 velocity/127)` and `s` be −1 for left or +1 for right.
+Divide target displacement from the resting shoulder by arm length. Apply smoothstep
+to height (−0.48 to 0.16), inward distance (0.70–1.15) and forward distance
+(0.28–0.95) to obtain h, c and f.
+
+Sum advance `e (0.09 h f + 0.28 h c + 0.09 (1−h))` and lift
+`e (0.10 h + 0.16 h c − 0.0432 (1−h))` per side. Rotate the lever about
+`s (0, −advance, lift)` by `0.35 tanh(axisLength/0.35)` rad. Sum additional
+yaw `−s 0.23 c smoothstep(h, 0.5, 0.98) w` across hands. Apply
+`0.30 tanh(sum/0.30)` rad before the existing 0.4 rad torso limit.
+Apply the spine rotation, swing each clavicle toward its resulting shoulder
+position and solve the arm with its measured lengths.
+
+When both clavicles and shaft-heading grips are available with a mesh estimate,
+anticipate the other hand passing underneath a cross-body strike. Require 160 ms
+free of prior hand hits and a single opposite-hand destination. Fade in with
+100–150 ms between hits and out at 210–320 ms. Weight the cross-body target
+22–38 cm beyond center and the next target 30–40 cm farther forward using
+smoothsteps. Ramp from −160 to −60 ms, hold to impact and release by +100 ms.
+At full weight add 0.07 advance and −0.04 lift to the passing shoulder, blend
+the two grip openings toward 0.34 and 0.30 rad respectively and add a lateral
+axis component of 1.3 to tilt the passing shaft. Reduce its axial roll by 46%.
+Keep the same routed tips. Combine overlapping weights with opposite signs
+for each crossing side and clamp the result to ±1 for the grips.
+
+## Shared elbow posture
+
+After [shared attachment](rig-contract.md) solves both wrists, natural grips with
+mesh estimates can swivel about the shoulder-to-wrist axis. Use the negative
+vertical derivative of the upper arm per unit length, clamped to ±0.66 rad.
+Weight this rotation with smoothsteps of elbow height relative to the shoulder
+(−1 to −0.15 upper-arm lengths), reach (25–68% of total arm length), inverse
+wrist bend (0–1.02 rad) and clearance from the opposite hand (5–140 mm).
+Use the enclosing sphere of the hand capsule or the wrist sphere if unavailable.
+
+Expand both horizontal radii of the torso ellipse by 1.09 times the larger arm
+radius. In unit-circle coordinates, use the nearest point along the forearm to
+define the support normal. Let g be positive elbow clearance along this normal
+and d the inward loss under the proposed turn, both floored at zero. Multiply
+the angle by `g / hypot(g, 0.22 + d)`. This downward preference uses one pose,
+keeps both segment lengths and permits a raised elbow on constrained strokes.
+It does not model joint forces or certify clothing clearance.
+
+For a wrist crossing the body, add one swivel before applying the combined
+rotation. Let A be the upper arm, a its length, R the outward torso axis
+and T the cross product of the unit shoulder-to-wrist axis with A.
+The outward term is `1.6 × max(0, 0.20 − A·R/a) × tanh(4 T·R/a)`.
+At the nearest forearm point (fraction t from elbow to wrist, normalized
+radius ρ), project T into the scaled torso plane. Let L be its component
+along the support normal times (1 − t). Add `max(0, 1.12 − ρ) × L / (0.18 + L²)`.
+Clamp the sum to ±0.45 rad. Weight by inward wrist travel (0.06–0.28 arm
+lengths), reach, opposite hand clearance and inverse wrist bend (0.77–0.98 rad).
+The shoulder and wrist remain fixed during the swivel.
+Only for the crossing correction, take the larger of the opposite hand weight and smoothstep(c, 0, 0.54). Here c is the cosine between the elbow-to-wrist vector and the vector from the wrist to the opposite hand capsule centre. Use zero for a degenerate vector.
 
 ## Meaning of 0–100
 
@@ -107,6 +369,45 @@ Camera motion and drum hit feedback remain independent controls.
 The existing pre-roll and tail also constrain first-hit preparation and final recovery.
 Expression must fit those windows or reduce amplitude; changing them requires an
 explicit [time/export contract](audio-export-contract.md) update across audio and video.
+
+## Cymbal hit response
+
+[Hit response](../../src/hit-response.ts) uses the assigned [surface contact](equipment-contact.md)
+and velocity to rock each cymbal toward the strike. The lever arm runs from the
+radial profile origin (otherwise the measured surface centre) to the contact after
+removing pedal travel. Coincident hits on one piece use the strongest impulse.
+The renderer precomputes two-axis damped oscillation at each hit and samples by
+absolute song time, preserving phase across repeated hits and seeks.
+
+| Surface | Angular frequency (rad/s) | Decay rate (1/s) | Tilt limit before strength |
+| --- | ---: | ---: | ---: |
+| Crash | 24 | 4.4 | 0.16 rad |
+| Ride | 32 | 7 | 0.075 rad |
+| Open hi-hat | 43 | 10 | 0.08 rad |
+| Closed hi-hat | 65 | 40 | 0.45 mm at the rim |
+
+These are visual tuning values. The upper hi-hat pivot follows the pedal shaft.
+Its free swing is limited to 65% of the current pedal lift at the rim. Closure
+stops this swing even if the pedal reopens. A closed strike produces a short
+separate tick. The lower plate, stand and hats without a separate top stay fixed.
+
+An impulse changes angular velocity while retaining displacement. Closed ticks
+accumulate only within one closure. For separately mounted plates,
+[cymbal contact](../../src/cymbal-contact.ts) samples the residual tilt at
+each assigned hit. Tilts below 10⁻⁷ rad skip hand adjustment. Each hand eases
+into and out of this tilt over at most 80 ms per side, bounded by half the
+interval to the adjacent stroke of that hand, including head hits and cues.
+The quintic smootherstep has zero speed and acceleration at both ends.
+
+After shared attachment or directly on a fitted pose, rotate the wrist, tool
+and tip together around the mount at its impact height. Transport the elbow
+plane and solve the two bone lengths again. A clamped wrist can leave a
+measurable contact error. The hand releases independently of the new impulse.
+The renderer derives this correction from the original pose for every seek
+and paused setting change. It leaves the Rust pose, timing and clearance
+checks intact. Those checks do not certify moving mesh clearance. Disabled
+response, zero strength, reduced motion and kit editing suppress both tilt
+and hand adjustment while preserving pedal travel.
 
 ## Two-crash example
 

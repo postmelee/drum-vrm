@@ -1,74 +1,115 @@
 # Work entrypoint
 
-Issues own live scope and acceptance. Contracts own behavior; verification records
-own measured results and publication evidence.
+## Next version goal
 
-## Current review and next work
+The [v0.3.0 candidate review](verification/studio-0.3-candidate.md) covers
+[PR #65](https://github.com/postmelee/drum-vrm/pull/65). Review the changed
+Pages UI and full-song playback with the owner before publication. Follow
+the [release policy](release-policy.md) for the exact batch and commit.
 
-[PR #64](https://github.com/postmelee/drum-vrm/pull/64) carries the reviewed
-common-fitting/motion checkpoint on top of PR #58's FBX/VRM 0.0 work. The owner
-approved merging this known-incomplete candidate and publishing it to Pages on
-2026-10-29. The PR publication record owns the exact integrated commit, CI,
-workflow and public checks; approval alone is not deployment evidence. No
-Release/tag or strike-position variation is included.
+**Prioritize human playing motion through a complete performance of Transparent Girl 1.**
+Review the gesture before and after each hit at normal speed. Check every
+motion change against [independent songs and human takes](research/drummer-midi.md).
+Use timestamps for reproduction only. The [v49 comparison](verification/hat-release-and-roll-wrists.md)
+tracks elbow discontinuities, snare rolls, sleeves and preparation
+against [v48](verification/whole-arm-movement.md).
+Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
+and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
+plus kick ending and explicit omission of the extra snare. Check the
+[v43 arm and mixed-stroke checks](verification/paired-recovery-and-cross-stick.md),
+[v42 joint, sleeve, cross-stick and timing checks](verification/cross-stick-and-arm-transfers.md),
+[v41 arm recovery, sleeve and snare checks](verification/arm-recovery-and-flams.md),
+[v40 shoulder, seat, recovery and rimshot results](verification/shoulders-and-rimshots.md),
+[v39 posture, wrist and snare checks](verification/shared-elbow-and-snare.md),
+[v38 moving contact and joint checks](verification/moving-cymbal-contact.md),
+[v37 stick and cymbal checks](verification/stroke-articulation.md),
+[v36 hand travel and contact measurements](verification/independent-hand-travel.md),
+[shared reach and timing measurements](verification/shared-reach-and-timing.md),
+[shared return and timing checks](verification/shared-return-and-preparation.md),
+[v35 grip and motion checks](verification/full-performance-v35.md),
+[v34 layout comparison](verification/full-performance-v34.md) and
+[v33 crash comparison](verification/full-performance-v33.md#left-crash-follow-up)
+before changing the planner. Follow the [studio direction and development
+principles](../specs/requirements.md#studio-direction-and-development-principles).
+Keep the common song clock and stage independent of drum poses. Make frequent
+actions simple and reveal detailed controls on demand. Camera tracks, ensemble
+instruments and DAW integration follow this milestone.
 
-The [common-motion review](verification/common-motion-fit.md) preserves the
-`b837104` source/WASM measurements and the older `f2d3b87` failed baseline. All
-four static fits and both study assignments now succeed, but every model still
-fails temporal physical-tool acceptance. The
-[diagnostic follow-up](verification/common-motion-fit.md#diagnostic-follow-up-measurement)
-exposes previously missed tool-path and evaluated-posture failures without
-changing those measured fits or motion.
+1. [#13](https://github.com/postmelee/drum-vrm/issues/13) and
+   [#15](https://github.com/postmelee/drum-vrm/issues/15) cover WAV playback
+   and project continuity. Start, pause, seek, let the ending finish, reopen
+   with the original assets and compare the position and setup. Keep failed
+   replacements reversible. The [audio](../specs/architecture/audio-export-contract.md)
+   and [project](../specs/architecture/project-format.md) contracts define the checks.
+2. [#18](https://github.com/postmelee/drum-vrm/issues/18) and
+   [#23](https://github.com/postmelee/drum-vrm/issues/23) own the remaining
+   physical motion and preparation work in [draft #65](https://github.com/postmelee/drum-vrm/pull/65).
+   Keep the open crash/snare chords in Tunnel and the two-handed hat pickup
+   in Andromeda. Protect both elbows in Tunnel near 58.35 s and the right
+   elbow in Andromeda near 107.67 s. Check the wrist at 107.7 s and
+   the right elbow on the return around 108.1 s. Keep the
+   receiving wrist at 58.286 s, the early release at 52.286 s and the
+   left crash at 66.429 s. Keep the left elbow at 107.7, 19.2 and 69 s.
+   Preserve the softer wrist changes near 33.2 s in 5/8 and the elbow
+   release at 130.809 s and return at 131.475 s. Check the right elbow at
+   31.304 s, the increased elbow turn near 36.493 s and the wrist at
+   69.298 s in the demo. Compare the 120 Hz change of direction and
+   the 3,840 Hz step on both the common and shared rigs.
+   Keep the punk tom and ride on their original onsets and pieces.
+   Check actual cuff surfaces around 31.628 and 86.918 s and reduce
+   wrist angles above 60° on wide costumes. Preserve reach at 185.951 s.
+   Profile physical hand curve fitting and repeated clearance searches
+   during installation. Measure from demo selection to enabled playback.
+   Preserve moving upper-plate contact at 150.915 s and the crash at 92.988 s.
+   Protect the 168.184 s roll, elbow release at 170.650 s, wrist recovery at
+   191.804 s and sleeve clearance at 92.988 s. Preserve the 102.824 and
+   146.861 s recoveries and the snare clearances at 56.600 and 151.563 s.
+   Protect the elbow at 106.267 s, wrist at 180.790 s, next tom at 181.050 s
+   and sleeve at 153.185 s. Protect the right elbow at 149.131 s and right wrist
+   at 69.298 s. Protect the left elbow at 62.898 s and right wrist at 10.166 s.
+   Recheck the 97.655 and 123.711 s clearance arcs after optimization.
+   Reduce arm, palm and equipment warnings. Check whether the open hat can
+   keep a shoulder stroke at 176.135 s without losing the smoother transfer.
+   Protect all 153 central and four edge rimshots, including the two flams.
+   Keep the cross-stick regrip, butt contact and planted support together.
+   Protect the 450 and 525 ms mixed transitions. Inspect the cuff near the rear
+   shaft and idle-arm core at 1.015 s in the separate 450 ms single side-stick phrase.
+   Keep [stick articulation and motion sources](research/stick-articulation-and-motion.md) separate from tuning constants.
+   Review the arm and equipment proxy warnings near 153.5 and 162.6 s.
+   Preserve the lowered paired crash rest at 111–121 s and the shorter-arm fallback.
+   Keep the local right-hand waits near 74.985 and 153.185 s, the 45.056 s
+   crash recovery and the fitted crossing at 93.28 s. Recheck sleeve clearance
+   before 178.280 s and at 61.572 s. Preserve the shoulder return near 41.78 s, tip reach
+   near 74.817 s, wrist recovery around 75.1 s and cold selection under 60 s.
+   Keep the recovered index curl, the crossing at 173.020 s, the alternate
+   rig elbow at 10.117 s and the fitted 3,840 Hz results. Protect the right elbow near 64 s and
+   left wrist near 107.415 s. Revisit the rebound offset at 191.496 s on alternate
+   layouts. Preserve the reference 3,840 Hz results, the right-hand
+   hi-hat to left-crash transitions at 23.520, 26.115 and 28.709 s and
+   the left-hand exit from the floor-tom fill at 20.926 s. Recheck both
+   count-in boundaries and the Interpretation return around 7.918 s.
+   Preserve wrist snap, the 13 cm reference hat height, the fitted kit,
+   source timing and bone lengths. Keep body and costume estimates separate
+   from required tool, core, contact and posture checks. Profile initial planning
+   separately from worker reuse and synchronous evaluator installation.
+3. Recheck all 8,192 arranged hits across the four scores and four profiles.
+   Confirm the [reference layout](verification/reference-layout.md),
+   [calibration](../specs/architecture/calibration.md), [equipment](../specs/architecture/equipment-contact.md)
+   and [rig](../specs/architecture/rig-contract.md). Review matched views of
+   count-in, groove, fills, crashes and ending with the owner. Keep broader
+   FBX/VRM 0.0 validation and expression changes separate until this passes.
 
-The integration preserves main's shared notification/concise-inspector work
-([PR #63](https://github.com/postmelee/drum-vrm/pull/63),
-[contract](../specs/architecture/notifications.md),
-[evidence](verification/notification-design.md#production-integration)) and
-Songsterr/automatic mapping work ([PR #61](https://github.com/postmelee/drum-vrm/pull/61),
-[contract](../specs/architecture/midi-interpretation.md#songsterr-downloader-compatibility),
-[evidence](verification/songsterr-downloader-mapping.md)). Conflict resolution
-must retain guided FBX import, shared operation feedback and the native reference
-startup. These UI integrations do not establish new motion acceptance.
-
-- **Reference first:** the native skeleton starts at the reviewed fixed kit and
-  authored seat, without an automatic startup search. Imported models first try
-  common posture/seating with that kit, then bounded body-informed layout repair.
-  Do not add another large candidate grid or avatar-name placement exceptions.
-- **Physical tools versus estimated bodies:** whole-stick/equipment and
-  stick/stick intersections remain required checks. Measured arm/costume overlap
-  is advisory; structural lower-limb cores and actual pedal reach remain required.
-  Report measured lower-body warnings separately from fit completion. Extreme
-  costume clearance is outside this batch; character scaling is not implemented.
-- **Next acceptance:** preserve the successful fits and complete 53/53 posture,
-  82/82 interpretation assignments while repairing common tool trajectories and
-  final evaluated posture, including the retained impact-pitch failure. Do not
-  restart layout search to hide these diagnostics. Marker and ordered/reversed
-  checks passed; they do not
-  certify intervening motion. The new 45 textured ready/groove-entry/tom/dual-crash/
-  ending captures cover front/top/left views of all three models; tom transitions
-  still show excessive arm elevation, especially Seed-san. A final diagnostic-build
-  smoke check confirmed B playback to end and native seat restoration; Seed-san
-  and Twist continuous playback on that build remain unverified. Missing motion or tool
-  measurements cannot count as acceptance. The earlier 36 captures remain a
-  separate failed baseline.
-- **Integration:** the other import chat has been notified to avoid duplicate
-  solver edits. [PR #58](https://github.com/postmelee/drum-vrm/pull/58) and its
-  [integration record](verification/shared-fit-integration.md) preserve their
-  own scope/results. Keep broader #20 expression and strike variation deferred.
-
-Start with [calibration](../specs/architecture/calibration.md),
-[equipment/contact](../specs/architecture/equipment-contact.md), and
-[rig measurements](../specs/architecture/rig-contract.md). The
-[reference-layout record](verification/reference-layout.md) owns the earlier
-layout checkpoint, not proof of this candidate's public-model acceptance.
-[Hardware sources](research/drum-hardware.md) and
-[ergonomics/sticking](research/ergonomics-and-sticking.md) retain the rationale.
-
-Record subsequent checks and browser evidence against the exact candidate in the
-[common-motion review](verification/common-motion-fit.md); preserve the older
-[public VRM review](verification/public-vrm-fit.md) as its own measurement.
-The owner's request covers this fitting/review Pages batch, not a Release/tag or
-unrelated changes; follow the [release policy](release-policy.md).
+Use the native reference kit without a startup search. New sessions default to
+[shared skeleton motion](../specs/architecture/rig-contract.md#shared-skeleton).
+Repeat the [model-switch checks](verification/full-song-performance.md#shared-skeleton-follow-up)
+and review wrist swing and visible shoe clearance. Select **Fit to character**
+before reproducing the historical per-body matrix. Keep the [ergonomics research](research/ergonomics-and-sticking.md),
+[hardware references](research/drum-hardware.md), [v21](verification/shaft-count-in-and-path-followup.md),
+[coupled-path evidence](verification/coupled-hand-path-and-preparation.md),
+[shared fitting](verification/shared-fit-integration.md), [common motion](verification/common-motion-fit.md)
+and [public VRM review](verification/public-vrm-fit.md) as historical measurements.
+The [PR #64 publication](https://github.com/postmelee/drum-vrm/pull/64#issuecomment-6483189872)
+covers that earlier batch only. The v49 changes are on the PR branch.
 
 ## Earlier evidence and provenance
 
@@ -77,7 +118,7 @@ unrelated changes; follow the [release policy](release-policy.md).
 [equipment/contact/count-in](verification/equipment-contact.md),
 [browser performance](verification/browser-natural-performance.md) and
 [groove-hand correction](verification/groove-hand-roles.md) preserve their own
-measured commits and limits. The previous public batch was
+measured commits and limits. An earlier public batch was
 `d23a9400abc9461633f26a9b805659026626a633`; its
 [preset publication](verification/character-presets.md#pages-publication),
 [English interface](verification/pages-english-interface.md) and

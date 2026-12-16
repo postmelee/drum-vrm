@@ -221,6 +221,403 @@ fn rapid_toms_and_mixed_fills_use_available_hands_without_retiming() {
     }
 }
 
+/// Original native geometry supplies measured hand/tool frames; positions come
+/// from the current shared Studio layout, not the compact sticking-only fixture.
+fn reference_native_phrase(events: &[(u32, u8, u8)]) -> (PerformancePlan, RigProfile) {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
+    let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+    let measured: Vec<crate::model::KitPiece> =
+        serde_json::from_value(fixture["kit"].clone()).unwrap();
+    let mut plan = authored_sequence(events);
+    plan.kit = crate::model::default_kit();
+    for piece in &mut plan.kit {
+        piece.geometry = measured
+            .iter()
+            .find(|reference| reference.id == piece.id)
+            .unwrap()
+            .geometry
+            .clone();
+    }
+    crate::contact::apply(&mut plan, &profile);
+    (plan, profile)
+}
+
+#[test]
+fn reference_rack_tom_fill_uses_both_hands_at_actual_head_contacts() {
+    // Independently authored six-note phrase: two snare singles followed by
+    // four rapid high-tom singles. Feet never consume the other hand. A raised
+    // ready-pose certificate alone must not hide an unreachable impact.
+    let (source, profile) = reference_native_phrase(&[
+        (0, 38, 90),
+        (80, 38, 80),
+        (80, 50, 90),
+        (80, 50, 80),
+        (80, 50, 90),
+        (80, 50, 80),
+    ]);
+    let target = source.hits[2].target;
+    let equipment = crate::equipment_motion::EquipmentContext::for_kit(&source.kit);
+    for limb in 0..2 {
+        assert!(
+            crate::contact_feasibility::hand_probe_fits(
+                &profile,
+                limb,
+                target,
+                equipment.as_deref(),
+                Some("tomHigh")
+            ),
+            "reference high-tom contact/preparation is unavailable to hand {limb}"
+        );
+    }
+    let mut planned = source.clone();
+    crate::motion::assign_measured_contacts_for_test(&mut planned, &profile);
+    let hands: Vec<_> = planned.hits[2..]
+        .iter()
+        .map(|hit| hit.limb.expect("all four tom hits remain assigned"))
+        .collect();
+    assert!(hands.contains(&0) && hands.contains(&1), "{hands:?}");
+    assert!(max_run(&hands) <= 2, "{hands:?}");
+    for (before, after) in source.hits.iter().zip(&planned.hits) {
+        assert_eq!(before.time_us, after.time_us);
+        assert_eq!(before.source_event_id, after.source_event_id);
+        assert_eq!(before.velocity, after.velocity);
+    }
+}
+
+#[test]
+fn reference_simultaneous_snare_and_floor_tom_keep_independent_hands() {
+    // A repeated two-surface chord is not an unaccompanied tom fill. Forcing
+    // tom alternation here would steal the simultaneous snare's hand.
+    let events: Vec<_> = (0..6)
+        .flat_map(|index| {
+            let velocity = if index % 2 == 0 { 75 } else { 105 };
+            [
+                (if index == 0 { 0 } else { 160 }, 38, velocity),
+                (0, 43, velocity),
+            ]
+        })
+        .collect();
+    let (source, profile) = reference_native_phrase(&events);
+    let mut planned = source.clone();
+    crate::motion::assign_measured_contacts_for_test(&mut planned, &profile);
+    for pair in planned.hits.chunks_exact(2) {
+        assert_eq!(pair[0].time_us, pair[1].time_us);
+        assert_eq!(pair[0].limb, Some(0));
+        assert_eq!(pair[1].limb, Some(1));
+    }
+    for (before, after) in source.hits.iter().zip(&planned.hits) {
+        assert_eq!(before.time_us, after.time_us);
+        assert_eq!(before.source_event_id, after.source_event_id);
+        assert_eq!(before.velocity, after.velocity);
+    }
+}
+
+fn authored_cross_body_floor_phrase() -> (PerformancePlan, RigProfile) {
+    let events: Vec<_> = (0..8)
+        .map(|index| (if index == 0 { 0 } else { 80 }, 43, 80 + index * 5))
+        .collect();
+    let (mut source, profile) = reference_native_phrase(&events);
+    // An independently authored single-drum arrangement isolates body-aware
+    // hand assignment from unrelated stands. Both hands can reach this head
+    // with valid tool/posture witnesses; only the right approach clears the
+    // ordinary torso. The same original native bones and hand frames apply.
+    source.kit.retain(|piece| piece.id == "tomLow");
+    source.kit[0].position = [0.45, 0.80, 0.50];
+    crate::contact::apply(&mut source, &profile);
+    (source, profile)
+}
+
+fn assert_phrase_sources_unchanged(source: &PerformancePlan, planned: &PerformancePlan) {
+    assert_eq!(
+        serde_json::to_value(&source.source_events).unwrap(),
+        serde_json::to_value(&planned.source_events).unwrap()
+    );
+    assert_eq!(source.hits.len(), planned.hits.len());
+    for (before, after) in source.hits.iter().zip(&planned.hits) {
+        assert_eq!(before.source_event_id, after.source_event_id);
+        assert_eq!(before.time_us, after.time_us);
+        assert_eq!(before.time, after.time);
+        assert_eq!(before.velocity, after.velocity);
+    }
+}
+
+#[test]
+fn quiet_alternating_center_roll_keeps_short_rebounds_on_restore() {
+    // At 120 BPM and 480 PPQ a hand repeats after 38.54 ms.
+    let events = [(0, 38, 40), (18, 38, 48), (19, 38, 35), (18, 38, 42)];
+    let (source, profile) = reference_native_phrase(&events);
+    let mut planned = source.clone();
+    crate::motion::assign_measured_contacts_for_test(&mut planned, &profile);
+    assert_phrase_sources_unchanged(&source, &planned);
+    let snare = planned.kit.iter().find(|p| p.id == "snare").unwrap();
+    for pair in planned.hits.windows(2) {
+        assert_ne!(pair[0].limb.unwrap(), pair[1].limb.unwrap());
+        assert_ne!(pair[0].target, pair[1].target);
+    }
+    for triple in planned.hits.windows(3) {
+        assert_eq!(triple[0].target, triple[2].target);
+    }
+    let right = crate::clearance::body_axes(&profile)[0];
+    for (before, after) in source.hits.iter().zip(&planned.hits) {
+        assert!(crate::contact::valid_target(snare, after.target));
+        let offset = crate::motion::sub(after.target, before.target);
+        let lateral = offset
+            .into_iter()
+            .zip(right)
+            .map(|(x, y)| x * y)
+            .sum::<f64>();
+        assert_eq!(lateral > 0., after.limb == Some(1));
+    }
+    let motion = Motion::with_profile(source, profile.clone()).unwrap();
+    let restored = Motion::from_prepared_json(
+        &motion.prepared_json(),
+        &motion.plan.midi_hash,
+        &serde_json::to_string(&profile).unwrap(),
+    )
+    .unwrap();
+    for h in motion.plan.hits.iter().rev() {
+        assert_eq!(restored.evaluate_rig(h.time), motion.evaluate_rig(h.time));
+    }
+    let raw = authored_sequence(&events);
+    assert!(raw.hits.iter().all(|h| h.limb.is_some()));
+    assert!(load_motion(&serde_json::to_string(&raw).unwrap(), None).is_ok());
+}
+
+#[test]
+fn quiet_roll_prepares_only_the_finishing_hand_for_a_nearby_side_stick() {
+    use crate::motion::distance;
+    // The opposite hand plays a backbeat while the final roll hand goes
+    // to the hoop. A delayed side-stick leaves the usual split untouched.
+    let prepare = |gap| {
+        let (source, profile) = reference_native_phrase(&[
+            (0, 38, 38),
+            (30, 38, 34),
+            (24, 38, 37),
+            (25, 38, 42),
+            (20, 38, 36),
+            (80, 38, 82),
+            (gap, 37, 91),
+        ]);
+        let mut plan = source.clone();
+        crate::motion::assign_measured_contacts_for_test(&mut plan, &profile);
+        assert_phrase_sources_unchanged(&source, &plan);
+        assert!(plan.hits.iter().all(|h| h.limb.is_some()));
+        assert_eq!(plan.hits[0].target, plan.hits[2].target);
+        assert_eq!(plan.hits[2].target, plan.hits[4].target);
+        assert_eq!(plan.hits[1].target, plan.hits[3].target);
+        (source.hits[0].target, plan.hits)
+    };
+    let (center, near) = prepare(170);
+    let (_, far) = prepare(430);
+    assert_eq!(near[4].limb, near[6].limb);
+    assert_ne!(near[4].limb, near[5].limb);
+    assert_eq!(near[4].limb, far[4].limb);
+    assert_eq!(near[3].target, far[3].target);
+    assert_eq!(near[6].target, far[6].target);
+    let rim = near[6].target;
+    assert!(distance(near[4].target, rim) < distance(far[4].target, rim));
+    assert!((distance(near[4].target, center) - distance(far[4].target, center)).abs() < 1e-9);
+}
+
+#[test]
+fn side_sticks_between_a_roll_and_a_return_to_center_keep_their_radius_and_split_sides() {
+    use crate::motion::{distance, sub};
+    let (source, profile) = reference_native_phrase(&[
+        (0, 38, 38),
+        (30, 38, 34),
+        (24, 38, 37),
+        (25, 38, 42),
+        (20, 38, 36),
+        (80, 38, 82),
+        (160, 37, 91),
+        (140, 37, 82),
+        (120, 38, 42),
+        (48, 38, 89),
+    ]);
+    let mut plan = source.clone();
+    crate::motion::assign_measured_contacts_for_test(&mut plan, &profile);
+    assert_phrase_sources_unchanged(&source, &plan);
+    let snare = source.kit.iter().find(|p| p.id == "snare").unwrap();
+    let (center, _, _) = crate::contact::surface(snare);
+    let right = crate::clearance::body_axes(&profile)[0];
+    assert_ne!(plan.hits[6].limb, plan.hits[7].limb);
+    for i in [6, 7] {
+        let before = source.hits[i].target;
+        let after = plan.hits[i].target;
+        assert!((distance(after, center) - distance(before, center)).abs() < 1e-9);
+        let delta = sub(after, before);
+        let shift = delta
+            .into_iter()
+            .zip(right)
+            .map(|(a, b)| a * b)
+            .sum::<f64>();
+        assert!(shift.abs() > 1e-3);
+        assert_eq!(shift > 0., plan.hits[i].limb == Some(1));
+    }
+    let mut edited = source.clone();
+    edited.hand_overrides.insert(
+        source.hits[7].source_event_id.clone(),
+        plan.hits[7].limb.unwrap(),
+    );
+    crate::motion::assign_measured_contacts_for_test(&mut edited, &profile);
+    for i in [6, 7] {
+        assert_eq!(edited.hits[i].target, source.hits[i].target);
+    }
+}
+
+#[test]
+fn two_contact_roll_skips_accents_slow_taps_and_hand_edits() {
+    for (step, velocity, edited) in [(30, 49, false), (80, 40, false), (30, 40, true)] {
+        let (source, profile) =
+            reference_native_phrase(&[(0, 38, 36), (step, 38, velocity), (step, 38, 33)]);
+        let mut planned = source.clone();
+        if edited {
+            planned
+                .hand_overrides
+                .insert(source.hits[0].source_event_id.clone(), 0);
+        }
+        crate::motion::assign_measured_contacts_for_test(&mut planned, &profile);
+        for (a, b) in source.hits.iter().zip(&planned.hits) {
+            assert_eq!(a.target, b.target);
+            assert!(b.limb.is_some());
+        }
+    }
+}
+
+#[test]
+fn short_rebound_requires_quiet_interleaved_center_strokes_in_both_planner_and_loader() {
+    for events in [
+        [(0, 38, 40), (16, 38, 40), (16, 38, 40)], // shorter than 35 ms
+        [(0, 38, 40), (6, 38, 40), (31, 38, 40)],  // near-simultaneous lead
+        [(0, 38, 40), (18, 38, 49), (19, 38, 40)],
+        [(0, 38, 40), (18, 40, 40), (19, 38, 40)],
+        [(0, 38, 40), (18, 42, 40), (19, 38, 40)],
+    ] {
+        let mut plan = authored_sequence(&events);
+        assert!(plan.hits.iter().any(|h| h.limb.is_none()), "{events:?}");
+        for (h, limb) in plan.hits.iter_mut().zip([0, 1, 0]) {
+            h.limb = Some(limb);
+        }
+        assert!(load_motion(&serde_json::to_string(&plan).unwrap(), None).is_err());
+    }
+}
+
+#[test]
+fn isolated_tom_and_ride_share_the_kit_without_moving_the_cymbal_contact() {
+    // Include a pedal between the two near-simultaneous hand strikes.
+    for (first, last) in [(43, 51), (51, 43)] {
+        let (source, profile) =
+            reference_native_phrase(&[(0, first, 100), (2, 36, 95), (6, last, 92)]);
+        let mut planned = source.clone();
+        crate::motion::assign_measured_contacts_for_test(&mut planned, &profile);
+        assert_phrase_sources_unchanged(&source, &planned);
+        for (original, hit) in source.hits.iter().zip(&planned.hits) {
+            if hit.note == 43 {
+                let piece = planned.kit.iter().find(|p| p.id == hit.piece_id).unwrap();
+                assert_eq!(hit.limb, Some(0));
+                assert_ne!(hit.target, original.target);
+                assert!(crate::contact::valid_target(piece, hit.target));
+            } else {
+                assert_eq!(hit.limb, Some(if hit.note == 51 { 1 } else { 3 }));
+                assert_eq!(hit.target, original.target);
+            }
+        }
+    }
+}
+
+#[test]
+fn tom_contact_stays_put_for_spaced_notes_and_explicit_hands() {
+    for (gap, forced) in [(160, false), (0, true)] {
+        let (mut source, profile) = reference_native_phrase(&[(0, 43, 100), (gap, 51, 92)]);
+        if forced {
+            source
+                .hand_overrides
+                .insert(source.hits[0].source_event_id.clone(), 1);
+        }
+        let target = source.hits[0].target;
+        crate::motion::assign_measured_contacts_for_test(&mut source, &profile);
+        assert_eq!(source.hits[0].target, target);
+    }
+}
+
+#[test]
+fn a_clear_body_approach_takes_priority_over_fast_fill_alternation() {
+    let (source, profile) = authored_cross_body_floor_phrase();
+    let target = source.hits[0].target;
+    let equipment = crate::equipment_motion::EquipmentContext::for_kit(&source.kit);
+    for limb in 0..2 {
+        assert!(crate::contact_feasibility::hand_probe_fits(
+            &profile,
+            limb,
+            target,
+            equipment.as_deref(),
+            Some("tomLow")
+        ));
+        assert_eq!(
+            crate::contact_feasibility::has_clear_body_approach(
+                &profile,
+                limb,
+                target,
+                equipment.as_deref(),
+                Some("tomLow")
+            ),
+            limb == 1
+        );
+    }
+    let mut planned = source.clone();
+    crate::motion::assign_measured_contacts_for_test(&mut planned, &profile);
+    assert!(planned.hits.iter().all(|hit| hit.limb == Some(1)));
+    assert_phrase_sources_unchanged(&source, &planned);
+}
+
+#[test]
+fn a_body_witness_preference_does_not_override_an_explicit_hand_choice() {
+    let (mut source, profile) = authored_cross_body_floor_phrase();
+    let overridden = source.hits[3].source_event_id.clone();
+    source.hand_overrides.insert(overridden.clone(), 0);
+    let mut planned = source.clone();
+    crate::motion::assign_measured_contacts_for_test(&mut planned, &profile);
+    for hit in &planned.hits {
+        assert_eq!(
+            hit.limb,
+            Some(usize::from(hit.source_event_id != overridden))
+        );
+    }
+    assert_eq!(planned.hand_overrides, source.hand_overrides);
+    assert_phrase_sources_unchanged(&source, &planned);
+}
+
+#[test]
+fn a_missing_neutral_body_witness_does_not_drop_the_only_available_hat_hand() {
+    let events: Vec<_> = (0..8)
+        .map(|index| (if index == 0 { 0 } else { 240 }, 42, 75))
+        .collect();
+    let (source, profile) = reference_native_phrase(&events);
+    let target = source.hits[0].target;
+    let equipment = crate::equipment_motion::EquipmentContext::for_kit(&source.kit);
+    for limb in 0..2 {
+        assert!(!crate::contact_feasibility::has_clear_body_approach(
+            &profile,
+            limb,
+            target,
+            equipment.as_deref(),
+            Some("hihat")
+        ));
+    }
+    assert!(crate::contact_feasibility::hand_probe_fits(
+        &profile,
+        1,
+        target,
+        equipment.as_deref(),
+        Some("hihat")
+    ));
+    let mut planned = source.clone();
+    crate::motion::assign_measured_contacts_for_test(&mut planned, &profile);
+    assert!(planned.hits.iter().all(|hit| hit.limb == Some(1)));
+    assert_phrase_sources_unchanged(&source, &planned);
+}
+
 fn reachable_crashes(plan: &mut PerformancePlan) {
     // An authored compact kit makes the left cymbal reachable by either hand;
     // a preference must never make an unreachable default target look feasible.
@@ -236,6 +633,50 @@ fn reachable_crashes(plan: &mut PerformancePlan) {
         for hit in plan.hits.iter_mut().filter(|hit| hit.piece_id == piece) {
             hit.target = target;
         }
+    }
+}
+
+#[test]
+fn studio_crash_continues_the_crossed_hat_hand_but_releases_after_a_floor_fill() {
+    // The compact sticking fixtures bypass the equipment and torso checks
+    // that can reverse the groove role on a measured Studio kit.
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/native-natural-grip30.json")).unwrap();
+    let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+    for hat in [42, 46] {
+        let (mut plan, _) = reference_native_phrase(&[
+            (0, hat, 85),
+            (240, 38, 92),
+            (0, hat, 85),
+            (240, hat, 82),
+            (240, 49, 116),
+            (0, 36, 105),
+            (480, hat, 80),
+            (0, 38, 88),
+            (240, 43, 105),
+            (120, 49, 118),
+            (480, hat, 86),
+        ]);
+        let floor = plan.hits[8].source_event_id.clone();
+        plan.hand_overrides.insert(floor, 1);
+        let before = plan.hits.clone();
+        crate::motion::assign_measured_contacts_for_test(&mut plan, &profile);
+        for (old, hit) in before.iter().zip(&plan.hits) {
+            assert_eq!(hit.time_us, old.time_us);
+            assert_eq!(hit.source_event_id, old.source_event_id);
+            assert_eq!(hit.piece_id, old.piece_id);
+            let expected = match hit.note {
+                36 => 3,
+                38 => 0,
+                49 if hit.id == 9 => 0,
+                _ => 1,
+            };
+            assert_eq!(hit.limb, Some(expected), "hit {}", hit.id);
+        }
+        plan.hand_overrides
+            .insert(plan.hits[4].source_event_id.clone(), 0);
+        crate::motion::assign_measured_contacts_for_test(&mut plan, &profile);
+        assert_eq!(plan.hits[4].limb, Some(0));
     }
 }
 
@@ -308,6 +749,146 @@ fn simultaneous_hat_crash_and_dual_crash_keep_both_original_impacts() {
     assert_eq!(motion.plan.hits[2].limb, Some(0));
     assert_eq!(motion.plan.hits[3].limb, Some(0));
     assert_eq!(motion.plan.hits[4].limb, Some(1));
+}
+
+#[test]
+fn crash_and_head_chords_open_outward_across_a_groove_and_ignore_the_kick() {
+    for head in [38, 48, 45] {
+        for notes in [[head, 49], [49, head]] {
+            let mut plan = authored_sequence(&[
+                (0, 42, 75),
+                (240, notes[0], 105),
+                (0, 36, 96),
+                (0, notes[1], 110),
+                (120, 45, 92),
+            ]);
+            reachable_crashes(&mut plan);
+            let source = plan.clone();
+            crate::motion::assign_measured_contacts_for_test(&mut plan, &RigProfile::primitive());
+            for (before, after) in source.hits.iter().zip(&plan.hits) {
+                assert_eq!(before.time_us, after.time_us);
+                if after.tick == 240 {
+                    assert_eq!(
+                        after.limb,
+                        Some(match after.note {
+                            49 => 0,
+                            36 => 3,
+                            _ => 1,
+                        })
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fast_pickup_changes_its_lead_when_the_destination_switches_sides() {
+    for (crash, lead) in [(49, 1), (57, 0)] {
+        let mut plan = authored_sequence(&[(0, 38, 88), (0, 36, 98), (96, crash, 110)]);
+        reachable_crashes(&mut plan);
+        crate::motion::assign_measured_contacts_for_test(&mut plan, &RigProfile::primitive());
+        assert_eq!(plan.hits[0].limb, Some(lead));
+        assert_eq!(plan.hits[2].limb, Some(1 - lead));
+        plan.hand_overrides
+            .insert(plan.hits[0].source_event_id.clone(), 1 - lead);
+        crate::motion::assign_measured_contacts_for_test(&mut plan, &RigProfile::primitive());
+        assert_eq!(plan.hits[0].limb, Some(1 - lead));
+    }
+}
+
+#[test]
+fn snare_crash_between_a_tom_chord_and_a_solo_hat_can_resume_the_groove() {
+    let mut plan = authored_sequence(&[
+        (0, 43, 96),
+        (0, 49, 110),
+        (300, 38, 102),
+        (0, 49, 108),
+        (300, 46, 85),
+        (0, 36, 98),
+    ]);
+    reachable_crashes(&mut plan);
+    crate::motion::assign_measured_contacts_for_test(&mut plan, &RigProfile::primitive());
+    let hand = |note, tick| {
+        plan.hits
+            .iter()
+            .find(|h| h.note == note && h.tick == tick)
+            .unwrap()
+            .limb
+    };
+    assert_eq!(hand(49, 0), Some(0));
+    assert_eq!(hand(43, 0), Some(1));
+    assert_eq!(hand(38, 300), Some(0));
+    assert_eq!(hand(49, 300), Some(1));
+    assert_eq!(hand(46, 600), Some(1));
+}
+
+#[test]
+fn rapid_hats_leave_time_for_a_distant_crash_and_snare_in_either_source_order() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/native-natural-grip30.json")).unwrap();
+    let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+    for (first, second) in [(57, 38), (38, 57)] {
+        for (gap, forced, release) in [(180, false, true), (360, false, false), (180, true, false)]
+        {
+            let (mut plan, _) = reference_native_phrase(&[
+                (0, 38, 92),
+                (240, 42, 75),
+                (90, 42, 84),
+                (0, 36, 94),
+                (90, 42, 88),
+                (gap, first, 108),
+                (0, second, 98),
+            ]);
+            if forced {
+                plan.hand_overrides
+                    .insert(plan.hits[4].source_event_id.clone(), 1);
+            }
+            let original = plan.clone();
+            crate::motion::assign_measured_contacts_for_test(&mut plan, &profile);
+            assert_phrase_sources_unchanged(&original, &plan);
+            assert!(plan.hits.iter().all(|h| h.limb.is_some()));
+            let hats: Vec<_> = plan.hits.iter().filter(|h| h.note == 42).collect();
+            assert_eq!(hats[0].limb, Some(1));
+            assert_eq!(hats[1].limb, Some(1));
+            assert_eq!(hats[2].limb, Some(usize::from(!release)));
+            assert_eq!(hats[2].target != hats[1].target, release);
+            for h in &plan.hits[5..] {
+                assert_eq!(h.limb, Some(usize::from(h.note == 57)));
+            }
+        }
+    }
+}
+
+#[test]
+fn fast_hat_pickup_alternates_into_the_crash_without_changing_the_bow_radius() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/native-natural-grip30.json")).unwrap();
+    let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+    for (interval, expected) in [(72, [0, 1, 0, 1]), (180, [1; 4])] {
+        let (mut plan, _) = reference_native_phrase(&[
+            (0, 42, 85),
+            (0, 38, 95),
+            (interval, 42, 80),
+            (interval, 42, 91),
+            (0, 36, 96),
+            (interval, 42, 85),
+            (interval, 49, 110),
+            (0, 42, 90),
+        ]);
+        crate::motion::assign_measured_contacts_for_test(&mut plan, &profile);
+        assert!(plan.hits.iter().all(|h| h.limb.is_some()));
+        let hats: Vec<_> = plan.hits.iter().filter(|h| h.note == 42).collect();
+        let piece = plan.kit.iter().find(|p| p.id == hats[0].piece_id).unwrap();
+        let center = crate::contact::radial_frame(piece)
+            .map_or_else(|| crate::contact::surface(piece).0, |(_, origin, _)| origin);
+        let radius = crate::motion::distance(center, hats[0].target);
+        for (h, hand) in hats.iter().skip(1).zip(expected) {
+            assert_eq!(h.limb, Some(hand));
+            assert!((crate::motion::distance(center, h.target) - radius).abs() < 1e-6);
+            assert_eq!(h.target != hats[0].target, hand == 0);
+        }
+    }
 }
 
 #[test]

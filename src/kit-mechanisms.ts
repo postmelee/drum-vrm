@@ -56,7 +56,9 @@ export class KitMechanismLayer {
         // inverse authored scale and the display reflection in every axis.
         direction.applyMatrix3(new THREE.Matrix3().setFromMatrix4(hardware.matrixWorld));
         if (node.parent) direction.applyMatrix3(new THREE.Matrix3().setFromMatrix4(node.parent.matrixWorld.clone().invert()));
-        binding.top.push({ node, rest: node.position.clone(), direction });
+        // The same response pivot may be rebound while the pedal is open.
+        const rest = node.userData.mechanismRest ? new THREE.Vector3().fromArray(node.userData.mechanismRest) : node.position.clone();
+        binding.top.push({ node, rest, direction });
       });
       this.bindings.push(binding);
     }

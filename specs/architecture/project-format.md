@@ -3,41 +3,83 @@
 **English** · [한국어](project-format.ko.md)
 
 [project.ts](../../src/project.ts) owns schema 1 of `drum-vrm-project`.
-It is a local JSON container, bounded to 32 MiB; saving and relinking do not transmit
-files. See the [user workflow](../../docs/projects.md).
+The app validates and downloads the same compact UTF-8 JSON, with a 32 MiB
+limit on both save and open. Saving and relinking keep files local.
+See the [user workflow](../../docs/projects.md).
 
 | Field | Responsibility |
 | --- | --- |
 | `format`, `schemaVersion`, `engineModuleSha256` | Container identity and exact WASM binary used for replay |
 | `plan` | Full schema-2 performance plan, including selected source messages, interpretation, controls, original timing and assignment |
 | `selection` | Tracks/channel, mapping profile, count-in choice, hi-hat policy/aperture, omitted source IDs and manual hand overrides |
-| `profile`, `rig`, `calibration`, `kit` | Measured common humanoid contract, native/VRM/FBX choice, seat/palm settings and physical layout |
+| `profile`, `motionMode`, `rig` | Planning profile, choice of shared or fitted motion, and native/VRM/FBX character source |
+| `calibration`, `kit` | Seat and palm settings and physical layout for the planning profile |
 | `assets` | Kind, display name, SHA-256, byte size and optional drum-piece ID; never a fetch URL or embedded binary |
 | `appearance` | Bundled preset and per-piece procedural/library/imported choice, finish, explicit `finishOverride`, scale and rotation. A displayed default color must not tint original library/imported materials unless it was chosen as an override. |
 | `camera`, `hitResponse`, `view` | Actual camera position/target, view mode, feedback, theme/background, visibility and piano-roll zoom |
-| `audio`, `outputTime` | Synthesized/WAV choice, explicit song-time WAV offset, volume and output-time playhead |
+| `audio`, `outputTime` | Synthesized/WAV choice, explicit song-time WAV offset, optional `keepEnding` boolean (default false, WAV only), volume and output-time playhead |
 
 The project preserves selected MIDI messages and derived motion data. It is **not**
 the privacy-minimized review report and should not be published as if it contained
 only settings. It excludes raw input files, audio PCM, model geometry and asset
 permissions. Hashes establish same-content relinking, not authorship or reuse rights.
 
+Both the project and the separate [review report](../../src/performance-review.ts)
+use the track and channel selection that prepared the performance. Pending UI
+edits enter neither file until applied. Review schema 1 stores the zero-based
+channel as a string or `all` and omits individual source IDs from the selection.
+The review's `setup.motionMode` and `setup.displayedRig` identify how the
+displayed character relates to the planning profile.
+
+## Motion and character
+
+New projects record `motionMode`. The browser checks that the resolved mode,
+the character source and the saved profile ID agree.
+
+| Mode | Profile used to prepare and validate motion |
+| --- | --- |
+| `shared` | Native skeleton (`humanoid-native-v1`) for every character. A VRM or FBX follows the prepared motion. |
+| `fitted` | Selected character, identified by `vrm1:<sha256>` or `fbx:<sha256>` using the model file hash. With no model, the native skeleton still drives motion. |
+
+Older schema-1 files omit this field. They reopen in `fitted` mode for VRM
+and FBX and in `shared` mode for the native skeleton. When no model is
+present, an explicit choice still determines how a later model is attached.
+In both modes, `rig` determines the required model, textures and FBX settings.
+The browser rechecks the original files, rebuilds the character and compares
+the entire calibrated **planning** profile on restore. In shared mode, the
+profile's body envelopes describe the native skeleton. They cannot certify
+clearance for the character's hands, footwear or clothing.
+
 ## Restore transaction
 
 The browser checks schema/version, finite bounded settings, required piece identities,
 unique asset references and consistency between selected policies/layout and plan.
+The renderer and project validator use the same layout comparison. Object key
+order, an omitted default instrument and numeric round-off up to `1e-10` are
+equivalent. A changed contact position or playing surface outside that tolerance
+prevents saving or reopening the inconsistent project.
 Missing references leave the active session intact. Relinking matches SHA-256 and
 byte size; a renamed identical file is accepted, a same-name modified file is not.
 MIDI is required even though the plan retains selected messages, so later track and
 mapping edits still have the original input. WAV/VRM/FBX/selected images/custom GLB are required only
-when used by the project. Bundled geometry is loaded from the app's own preset assets.
+when used by the project. Bundled drum geometry comes from the app's own preset assets.
+
+The same tab can reuse its last validated worker response when the complete
+plan, normalized layout and measured profile match the cached inputs exactly.
+The candidate owns a separate evaluator and still goes through source and asset
+checks. It never borrows the active instance. A fresh tab prepares the project
+again. The worker payload is never written to the project.
 
 Before committing, the app re-parses the matched MIDI and compares retained source
 events, timing maps, interpretation and controls with the saved plan. It constructs
-the actual rig, reapplies calibration, checks the measured profile, asks Rust to
+the actual rig, reapplies calibration, checks the planning profile, asks Rust to
 validate/rebuild the performance, decodes WAV and prepares all external drum geometry.
-Failed preflight leaves the currently rendered session unchanged. The final settings,
-scene and audio replacement occur only after these asynchronous checks complete.
+The candidate evaluator checks the saved pose on the incoming rig. The browser
+keeps the current evaluator, audio, character and original drum sources until it
+has rebuilt the hardware and configured that rig. On failure during appearance,
+equipment or rig preparation, it discards the candidate and restores the previous
+kit and score. This reuses the existing renderer. It does not provide crash recovery
+or rollback of an unexpected UI failure after the ownership transfer.
 
 Rust remains authoritative for plan/rig validity. The browser does not accept stored
 limb assignments, velocities or controls merely because the JSON parser succeeded.
@@ -45,7 +87,7 @@ The source/mapping/intent boundary remains in [MIDI interpretation](midi-interpr
 WAV alignment remains in [audio/export](audio-export-contract.md).
 
 
-Saved profiles include optional numeric body envelopes, not mesh vertices. The browser validates their bounds and compares the restored measured profile; reopening does not rerun automatic layout fitting. Old files without geometry retain their original schema interpretation, but exact engine-hash compatibility is still required.
+Saved profiles include optional numeric body envelopes, not mesh vertices. The browser validates their bounds and compares the restored measured profile; reopening does not rerun automatic layout fitting. Optional equipment body rotations round-trip with their local half-extents and planning-relative centres; omitted rotation keeps the legacy identity interpretation rather than being inferred from appearance. Old files without geometry retain their original schema interpretation, but exact engine-hash compatibility is still required.
 
 ## FBX project settings
 

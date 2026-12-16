@@ -5,6 +5,13 @@ use crate::rig::{HandSolution, RigProfile};
 use serde::Serialize;
 #[path = "tool_pair.rs"]
 mod tool_pair;
+#[path = "upper_body_core.rs"]
+mod upper_body_core;
+pub(crate) use upper_body_core::CoreQuery;
+pub use upper_body_core::{
+    body_axes, core_arm_radii, core_penetration, core_torso, core_torso_clearance, upper_body_core,
+    UpperBodyCoreClearance,
+};
 fn dot(a: Vec3, b: Vec3) -> f64 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
@@ -96,28 +103,24 @@ pub fn hand_volume(profile: &RigProfile, limb: usize, hand: &HandSolution) -> (V
         )
 }
 pub fn torso_clearance(profile: &RigProfile, a: Vec3, b: Vec3, radius: f64) -> f64 {
-    let width = distance(profile.roots[0], profile.roots[1]);
-    let low = profile.pelvis[1] + 0.04;
-    let high = (profile.roots[0][1] + profile.roots[1][1]) * 0.5 - 0.025;
-    let (center, extents) = profile.body_geometry.as_ref().map_or(
-        (
-            [
-                (profile.roots[0][0] + profile.roots[1][0]) * 0.5,
-                (low + high) * 0.5,
-                (profile.roots[0][2] + profile.roots[1][2]) * 0.5,
-            ],
-            [
-                (width * 0.44).clamp(0.055, 0.30),
-                ((high - low) * 0.5).max(0.01),
-                (width * 0.29).clamp(0.045, 0.20),
-            ],
-        ),
-        |body| (body.torso.center, body.torso.half_extents),
-    );
-    let right = sub(profile.roots[1], profile.roots[0]);
-    let horizontal = right[0].hypot(right[2]).max(1e-9);
-    let right = [right[0] / horizontal, 0.0, right[2] / horizontal];
-    let forward = [-right[2], 0.0, right[0]];
+    let torso = profile
+        .body_geometry
+        .as_ref()
+        .map_or_else(|| core_torso(profile), |body| body.torso.clone());
+    torso_clearance_with_geometry(profile, &torso, a, b, radius)
+}
+const TORSO_QUERY_STEPS: i32 = 16;
+const TORSO_QUERY_RATIO: f64 = 0.618_033_988_749_894_9;
+fn torso_clearance_with_geometry(
+    profile: &RigProfile,
+    torso: &crate::rig::TorsoGeometry,
+    a: Vec3,
+    b: Vec3,
+    radius: f64,
+) -> f64 {
+    let center = torso.center;
+    let extents = torso.half_extents;
+    let [right, forward] = body_axes(profile);
     let delta = sub(b, a);
     // A convex 1-Lipschitz lower bound on distance to a capped elliptical
     // cylinder. Minimize over the complete segment, not 13 isolated points.
@@ -133,10 +136,10 @@ pub fn torso_clearance(profile: &RigProfile, a: Vec3, b: Vec3, radius: f64) -> f
         return value(0.0) - radius;
     }
     let (mut lo, mut hi) = (0.0, 1.0);
-    const R: f64 = 0.618_033_988_749_894_9;
+    const R: f64 = TORSO_QUERY_RATIO;
     let (mut x, mut y) = (hi - R * (hi - lo), lo + R * (hi - lo));
     let (mut vx, mut vy) = (value(x), value(y));
-    for _ in 0..16 {
+    for _ in 0..TORSO_QUERY_STEPS {
         if vx < vy {
             hi = y;
             y = x;
@@ -154,6 +157,35 @@ pub fn torso_clearance(profile: &RigProfile, a: Vec3, b: Vec3, radius: f64) -> f
     value((lo + hi) * 0.5) - (hi - lo) * distance(a, b) * 0.5 - radius
 }
 pub fn hand_clearance(profile: &RigProfile, limb: usize, hand: &HandSolution) -> f64 {
+    hand_clearance_to_limit(profile, limb, hand, f64::INFINITY)
+}
+
+pub(crate) fn hand_clearance_to_limit(
+    profile: &RigProfile,
+    limb: usize,
+    hand: &HandSolution,
+    mut minimum: f64,
+) -> f64 {
+    let torso = profile
+        .body_geometry
+        .as_ref()
+        .map_or_else(|| core_torso(profile), |body| body.torso.clone());
+    let axes = body_axes(profile);
+    for (a, b, r) in hand_segments(profile, limb, hand) {
+        // The same torso bound applies with the current best distance
+        // added to the radius, including when this is a signed overlap.
+        if a != b
+            && minimum.is_finite()
+            && upper_body_core::proven_clear(&torso, axes, a, b, r + minimum)
+        {
+            continue;
+        }
+        minimum = minimum.min(torso_clearance_with_geometry(profile, &torso, a, b, r));
+    }
+    minimum
+}
+
+fn hand_segments(profile: &RigProfile, limb: usize, hand: &HandSolution) -> [(Vec3, Vec3, f64); 4] {
     let root = profile.roots[limb];
     let radii = arm_radii(profile, limb);
     // A connected shoulder is allowed to overlap its own torso while the upper
@@ -196,16 +228,16 @@ pub fn hand_clearance(profile: &RigProfile, limb: usize, hand: &HandSolution) ->
         root[1] >= top && root[1] - top <= 2.0 * radii[0] && footprint <= 1.0
     });
     let connected = outward && (torso_clearance(profile, root, root, radii[0]) <= 0.0 || near_cap);
-    let upper_clearance = if connected {
-        torso_clearance(profile, hand.middle, hand.middle, radii[0])
-    } else {
-        torso_clearance(profile, root, hand.middle, radii[0])
-    };
-    let (hand_start, hand_end, hand_r) = hand_volume(profile, limb, hand);
-    upper_clearance
-        .min(torso_clearance(profile, hand.middle, hand.end, radii[1]))
-        .min(torso_clearance(profile, hand_start, hand_end, hand_r))
-        .min(torso_clearance(profile, hand.end, hand.tip, 0.006))
+    [
+        (
+            if connected { hand.middle } else { root },
+            hand.middle,
+            radii[0],
+        ),
+        (hand.middle, hand.end, radii[1]),
+        hand_volume(profile, limb, hand),
+        (hand.end, hand.tip, 0.006),
+    ]
 }
 /// Shared between calibration, torso/elbow planning and inspection. Own-hand
 /// grip/tool attachment is allowed; the opposite hand/arm is an obstacle.
@@ -220,21 +252,76 @@ impl PairClearance {
         self.arms.min(self.sticks).min(self.cross)
     }
 }
+fn arm_segments(profile: &RigProfile, limb: usize, hand: &HandSolution) -> [(Vec3, Vec3, f64); 3] {
+    let r = arm_radii(profile, limb);
+    [
+        (profile.roots[limb], hand.middle, r[0]),
+        (hand.middle, hand.end, r[1]),
+        hand_volume(profile, limb, hand),
+    ]
+}
+
+// Each graph arm is paired with every opposite swivel. Precompute the
+// advisory capsule bounds once, without touching physical stick checks.
+struct Capsule {
+    a: Vec3,
+    b: Vec3,
+    radius: f64,
+    min: Vec3,
+    max: Vec3,
+}
+impl Capsule {
+    fn new((a, b, radius): (Vec3, Vec3, f64)) -> Self {
+        Self {
+            a,
+            b,
+            radius,
+            min: std::array::from_fn(|i| a[i].min(b[i]) - radius),
+            max: std::array::from_fn(|i| a[i].max(b[i]) + radius),
+        }
+    }
+    fn to_margin(&self, other: &Self) -> f64 {
+        const GUARD: f64 = crate::posture::MARGIN + 1e-9;
+        for i in 0..3 {
+            if self.max[i] + GUARD < other.min[i] || other.max[i] + GUARD < self.min[i] {
+                return crate::posture::MARGIN;
+            }
+        }
+        segment_distance(self.a, self.b, other.a, other.b) - self.radius - other.radius
+    }
+}
+pub(crate) struct PairArm {
+    segments: [Capsule; 3],
+    wrist_to_tip: Capsule,
+}
+impl PairArm {
+    pub(crate) fn new(profile: &RigProfile, limb: usize, hand: &HandSolution) -> Self {
+        Self {
+            segments: arm_segments(profile, limb, hand).map(Capsule::new),
+            wrist_to_tip: Capsule::new((hand.end, hand.tip, 0.006)),
+        }
+    }
+    pub(crate) fn penalty(&self, right: &Self) -> f64 {
+        let mut gap = crate::posture::MARGIN;
+        for a in &self.segments {
+            for b in &right.segments {
+                gap = gap.min(a.to_margin(b));
+            }
+            gap = gap.min(right.wrist_to_tip.to_margin(a));
+        }
+        for b in &right.segments {
+            gap = gap.min(self.wrist_to_tip.to_margin(b));
+        }
+        body_penalty(gap)
+    }
+}
 pub fn pair_clearance(
     profile: &RigProfile,
     left: &HandSolution,
     right: &HandSolution,
 ) -> PairClearance {
-    let segments = |limb: usize, hand: &HandSolution| {
-        let r = arm_radii(profile, limb);
-        [
-            (profile.roots[limb], hand.middle, r[0]),
-            (hand.middle, hand.end, r[1]),
-            hand_volume(profile, limb, hand),
-        ]
-    };
-    let a = segments(0, left);
-    let b = segments(1, right);
+    let a = arm_segments(profile, 0, left);
+    let b = arm_segments(profile, 1, right);
     let mut arms = f64::INFINITY;
     for (start, end, r) in a {
         for (other_start, other_end, other_r) in b {
@@ -266,6 +353,16 @@ pub fn body_penalty(clearance: f64) -> f64 {
 pub fn tool_pair_clearance(profile: &RigProfile, left: &HandSolution, right: &HandSolution) -> f64 {
     tool_pair_clearance_with_trim(profile, left, right, [0.; 2])
 }
+pub(crate) fn tool_pair_meets_margin(
+    profile: &RigProfile,
+    left: &HandSolution,
+    right: &HandSolution,
+) -> bool {
+    tool_pair::meets_margin(
+        crate::equipment_motion::stick_segment(profile, 0, left),
+        crate::equipment_motion::stick_segment(profile, 1, right),
+    )
+}
 pub(crate) fn tool_pair_clearance_with_trim(
     profile: &RigProfile,
     left: &HandSolution,
@@ -289,6 +386,8 @@ pub fn hand_cost(profile: &RigProfile, limb: usize, target: Vec3) -> f64 {
 pub struct PoseInspection {
     pub scope: &'static str,
     pub torso_clearance_meters: f64,
+    /// Ordinary semantic body core; measured envelope metrics stay separate.
+    pub upper_body_core_clearance_meters: f64,
     pub arm_clearance_meters: f64,
     pub stick_clearance_meters: f64,
     pub cross_clearance_meters: f64,
@@ -299,6 +398,7 @@ pub struct PoseInspection {
 pub fn inspect(profile: &RigProfile, pose: &[f32]) -> PoseInspection {
     let point = |o: usize| [pose[o] as f64, pose[o + 1] as f64, pose[o + 2] as f64];
     let mut torso = f64::INFINITY;
+    let mut core = f64::INFINITY;
     let mut bones: f64 = 0.0;
     for limb in 0..4 {
         let o = limb * 12;
@@ -313,6 +413,7 @@ pub fn inspect(profile: &RigProfile, pose: &[f32]) -> PoseInspection {
                 reachable: true,
             };
             torso = torso.min(hand_clearance(profile, limb, &s));
+            core = core.min(upper_body_core(profile, limb, &s).minimum());
         }
     }
     let hands: [HandSolution; 2] = std::array::from_fn(|i| HandSolution {
@@ -326,6 +427,7 @@ pub fn inspect(profile: &RigProfile, pose: &[f32]) -> PoseInspection {
     PoseInspection {
         scope: "skeletal-proxies",
         torso_clearance_meters: torso,
+        upper_body_core_clearance_meters: core,
         arm_clearance_meters: pair.arms,
         stick_clearance_meters: pair.sticks,
         cross_clearance_meters: pair.cross,
@@ -337,6 +439,69 @@ pub fn inspect(profile: &RigProfile, pose: &[f32]) -> PoseInspection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn graph_body_penalty_matches_full_crossings_and_arm_clearance() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
+        let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+        let mut seed = 181u32;
+        let mut value = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed as i32) as f64 / i32::MAX as f64
+        };
+        let mut hand = || HandSolution {
+            middle: [value() * 0.4, 1. + value() * 0.2, 0.25],
+            end: [value() * 0.35, 1. + value() * 0.2, 0.45],
+            tip: [value() * 0.4, 1. + value() * 0.2, 0.65],
+            rotation: [0., 0., 0., 1.],
+            reachable: true,
+        };
+        for p in [&profile, &RigProfile::primitive()] {
+            let mut overlaps = 0;
+            for _ in 0..2048 {
+                let (a, b) = (hand(), hand());
+                let pair = pair_clearance(p, &a, &b);
+                let actual = PairArm::new(p, 0, &a).penalty(&PairArm::new(p, 1, &b));
+                assert_eq!(actual, body_penalty(pair.arms.min(pair.cross)));
+                overlaps += usize::from(actual > 0.);
+            }
+            assert!((1..2048).contains(&overlaps));
+        }
+    }
+
+    #[test]
+    fn torso_sweep_keeps_the_full_signed_minimum_and_every_deficit() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
+        let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+        for body in [&profile, &RigProfile::primitive()] {
+            for yaw in [-0.24, 0., 0.24] {
+                let p = body.turned(yaw);
+                for limb in 0..2 {
+                    for i in -24..=24 {
+                        let x = i as f64 * 0.01;
+                        let hand = HandSolution {
+                            middle: add(p.roots[limb], [x, -0.2, 0.07]),
+                            end: add(p.chest, [-x, -0.12, x]),
+                            tip: add(p.chest, [x, 0.25, 0.3]),
+                            rotation: [0., 0., 0., 1.],
+                            reachable: true,
+                        };
+                        let full = hand_segments(&p, limb, &hand)
+                            .into_iter()
+                            .map(|(a, b, r)| torso_clearance(&p, a, b, r))
+                            .fold(f64::INFINITY, f64::min);
+                        for cap in [f64::INFINITY, 0.002, 0., -0.015, full + 1e-12] {
+                            assert_eq!(
+                                hand_clearance_to_limit(&p, limb, &hand, cap),
+                                full.min(cap)
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
     #[test]
     fn whole_tool_pair_keeps_butt_collisions_hard() {
         let mut p = RigProfile::primitive();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { contactFeedbackEvents, latestContactEvent, measurePlannedContact, resolveContactEvent, sampleHihatOpening } from '../src/contact-events';
+import { rigContactMarker, shoulderContact, shaftElevationDegrees, contactFeedbackEvents, latestContactEvent, measurePlannedContact, pairedShaftContact, resolveContactEvent, sampleHihatOpening } from '../src/contact-events';
 import { applyHitResponse, bindHitResponse, createContactResponseTrack, evaluateHitResponse, placeContactMarker } from '../src/hit-response';
 import type { ContactEvent, HihatMotionTrack, KitPiece, PerformancePlan } from '../src/types';
 
@@ -13,6 +13,18 @@ const piece: KitPiece = { id: 'snare', label: 'Snare', position: [.2, .7, .5], r
   geometry: { version: 1, source: 'procedural', referenceRadius: .2,
     body: { center: [0, -.06, 0], halfExtents: [.2, .06, .2] }, surface: { center: [0, 0, 0], normal: [0, 1, 0], radius: .2 } } };
 const plan = (events: ContactEvent[]): PerformancePlan => ({ schemaVersion: 2, duration: 2, hits: [], contactEvents: events, kit: [piece], diagnostics: [], tempoCount: 1 });
+
+it('measures the supported bead section from the actual shaft and reflected head normal', () => {
+  const e = event({ toolPart: 'stickBead', localNormal: [.6, .8, 0] });
+  const sample = { limb: 0, actual: [.2, .8, .5] as [number, number, number], shaftDirection: [0, 0, 1] as [number, number, number] };
+  const bead = rigContactMarker(e, [sample])!;
+  expect(bead[0]).toBeCloseTo(.2 + .6 * .00465, 9);
+  expect(bead[1]).toBeCloseTo(.8 - .8 * .00465, 9);
+  expect(bead[2]).toBeCloseTo(.5 - .014, 9);
+  expect(rigContactMarker(e, [{ ...sample, shaftDirection: undefined }])).toBeNull();
+  expect(rigContactMarker({ ...e, localNormal: null }, [sample])).toBeNull();
+  expect(shaftElevationDegrees(e, [piece], [0, 0, 1])).toBe(0);
+});
 
 describe('semantic contact display boundary', () => {
   it('uses the resolved region and reference scaling instead of the piece center', () => {
@@ -74,7 +86,9 @@ describe('shared upper hi-hat time track', () => {
     expect(latestContactEvent(ordered, .1)?.id).toBe(contact.id); expect(latestContactEvent(ordered, .5)).toBeNull();
     const response = createContactResponseTrack([contact], 'hihat');
     const settings = { enabled: true, strength: .65 };
-    expect(evaluateHitResponse(response, .1, settings)).toEqual({ scale: 1, tiltX: -0, tiltZ: -0 });
+    const { scale, tiltX, tiltZ } = evaluateHitResponse(response, .1, settings);
+    expect(scale).toBe(1);
+    expect(Math.hypot(tiltX, tiltZ)).toBe(0);
   });
   it('honors an explicit surface translation and keeps unknown measured surfaces fixed', () => {
     const hat: KitPiece = { ...structuredClone(piece), id: 'hihat' };
@@ -84,5 +98,79 @@ describe('shared upper hi-hat time track', () => {
     const moving = event({ ...fixed, localPoint: [0, .003, .004], mechanismOffset: [0, .0024, .0032] });
     expect(resolveContactEvent(moving, [hat], track, .12)!.position).toEqual(hat.position);
     resolveContactEvent(moving, [hat], track)!.position.forEach((value, axis) => expect(value).toBeCloseTo(hat.position[axis] + [0, .0024, .0032][axis], 12));
+  });
+});
+
+
+describe('actual crossed-shaft contact markers', () => {
+  const samples = () => [
+    { limb: 0, shaftMidpoint: [0, -.0060005, 0] as [number, number, number], shaftDirection: [1, 0, 1] as [number, number, number] },
+    { limb: 1, shaftMidpoint: [0, .0060005, 0] as [number, number, number], shaftDirection: [-1, 0, 1] as [number, number, number] },
+  ];
+  it('measures both cylinder surfaces at the physical midpoint, not the tip or plan', () => {
+    expect(pairedShaftContact(samples(), 0)![1]).toBeCloseTo(-.0000005, 12);
+    expect(pairedShaftContact(samples(), 1)![1]).toBeCloseTo(.0000005, 12);
+    const moved = samples(); moved[1].shaftMidpoint[1] += .01;
+    expect(pairedShaftContact(moved, 1)![1]).toBeCloseTo(.0100005, 12);
+  });
+  it('follows actual shaft rotation and translation in either reflected coordinate basis', () => {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(.25, .7, -.3));
+    const transform = (v: number[], point: boolean) => {
+      const r = new THREE.Vector3(...v).applyQuaternion(q);
+      if (point) r.add(new THREE.Vector3(.4, 1.1, -.3));
+      return r.toArray() as [number, number, number];
+    };
+    for (const reflect of [false, true]) {
+      const input = samples().map(s => ({ ...s, shaftMidpoint: transform(s.shaftMidpoint, true), shaftDirection: transform(s.shaftDirection, false) }));
+      if (reflect) for (const sample of input) { sample.shaftMidpoint[0] *= -1; sample.shaftDirection[0] *= -1; }
+      for (const limb of [0, 1]) {
+        const expected = transform(pairedShaftContact(samples(), limb)!, true);
+        if (reflect) expected[0] *= -1;
+        pairedShaftContact(input, limb)!.forEach((value, axis) => expect(value).toBeCloseTo(expected[axis], 12));
+      }
+    }
+  });
+  it('reports unavailable markers for missing or near-parallel shafts', () => {
+    expect(pairedShaftContact(samples().slice(0, 1), 0)).toBeNull();
+    expect(pairedShaftContact([{ limb: 0 }, { limb: 1 }], 0)).toBeNull();
+    const parallel = samples(); parallel[1].shaftDirection = [...parallel[0].shaftDirection];
+    expect(pairedShaftContact(parallel, 0)).toBeNull();
+    parallel[1].shaftDirection[1] = 1e-12;
+    expect(pairedShaftContact(parallel, 0)).toBeNull();
+    expect(pairedShaftContact(samples(), 2)).toBeNull();
+  });
+});
+
+describe('rendered shoulder contact and signed shaft elevation', () => {
+  const lip = event({ toolPart: 'stickShoulder', pieceId: 'openHat', localNormal: [.6, .8, 0] });
+  it('measures the tapered shoulder from the actual reflected marker, independent of the intended point', () => {
+    const actual: [number, number, number] = [-.0036, .0048, .07];
+    const shaftDirection: [number, number, number] = [0, 0, 1];
+    const contact = shoulderContact(lip, { actual, shaftDirection })!;
+    expect(Math.hypot(...contact)).toBeLessThan(1e-10);
+    const markers = [{limb: 0, actual, shaftDirection}];
+    expect(rigContactMarker(lip, markers)).toEqual(contact);
+    expect(rigContactMarker(event(), markers)).toEqual(actual);
+    expect(rigContactMarker(event({toolPart:'beater'}), markers)).toBeNull();
+    expect(rigContactMarker({...lip,status:'unassigned'}, markers)).toBeNull();
+    expect(shoulderContact(lip, { actual })).toBeNull();
+    expect(shoulderContact(lip, { actual, shaftDirection: [-.6,.8,0] })).toBeNull();
+    const error = shoulderContact(lip, { actual, shaftDirection: [.2,0,1] })!;
+    expect(Math.hypot(...error)).toBeGreaterThan(.01);
+  });
+  it('tracks the upper plate once as the pedal closes', () => {
+    const e = { ...lip, mechanismOffset: [0,.025,0] as [number, number, number] };
+    const kit: KitPiece[] = [{...piece, id: 'openHat', geometry: undefined}];
+    const track = {travelMeters:.025, anchors:[{time:1, opening:1},{time:2, opening:0}]};
+    expect(resolveContactEvent(e, kit, track, 1)!.position[1]).toBeCloseTo(.7);
+    expect(resolveContactEvent(e, kit, track, 2)!.position[1]).toBeCloseTo(.675);
+  });
+  it('reports the shaft against the played plane, with no angle for a pedal or unknown axis', () => {
+    expect(shaftElevationDegrees(event(), [piece], [0,-1,1])).toBeCloseTo(-45);
+    expect(shaftElevationDegrees(event({toolPart:'sole'}), [piece], [0,1,1])).toBeNull();
+    expect(shaftElevationDegrees(event(), [piece])).toBeNull();
+    const tilted = structuredClone(piece);
+    tilted.geometry!.surface.radialProfile = {origin:[0,0,0], rotation:[0,0,Math.sin(Math.PI/12),Math.cos(Math.PI/12)], points:[[0,0],[.1,-.02]]};
+    expect(shaftElevationDegrees({...lip,pieceId:piece.id}, [tilted], [1,0,0])).toBeCloseTo(30);
   });
 });

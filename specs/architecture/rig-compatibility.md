@@ -41,11 +41,12 @@ flowchart TB
   T --> V[Independent contact observation]
 ```
 
-Normalization solves conventions; it does not make an arm longer or automatically
-preserve a stick tip on a drum. Refit the measured body and replan reach. The current
-73-value output consists of world points plus tool quaternions; it is not a standard
-VRM animation file or a complete array of normalized local bone rotations. The
-adapter performs the local solving and raw rest-basis conversion explicitly.
+The diagram shows fitted mode, which plans reach for the measured body.
+[Shared skeleton](rig-contract.md#shared-skeleton) instead retains the native
+planning profile and uses the imported measurements during rendering. The current
+77-value output holds world points and tool and torso quaternions. The adapter
+performs local solving and raw rest-basis conversion explicitly. Check attached
+tool contacts in both modes.
 
 Anatomical sides also need explicit treatment. The retained engine basis and native
 VRM basis use opposite X signs for anatomical left. Convert positions, rotations,

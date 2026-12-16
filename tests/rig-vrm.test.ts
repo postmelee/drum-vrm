@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { Bone, BufferGeometry, Float32BufferAttribute, Group, MeshBasicMaterial, PerspectiveCamera, Quaternion, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3 } from 'three';
 import { VRM, VRMFirstPerson, VRMHumanoid, VRMNodeConstraintManager, VRMRotationConstraint, type VRMHumanBoneName, type VRMHumanBones } from '@pixiv/three-vrm';
-import { createRestRigPose } from '../src/rig-humanoid';
+import { createRestRigPose, NativeHumanoidRigAdapter } from '../src/rig-humanoid';
+import { SharedHumanoidRigAdapter } from '../src/rig-shared';
 import { VRMHumanoidRigAdapter } from '../src/rig-vrm';
 import { DEFAULT_KIT } from '../src/kit-default';
+import { rigContactMarker, shoulderOffset } from '../src/contact-events';
+import { STICK_PROFILE } from '../src/stick-geometry';
+import type { PerformancePlan, Vec3 } from '../src/types';
 
 /** Authored bone-only fixture. No downloaded model, texture, skin, or motion. */
-function generatedVRM(proportion = 1, withFingers = false) {
+function generatedVRM(proportion = 1, withFingers = false, withShoulders = false) {
   const source = new Group(), bones: Partial<Record<VRMHumanBoneName, Bone>> = {};
   const add = (name: VRMHumanBoneName, parent: VRMHumanBoneName | null, world: [number, number, number]) => {
     const node = new Bone(), ancestor = parent ? bones[parent]! : source;
@@ -21,7 +25,8 @@ function generatedVRM(proportion = 1, withFingers = false) {
   add('chest', 'spine', [0, 1.23, 0]); add('neck', 'chest', [0, 1.37, 0]); add('head', 'neck', [0, 1.48, 0]);
   for (const side of ['left', 'right'] as const) {
     const sign = side === 'left' ? 1 : -1;
-    add(`${side}UpperArm`, 'chest', [sign * .14, 1.27, 0]);
+    if (withShoulders) add(`${side}Shoulder`, 'chest', [sign * .06, 1.29, 0]);
+    add(`${side}UpperArm`, withShoulders ? `${side}Shoulder` : 'chest', [sign * .14, 1.27, 0]);
     add(`${side}LowerArm`, `${side}UpperArm`, [sign * .39, 1.27, 0]);
     add(`${side}Hand`, `${side}LowerArm`, [sign * .61, 1.27, 0]);
     if (withFingers) {
@@ -57,6 +62,583 @@ function matrices(rig: VRMHumanoidRigAdapter): number[] {
   return Object.values(rig.humanoid.rawHumanBones).flatMap(bone => bone.node.matrixWorld.elements);
 }
 
+describe('shared performance on an imported visual model', () => {
+  it.each([0, 1])('leads a high cross-body stroke with the spine and mapped clavicle on side %i', limb => {
+    const { vrm, bones } = generatedVRM(.92, true, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'mapped-shoulders');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const reference = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const pose = createRestRigPose(reference, DEFAULT_KIT), saved = pose.slice();
+      const body = model.getProfile(), side = limb ? 'right' : 'left';
+      const target = new Vector3(...body.roots[limb]).add(new Vector3(limb ? -.51 : .51, .02, .36));
+      const hit = { id: 1, time: 1, limb, instrument: 'crash', pieceId: 'crash', target: target.toArray(),
+        tick: 480, track: 1, channel: 9, note: 49, velocity: 108 } as const;
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [],
+        kit: DEFAULT_KIT, hits: [hit] };
+      const world = (bone: Bone) => bone.getWorldPosition(new Vector3());
+      const measure = (t: number) => {
+        shared.applyAt(pose, plan, t);
+        const shoulder = world(bones[`${side}Shoulder`]!);
+        const upper = world(bones[`${side}UpperArm`]!);
+        const elbow = world(bones[`${side}LowerArm`]!);
+        const wrist = world(bones[`${side}Hand`]!);
+        expect(upper.distanceTo(shoulder)).toBeCloseTo(Math.hypot(...model.sharedClavicles[limb]!), 6);
+        expect(elbow.distanceTo(upper)).toBeCloseTo(body.lengths[limb][0], 6);
+        expect(elbow.distanceTo(wrist)).toBeCloseTo(body.lengths[limb][1], 6);
+        expect(shared.getContactSamples()[limb].errorMeters).toBeLessThan(1e-6);
+        return { spine: bones.spine!.quaternion.clone(), clavicle: bones[`${side}Shoulder`]!.quaternion.clone(),
+          pelvis: world(bones.hips!), upper };
+      };
+      const neutral = measure(.5), early = measure(.88), stroke = measure(1);
+      expect(early.spine.angleTo(neutral.spine)).toBeGreaterThan(.04);
+      expect(early.clavicle.angleTo(neutral.clavicle)).toBeGreaterThan(.04);
+      expect(stroke.upper.z).toBeGreaterThan(neutral.upper.z + .01);
+      expect(stroke.pelvis).toEqual(neutral.pelvis);
+      expect(measure(1.4)).toEqual(neutral);
+      expect(measure(.88)).toEqual(early);
+      expect(pose).toEqual(saved);
+    } finally { shared.dispose(); }
+  });
+
+  it.each([0, 1])('keeps the crossing wrist in front of a measured torso on side %i', limb => {
+    const { vrm, bones } = generatedVRM(.86, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'crossing');
+    const calibrate = model.setCalibration.bind(model);
+    // Add a synthetic garment envelope to the bone-only fixture.
+    model.setCalibration = (seat, kit) => {
+      const body = calibrate(seat, kit), geometry = body.bodyGeometry!;
+      geometry.source = 'mesh-estimate';
+      geometry.torso.halfExtents[2] = .11;
+      geometry.armRadii[limb][1] = .065;
+      return body;
+    };
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const body = model.getProfile(), root = new Vector3(...body.roots[limb]);
+      const side = limb ? 1 : -1, i = 12 * limb, other = 12 * (1 - limb);
+      const hand = limb ? bones.rightHand! : bones.leftHand!;
+      const elbow = limb ? bones.rightLowerArm! : bones.leftLowerArm!;
+      const tip = root.clone().add(new Vector3(-side * .48, -.13, .22));
+      const angle = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -side * 1.08);
+      const sample = (rise: number, spacing = .4, advance = 0, wristRise = rise, wristLead = 0) => {
+        const pose = createRestRigPose(profile, DEFAULT_KIT);
+        angle.toArray(pose, 57 + limb * 4);
+        tip.toArray(pose, i + 9);
+        tip.clone().add(new Vector3(side * spacing, rise, advance)).toArray(pose, other + 9);
+        pose[other + 7] = pose[i + 7] + wristRise;
+        pose[other + 8] = pose[i + 8] + wristLead;
+        const original = pose.slice();
+        shared.applyPose(pose);
+        const actual = shared.getContactSamples()[limb];
+        expect(actual.errorMeters).toBeLessThan(1e-6);
+        expect(pose).toEqual(original);
+        const wrist = hand.getWorldPosition(new Vector3());
+        expect(elbow.getWorldPosition(new Vector3()).distanceTo(wrist)).toBeCloseTo(body.lengths[limb][1], 6);
+        return { depth: wrist.z - root.z, height: wrist.y, shaft: actual.shaftDirection! };
+      };
+      const upper = sample(-.12, .5), lower = sample(.16);
+      expect(upper.depth).toBeGreaterThan(lower.depth + .07);
+      expect(upper.height).toBeGreaterThan(lower.height);
+      // Partial separation eases the wrist forward before full clearance.
+      const opening = sample(-.12, .36);
+      expect(opening.depth).toBeGreaterThan(lower.depth + .05);
+      expect(opening.depth).toBeLessThan(upper.depth - .005);
+      // With a 280 mm tip gap, the upper hand has room for half its turn.
+      // Check the heading rather than the wrist's curved path around the tip.
+      const halfway = sample(-.12, Math.sqrt(.28 ** 2 - .12 ** 2));
+      const initial = new Vector3(...lower.shaft);
+      expect(initial.angleTo(new Vector3(...halfway.shaft)))
+        .toBeCloseTo(initial.angleTo(new Vector3(...upper.shaft)) / 2, 3);
+      expect(lower.shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
+      expect(sample(-.12, .06).shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
+      expect(sample(-.12, .4, .34).shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
+      // The lower hand can advance once the other stick is high AND ahead.
+      expect(sample(.36).depth).toBeCloseTo(lower.depth, 6);
+      expect(sample(.36, .4, .34).depth).toBeCloseTo(upper.depth, 6);
+      // At the same tip height a pitched rebound admits a lower pass.
+      // A parallel lift without forward wrist travel keeps the crossing closed.
+      const pitched = sample(.18, .4, .32, .05);
+      expect(pitched.depth).toBeGreaterThan(sample(.18, .4, .32).depth + .03);
+      expect(pitched.shaft[1]).toBeGreaterThan(lower.shaft[1]);
+      // When the opposing wrist itself rises, the crossing shaft can
+      // return from its low pass without waiting for another tip lift.
+      expect(sample(.18, .4, .32, .10).shaft[1]).toBeLessThan(lower.shaft[1]);
+      expect(sample(.16, .4, .27, .05).depth).toBeCloseTo(lower.depth, 6);
+      expect(sample(.18, .4, .32, .05)).toEqual(pitched);
+      const level = sample(.19, .4, .32, .20, .15);
+      expect(level.depth).toBeGreaterThan(sample(.19, .4, .32, .20).depth + .045);
+      expect(sample(.19, .4, .04, .20, .15).depth).toBeCloseTo(lower.depth, 6);
+      expect(sample(.19, .4, .32, .20, .15)).toEqual(level);
+      expect(sample(-.12, .5)).toEqual(upper);
+      // The tips can be far apart when the shaft midpoints meet for a count-in.
+      const cue = createRestRigPose(profile, DEFAULT_KIT);
+      const length = profile.tipOffsets[limb][2] + STICK_PROFILE.buttLength;
+      const diameter = 2 * STICK_PROFILE.terminal.at(-1)![1];
+      angle.toArray(cue, 57 + limb * 4);
+      angle.clone().invert().toArray(cue, 57 + (1 - limb) * 4);
+      tip.toArray(cue, i + 9);
+      tip.clone().add(new Vector3(side * length * Math.sin(1.08), -diameter, 0)).toArray(cue, other + 9);
+      cue[other + 7] = cue[i + 7];
+      shared.applyPose(cue);
+      expect(shared.getContactSamples()[limb].shaftDirection![2]).toBeCloseTo(Math.cos(1.08), 6);
+      // An oblique sleeve still needs room when the wrist alone clears
+      // the garment by 30 mm. Move both tips together to isolate depth.
+      const garment = .11 + .065 + Math.max(0, body.bodyGeometry!.torso.center[2] - root.z);
+      tip.z += garment + .03 - lower.depth;
+      expect(sample(.16).depth).toBeCloseTo(garment + .03, 2);
+      expect(sample(-.12, .5).depth).toBeGreaterThan(garment + .045);
+
+      // On a pitched rebound the tip is already above the shoulder,
+      // but the wrist still has to pass in front of the chest.
+      tip.set(root.x - side * .48, root.y + .14, root.z + .22);
+      angle.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -.52));
+      expect(sample(-.12, .5).depth).toBeGreaterThan(sample(.16, .5).depth + .05);
+    } finally { shared.dispose(); }
+  });
+
+  it.each([0, 1])('opens the grip on a low alternating head without lifting either tip on side %i', limb => {
+    const { vrm, bones } = generatedVRM(.86, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'alternating');
+    const calibrate = model.setCalibration.bind(model);
+    model.setCalibration = (seat, kit) => {
+      const body = calibrate(seat, kit), geometry = body.bodyGeometry!;
+      geometry.source = 'mesh-estimate';
+      geometry.torso.halfExtents[0] = .15;
+      geometry.torso.halfExtents[2] = .12;
+      geometry.armRadii[limb][1] = .07;
+      return body;
+    };
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const pose = createRestRigPose(profile, DEFAULT_KIT), body = model.getProfile();
+      const sign = limb ? 1 : -1, root = new Vector3(...body.roots[limb]);
+      const tip = root.clone().add(new Vector3(-sign * .19, -.25, .39));
+      tip.toArray(pose, 12 * limb + 9);
+      tip.clone().add(new Vector3(-sign * .04, .08, 0)).toArray(pose, 12 * (1 - limb) + 9);
+      new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -sign * .56).toArray(pose, 57 + limb * 4);
+      const hit = { id: 1, time: 2, limb, instrument: 'snare', pieceId: 'snare', target: tip.toArray(),
+        tick: 960, track: 1, channel: 9, note: 38, velocity: 90 } as const;
+      const previous = { ...hit, id: 0, time: 1.92, limb: 1 - limb };
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 3, tempoCount: 1, diagnostics: [],
+        kit: DEFAULT_KIT, hits: [hit, previous] };
+      const hand = limb ? bones.rightHand! : bones.leftHand!;
+      const elbow = limb ? bones.rightLowerArm! : bones.leftLowerArm!;
+      const sample = (time: number, score = plan) => {
+        shared.applyAt(pose, score, time);
+        const actual = shared.getContactSamples()[limb], wrist = hand.getWorldPosition(new Vector3());
+        expect(actual.errorMeters).toBeLessThan(1e-6);
+        expect(elbow.getWorldPosition(new Vector3()).distanceTo(wrist)).toBeCloseTo(body.lengths[limb][1], 6);
+        return { depth: wrist.z, pitch: actual.shaftDirection![1] };
+      };
+      const neutral = sample(2, { ...plan, hits: [hit, { ...previous, pieceId: 'tomHigh', instrument: 'tomHigh' }] });
+      const strike = sample(2);
+      expect(strike.depth).toBeGreaterThan(neutral.depth + .04);
+      expect(strike.pitch).toBeCloseTo(neutral.pitch, 5);
+      expect(sample(2, { ...plan, hits: [hit, { ...previous, time: 2 }] })).toEqual(neutral);
+      expect(sample(2, { ...plan, hits: [hit, { ...previous, limb }] })).toEqual(neutral);
+      expect(sample(2.16)).toEqual(neutral);
+      expect(sample(2)).toEqual(strike);
+    } finally { shared.dispose(); }
+  });
+
+  it.each([0, 1])('opens a crowded low backbeat about its target on side %i without needing a second hand', limb => {
+    const { vrm, bones } = generatedVRM(.86, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'backbeat');
+    const calibrate = model.setCalibration.bind(model);
+    model.setCalibration = (seat, kit) => {
+      const body = calibrate(seat, kit), geometry = body.bodyGeometry!;
+      geometry.source = 'mesh-estimate';
+      geometry.torso.halfExtents = [.15, .15, .12];
+      geometry.armRadii[limb][1] = .07;
+      return body;
+    };
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const source = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const pose = createRestRigPose(source, DEFAULT_KIT), body = model.getProfile();
+      const sign = limb ? 1 : -1, root = new Vector3(...body.roots[limb]);
+      const tip = root.clone().add(new Vector3(-sign * .03, -.23, .41));
+      tip.toArray(pose, 12 * limb + 9);
+      new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -sign * .15).toArray(pose, 57 + limb * 4);
+      const hit = { id: 0, time: 2, limb, instrument: 'snare', pieceId: 'snare', target: tip.toArray(),
+        tick: 960, track: 1, channel: 9, note: 38, velocity: 95, articulation: 'center' } as const;
+      const score: PerformancePlan = { schemaVersion: 2, duration: 3, tempoCount: 1, diagnostics: [],
+        kit: DEFAULT_KIT, hits: [hit] };
+      const hand = limb ? bones.rightHand! : bones.leftHand!;
+      const elbow = limb ? bones.rightLowerArm! : bones.leftLowerArm!;
+      const sample = (time: number, plan = score) => {
+        shared.applyAt(pose, plan, time);
+        const contact = shared.getContactSamples()[limb], wrist = hand.getWorldPosition(new Vector3());
+        expect(contact.errorMeters).toBeLessThan(1e-6);
+        expect(elbow.getWorldPosition(new Vector3()).distanceTo(wrist)).toBeCloseTo(body.lengths[limb][1], 6);
+        return { outside: -sign * wrist.x, pitch: contact.shaftDirection![1] };
+      };
+      const original = pose.slice(), neutral = sample(1.84), strike = sample(2);
+      expect(strike.outside).toBeGreaterThan(neutral.outside + .035);
+      expect(strike.pitch).toBeCloseTo(neutral.pitch, 5);
+      expect(sample(2, { ...score, hits: [{ ...hit, articulation: 'sideStick' }] })).toEqual(neutral);
+      expect(sample(2.16)).toEqual(neutral);
+      expect(sample(2)).toEqual(strike);
+      expect(pose).toEqual(original);
+    } finally { shared.dispose(); }
+  });
+
+  it('keeps a short lateral arm bent when the ordinary swing would run out of reach', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'wide-return');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const body = model.getProfile(), [a, b] = body.lengths[1];
+      const offset = new Vector3(...body.gripOffsets[1]).add(new Vector3(...body.tipOffsets[1]));
+      const shaft = new Vector3(-.27, -.6, .75).normalize();
+      const direction = new Vector3(.75, -.5, .42).normalize();
+      // At full extension the grip must turn .58 rad around the tip.
+      const angle = direction.angleTo(shaft) - .58, length = offset.length();
+      const distance = length * Math.cos(angle) + Math.sqrt((a + b) ** 2 - (length * Math.sin(angle)) ** 2);
+      const tip = new Vector3(...body.roots[1]).addScaledVector(direction, distance);
+      const pose = createRestRigPose(profile, DEFAULT_KIT);
+      new Quaternion().setFromUnitVectors(offset.normalize(), shaft).toArray(pose, 61);
+      tip.toArray(pose, 21);
+      tip.clone().sub(new Vector3(.55, 0, 0)).toArray(pose, 9);
+      shared.applyPose(pose);
+      const right = shared.getContactSamples()[1];
+      expect(right.errorMeters).toBeLessThan(1e-6);
+      expect(right.elbowInteriorDegrees!).toBeLessThan(165);
+    } finally { shared.dispose(); }
+  });
+
+  it('shares a folded-back stick return with the elbow only when the tips are apart', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'folded-return');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const body = model.getProfile(), [a, b] = body.lengths[1];
+      const offset = new Vector3(...body.gripOffsets[1]).add(new Vector3(...body.tipOffsets[1]));
+      const direction = new Vector3(-.8, 0, .6);
+      const tip = new Vector3(...body.roots[1]).addScaledVector(new Vector3(.69, -.42, 0), a + b)
+        .addScaledVector(direction, offset.length());
+      const pose = createRestRigPose(profile, DEFAULT_KIT);
+      new Quaternion().setFromUnitVectors(offset.normalize(), direction).toArray(pose, 61);
+      tip.toArray(pose, 21);
+      const sample = (gap: number) => {
+        tip.clone().sub(new Vector3(gap, 0, 0)).toArray(pose, 9);
+        shared.applyPose(pose);
+        const right = shared.getContactSamples()[1];
+        expect(right.errorMeters).toBeLessThan(1e-6);
+        return right.elbowInteriorDegrees!;
+      };
+      const close = sample(.24);
+      expect(sample(.55)).toBeLessThan(close - 10);
+      expect(sample(.24)).toBe(close);
+    } finally { shared.dispose(); }
+  });
+
+  it('reserves a bend on a lateral return only while the two tips have room', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'lateral-return');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const body = model.getProfile(), [a, b] = body.lengths[0];
+      const tip = new Vector3(-.90, -.15, .05).multiplyScalar(a + b)
+        .add(new Vector3(...body.roots[0])).add(new Vector3(...body.gripOffsets[0]))
+        .add(new Vector3(...body.tipOffsets[0]));
+      const sample = (separation: number) => {
+        const pose = createRestRigPose(profile, DEFAULT_KIT);
+        new Quaternion().toArray(pose, 57);
+        tip.toArray(pose, 9);
+        tip.clone().add(new Vector3(separation, 0, 0)).toArray(pose, 21);
+        shared.applyPose(pose);
+        const left = shared.getContactSamples()[0];
+        expect(left.errorMeters).toBeLessThan(1e-6);
+        return left;
+      };
+      const close = sample(.24), wide = sample(.55);
+      expect(close.shaftDirection![2]).toBeCloseTo(1, 6);
+      expect(wide.elbowInteriorDegrees!).toBeLessThan(close.elbowInteriorDegrees! - 5);
+      expect(sample(.4).elbowInteriorDegrees!).toBeGreaterThan(wide.elbowInteriorDegrees!);
+      expect(sample(.24)).toEqual(close);
+    } finally { shared.dispose(); }
+  });
+
+  it('leaves room for the elbow on a high rebound without moving the tip or changing a fixed palm', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'high-rebound');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const rebound = (palmOrientation: 'natural' | 'down', direction = new Vector3(-.75, .60, .05)) => {
+        const profile = shared.setCalibration({ ...shared.getCalibration(), palmOrientation }, DEFAULT_KIT);
+        const body = model.getProfile(), [a, b] = body.lengths[0];
+        const pose = createRestRigPose(profile, DEFAULT_KIT);
+        const offset = new Vector3(...body.gripOffsets[0]).add(new Vector3(...body.tipOffsets[0]));
+        const wrist = direction.clone().multiplyScalar(a + b).add(new Vector3(...body.roots[0]));
+        new Quaternion().toArray(pose, 57);
+        wrist.add(offset).toArray(pose, 9);
+        const copy = pose.slice();
+        shared.applyPose(pose);
+        const sample = shared.getContactSamples()[0];
+        expect(pose).toEqual(copy);
+        expect(sample.errorMeters).toBeLessThan(1e-6);
+        return sample;
+      };
+      const natural = rebound('natural'), fixed = rebound('down');
+      expect(natural.elbowInteriorDegrees!).toBeLessThan(fixed.elbowInteriorDegrees! - 5);
+      expect(fixed.shaftDirection![2]).toBeCloseTo(1, 6);
+      // A raised crossing with more wrist room formerly held the upper
+      // arm at 118°. Settle the elbow while retaining the bend and tip.
+      const crossing = rebound('natural', new Vector3(.25, .50, .75));
+      expect(crossing.upperArmElevationDegrees!).toBeLessThan(110);
+      expect(crossing.elbowInteriorDegrees!).toBeGreaterThan(110);
+      expect(crossing.wristSwingDegrees!).toBeLessThan(45);
+      expect(rebound('natural')).toEqual(natural);
+    } finally { shared.dispose(); }
+  });
+
+  it('relaxes the natural grip on a short arm while preserving the shaft, tip and measured lengths', () => {
+    const { vrm, bones } = generatedVRM(.86, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'short-natural-grip');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const rest = createRestRigPose(profile, DEFAULT_KIT), pose = rest.slice();
+      // The source elbow plane on its own gives a 39.7° wrist at this angle.
+      const tool = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), .25)
+        .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -.30));
+      tool.toArray(pose, 57);
+      pose.set([-.3, .86, .7], 9);
+      const original = pose.slice();
+      shared.applyPose(pose);
+      const actual = shared.getContactSamples()[0];
+      expect(actual.wristSwingDegrees).toBeLessThan(30);
+      expect(actual.elbowInteriorDegrees).toBeGreaterThan(72);
+      expect(actual.upperArmElevationDegrees).toBeLessThan(71);
+      expect(actual.errorMeters).toBeLessThan(1e-6);
+      const axis = new Vector3(0, 0, 1).applyQuaternion(tool);
+      axis.x *= -1;
+      expect(axis.distanceTo(new Vector3(...actual.shaftDirection!))).toBeLessThan(1e-6);
+      const elbow = bones.leftLowerArm!.getWorldPosition(new Vector3());
+      expect(elbow.distanceTo(bones.leftUpperArm!.getWorldPosition(new Vector3()))).toBeCloseTo(.86 * .25, 6);
+      expect(elbow.distanceTo(bones.leftHand!.getWorldPosition(new Vector3()))).toBeCloseTo(.86 * .22, 6);
+      shared.applyPose(rest);
+      shared.applyPose(pose);
+      expect(shared.getContactSamples()[0]).toEqual(actual);
+      expect(pose).toEqual(original);
+    } finally { shared.dispose(); }
+  });
+
+  it('uses a bounded, seek-independent lean only around an assigned cross-body reach', () => {
+    const { vrm }=generatedVRM(.8,true);
+    const model=new VRMHumanoidRigAdapter(vrm,'short-arms');
+    const shared=new SharedHumanoidRigAdapter(model);
+    try {
+      const profile=shared.setCalibration(shared.getCalibration(),DEFAULT_KIT);
+      const pose=createRestRigPose(profile,DEFAULT_KIT);
+      const target:Vec3=[.4,1.21,.8];
+      pose.set(target,9);
+      const plan:PerformancePlan={schemaVersion:2,duration:4,tempoCount:1,diagnostics:[],kit:DEFAULT_KIT,
+        hits:[{id:1,limb:0,time:2,velocity:90,track:1,tick:960,channel:9,note:49,instrument:'crash',target}]};
+      const copy=structuredClone(plan);
+      const sample=(t:number,source=plan)=>{
+        shared.applyAt(pose,source,t);
+        return shared.getContactSamples()[0].errorMeters;
+      };
+      const before=sample(1), early=sample(1.89), impact=sample(2);
+      expect(before).toBeGreaterThan(.01);
+      expect(early).toBeLessThan(before);
+      expect(impact).toBeLessThan(early);
+      expect(sample(3)).toBe(before);
+      expect(sample(2)).toBe(impact);
+      expect(sample(2,{...plan,hits:[{...plan.hits[0],limb:null}]})).toBe(before);
+      expect(plan).toEqual(copy);
+    } finally { shared.dispose(); }
+  });
+
+  it('anchors a same-side lip with the shortened wrist lever after a seek on a small shared body', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.74, true).vrm, 'shared-shoulder');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const pose = createRestRigPose(shared.setCalibration(shared.getCalibration(), DEFAULT_KIT), DEFAULT_KIT);
+      const body = model.getProfile(), [a,b] = body.lengths[1];
+      const [back] = STICK_PROFILE.terminal.at(-1)!;
+      const link = new Vector3(...body.gripOffsets[1]).add(new Vector3(...body.tipOffsets[1]));
+      link.z -= back;
+      const toward = new Vector3(.46, .16, .87).normalize();
+      const lip = new Vector3(...body.roots[1]).addScaledVector(toward, .99 * (a + b + link.length()));
+      const axis = new Vector3(.06,.28,.96).normalize(), normal: Vec3 = [0,1,0];
+      new Quaternion().setFromUnitVectors(new Vector3(0,0,1),axis).toArray(pose,61);
+      const bead = lip.clone().add(new Vector3(...shoulderOffset(axis.toArray(), normal)!));
+      bead.toArray(pose,21);
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 4, tempoCount: 1, diagnostics: [], kit: DEFAULT_KIT,
+        hits: [{ id: 0, limb: 1, time: 2, velocity: 105, track: 1, tick: 960, channel: 9, note: 57, instrument: 'crash',
+          target: bead.toArray() }],
+        contactEvents: [{ version: 1, id: 'hit:0:edge', sourceEventId: '1:1', hitId: 0, time: 2, timeUs: 2000000,
+          velocity: 105, limb: 1, toolPart: 'stickShoulder', role: 'primary', pieceId: 'crashRight', surfaceId: 'edge',
+          frame: 'world', localPoint: lip.toArray(), localNormal: normal, mechanismOffset: [0,0,0], status: 'planned' }] };
+      const original = pose.slice();
+      const measure = (t: number) => {
+        shared.applyAt(pose, plan, t);
+        const actual = rigContactMarker(plan.contactEvents![0], shared.getContactSamples())!;
+        return lip.distanceTo(new Vector3(-actual[0],actual[1],actual[2]));
+      };
+      const atImpact = measure(2);
+      expect(atImpact).toBeLessThan(1e-6);
+      expect(measure(3)).toBeGreaterThan(atImpact);
+      expect(measure(2)).toBe(atImpact);
+      expect(pose).toEqual(original);
+    } finally { shared.dispose(); }
+  });
+
+  it('anticipates long reaches and keeps a simultaneous stroke independent of input order', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.74, true).vrm, 'short-reach');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const pose = createRestRigPose(shared.setCalibration(shared.getCalibration(), DEFAULT_KIT), DEFAULT_KIT);
+      const body = model.getProfile(), [a, b] = body.lengths[0];
+      const offset = new Vector3(...body.gripOffsets[0]).add(new Vector3(...body.tipOffsets[0]));
+      const root = new Vector3(...body.roots[0]), reach = a + b + offset.length();
+      const toward = new Vector3(.66, .22, .72).normalize();
+      const hit = { id: 1, limb: 0, time: 2, velocity: 90, track: 1, tick: 960, channel: 9, note: 49, instrument: 'crash',
+        target: root.clone().addScaledVector(toward, 1.1 * reach).toArray() as Vec3 } as const;
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 4, tempoCount: 1, diagnostics: [], kit: DEFAULT_KIT, hits: [hit] };
+      const error = (axis: Vector3, time: number, score: PerformancePlan) => {
+        root.clone().addScaledVector(axis, reach + .003).toArray(pose, 9);
+        new Quaternion().setFromUnitVectors(offset.clone().normalize(), axis).toArray(pose, 57);
+        shared.applyAt(pose, score, time);
+        return shared.getContactSamples()[0].errorMeters;
+      };
+      expect(error(toward, 1.76, plan)).toBeLessThan(1e-6);
+      expect(error(toward, 1.69, plan)).toBeGreaterThan(.002);
+      const own = new Vector3(-.45, .18, .87).normalize();
+      const first = { ...hit, target: root.clone().addScaledVector(own, .96 * reach).toArray() as Vec3 };
+      const second = { ...hit, id: 2, limb: 1 as const, target: body.roots[1] };
+      const preceding = { ...first, id: 3, time: 1 };
+      const pedal = { ...first, id: 4, limb: 3 as const, instrument: 'kick' as const, time: 1.92 };
+      for (const pair of [[first, second], [second, first]]) {
+        expect(error(own, 1.88, { ...plan, hits: [preceding, pedal, ...pair] })).toBeLessThan(1e-6);
+        expect(error(own, 1.88, { ...plan, hits: [{ ...preceding, time: 1.78 }, ...pair] })).toBeGreaterThan(.002);
+      }
+    } finally { shared.dispose(); }
+  });
+
+  it('gives a high crossing room to return through a hand rest and eases past the reach window', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.8, true).vrm, 'return');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const pose = createRestRigPose(shared.setCalibration(shared.getCalibration(), DEFAULT_KIT), DEFAULT_KIT);
+      const target: Vec3 = [.43, 1.34, .78];
+      const hit = { id: 1, limb: 0, time: 2, velocity: 90, track: 1, tick: 960, channel: 9, note: 49, instrument: 'crash', target } as const;
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 4, tempoCount: 1, diagnostics: [], kit: DEFAULT_KIT,
+        hits: [hit, { ...hit, id: 2, time: 2.08, limb: 3, instrument: 'kick' },
+          { ...hit, id: 3, time: 2.65, limb: 1 }] };
+      const busy = { ...plan, hits: [hit, { ...hit, id: 4, limb: 1 as const, time: 2.23 }] };
+      const simultaneous = { ...hit, id: 5, limb: 1 as const };
+      const depth = (time: number, score = plan) => {
+        shared.applyAt(pose, score, time);
+        return model.humanoid.getRawBoneNode('rightUpperArm')!.getWorldPosition(new Vector3()).z;
+      };
+      const rest = depth(1);
+      const peak = depth(2.145);
+      expect(peak).toBeLessThan(depth(2.145, busy) - .01);
+      expect(depth(2.145, busy) - peak).toBeLessThanOrEqual(.035001);
+      // The return eases at both ends and shares the travel across the
+      // two middle quarters, even when evaluated in reverse order.
+      const shift = (u: number) => depth(2 + u * .145, busy) - depth(2 + u * .145);
+      const total = shift(1);
+      expect(shift(.75) / total).toBeCloseTo(5 / 6, 1);
+      expect(shift(.25) / total).toBeCloseTo(1 / 6, 1);
+      // The ending and both input orders of a two-hand hit retain the
+      // ordinary reach. Neither should initiate a single-hand return.
+      for (const hits of [[hit], [simultaneous, ...plan.hits], [hit, simultaneous, ...plan.hits.slice(1)]]) {
+        expect(depth(2.145, { ...plan, hits })).toBe(depth(2.145, busy));
+      }
+      expect(depth(2, busy)).toBe(depth(2));
+      expect(depth(2.2199)).toBeCloseTo(depth(2.2201), 3);
+      expect(depth(2.23)).toBeLessThan(rest - .005);
+      expect(depth(2.32)).toBeCloseTo(rest, 6);
+      expect(depth(2.145)).toBe(peak);
+    } finally { shared.dispose(); }
+  });
+
+  it('eases shoulder tilt through a turn without snapping to full lean at a small yaw', () => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.65, true).vrm, 'short-reach');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const profile = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const pose = createRestRigPose(profile, DEFAULT_KIT);
+      const torso = new Quaternion();
+      model.applyPose = applied => { torso.fromArray(applied, 73).normalize(); };
+      const tilt = (yaw: number) => {
+        const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw);
+        turn.toArray(pose, 73);
+        shared.applyPose(pose);
+        return torso.angleTo(turn);
+      };
+      const half = tilt(.08), full = tilt(.16);
+      expect(full).toBeGreaterThan(.01);
+      expect(half).toBeCloseTo(full / 2, 5);
+      expect(tilt(.22)).toBeCloseTo(full, 5);
+      expect(tilt(0)).toBeCloseTo(0, 6);
+      expect(tilt(.08)).toBe(half);
+    } finally { shared.dispose(); }
+  });
+
+  it('keeps a single native profile, real tool contacts and stable raw joints through seek and mode changes', () => {
+    const { vrm, bones } = generatedVRM(1, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'shared-test');
+    const native = new NativeHumanoidRigAdapter(), shared = new SharedHumanoidRigAdapter(model);
+    const before = model.getProfile(), seat = native.getCalibration();
+    expect(shared.root).toBe(model.root);
+    expect(shared.measureCalibration({ ...seat, seatHeight: .7 }, DEFAULT_KIT)).toEqual(native.measureCalibration({ ...seat, seatHeight: .7 }, DEFAULT_KIT));
+    expect(model.getProfile()).toEqual(before);
+    const profile = shared.setCalibration(seat, DEFAULT_KIT);
+    expect(JSON.stringify(profile)).toBe(JSON.stringify(native.getProfile()));
+    expect(shared.getProfile()).toEqual(native.getProfile());
+    expect(model.getProfile().lengths).toEqual(before.lengths);
+    const pose = createRestRigPose(profile, DEFAULT_KIT), copy = pose.slice();
+    shared.applyPose(pose);
+    const initial = matrices(model), samples = shared.getContactSamples();
+    expect(samples.every(sample => sample.errorMeters < 1e-6)).toBe(true);
+    expect(pose).toEqual(copy);
+    expect(bones.leftToes!.getWorldPosition(new Vector3()).y - samples[2].actual[1]).toBeCloseTo(.015, 6);
+    expect(model.root.getObjectByName('leftHandActualStickTip')!.parent!.parent).toBe(bones.leftHand);
+    const moved = pose.slice();
+    new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), .12).toArray(moved, 73);
+    shared.applyPose(moved);
+    expect(matrices(model)).not.toEqual(initial);
+    expect(shared.getContactSamples().every(sample => sample.errorMeters < 1e-6)).toBe(true);
+    shared.applyPose(pose);
+    expect(matrices(model)).toEqual(initial);
+    expect(shared.getContactSamples()).toEqual(samples);
+    expect(shared.detachModel()).toBe(model);
+    shared.dispose();
+    const fitted = model.setCalibration(seat, DEFAULT_KIT);
+    model.applyPose(createRestRigPose(fitted, DEFAULT_KIT));
+    expect(model.getContactSamples().every(sample => sample.errorMeters < 1e-6)).toBe(true);
+    expect(model.root.getObjectByName('leftFootSoleContact')!.position.y).toBe(-.025);
+    model.dispose(); native.dispose();
+  });
+
+  it('reports true residuals for impossible targets without extending the raw bones', () => {
+    const { vrm, bones } = generatedVRM(.8);
+    const model = new VRMHumanoidRigAdapter(vrm, 'small');
+    const shared = new SharedHumanoidRigAdapter(model);
+    const pose = createRestRigPose(shared.getProfile(), DEFAULT_KIT);
+    pose[11] += 2;
+    shared.applyPose(pose);
+    const sample = shared.getContactSamples()[0];
+    expect(sample.expected[2]).toBe(pose[11]);
+    expect(sample.errorMeters).toBeGreaterThan(1);
+    const upper = bones.leftUpperArm!.getWorldPosition(new Vector3()), middle = bones.leftLowerArm!.getWorldPosition(new Vector3());
+    expect(upper.distanceTo(middle)).toBeCloseTo(.8 * .25, 6);
+    expect(middle.distanceTo(bones.leftHand!.getWorldPosition(new Vector3()))).toBeCloseTo(.8 * .22, 6);
+    pose[7] = NaN;
+    expect(() => shared.applyPose(pose)).toThrow('finite');
+    expect(shared.getContactSamples()[0]).toEqual(sample);
+    shared.dispose();
+  });
+});
+
 describe('VRM normalized-to-raw rest basis and actual tool attachments', () => {
   it.each([.86, 1.12])('fits a diagonal grip from measured %s finger geometry with arbitrary raw rest bases', proportion => {
     const {vrm} = generatedVRM(proportion, true), rig = new VRMHumanoidRigAdapter(vrm, `generated-fingers-${proportion}`);
@@ -67,6 +649,13 @@ describe('VRM normalized-to-raw rest basis and actual tool attachments', () => {
     expect(profile.gripOffsets[0][0]).toBeCloseTo(-profile.gripOffsets[1][0], 6);
     for (const side of ['left', 'right'] as const) {
       const socket = rig.root.getObjectByName(`${side}HandToolSocket`)!;
+      const wrist = vrm.humanoid.getRawBoneNode(`${side}Hand`)!.getWorldPosition(new Vector3());
+      const handForward = vrm.humanoid.getRawBoneNode(`${side}MiddleProximal`)!.getWorldPosition(new Vector3()).sub(wrist).normalize();
+      const shaft = new Vector3(0, 0, 1).applyQuaternion(socket.getWorldQuaternion(new Quaternion()));
+      // A horizontal shaft and a thumb-up hand can now have a parallel forearm
+      // inside the common 0.6-radian wrist bound. Measure actual attached bones
+      // and the socket, independently of the adapter's control-frame metadata.
+      expect(shaft.angleTo(handForward)).toBeLessThan(.6);
       const proximal = socket.worldToLocal(vrm.humanoid.getRawBoneNode(`${side}IndexProximal`)!.getWorldPosition(new Vector3()));
       const distal = socket.worldToLocal(vrm.humanoid.getRawBoneNode(`${side}IndexDistal`)!.getWorldPosition(new Vector3()));
       const grip = new Vector3(...profile.gripOffsets[side === 'left' ? 0 : 1]); grip.x *= -1;
@@ -79,6 +668,31 @@ describe('VRM normalized-to-raw rest basis and actual tool attachments', () => {
     rig.applyPose(createRestRigPose(moved, DEFAULT_KIT)); expect(rig.getContactSamples().every(sample => sample.errorMeters < 1e-6)).toBe(true);
     rig.setCalibration(calibration); rig.applyPose(pose); expect(matrices(rig)).toEqual(before);
     expect(rig.getProfile().lengths).toEqual(profile.lengths); rig.dispose();
+  });
+  it.each([0, 1])('opens only the supporting fingers on side %i and restores the matched grip on seek', limb => {
+    const {vrm} = generatedVRM(1, true);
+    const rig = new VRMHumanoidRigAdapter(vrm, 'supported-grip');
+    const profile = rig.getProfile(), rest = createRestRigPose(profile);
+    const q = new Quaternion().fromArray(rest, 57 + 4 * limb);
+    const hand = (i: number) => i ? 'right' : 'left';
+    const index = (i: number) => vrm.humanoid.getNormalizedBoneNode(`${hand(i)}IndexIntermediate`)!.quaternion.clone();
+    const thumb = vrm.humanoid.getNormalizedBoneNode(`${hand(limb)}ThumbDistal`)!;
+    const opposed = thumb.quaternion.clone(), other = index(1 - limb);
+    const sample = (slide: number) => {
+      const pose = rest.slice(), tip = limb * 12 + 9;
+      new Vector3().fromArray(rest, tip).add(new Vector3(0, 0, -slide).applyQuaternion(q)).toArray(pose, tip);
+      rig.applyPose(pose);
+      expect(index(1 - limb)).toEqual(other);
+      expect(thumb.quaternion.equals(opposed)).toBe(true);
+      expect(rig.getContactSamples()[limb].errorMeters).toBeLessThan(1e-6);
+      return index(limb);
+    };
+    const matched = sample(0), open = sample(.125), midway = sample(.06);
+    expect(open.angleTo(matched)).toBeGreaterThan(.1);
+    expect(midway.angleTo(open)).toBeCloseTo(midway.angleTo(matched), 4);
+    expect(sample(.125)).toEqual(open);
+    expect(sample(0)).toEqual(matched);
+    rig.dispose();
   });
   it.each([.86, 1.12])('preserves %s proportions, nonidentity raw rest bases and node constraints through seeking', proportion => {
     const {vrm, helper, bones} = generatedVRM(proportion);

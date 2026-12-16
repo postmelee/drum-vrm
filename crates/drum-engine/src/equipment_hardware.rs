@@ -39,69 +39,89 @@ fn unit_xz(v: Vec3) -> Vec3 {
     }
 }
 
-fn rack_frame(kit: &[KitPiece]) -> Option<(&KitPiece, Vec3, Vec3)> {
-    let bass_piece = kit.iter().find(|p| p.instrument == Instrument::Kick)?;
-    let bass = body(bass_piece)?;
-    let start = [
-        bass.center[0],
-        bass.center[1] + bass.half_extents[1] + 0.018,
-        bass.center[2] + bass.half_extents[2] * 0.35,
-    ];
-    let lowest = kit
-        .iter()
-        .filter(|p| matches!(p.instrument, Instrument::TomHigh | Instrument::TomMid))
-        .filter_map(body)
-        .map(|b| b.center[1] - b.half_extents[1])
-        .reduce(f64::min)?;
-    // Keep the shared yoke below the shells, but never collapse a telescopic
-    // holder to an invisible zero-length post. Unfit layouts remain diagnosed.
-    let top = [
-        start[0],
-        (lowest - 0.045).clamp(start[1] + 0.07, start[1] + 0.24),
-        start[2],
-    ];
-    Some((bass_piece, start, top))
-}
-
+/// A common receiver carries one short upright per tom.
+/// Derive the gap from the measured facing sides. The kick and gap centres
+/// need not coincide, and exchanging the toms must not cross their arms.
 pub(super) fn rack_holder(kit: &[KitPiece]) -> Vec<EquipmentCapsule> {
-    let Some((bass, start, top)) = rack_frame(kit) else {
-        return Vec::new();
+    let Some(kick) = kit.iter().find(|p| p.instrument == Instrument::Kick) else {
+        return vec![];
     };
-    let middle = [start[0], start[1] + (top[1] - start[1]) * 0.5, start[2]];
-    vec![
+    let Some(bass) = body(kick) else {
+        return vec![];
+    };
+    let tom = |id| kit.iter().find(|p| p.instrument == id).and_then(body);
+    let high = tom(Instrument::TomHigh);
+    let mid = tom(Instrument::TomMid);
+    let (left, right) = match (&high, &mid) {
+        (Some(a), Some(b)) if a.center[0] > b.center[0] => (b, a),
+        (Some(a), Some(b)) => (a, b),
+        (Some(a), None) | (None, Some(a)) => (a, a),
+        _ => return vec![],
+    };
+    let lh = box_world_half_extents(left);
+    let rh = box_world_half_extents(right);
+    let span = 0.020;
+    let half = box_world_half_extents(&bass);
+    let gap = if high.is_some() && mid.is_some() {
+        (left.center[0] + lh[0] + right.center[0] - rh[0]) * 0.5
+    } else {
+        // Single tom: place the upright just outside its inward shell face.
+        left.center[0] + (bass.center[0] - left.center[0]).signum() * (lh[0] + 0.055)
+    };
+    let offset = (gap - bass.center[0]).clamp(-half[0] * 0.5, half[0] * 0.5);
+    let x = bass.center[0] + offset;
+    let z = bass.center[2] + half[2] * 0.35;
+    let y = bass.center[1] + half[1] * (1. - (offset / half[0]).powi(2)).sqrt() + 0.018;
+    let foot = [x, y, z];
+    let bottom = (left.center[1] - lh[1]).min(right.center[1] - rh[1]);
+    let average = (left.center[1] + right.center[1]) * 0.5;
+    // Lower a laterally offset block beneath the shell it must span.
+    let receiver = if (x - gap).abs() > span {
+        bottom - 0.045
+    } else {
+        average - 0.115
+    };
+    let hub = receiver.clamp(y + 0.07, y + 0.36);
+    let height = average.clamp(hub + 0.055, hub + MAX_TOM_RISE);
+    // A bounded offset receiver keeps both posts vertical for off-centre kits.
+    let center = gap.clamp(x - 0.14, x + 0.14);
+    let mut rods = vec![
         part(
-            bass,
+            kick,
             "tomSocket",
-            add(start, [0., -0.055, 0.]),
-            add(start, [0., 0.012, 0.]),
+            add(foot, [0., -0.055, 0.]),
+            add(foot, [0., 0.012, 0.]),
             0.022,
         ),
-        part(bass, "tomPost", start, middle, 0.0127),
-        part(bass, "tubeUpper", middle, top, 0.0105),
+        part(kick, "tomMast", foot, [x, hub, z], 0.0127),
         part(
-            bass,
-            "collar",
-            axis_add(middle, [0., 1., 0.], -0.008),
-            axis_add(middle, [0., 1., 0.], 0.008),
-            0.025,
-        ),
-        part(
-            bass,
+            kick,
             "tomYoke",
-            add(top, [-0.045, 0., 0.]),
-            add(top, [0.045, 0., 0.]),
-            0.018,
+            [x.min(center - span), hub, z],
+            [x.max(center + span), hub, z],
+            0.019,
         ),
-        ball(bass, "tomBall", add(top, [-0.045, 0., 0.]), 0.026),
-        ball(bass, "tomBall", add(top, [0.045, 0., 0.]), 0.026),
-    ]
+    ];
+    for shell in [high.as_ref(), mid.as_ref()].into_iter().flatten() {
+        let dx = if high.is_none() || mid.is_none() {
+            0.
+        } else if shell.piece_id == left.piece_id {
+            -span
+        } else {
+            span
+        };
+        let joint = [center + dx, height, z];
+        rods.push(part(kick, "tomPost", [joint[0], hub, z], joint, 0.0105));
+        rods.push(ball(kick, "tomBall", joint, 0.018));
+    }
+    rods
 }
 
 /// Only physically connected rack components may meet across piece ownership.
 /// A random shared endpoint between unrelated stands is not an exemption.
 fn rack_joint(a: &EquipmentCapsule, b: &EquipmentCapsule, kit: &[KitPiece]) -> bool {
     let linked = |a: &EquipmentCapsule, b: &EquipmentCapsule| {
-        matches!(a.role, "tomYoke" | "tomBall")
+        matches!(a.role, "tomPost" | "tomBall")
             && b.role == "tomArm"
             && kit
                 .iter()
@@ -110,9 +130,7 @@ fn rack_joint(a: &EquipmentCapsule, b: &EquipmentCapsule, kit: &[KitPiece]) -> b
                 p.id == b.piece_id
                     && matches!(p.instrument, Instrument::TomHigh | Instrument::TomMid)
             })
-            && [a.start, a.end]
-                .iter()
-                .any(|&p| distance(p, b.start) < 1e-8)
+            && distance(a.end, b.start) < 1e-8
     };
     linked(a, b) || linked(b, a)
 }
@@ -244,35 +262,21 @@ fn rack_arm(
     boards: &[EquipmentBox],
     existing: &[EquipmentCapsule],
 ) -> Option<(Vec<EquipmentCapsule>, bool)> {
-    let (_, _, top) = rack_frame(kit)?;
     let bounds = body(piece)?;
-    let side = if piece.instrument == Instrument::TomHigh {
-        -1.0
+    let mut balls = existing.iter().filter(|rod| rod.role == "tomBall");
+    let joint = if piece.instrument == Instrument::TomHigh {
+        balls.next()?.start
     } else {
-        1.0
+        balls.next_back()?.start
     };
-    let joint = add(top, [side * 0.045, 0., 0.]);
-    let toward = unit_xz(sub(joint, bounds.center));
-    let start_angle = toward[0].atan2(toward[2]);
+    let toward = (joint[0] - bounds.center[0]).signum();
     let mut original = Vec::new();
-    for offset in [
-        0.0_f64,
-        0.35,
-        -0.35,
-        0.7,
-        -0.7,
-        1.2,
-        -1.2,
-        std::f64::consts::PI,
-    ] {
-        let angle = start_angle + offset;
-        let radial = [angle.sin(), 0., angle.cos()];
-        // Exit the conservative shell box along this radial direction. The
-        // short clamp enters only its own shell; the L-rod remains outside it.
-        let radius = (bounds.half_extents[0] / radial[0].abs().max(1e-6))
-            .min(bounds.half_extents[2] / radial[2].abs().max(1e-6));
-        let bracket = axis_add(bounds.center, radial, radius + 0.025);
-        let bend = [bracket[0], joint[1], bracket[2]];
+    for angle in [0.0_f64, 0.35, -0.35, 0.7, -0.7, 1.2, -1.2] {
+        let radial = [toward * angle.cos(), 0., angle.sin()];
+        let radius = super::box_ray_extent(&bounds, radial);
+        let mut bracket = axis_add(bounds.center, radial, radius + 0.013);
+        let adjustment = bounds.half_extents[1] * 0.35;
+        bracket[1] += (joint[1] - bounds.center[1]).clamp(-adjustment, adjustment);
         let head = surface(piece);
         let dot: f64 = (0..3).map(|axis| radial[axis] * head.normal[axis]).sum();
         let side_axis = sub(radial, head.normal.map(|v| v * dot));
@@ -283,33 +287,23 @@ fn rack_arm(
             head.radius,
         );
         let rods = vec![
-            part(piece, "tomArm", joint, bend, 0.00525),
-            part(
-                piece,
-                "tomArm",
-                bend,
-                add(bracket, [0., 0.035, 0.]),
-                0.00525,
-            ),
+            part(piece, "tomArm", joint, bracket, 0.006),
             part(
                 piece,
                 "tomClamp",
-                add(bracket, [0., -0.022, 0.]),
-                add(bracket, [0., 0.022, 0.]),
-                0.023,
+                add(bracket, [0., -0.015, 0.]),
+                add(bracket, [0., 0.015, 0.]),
+                0.013,
             ),
             part(piece, "suspensionBracket", shell_attachment, bracket, 0.016),
         ];
         if original.is_empty() {
             original = rods.clone();
         }
-        let horizontal = distance(joint, bend);
-        let rise = bracket[1] - joint[1];
-        if horizontal <= MAX_TOM_ARM
-            && (0.025..=MAX_TOM_RISE).contains(&rise)
-            && rods[..2].iter().all(|rod| {
-                segment_box_clearance(rod.start, rod.end, rod.radius, &bounds) >= CLEARANCE
-            })
+        let reach = distance(joint, bracket);
+        if (0.036..=MAX_TOM_ARM).contains(&reach)
+            && (joint[0] - bracket[0]) * toward > 0.
+            && segment_box_clearance(joint, bracket, rods[0].radius, &bounds) >= CLEARANCE
             && clear(&rods, bodies, boards, kit, existing)
         {
             return Some((rods, true));
@@ -340,12 +334,19 @@ pub(super) fn route(
     }
     if piece.instrument == Instrument::TomLow {
         let mut original = Vec::new();
-        for rotation in [0.4, 0.8, 1.2, 1.6] {
+        // Floor legs rotate as one assembly around the shell. Keep an accepted
+        // body-aware phase rather than reselecting an equipment-only phase when
+        // the saved kit is rebuilt. Suspended toms were routed above.
+        let rotations = piece
+            .stand_rotation
+            .map_or_else(|| vec![0.4, 0.8, 1.2, 1.6], |angle| vec![angle]);
+        for rotation in rotations {
             let mut rods = Vec::new();
             for leg in 0..3 {
                 let angle = leg as f64 * std::f64::consts::TAU / 3.0 + rotation;
                 let radial = [angle.sin(), 0., angle.cos()];
-                let radius = physical.half_extents[0].max(physical.half_extents[2]) + 0.02;
+                let half = super::box_world_half_extents(&physical);
+                let radius = half[0].max(half[2]) + 0.02;
                 let start = axis_add(physical.center, radial, radius);
                 let bend = [start[0], (start[1] * 0.42).max(0.055), start[2]];
                 let foot = [
@@ -399,7 +400,7 @@ pub(super) fn route(
             [0., 1., 0.],
             [
                 physical.center[0],
-                physical.center[1] + physical.half_extents[1] - 0.004,
+                physical.center[1] + super::box_world_half_extents(&physical)[1] - 0.004,
                 physical.center[2],
             ],
         )
@@ -593,6 +594,72 @@ pub(super) fn route(
 #[cfg(test)]
 mod hardware_family_tests {
     use super::*;
+
+    #[test]
+    fn floor_leg_phase_is_absolute_persisted_and_never_silently_reselected() {
+        let mut floor = crate::model::default_kit()
+            .into_iter()
+            .find(|piece| piece.instrument == Instrument::TomLow)
+            .unwrap();
+        for angle in [-1.0_f64, 0.7] {
+            floor.stand_rotation = Some(angle);
+            assert!(valid_piece_geometry(&floor));
+            let saved = serde_json::to_string(&floor).unwrap();
+            let loaded: KitPiece = serde_json::from_str(&saved).unwrap();
+            let geometry = kit_geometry(&[loaded]);
+            assert!(geometry.unresolved_piece_ids.is_empty());
+            let center = body(&floor).unwrap().center;
+            let legs: Vec<_> = geometry
+                .supports
+                .iter()
+                .filter(|part| part.role == "floorLeg")
+                .collect();
+            assert_eq!(legs.len(), 6);
+            let actual = (legs[0].start[0] - center[0]).atan2(legs[0].start[2] - center[2]);
+            assert!((actual - angle).abs() < 1e-9);
+        }
+        floor.stand_rotation = Some(0.0);
+        let physical = body(&floor).unwrap();
+        let radius = physical.half_extents[0].max(physical.half_extents[2]) + 0.02;
+        let blocker = EquipmentBox {
+            piece_id: "blocked-corridor".into(),
+            center: [
+                physical.center[0],
+                0.15,
+                physical.center[2] + radius + 0.035,
+            ],
+            half_extents: [0.025, 0.07, 0.025],
+            rotation: None,
+            kind: "body",
+        };
+        let bodies = vec![physical, blocker];
+        let (blocked, accepted) = route(&floor, &bodies, &[], &[floor.clone()], &[]);
+        assert!(!accepted, "the requested phase must retain its collision");
+        assert_eq!(
+            blocked
+                .iter()
+                .filter(|part| part.role == "floorLeg")
+                .count(),
+            6
+        );
+        floor.stand_rotation = None;
+        assert!(
+            route(&floor, &bodies, &[], &[floor.clone()], &[]).1,
+            "an unfixed assembly may select an unobstructed phase"
+        );
+        floor.stand_rotation = Some(std::f64::consts::PI + 0.01);
+        assert!(!valid_piece_geometry(&floor));
+        floor.stand_rotation = Some(f64::NAN);
+        assert!(!valid_piece_geometry(&floor));
+        floor.stand_rotation = Some(0.0);
+        floor.mount = Some(crate::model::PieceMount::StandClamp {
+            support_piece_id: "ride".into(),
+        });
+        assert!(
+            !valid_piece_geometry(&floor),
+            "a suspended tom does not own floor legs"
+        );
+    }
 
     #[test]
     fn explicit_tripod_phase_is_absolute_for_snare_boom_and_hihat() {

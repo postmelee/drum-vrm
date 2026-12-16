@@ -4,7 +4,8 @@ import {
   Mp4OutputFormat, Output, Quality, WebMOutputFormat,
   canEncodeAudio, canEncodeVideo,
 } from 'mediabunny';
-import { FPS, outputDuration, outputFrameCount, PRE_ROLL, SAMPLE_RATE, type PerformancePlan } from './types';
+import { FPS, outputFrameCount, frameTiming, SAMPLE_RATE } from './studio-time';
+export { frameTiming } from './studio-time';
 
 export const EXPORT_WIDTH = 1280;
 export const EXPORT_HEIGHT = 720;
@@ -25,11 +26,6 @@ const profiles: ExportProfile[] = [
   { id: 'webm-vp9', label: 'WebM · VP9 / Opus', extension: 'webm', mime: 'video/webm', videoCodec: 'vp9', audioCodec: 'opus' },
   { id: 'webm-vp8', label: 'WebM · VP8 / Opus', extension: 'webm', mime: 'video/webm', videoCodec: 'vp8', audioCodec: 'opus' },
 ];
-
-/** The timestamps come from the frame index, never accumulated elapsed render time. */
-export function frameTiming(frame: number): { timestamp: number; songTime: number; duration: number } {
-  return { timestamp: frame / FPS, songTime: frame / FPS - PRE_ROLL, duration: 1 / FPS };
-}
 
 function createOutput(profile: ExportProfile) {
   const target = new BufferTarget();
@@ -195,8 +191,9 @@ export async function probeExport(muted = false, signal?: AbortSignal): Promise<
 export interface ExportOptions {
   canvas: HTMLCanvasElement;
   renderFrame: (songTime: number) => void | Promise<void>;
-  plan: PerformancePlan;
+  plan: { duration: number };
   audio: AudioBuffer;
+  keepWavEnding?: boolean;
   profile: ExportProfile;
   signal?: AbortSignal;
   onProgress?: (progress: number) => void;
@@ -220,8 +217,8 @@ export async function exportVideo(options: ExportOptions): Promise<ExportResult>
   if (canvas.width !== EXPORT_WIDTH || canvas.height !== EXPORT_HEIGHT) {
     throw new Error(msg("The export canvas must be 1280 × 720 pixels.", "내보내기 캔버스는 1280 × 720 픽셀이어야 합니다."));
   }
-  const frames = outputFrameCount(plan);
-  const duration = outputDuration(plan);
+  const frames = outputFrameCount(plan, options.keepWavEnding ? audio.length : 0);
+  const duration = frames / FPS;
   const samples = Math.round(duration * SAMPLE_RATE);
   if (audio.numberOfChannels !== 2 || audio.sampleRate !== SAMPLE_RATE || audio.length !== samples) {
     throw new Error(msg("The selected audio duration, channels or sample rate do not match the video settings.", "선택한 오디오의 길이·채널·샘플 레이트가 영상 설정과 일치하지 않습니다."));

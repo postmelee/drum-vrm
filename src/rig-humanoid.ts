@@ -1,6 +1,6 @@
 import { msg } from './i18n';
-import { fitThumbToShaft } from './shaft-grip';
-import { createStickGeometry } from './stick-geometry';
+import { crossStickFinger, fitThumbToShaft, wrapFinger } from './shaft-grip';
+import { createStickGeometry, STICK_PROFILE } from './stick-geometry';
 import { DEFAULT_KIT, DEFAULT_PEDALS, NATIVE_REFERENCE_SEAT } from './kit-default';
 import { pedalForwardDirection, pedalToolRotation } from './pedal-frame';
 import * as THREE from 'three';
@@ -10,12 +10,31 @@ import { RIG_POSE_FLOATS, type KitPiece, type Quat, type RigProfile, type Vec3, 
 import { disposeModelSource } from './model-procedural';
 import { measureBodyGeometry } from './body-geometry';
 
+export const NATIVE_RIG_ID = 'humanoid-native-v1';
+export const CROSS_STICK_SLIDE = .12;
+const ANKLE_TO_SOLE = .025;
+const TOE_TO_SOLE = .015;
+
 /** The numeric engine retains the explicitly versioned v1 basis. Native VRM
  * bones use +X anatomical left, +Y up, +Z forward and positive scales. */
 export const legacyPositionToNative = (point: ArrayLike<number>): Vec3 => [-point[0], point[1], point[2]];
 export const legacyQuaternionToNative = (q: ArrayLike<number>): Quat => [q[0], -q[1], -q[2], q[3]];
 const toVector = (point: ArrayLike<number>) => new THREE.Vector3(...legacyPositionToNative(point));
 const tuple = (point: THREE.Vector3): Vec3 => [point.x, point.y, point.z];
+/** The packed pose carries the wrist, endpoint and shaft orientation.
+ * Only a shortening collinear with the calibrated shaft is a grip slide.
+ * Off-axis residuals stay visible to the independent marker inspector. */
+export function stickGripSlide(pose: Float32Array, profile: RigProfile, limb: number) {
+  const [x,y,length] = profile.tipOffsets[limb];
+  if (x !== 0 || y !== 0 || length <= .08) return 0;
+  const i = limb * 12 + 6, q = 57 + limb * 4;
+  const delta = new THREE.Vector3(pose[i+3] - pose[i], pose[i+4] - pose[i+1], pose[i+5] - pose[i+2])
+    .applyQuaternion(new THREE.Quaternion().fromArray(pose, q).invert());
+  const [gx,gy,gz] = profile.gripOffsets[limb];
+  const station = delta.z - gz, slide = length - station;
+  return station >= .08 - 1e-6 && slide > 1e-6 && Math.abs(delta.x - gx) < 1e-6
+    && Math.abs(delta.y - gy) < 1e-6 ? slide : 0;
+}
 const CHAIN_NAMES = [
   ['leftUpperArm', 'leftLowerArm', 'leftHand'], ['rightUpperArm', 'rightLowerArm', 'rightHand'],
   ['leftUpperLeg', 'leftLowerLeg', 'leftFoot'], ['rightUpperLeg', 'rightLowerLeg', 'rightFoot'],
@@ -28,8 +47,17 @@ export interface RigContactSample {
   wristSwingDegrees?: number;
   upperArmElevationDegrees?: number;
   elbowInteriorDegrees?: number;
+  /** Measured raw-hand palm normal in renderer world coordinates (+Y up). */
+  palmNormal?: Vec3;
+  /** Actual rendered full butt-to-tip shaft, for paired-tool contact. */
+  shaftMidpoint?: Vec3; shaftDirection?: Vec3;
 }
 export interface HumanoidRigAdapter extends RigAdapter {
+  /** Rest vector from each mapped clavicle pivot to the upper-arm root, in planning axes. */
+  readonly sharedClavicles?: readonly (Vec3 | null)[];
+  /** Shared mode can use a toe-aware sole on skeletons without shoe geometry. */
+  readonly sharedSoleDepths?: readonly [number, number];
+  applyPose(pose: Float32Array, sharedSoles?: boolean): void;
   getProfile(): RigProfile;
   getCalibration(): HumanoidCalibration;
   getAutomaticCalibration(kit?: readonly KitPiece[]): HumanoidCalibration;
@@ -81,6 +109,23 @@ interface Chain {
   stick?: THREE.Mesh;
 }
 
+/** Project a requested end joint onto the reachable shell, then solve the
+ * elbow or knee in the plane of the bend pole. Updates end in place. */
+export function solveBentChain(root: THREE.Vector3, end: THREE.Vector3, [a, b]: [number, number], pole: THREE.Vector3): THREE.Vector3 {
+  const direction = end.clone().sub(root);
+  const distance = THREE.MathUtils.clamp(direction.length(), Math.abs(a - b) + 1e-6, a + b - 1e-6);
+  if (direction.length() < 1e-10) direction.set(0, 1, 0); else direction.normalize();
+  end.copy(root).addScaledVector(direction, distance);
+  const along = (a * a - b * b + distance * distance) / (2 * distance);
+  const bend = pole.clone().addScaledVector(direction, -pole.dot(direction));
+  if (bend.lengthSq() < 1e-10) {
+    const values = direction.toArray().map(Math.abs), axis = values.indexOf(Math.min(...values));
+    bend.set(0, 0, 0).setComponent(axis, 1);
+    bend.addScaledVector(direction, -bend.dot(direction));
+  }
+  return root.clone().addScaledVector(direction, along).addScaledVector(bend.normalize(), Math.sqrt(Math.max(0, a * a - along * along)));
+}
+
 /** Derive a bent, reachable rest pose. This is also the initial visual before
  * MIDI preparation; the running renderer consumes Rust's 77-float pose (v3). */
 export function createRestRigPose(profile: RigProfile, kit?: readonly KitPiece[]): Float32Array {
@@ -90,20 +135,9 @@ export function createRestRigPose(profile: RigProfile, kit?: readonly KitPiece[]
     const q = limb < 2 ? new THREE.Quaternion(...profile.contactRotations[limb])
       : pedalToolRotation(kit?.find(piece => piece.id === (limb === 2 ? 'pedalHat' : 'kick')), profile.contactRotations[limb]);
     const offset = new THREE.Vector3(...profile.gripOffsets[limb]).add(new THREE.Vector3(...profile.tipOffsets[limb])).applyQuaternion(q);
-    const tip = new THREE.Vector3(...profile.restTips[limb]), end = tip.clone().sub(offset), direction = end.clone().sub(root);
-    const [a, b] = profile.lengths[limb];
-    const distance = THREE.MathUtils.clamp(direction.length(), Math.abs(a - b) + 1e-6, a + b - 1e-6);
-    if (direction.length() < 1e-10) direction.set(0, 1, 0); else direction.normalize();
-    end.copy(root).addScaledVector(direction, distance); tip.copy(end).add(offset);
-    const along = (a * a - b * b + distance * distance) / (2 * distance);
-    const pole = new THREE.Vector3(...profile.bendPoles[limb]); pole.addScaledVector(direction, -pole.dot(direction));
-    if (pole.lengthSq() < 1e-10) {
-      const values=direction.toArray().map(Math.abs), axis=values.indexOf(Math.min(...values));
-      pole.set(0,0,0).setComponent(axis,1);
-      pole.addScaledVector(direction, -pole.dot(direction));
-    }
-    pole.normalize();
-    const middle = root.clone().addScaledVector(direction, along).addScaledVector(pole, Math.sqrt(Math.max(0, a * a - along * along)));
+    const tip = new THREE.Vector3(...profile.restTips[limb]), end = tip.clone().sub(offset);
+    const middle = solveBentChain(root, end, profile.lengths[limb], new THREE.Vector3(...profile.bendPoles[limb]));
+    tip.copy(end).add(offset);
     pose.set([...root.toArray(), ...middle.toArray(), ...end.toArray(), ...tip.toArray()], limb * 12);
     pose.set(q.toArray(), 57 + limb * 4);
   }
@@ -115,9 +149,11 @@ export function createRestRigPose(profile: RigProfile, kit?: readonly KitPiece[]
  * parent's local basis. Rendered effectors remain children of the actual hand
  * and foot, so retargeting/constraint errors remain visible and measurable. */
 export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
+  readonly sharedClavicles: readonly (Vec3 | null)[];
   readonly root = new THREE.Group();
   readonly humanoid: VRMHumanoid;
   readonly profile: RigProfile;
+  readonly sharedSoleDepths: readonly [number, number];
   readonly skeletonOverlay = new THREE.Group();
   protected readonly source: THREE.Object3D;
   private readonly hooks: AdapterHooks;
@@ -135,7 +171,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
   private readonly baseCalibration: HumanoidCalibration;
   private pedals: [Vec3, Vec3] = pedalTargets();
   private pedalKit: readonly KitPiece[] = DEFAULT_KIT;
-  private readonly fingerPose: { node: THREE.Object3D; rotation: THREE.Quaternion }[] = [];
+  private readonly fingerPose: { node: THREE.Object3D; rotation: THREE.Quaternion; open?: THREE.Quaternion }[][] = [[], []];
   private readonly handFrames: HandFrame[];
   private readonly handMounts: THREE.Quaternion[] = [];
   private readonly referenceWrists: THREE.Vector3[] = [];
@@ -160,6 +196,14 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     const hips = required('hips'), head = required('head'); required('spine');
     const chest = humanoid.getNormalizedBoneNode('upperChest') ?? humanoid.getNormalizedBoneNode('chest') ?? required('spine');
     const restPelvis = hips.getWorldPosition(new THREE.Vector3());
+    this.sharedClavicles = (['left', 'right'] as const).map((side, limb) => {
+      const shoulder = humanoid.getNormalizedBoneNode(`${side}Shoulder`);
+      const arm = required(`${side}UpperArm`);
+      if (!shoulder || arm.parent !== shoulder) return null;
+      const lever = arm.getWorldPosition(new THREE.Vector3()).sub(shoulder.getWorldPosition(new THREE.Vector3()));
+      if (lever.length() < .01 || lever.length() > .3 || (limb ? -1 : 1) * lever.x < .4 * lever.length()) return null;
+      return legacyPositionToNative(lever.toArray());
+    });
     // Derive seat height from the actual legs and the canonical pedal targets.
     // Keep a small bend reserve rather than forcing shorter avatars' knees to
     // full extension, and retain all torso/limb rest distances unchanged.
@@ -171,7 +215,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
       const footLength = toe ? THREE.MathUtils.clamp(toe.getWorldPosition(new THREE.Vector3()).distanceTo(foot), .07, .25) : .14;
       const relative = upper.clone().sub(restPelvis), reach = (upper.distanceTo(lower) + lower.distanceTo(foot)) * .94;
       const horizontalSq = (target[0] - relative.x) ** 2 + (target[2] - footLength - (.06 + relative.z)) ** 2;
-      if (horizontalSq < reach * reach) seatHeight = Math.min(seatHeight, target[1] + .025 + Math.sqrt(reach * reach - horizontalSq) - relative.y);
+      if (horizontalSq < reach * reach) seatHeight = Math.min(seatHeight, target[1] + ANKLE_TO_SOLE + Math.sqrt(reach * reach - horizontalSq) - relative.y);
     }
     const seat = new THREE.Vector3(0, Math.max(.3, seatHeight), .06), translation = seat.clone().sub(restPelvis);
     this.calibration = { seatHeight: seat.y, seatForward: seat.z, palmOrientation: 'natural' };
@@ -191,7 +235,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
       const side = limb === 0 || limb === 2 ? 'left' : 'right';
       // The shaft crosses the finger curl planes, as in a matched grip. Its
       // centre follows measured finger geometry rather than an avatar preset.
-      let grip: Vec3 = [0, -.025, 0];
+      let grip: Vec3 = [0, -ANKLE_TO_SOLE, 0];
       const toe = !arm ? humanoid.getNormalizedBoneNode(`${side}Toes`) : null;
       const footLength = toe ? THREE.MathUtils.clamp(toe.getWorldPosition(new THREE.Vector3()).distanceTo(points[2]), .07, .25) : .14;
       const tip: Vec3 = arm ? [0, 0, .31] : [0, 0, footLength];
@@ -221,7 +265,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     this.profile.bendPoles[2] = pedalForwardDirection(this.pedalKit.find(piece => piece.id === 'pedalHat'));
     // Measure the same prepared grip that will render, not the source's spread
     // fingers. Sync normalized rotations to raw skin bones before sampling.
-    this.applyMatchedGrip(); humanoid.update(); source.updateMatrixWorld(true);
+    this.applyGrip(0, 0); this.applyGrip(1, 0); humanoid.update(); source.updateMatrixWorld(true);
     const measurementRotations = (['left', 'right'] as const).map((side, limb) => legacyQuaternionToNative(
       required(`${side}Hand`).getWorldQuaternion(new THREE.Quaternion()).multiply(this.handMounts[limb]).toArray())) as [Quat, Quat];
     this.profile.bodyGeometry = measureBodyGeometry(source, humanoid, this.profile,
@@ -234,6 +278,14 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     this.profile.bodyGeometry.footBoxes?.forEach((box, side) => {
       grips[side + 2][1] = box.center[1] - box.halfExtents[1] + .003;
     });
+    const soleDepth = (side: 'left' | 'right', limb: 2 | 3) => {
+      const toe = humanoid.getNormalizedBoneNode(`${side}Toes`);
+      if (!toe || this.profile.bodyGeometry?.footBoxes) return -grips[limb][1];
+      const ankle = chainData[limb].nodes[2].getWorldPosition(new THREE.Vector3());
+      const drop = ankle.y - toe.getWorldPosition(new THREE.Vector3()).y;
+      return THREE.MathUtils.clamp(drop + TOE_TO_SOLE, ANKLE_TO_SOLE, .25);
+    };
+    this.sharedSoleDepths = [soleDepth('left', 2), soleDepth('right', 3)];
     this.baseProfile = structuredClone(this.profile);
     // All validation above precedes taking ownership of the source scene.
     this.root.name = id; this.root.add(source, this.skeletonOverlay);
@@ -340,7 +392,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     }
     return { id: this.profile.id, coordinateSystem: '+Y-up/+Z-forward', poseFloats: RIG_POSE_FLOATS, stickLength: .31, targetPositions };
   }
-  applyPose(pose: Float32Array): void {
+  applyPose(pose: Float32Array, sharedSoles = false): void {
     if (![73, RIG_POSE_FLOATS].includes(pose.length) || !pose.every(Number.isFinite)) throw new Error('Humanoid pose requires 73 or 77 finite floats.');
     if (pose.length === 77 && Math.abs(new THREE.Quaternion().fromArray(pose, 73).lengthSq() - 1) > .001) throw new Error('Torso rotation must be a unit quaternion.');
     for (let limb = 0; limb < 4; limb++) { const q = new THREE.Quaternion().fromArray(pose, 57 + limb * 4); if (Math.abs(q.lengthSq() - 1) > .001) throw new Error('Humanoid tool rotation must be a unit quaternion.'); }
@@ -354,6 +406,30 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     }
     for (let limb = 0; limb < 4; limb++) {
       const chain = this.chains[limb], points = [0, 3, 6].map(offset => toVector(pose.subarray(limb * 12 + offset, limb * 12 + offset + 3)));
+      if (sharedSoles && pose.length === 77 && this.sharedClavicles[limb]) {
+        // Resolve the shoulder first. A world-space swing leaves the measured
+        // clavicle length intact while following the already rotated spine.
+        const shoulder = chain.nodes[0].parent!;
+        const origin = shoulder.getWorldPosition(new THREE.Vector3());
+        const from = chain.nodes[0].getWorldPosition(new THREE.Vector3()).sub(origin);
+        const to = points[0].clone().sub(origin);
+        if (from.distanceToSquared(to) > 1e-14 && to.lengthSq() > 1e-8) {
+          const swing = new THREE.Quaternion().setFromUnitVectors(from.normalize(), to.normalize());
+          this.setWorldRotation(shoulder, swing.multiply(shoulder.getWorldQuaternion(new THREE.Quaternion())));
+        }
+      }
+      // The marker follows the exact sole used for this pose, even when
+      // returning to fitted playback on the same model.
+      if (limb >= 2) chain.contact.position.y = sharedSoles ? -this.sharedSoleDepths[limb - 2] : this.profile.gripOffsets[limb][1];
+      else {
+        // Keep the entire mesh and its marker together. Reset both from
+        // calibration on every seek, including the return to matched grip.
+        const slide = stickGripSlide(pose, this.profile, limb);
+        this.applyGrip(limb, slide);
+        const z = this.profile.gripOffsets[limb][2] - slide;
+        chain.stick!.position.z = z;
+        chain.contact.position.z = z + this.profile.tipOffsets[limb][2];
+      }
       const tool = new THREE.Quaternion(...legacyQuaternionToNative(pose.subarray(57 + limb * 4, 61 + limb * 4))).normalize();
       const hand = tool.clone().multiply(chain.handToTool.clone().invert());
       for (let part = 0; part < 2; part++) {
@@ -371,7 +447,6 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
       this.setWorldRotation(chain.nodes[2], hand);
       this.expected[limb].copy(toVector(pose.subarray(limb * 12 + 9, limb * 12 + 12)));
     }
-    this.applyMatchedGrip();
     const head = this.humanoid.getNormalizedBoneNode('head')!;
     const nod = THREE.MathUtils.clamp((this.profile.head[1] - pose[55]) * 8, -.15, .15); head.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), nod);
     this.root.updateMatrixWorld(true);
@@ -383,7 +458,13 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     return this.chains.map((chain, limb) => {
       const actual = chain.contact.getWorldPosition(new THREE.Vector3());
       let wristSwingDegrees: number | undefined, upperArmElevationDegrees: number | undefined, elbowInteriorDegrees: number | undefined;
+      let palmNormal: Vec3 | undefined;
+      let shaftMidpoint: Vec3 | undefined, shaftDirection: Vec3 | undefined;
       if (limb < 2) {
+        const tipLength = new THREE.Vector3(...this.profile.tipOffsets[limb]).length();
+        const shaft = chain.stick!;
+        shaftMidpoint = tuple(shaft.localToWorld(new THREE.Vector3(0, 0, (tipLength - STICK_PROFILE.buttLength) * .5)));
+        shaftDirection = tuple(new THREE.Vector3(0, 0, 1).transformDirection(shaft.matrixWorld));
         const hand = this.humanoid.getRawBoneNode(CHAIN_NAMES[limb][2])!;
         const lower = this.humanoid.getRawBoneNode(CHAIN_NAMES[limb][1])!;
         const upper = this.humanoid.getRawBoneNode(CHAIN_NAMES[limb][0])!;
@@ -393,10 +474,11 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
         elbowInteriorDegrees = THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(-downArm.dot(forearm), -1, 1)));
         const forward = this.handFrames[limb].forward.clone().applyQuaternion(chain.rawRestInverse).applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()));
         wristSwingDegrees = THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(forward.dot(forearm), -1, 1)));
+        palmNormal = tuple(this.handFrames[limb].palm.clone().applyQuaternion(chain.rawRestInverse).applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion())).normalize());
       }
       return { limb, expected: tuple(this.expected[limb]), actual: tuple(actual), errorMeters: actual.distanceTo(this.expected[limb]),
         source: limb < 2 ? 'hand-local-stick-tip' as const : 'foot-local-sole-contact' as const,
-        ...(wristSwingDegrees === undefined ? {} : { wristSwingDegrees, upperArmElevationDegrees, elbowInteriorDegrees }),
+        ...(wristSwingDegrees === undefined ? {} : { wristSwingDegrees, upperArmElevationDegrees, elbowInteriorDegrees, palmNormal, shaftMidpoint, shaftDirection }),
       };
     });
   }
@@ -418,12 +500,16 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     const parent = node.parent?.getWorldQuaternion(new THREE.Quaternion()) ?? new THREE.Quaternion();
     node.quaternion.copy(parent.invert().multiply(rotation)); node.updateWorldMatrix(false, true);
   }
-  private applyMatchedGrip(): void {
-    for (const { node, rotation } of this.fingerPose) node.quaternion.copy(rotation);
+  private applyGrip(limb: number, slide: number): void {
+    const weight = THREE.MathUtils.smoothstep(slide, 0, CROSS_STICK_SLIDE);
+    for (const { node, rotation, open } of this.fingerPose[limb]) {
+      node.quaternion.copy(rotation);
+      if (weight && open) node.quaternion.slerp(open, weight);
+    }
   }
   private handOrientation(limb: number, root: THREE.Vector3, wrist: THREE.Vector3, lengths: [number, number], pole: THREE.Vector3, mode: PalmOrientation) {
     const frame = this.handFrames[limb], forward = wrist.clone().sub(referenceElbow(root, wrist, lengths, pole)).normalize();
-    const palm = mode === 'natural' ? new THREE.Vector3(limb === 0 ? -1 : 1, -1, 0).normalize() : mode === 'up' ? new THREE.Vector3(0, 1, 0) : mode === 'down' ? new THREE.Vector3(0, -1, 0) : new THREE.Vector3(limb === 0 ? -1 : 1, 0, 0);
+    const palm = mode === 'up' ? new THREE.Vector3(0, 1, 0) : mode === 'down' ? new THREE.Vector3(0, -1, 0) : new THREE.Vector3(limb === 0 ? -1 : 1, 0, 0);
     const hand = directionFrame(forward, palm).multiply(directionFrame(frame.forward, frame.palm).invert());
     const shaft = frame.shaft.clone().applyQuaternion(hand), y = new THREE.Vector3(0, 1, 0).addScaledVector(shaft, -shaft.y).normalize();
     if (y.lengthSq() < 1e-10) y.set(0, 0, 1).addScaledVector(shaft, -shaft.z).normalize();
@@ -432,16 +518,20 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     const controlFrame: HandControlFrame = {
       forearm: legacyPositionToNative(forward.toArray()),
       palm: legacyPositionToNative(frame.palm.clone().applyQuaternion(hand).toArray()),
-      desiredPalm: legacyPositionToNative(palm.toArray()),
+      // The measured inward frame is the roll origin. Natural grip can open
+      // the palm upward or roll downward as the common path solver requires.
+      desiredPalm: legacyPositionToNative(mode === 'natural' ? [limb === 0 ? -1 : 1, 0, 0] : palm.toArray()),
+      palmRollRange: mode === 'natural' ? [-Math.PI / 2, Math.PI / 2] : [-.15, .15],
+      ...(mode === 'natural' ? {palmReference: 'shaftHeading' as const} : {}),
     };
     return { rotation, mount, grip: frame.grip.clone().applyQuaternion(mount.clone().invert()), controlFrame };
   }
-  /** Prepare one deterministic pose from semantic finger joints. No skin names,
+  /** Prepare two deterministic poses from semantic finger joints. No skin names,
    * avatar IDs or per-model exceptions are involved. The shaft runs across the
    * closed fingers; the thumb opposes their measured centre. */
   private prepareMatchedGrip(): HandFrame[] {
     const frames: HandFrame[] = [];
-    for (const side of ['left', 'right'] as const) {
+    for (const [limb, side] of (['left', 'right'] as const).entries()) {
       const hand = this.humanoid.getNormalizedBoneNode(`${side}Hand`)!;
       const fingers: THREE.Object3D[][] = [];
       for (const finger of ['Index', 'Middle', 'Ring', 'Little'] as const) {
@@ -461,29 +551,43 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
         across.addScaledVector(forward, -across.dot(forward)).normalize();
       }
       const palm = forward.clone().cross(across).multiplyScalar(side === 'left' ? 1 : -1).normalize();
-      const shaft = forward.clone().add(across).normalize();
+      // A shallow diagonal leaves room for a thumb-up strike with a nearly
+      // straight wrist. The former fixed 45-degree diagonal itself exceeded
+      // the planner's wrist-swing bound for a horizontal inward-palm strike.
+      // This is one shared authored grip, not an anatomical universal. Fingers,
+      // thumb, mount and measured tool offsets all use this same physical shaft.
+      const gripAngle = Math.PI / 6;
+      const shaft = forward.clone().multiplyScalar(Math.cos(gripAngle)).addScaledVector(across, Math.sin(gripAngle)).normalize();
       const fingerLength = points.length ? points.reduce((sum, p) => sum + p[0].distanceTo(p[1]) + p[1].distanceTo(p[2]), 0) / points.length : .054;
       const grip = points.length ? points.reduce((sum, p) => sum.add(p[0]), new THREE.Vector3()).divideScalar(points.length) : forward.clone().multiplyScalar(.06);
-      grip.addScaledVector(palm, fingerLength * .5).addScaledVector(forward, -fingerLength * .08);
+      const shaftRadius = STICK_PROFILE.terminal.at(-1)![1];
+      // Grip-local distances, including a typical pad radius inferred from each
+      // finger's proximal length. Optional finger bones may be absent.
+      const padRadii = points.map(p => .24 * p[0].distanceTo(p[1]));
+      const palmDepth = Math.max(fingerLength * .5, ...points.map(([base], i) =>
+        base.clone().sub(grip).dot(palm) + shaftRadius + padRadii[i]));
+      grip.addScaledVector(palm, palmDepth).addScaledVector(forward, -fingerLength * .08);
       frames.push({forward, palm, shaft, grip});
-      // Each finger wraps in its own plane perpendicular to the diagonal shaft.
-      // Preserve every bone length; use a joint-centre clearance, not a claim of
-      // collision-free arbitrary skin. Missing finger chains remain neutral.
+      const opened = new Map<THREE.Object3D, THREE.Quaternion>();
       fingers.forEach((nodes, index) => {
         const p = points[index], centre = grip.clone().addScaledVector(shaft, p[0].clone().sub(grip).dot(shaft));
-        const radial = p[0].clone().sub(centre), distance = radial.length(), axis = radial.normalize();
-        const tangent = shaft.clone().cross(axis).normalize(); if (tangent.dot(palm) < 0) tangent.negate();
         const a = p[0].distanceTo(p[1]), b = p[1].distanceTo(p[2]);
-        const radius = Math.max(fingerLength * .225, Math.abs(distance - a) + .0001);
-        const nextRadius = Math.max(fingerLength * .225, Math.abs(radius - b) + .0001);
-        const angle = Math.acos(THREE.MathUtils.clamp((distance * distance + radius * radius - a * a) / (2 * distance * radius), -1, 1));
-        const bend = Math.acos(THREE.MathUtils.clamp((radius * radius + nextRadius * nextRadius - b * b) / (2 * radius * nextRadius), -1, 1));
-        const circle = (r: number, theta: number) => centre.clone().addScaledVector(axis, r * Math.cos(theta)).addScaledVector(tangent, r * Math.sin(theta));
-        const goals = [p[0], circle(radius, angle), circle(nextRadius, angle + bend), circle(nextRadius, angle + bend + .65)];
-        for (let joint = 0; joint < 3; joint++) {
+        const lengths = [a, b, .7 * b], clearance = shaftRadius + padRadii[index];
+        const pose = (directions: THREE.Vector3[]) => nodes.forEach((node, joint) => {
           const rest = p[Math.min(joint + 1, 2)].clone().sub(p[Math.min(joint, 1)]).normalize();
-          this.setWorldRotation(nodes[joint], new THREE.Quaternion().setFromUnitVectors(rest, goals[joint + 1].clone().sub(goals[joint]).normalize()));
-        }
+          // Bend from the previous phalanx. A fresh swing from the open hand
+          // at every joint can twist the fingertip as it curls back around.
+          const inherited = node.getWorldQuaternion(new THREE.Quaternion());
+          const bend = new THREE.Quaternion().setFromUnitVectors(rest.applyQuaternion(inherited), directions[joint]);
+          this.setWorldRotation(node, bend.multiply(inherited));
+        });
+        const initial = nodes.map(node => node.quaternion.clone());
+        pose(crossStickFinger(p[0], centre, shaft, forward, palm, lengths, clearance, index));
+        nodes.forEach((node, i) => {
+          opened.set(node, node.quaternion.clone());
+          node.quaternion.copy(initial[i]);
+        });
+        pose(wrapFinger(p[0], centre, shaft, forward, lengths, clearance));
       });
       const thumb = ['Metacarpal', 'Proximal', 'Distal'].map(segment => this.humanoid.getNormalizedBoneNode(`${side}Thumb${segment}` as VRMHumanBoneName));
       if (thumb.every(node => node !== null)) {
@@ -492,13 +596,23 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
         const length = THREE.MathUtils.clamp(axis.length() * .7, .008, .03);
         axis.normalize().applyQuaternion(distal.getWorldQuaternion(new THREE.Quaternion()).invert());
         end.position.copy(axis.multiplyScalar(length)); distal.add(end);
-        const target = hand.localToWorld(grip.clone().addScaledVector(palm, -.009).addScaledVector(shaft, .004));
+        const proximal = hand.worldToLocal(joints[1].getWorldPosition(new THREE.Vector3()));
+        const thumbSide = hand.worldToLocal(joints[0].getWorldPosition(new THREE.Vector3())).sub(grip);
+        const along = thumbSide.dot(shaft);
+        thumbSide.addScaledVector(shaft, -along);
+        if (thumbSide.lengthSq() < 1e-10) thumbSide.copy(palm).negate();
+        const thumbRadius = .34 * proximal.distanceTo(hand.worldToLocal(distal.getWorldPosition(new THREE.Vector3())));
+        const target = hand.localToWorld(grip.clone().addScaledVector(shaft, along + length)
+          .addScaledVector(thumbSide.normalize(), shaftRadius + thumbRadius));
         const shaftWorld = shaft.clone().applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()));
         fitThumbToShaft(joints, end, target, shaftWorld);
         end.removeFromParent();
       }
       for (const bone of Object.entries(this.humanoid.normalizedHumanBones)) {
-        if (bone[0].startsWith(side) && /Thumb|Index|Middle|Ring|Little/.test(bone[0])) this.fingerPose.push({ node: bone[1].node, rotation: bone[1].node.quaternion.clone() });
+        if (bone[0].startsWith(side) && /Thumb|Index|Middle|Ring|Little/.test(bone[0])) {
+          const { node } = bone[1];
+          this.fingerPose[limb].push({ node, rotation: node.quaternion.clone(), open: opened.get(node) });
+        }
       }
     }
     this.humanoid.resetNormalizedPose(); this.humanoid.normalizedHumanBonesRoot.updateWorldMatrix(true, true);
@@ -545,7 +659,11 @@ export class NativeHumanoidRigAdapter extends NormalizedHumanoidRigAdapter {
       add(`${side}Shoulder`, 'upperChest', [s * .09, .025, 0]); add(`${side}UpperArm`, `${side}Shoulder`, [s * .10, 0, 0]);
       add(`${side}LowerArm`, `${side}UpperArm`, [s * .30, 0, 0]); add(`${side}Hand`, `${side}LowerArm`, [s * .27, 0, 0]);
       add(`${side}UpperLeg`, 'hips', [s * .10, -.07, 0]); add(`${side}LowerLeg`, `${side}UpperLeg`, [0, -.43, 0]);
-      add(`${side}Foot`, `${side}LowerLeg`, [0, -.43, 0]); add(`${side}Toes`, `${side}Foot`, [0, -.035, .16]);
+      add(`${side}Foot`, `${side}LowerLeg`, [0, -.43, 0]);
+      // Preserve the original ankle-to-toe length and profile identity. The
+      // 12 mm overlay sphere now clears the sole plane by another 3 mm.
+      const drop = ANKLE_TO_SOLE - TOE_TO_SOLE;
+      add(`${side}Toes`, `${side}Foot`, [0, -drop, Math.sqrt(.16 ** 2 + .035 ** 2 - drop ** 2)]);
       for (const [f, finger] of ['Index', 'Middle', 'Ring', 'Little'].entries()) {
         const name = `${side}${finger}`;
         add(`${name}Proximal` as VRMHumanBoneName, `${side}Hand`, [s * .065, 0, .025 - f * .017]);
@@ -558,7 +676,7 @@ export class NativeHumanoidRigAdapter extends NormalizedHumanoidRigAdapter {
     source.updateMatrixWorld(true);
     const humanoid = new VRMHumanoid(Object.fromEntries(Object.entries(nodes).map(([name, node]) => [name, { node }])) as unknown as VRMHumanBones);
     source.add(humanoid.normalizedHumanBonesRoot);
-    super(humanoid, source, 'humanoid-native-v1'); this.skeleton = new THREE.Skeleton(Object.values(nodes));
+    super(humanoid, source, NATIVE_RIG_ID); this.skeleton = new THREE.Skeleton(Object.values(nodes));
     this.setCalibration(NATIVE_REFERENCE_SEAT, DEFAULT_KIT);
     this.applyPose(createRestRigPose(this.getProfile(), DEFAULT_KIT));
   }

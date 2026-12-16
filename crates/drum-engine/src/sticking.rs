@@ -107,6 +107,279 @@ pub(super) fn contexts(plan: &PerformancePlan) -> Vec<Context> {
         .collect()
 }
 
+/// Give both lead candidates the destination before beam pruning. Consecutive
+/// strokes on one surface may use a double or alternate. Reserve the far hand
+/// for the exit, leaving its approach free of the last stroke on the near head.
+pub(super) fn route_accents(plan: &PerformancePlan, right: [f64; 3], contexts: &mut [Context]) {
+    use Instrument::*;
+    let hands: Vec<_> = plan
+        .hits
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| !matches!(h.instrument, Kick | PedalHat))
+        .map(|(i, _)| i)
+        .collect();
+    let spread = |a: usize, b: usize| {
+        super::dot(super::sub(plan.hits[b].target, plan.hits[a].target), right)
+    };
+    let mut groups = hands
+        .chunk_by(|&a, &b| plan.hits[a].time_us == plan.hits[b].time_us)
+        .peekable();
+    let mut run = Vec::new();
+    while let Some(group) = groups.next() {
+        if let &[a, b] = group {
+            let pair = [plan.hits[a].instrument, plan.hits[b].instrument];
+            let dx = spread(a, b);
+            // An immediate return to a solo hat is a continuation of the
+            // crossed groove. Let its normal cost and reach tests decide
+            // the snare/crash pair, especially after a two-handed fill.
+            let returns_to_hat = pair.contains(&Snare)
+                && groups.peek().is_some_and(|group| {
+                    matches!(**group, [i] if matches!(plan.hits[i].instrument, Hihat | OpenHat)
+                    && plan.hits[i].time - plan.hits[b].time <= contexts[b].horizon)
+                });
+            if pair.contains(&Crash)
+                && !returns_to_hat
+                && pair.iter().all(|&i| i == Crash || head(i))
+                && dx.abs() > 1e-4
+            {
+                contexts[a].role = Some(usize::from(dx < 0.));
+                contexts[b].role = Some(usize::from(dx > 0.));
+            }
+        }
+        let &[i] = group else {
+            run.clear();
+            continue;
+        };
+        let hit = &plan.hits[i];
+        if !head(hit.instrument) && hit.instrument != Crash {
+            run.clear();
+            continue;
+        }
+        if let Some(&last) = run.last() {
+            let previous: &Hit = &plan.hits[last];
+            let window = (0.4 * contexts[i].quarter).clamp(0.08, 0.15);
+            if hit.time - previous.time > window {
+                run.clear();
+            } else if hit.piece_id != previous.piece_id {
+                let dx = spread(last, i);
+                if dx.abs() >= 0.18 {
+                    let exit = usize::from(dx > 0.);
+                    contexts[i].role = Some(exit);
+                    contexts[last].role = Some(1 - exit);
+                    // Alternating would send the penultimate hand to the
+                    // exit. At high transfer effort leave room for a double
+                    // instead of biasing every stroke in the roll.
+                    if let Some(&j) = run.iter().rev().nth(1) {
+                        let travel = super::distance(plan.hits[j].target, hit.target);
+                        if travel <= 3.0 * (hit.time - plan.hits[j].time) {
+                            for (step, &j) in run.iter().rev().take(8).enumerate() {
+                                contexts[j].preferred = (1 - exit + step) % 2;
+                            }
+                        }
+                    }
+                }
+                run.clear();
+            }
+        }
+        run.push(i);
+    }
+}
+
+/// Giving up the last hat buys the right hand one more subdivision for
+/// its crossing. Compare the transfer to *both* destinations. The left
+/// hand must be able to get back to the head in the same interval.
+fn releases_crossed_hand(
+    previous: &Hit,
+    last: &Hit,
+    alternate: &Hit,
+    drum: &Hit,
+    crash: &Hit,
+) -> bool {
+    let time = crash.time - last.time;
+    let step = last.time - previous.time;
+    if !(super::MIN_INTERVAL..=0.25).contains(&time)
+        || !(super::MIN_INTERVAL..=0.11).contains(&step)
+    {
+        return false;
+    }
+    let direct = super::distance(last.target, crash.target) / time;
+    let right = super::distance(previous.target, crash.target) / (time + step);
+    let left = super::distance(alternate.target, drum.target) / time;
+    direct > 3. && left.max(right) < direct
+}
+
+/// Both bow sectors have the same time to get back to the head. Compare
+/// squared travel at the elbow, wrist and tip after accounting for clearance.
+/// The static solve is a preference only. The beam and full path still run.
+fn handoff_rank(
+    profile: &super::RigProfile,
+    equipment: &crate::equipment_motion::EquipmentContext,
+    hat: &Hit,
+    head: &Hit,
+) -> (bool, f64) {
+    let pose = |hit: &Hit| {
+        crate::contact_feasibility::candidate(
+            profile,
+            0,
+            hit.target,
+            0.,
+            Some(equipment),
+            Some(&hit.piece_id),
+        )
+    };
+    let travel = super::distance(hat.target, head.target).powi(2);
+    let (Some(from), Some(to)) = (pose(hat), pose(head)) else {
+        return (true, f64::INFINITY);
+    };
+    (
+        crate::clearance::hand_clearance(profile, 0, &from) < 0.,
+        travel
+            + super::distance(from.end, to.end).powi(2)
+            + super::distance(from.middle, to.middle).powi(2),
+    )
+}
+
+/// A dense hat run into a simultaneous hat and crash can leave the snare
+/// stick trapped below a crossed arm. Work back from the accent so the free
+/// hand is already on the cymbal side. Keep the original bow radius and
+/// mechanism height. Only use a second sector with a physical approach.
+pub(super) fn hat_pickups(
+    plan: &mut PerformancePlan,
+    profile: &super::RigProfile,
+    equipment: &crate::equipment_motion::EquipmentContext,
+    contexts: &mut [Context],
+) {
+    use super::{add, dot, mul, sub};
+    use Instrument::*;
+    let [right, forward] = crate::clearance::body_axes(profile);
+    let shoulders = mul(add(profile.roots[0], profile.roots[1]), 0.5);
+    let hands: Vec<_> = plan
+        .hits
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| !matches!(h.instrument, Kick | PedalHat))
+        .map(|(i, _)| i)
+        .collect();
+    let mut run = Vec::new();
+    let hits = &mut plan.hits;
+    let chords: Vec<_> = hands
+        .chunk_by(|&a, &b| hits[a].time_us == hits[b].time_us)
+        .collect();
+    for group in chords {
+        if let &[i] = group {
+            if hits[i].instrument == Hihat {
+                run.push(i);
+                continue;
+            }
+        }
+        let pickup = std::mem::take(&mut run);
+        let &[a, b] = group else { continue };
+        let edited = |i: usize| plan.hand_overrides.contains_key(&hits[i].source_event_id);
+        if pickup.len() < 3 || edited(a) || edited(b) {
+            continue;
+        }
+        let (hat, crash, exit) = match (hits[a].instrument, hits[b].instrument) {
+            (Hihat, Crash) => (a, b, None),
+            (Crash, Hihat) => (b, a, None),
+            (instrument, Crash) if head(instrument) => (pickup[pickup.len() - 1], b, Some(a)),
+            (Crash, instrument) if head(instrument) => (pickup[pickup.len() - 1], a, Some(b)),
+            _ => continue,
+        };
+        let right_crash = dot(sub(hits[crash].target, shoulders), right) > 0.;
+        if right_crash != exit.is_some() || dot(sub(hits[hat].target, shoulders), right) >= 0. {
+            continue;
+        }
+        let mut next = exit.unwrap_or(hat);
+        let mut burst = Vec::new();
+        for &i in pickup.iter().rev().take(8) {
+            let dt = hits[next].time - hits[i].time;
+            let limit = if exit == Some(next) { 0.25 } else { 0.11 };
+            if !(super::MIN_INTERVAL..=limit).contains(&dt)
+                || hits[i].piece_id != hits[hat].piece_id
+                || hits[i].articulation != hits[hat].articulation
+                || hits[i].target != hits[hat].target
+                || edited(i)
+            {
+                break;
+            }
+            burst.push(i);
+            next = i;
+        }
+        if burst.len() < 3 {
+            continue;
+        }
+        let Some(piece) = plan
+            .kit
+            .iter()
+            .find(|p| p.id == hits[hat].piece_id && p.geometry.is_some())
+        else {
+            continue;
+        };
+        let opening = sub(
+            hits[hat].target,
+            crate::contact::target(piece, &hits[hat].articulation, shoulders),
+        );
+        let fits = |l, h: &Hit| {
+            super::profile_contact_reachable(profile, l, h, Some(equipment), &plan.kit)
+        };
+        if !fits(1, &hits[hat]) {
+            continue;
+        }
+        let side_contact = |depth| {
+            let side = add(sub(piece.position, right), mul(forward, depth));
+            let mut candidate = hits[hat].clone();
+            candidate.target = add(
+                crate::contact::target(piece, &candidate.articulation, side),
+                opening,
+            );
+            candidate
+        };
+        if let Some(drum) = exit {
+            if !fits(1, &hits[crash]) || !fits(0, &hits[drum]) {
+                continue;
+            }
+            // Compare a far sector 30 degrees outside straight ahead with
+            // the near sector used by alternating pickups.
+            let release = [3_f64.sqrt(), -0.5]
+                .into_iter()
+                .map(side_contact)
+                .filter(|candidate| {
+                    releases_crossed_hand(
+                        &hits[burst[1]],
+                        &hits[hat],
+                        candidate,
+                        &hits[drum],
+                        &hits[crash],
+                    ) && fits(0, candidate)
+                })
+                .min_by(|a, b| {
+                    let a = handoff_rank(profile, equipment, a, &hits[drum]);
+                    let b = handoff_rank(profile, equipment, b, &hits[drum]);
+                    a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1))
+                });
+            if let Some(candidate) = release {
+                hits[hat].target = candidate.target;
+                contexts[hat].role = Some(0);
+                contexts[hat].preferred = 0;
+            }
+            continue;
+        }
+        let candidate = side_contact(-0.5);
+        if !fits(0, &candidate) || !fits(0, &hits[crash]) {
+            continue;
+        }
+        contexts[crash].role = Some(0);
+        for (step, i) in burst.into_iter().enumerate() {
+            if step % 2 == 0 {
+                hits[i].target = candidate.target;
+                contexts[i].role = Some(0);
+                contexts[i].preferred = 0;
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct HandEvent {
     limb: usize,
@@ -229,4 +502,71 @@ pub(super) fn stroke_envelope(phase: f64, previous: u8, next: u8) -> f64 {
     };
     // A squared sine has zero velocity at contacts and at the peak.
     (local * std::f64::consts::FRAC_PI_2).sin().powi(2)
+}
+
+/// Fraction of the available approach or rebound, capped at 80 ms.
+pub(super) fn impact_phase(delta: f64, window: f64) -> f64 {
+    let span = window.min(0.080);
+    if delta.abs() >= span {
+        1.
+    } else {
+        delta.abs() / span
+    }
+}
+
+/// Lift envelope in metres, shared between stick pivot and wrist translation.
+/// Both times are seconds. Negative delta approaches the source hit.
+/// A side with no available window keeps its original path.
+pub(super) fn impact_lift(delta: f64, window: f64, velocity: u8) -> f64 {
+    let phase = impact_phase(delta, window);
+    // Heuristic one-sided speeds in m/s. Rebound releases less energy
+    // than the downstroke. The exact contact still has zero extra lift.
+    let strength = velocity as f64 / 127.;
+    let speed = if delta < 0. {
+        0.44 + 1.50 * strength
+    } else {
+        0.25 + 0.90 * strength
+    };
+    // t(1-t)^3 peaks at 1/4 and joins the routed path at zero speed
+    // and acceleration. Maximum addition at velocity 127 is 16.37 mm.
+    speed * delta.abs() * (1. - phase).powi(3)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::impact_lift;
+
+    #[test]
+    fn impact_preserves_contact_and_releases_at_a_lower_speed() {
+        for velocity in [1, 65, 127] {
+            let lift = |delta| impact_lift(delta, 0.08, velocity);
+            assert_eq!(lift(0.), 0.);
+            let dt = 1e-8;
+            let attack = lift(-dt) / dt;
+            let rebound = lift(dt) / dt;
+            let strength = velocity as f64 / 127.;
+            assert!((attack - (0.44 + 1.50 * strength)).abs() < 1e-6);
+            assert!((rebound - (0.25 + 0.90 * strength)).abs() < 1e-6);
+            assert!(attack > rebound && rebound > 0.);
+        }
+    }
+
+    #[test]
+    fn fast_repeats_shorten_the_lift_and_join_the_routed_path_smoothly() {
+        for sign in [-1., 1.] {
+            for (window, span) in [(0.015, 0.015), (0.080, 0.080), (0.240, 0.080)] {
+                let lift = |age| impact_lift(sign * age, window, 127);
+                let peak = lift(span / 4.);
+                assert!(peak > 0. && peak <= 0.01637);
+                for i in 0..=100 {
+                    assert!((0.0..=peak).contains(&lift(span * (i as f64 / 100.))));
+                }
+                assert_eq!(lift(span), 0.);
+                assert_eq!(lift(span + 0.001), 0.);
+                assert!(lift(span - 1e-6) / 1e-6 < 1e-7);
+            }
+            assert_eq!(impact_lift(0., 0., 127), 0.);
+            assert_eq!(impact_lift(sign * 0.001, 0., 127), 0.);
+        }
+    }
 }

@@ -1,0 +1,147 @@
+import { Quaternion, Vector3 } from 'three';
+import { expect, it } from 'vitest';
+import { createRestRigPose, NativeHumanoidRigAdapter } from '../src/rig-humanoid';
+import { SharedHumanoidRigAdapter } from '../src/rig-shared';
+import { shoulderReach } from '../src/rig-shoulder';
+import type { Hit, PerformancePlan, Vec3 } from '../src/types';
+
+function passage(limb: number) {
+  const native = new NativeHumanoidRigAdapter(), body = native.getProfile();
+  native.dispose();
+  body.bodyGeometry = {
+    version: 1, source: 'mesh-estimate', sampleCount: 120,
+    torso: { center: [0, .92, .2], halfExtents: [.14, .17, .10] },
+    armRadii: [[.04, .03], [.04, .03]], handRadii: [.04, .04],
+  };
+  for (const frame of body.handFrames!) frame.palmReference = 'shaftHeading';
+  const levers: (Vec3 | null)[] = [[-.09, 0, 0], [.09, 0, 0]];
+  const side = limb ? 1 : -1;
+  const hit: Hit = {
+    id: 1, time: 1, tick: 480, track: 1, channel: 9, note: 42, velocity: 90,
+    instrument: 'hihat', limb, target: [-side * .42, .98, .47],
+  };
+  const hits: Hit[] = [
+    { ...hit, id: 0, time: .84, tick: 403 },
+    hit,
+    { ...hit, id: 2, time: 1.18, tick: 566, limb: 1 - limb, instrument: 'tomHigh', note: 50,
+      target: [-side * .12, 1.1, .9] },
+  ];
+  return { body, hits, levers, at: (time: number) => shoulderReach(body, levers, hits, time) };
+}
+
+it.each([0, 1])('leads a crossing from hand %i with the opposite shoulder, independent of seek order', limb => {
+  const { at, levers } = passage(limb), other = 1 - limb;
+  const peak = at(1), sign = limb ? 1 : -1;
+  expect(peak.pass).toBeCloseTo(sign);
+  expect(at(.84).pass).toBe(0);
+  expect(at(.89).pass).toBeCloseTo(.5 * sign);
+  expect(at(1.05).pass).toBeCloseTo(.5 * sign);
+  expect(at(1.18).pass).toBe(0);
+  expect(at(1)).toEqual(peak);
+  const lever = new Vector3(...levers[other]!);
+  expect(lever.clone().add(peak.offsets[other]).length()).toBeCloseTo(lever.length(), 8);
+  expect(peak.offsets[other].z).toBeGreaterThan(0);
+});
+
+it.each([0, 1])('passes under hand %i without moving either tip or changing the source pose', limb => {
+  const { body, hits } = passage(limb), other = 1 - limb;
+  const model = new NativeHumanoidRigAdapter();
+  model.getProfile = model.setCalibration = () => structuredClone(body);
+  const shared = new SharedHumanoidRigAdapter(model);
+  try {
+    const plan: PerformancePlan = { schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [], kit: [], hits };
+    const pose = createRestRigPose(shared.setCalibration(shared.getCalibration()));
+    pose.set(hits[1].target, limb * 12 + 9);
+    pose.set([(limb ? -1 : 1) * .1, 1.09, .72], other * 12 + 9);
+    new Quaternion().toArray(pose, 57 + 4 * other);
+    const original = pose.slice();
+    let result!: Float32Array;
+    const sample = (t: number) => {
+      shared.applyAt(pose, plan, t, attached => result = attached);
+      return result;
+    };
+    const at = sample(1);
+    for (const i of [9, 21]) expect(at.slice(i, i + 3)).toEqual(original.slice(i, i + 3));
+    const heading = new Vector3(0, 0, 1).applyQuaternion(new Quaternion().fromArray(at, 57 + 4 * other));
+    expect(heading.y).toBeGreaterThan(.10);
+    sample(1.4);
+    expect(sample(1)).toEqual(at);
+    expect(pose).toEqual(original);
+  } finally { shared.dispose(); }
+});
+
+it('preserves adjacent contacts, simultaneous strokes, long waits and unsupported pairs', () => {
+  for (const mode of ['near', 'same', 'paired', 'pairedEnd', 'busy', 'rest', 'fallback', 'unmapped', 'fixed']) {
+    const { at, hits, levers, body } = passage(1);
+    if (mode === 'near') hits[2].target[2] = .64;
+    if (mode === 'same') hits[2].limb = 1;
+    if (mode === 'paired') hits[2].time = 1;
+    if (mode === 'pairedEnd') hits.push({ ...hits[1], id: 3, time: hits[2].time });
+    if (mode === 'busy') hits[0].time = .85;
+    if (mode === 'rest') hits[2].time = 1.60;
+    if (mode === 'fallback') body.bodyGeometry!.source = 'skeleton-fallback';
+    if (mode === 'unmapped') levers[0] = null;
+    if (mode === 'fixed') delete body.handFrames![0].palmReference;
+    expect(at(.98).pass, mode).toBe(0);
+  }
+});
+
+it.each([0, 1])('leads a low crossing with the cuff-side clavicle on side %i', limb => {
+  const { at, body, hits, levers } = passage(limb);
+  // Keep the side overhang above its transition while varying depth.
+  body.bodyGeometry!.torso.halfExtents[0] = .24;
+  const ordinary = at(1);
+  body.bodyGeometry!.torso.halfExtents[2] = .20;
+  body.bodyGeometry!.armRadii[limb][1] = .07;
+  const wide = at(1);
+  expect(wide.offsets[limb].z).toBeGreaterThan(ordinary.offsets[limb].z);
+  const lever = new Vector3(...levers[limb]!);
+  expect(lever.clone().add(wide.offsets[limb]).length()).toBeCloseTo(lever.length(), 8);
+  expect(wide.offsets[1 - limb]).toEqual(ordinary.offsets[1 - limb]);
+  expect(wide.pass).toBe(ordinary.pass);
+  expect(at(hits.at(-1)!.time + .5).offsets[limb].length()).toBe(0);
+});
+
+it.each([0, 1])('shares a deep and wide low crossing on side %i with the torso', limb => {
+  const { at, body, hits, levers } = passage(limb);
+  const geo = body.bodyGeometry!;
+  geo.torso.halfExtents = [.24, .17, .20];
+  geo.armRadii[limb][1] = .08;
+  const crossing = at(1);
+  expect(crossing.lean).toBeGreaterThan(.01);
+  expect(crossing.lean).toBeLessThan(.24);
+  geo.torso.halfExtents[2] = .12;
+  expect(at(1).lean).toBeLessThan(.16);
+  geo.torso.halfExtents[2] = .20;
+  expect(at(2).lean).toBe(0);
+  expect(at(1)).toEqual(crossing);
+  const side = limb ? 1 : -1;
+  geo.torso.halfExtents[0] = .05;
+  expect(at(1).lean).toBe(0);
+  geo.torso.halfExtents[0] = .24;
+  for (const hit of hits) if (hit.limb === limb) hit.target[0] = side * .42;
+  expect(at(1).lean).toBe(0);
+  for (const hit of hits) if (hit.limb === limb) hit.target[0] = -side * .42;
+  levers[1 - limb] = null;
+  expect(at(1).lean).toBe(0);
+});
+
+it.each([0, 1])('carries a wide sleeve between head strokes on side %i', limb => {
+  const { at, body, hits } = passage(limb);
+  body.bodyGeometry!.torso.halfExtents = [.28, .17, .15];
+  body.bodyGeometry!.armRadii[limb][1] = .08;
+  hits.pop();
+  for (const hit of hits) {
+    hit.target = [body.roots[limb][0], .84, .60];
+    hit.instrument = 'snare';
+    hit.articulation = 'rimshot';
+  }
+  const between = at(.92);
+  expect(at(.68).lean).toBeGreaterThan(0);
+  expect(between.lean).toBeGreaterThan(.15);
+  expect(between.lean).toBeLessThan(.24);
+  expect(at(1.30).lean).toBe(0);
+  expect(at(.92)).toEqual(between);
+  for (const hit of hits) hit.articulation = 'rimshotEdge';
+  expect(at(.92).lean).toBe(0);
+});

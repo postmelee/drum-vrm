@@ -81,7 +81,7 @@ fn axis_distance(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> f64 {
     // that bound instead of treating its endpoint approximation as exact.
     ((segment_distance([0.; 3], local(b), local(c), local(d)) - 1e-7) * scale).max(0.)
 }
-fn bound(a: Band, b: Band, depth: usize) -> f64 {
+fn bound(a: Band, b: Band, depth: usize, best: f64, tolerance: f64) -> f64 {
     let lower = axis_distance(a.start, a.end, b.start, b.end) - a.radius() - b.radius();
     let variation = a.variation() + b.variation();
     // Refining a clearly intersecting proxy cannot turn the bound into a safe
@@ -93,17 +93,37 @@ fn bound(a: Band, b: Band, depth: usize) -> f64 {
     {
         return lower;
     }
-    if a.variation() >= b.variation() {
-        a.split()
-            .into_iter()
-            .map(|part| bound(part, b, depth + 1))
-            .fold(f64::INFINITY, f64::min)
-    } else {
-        b.split()
-            .into_iter()
-            .map(|part| bound(a, part, depth + 1))
-            .fold(f64::INFINITY, f64::min)
+    // Descendants have shorter axes inside these two segments and no
+    // larger radii. Preserve the full-axis tolerance for every descendant's
+    // normalized subtraction. Only prune against a completed sibling or
+    // band, never against an unrefined parent that could be too low.
+    if lower > best + tolerance {
+        return best;
     }
+    if a.variation() >= b.variation() {
+        a.split().into_iter().fold(best, |v, part| {
+            v.min(bound(part, b, depth + 1, v, tolerance))
+        })
+    } else {
+        b.split().into_iter().fold(best, |v, part| {
+            v.min(bound(a, part, depth + 1, v, tolerance))
+        })
+    }
+}
+/// For a pass/fail check, the first failing band settles the result.
+/// Visit the shafts first, using the same bounds as the full minimum.
+pub(super) fn meets_margin(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> bool {
+    let max_radius = crate::stick_geometry::profile().terminal.last().unwrap()[1];
+    if axis_distance(a.0, a.1, b.0, b.1) - 2. * max_radius >= crate::posture::MARGIN + 1e-9 {
+        return true;
+    }
+    let right = bands(b, 0.);
+    bands(a, 0.).into_iter().rev().all(|l| {
+        right
+            .iter()
+            .rev()
+            .all(|&r| bound(l, r, 0, f64::INFINITY, f64::INFINITY) >= crate::posture::MARGIN)
+    })
 }
 /// `trim` excludes only a named terminal length; callers own whether that
 /// exclusion is an explicit intentional contact. Untrimmed queries cover butt,
@@ -116,14 +136,73 @@ pub(super) fn clearance(a: (Vec3, Vec3), b: (Vec3, Vec3), trim: [f64; 2]) -> f64
     }
     let left = bands(a, trim[0]);
     let right = bands(b, trim[1]);
-    left.into_iter()
-        .flat_map(|a| right.iter().map(move |&b| bound(a, b, 0)))
-        .fold(f64::INFINITY, f64::min)
+    // Visit the shafts first. A separating coordinate bounds all pairs of
+    // points in these bands, including every subdivision. Allow the full
+    // axis_distance subtraction at the longest possible scale plus 1 nm for
+    // roundoff before excluding a band from this signed minimum.
+    let tolerance = distance(a.0, a.1).max(distance(b.0, b.1)) * 1e-7 + 1e-9;
+    let mut best = f64::INFINITY;
+    for l in left.iter().rev() {
+        for r in right.iter().rev() {
+            let threshold = best + l.radius() + r.radius() + tolerance;
+            if (0..3).any(|i| {
+                l.start[i].min(l.end[i]) - r.start[i].max(r.end[i]) > threshold
+                    || r.start[i].min(r.end[i]) - l.start[i].max(l.end[i]) > threshold
+            }) {
+                continue;
+            }
+            best = best.min(bound(*l, *r, 0, best, tolerance));
+        }
+    }
+    best
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn separated_bands_preserve_the_full_signed_minimum() {
+        let mut seed = 0x76316u32;
+        let mut unit = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed as f64 / u32::MAX as f64
+        };
+        for i in 0..2048 {
+            // Cross near the terminal, tapered shoulder or shaft. Include
+            // almost parallel tools and intentional terminal trims.
+            let a = ([0., 0., 0.], [0.41, 0., 0.]);
+            let x = 0.41 - unit() * if i % 2 == 0 { 0.07 } else { 0.41 };
+            let gap = unit() * 0.013;
+            let angle = if i % 3 == 0 { 1e-8 } else { unit() * 3. };
+            let point = |s: f64| [x + s * angle.cos(), gap, s * angle.sin()];
+            let offset = unit() * 0.1;
+            let b = (point(offset - 0.41), point(offset));
+            let trim = if i % 5 == 0 { [0.02, 0.015] } else { [0.; 2] };
+            let mut expected = f64::INFINITY;
+            for l in bands(a, trim[0]) {
+                for r in bands(b, trim[1]) {
+                    expected = expected.min(bound(l, r, 0, f64::INFINITY, f64::INFINITY));
+                }
+            }
+            assert_eq!(clearance(a, b, trim), expected);
+        }
+    }
+    #[test]
+    fn shaft_first_check_matches_full_taper_at_the_margin() {
+        let a = ([0., 0., 0.], [0.41, 0., 0.]);
+        for tip in [0., 0.001, 0.008, 0.025, 0.07, 0.2, 0.41] {
+            for gap in [0., 0.002, 0.008, 0.013999, 0.014, 0.014001, 0.08] {
+                let x = a.1[0] - tip;
+                let b = ([x, gap, -0.38], [x, gap, 0.03]);
+                let expected = clearance(a, b, [0.; 2]) >= crate::posture::MARGIN;
+                assert_eq!(meets_margin(a, b), expected);
+                assert_eq!(
+                    meets_margin(b, a),
+                    clearance(b, a, [0.; 2]) >= crate::posture::MARGIN
+                );
+            }
+        }
+    }
     #[test]
     fn terminal_scale_does_not_turn_a_crossing_into_endpoint_separation() {
         assert!(

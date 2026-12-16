@@ -2,15 +2,22 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { makeInterpretationDemo } from '../src/demo';
 import { makeSongsterrStudy } from './songsterr-fixture';
+import { WASM_FULL_SCORE_MS, WASM_SHORT_PLAN_MS } from './wasm-integration';
 import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
+import { SharedHumanoidRigAdapter } from '../src/rig-shared';
+import { FBXHumanoidRigAdapter, fbxBones, suggestFBXBones } from '../src/fbx-rig';
+import { loadLocalFBX, type LoadedFBX } from '../src/fbx-import';
+import { encodeFBX, fbxDocument } from './fixtures/fbx';
 import { cameraPresetState } from '../src/scene';
 import { createPieceModel, disposeModel, resolvePieceVisual } from '../src/model-procedural';
 import { measureInstrumentGeometry } from '../src/instrument-body';
-import { fileReference, missingProjectAssets, parseProject, type DrumProject } from '../src/project';
-import { initSync, Performance } from '../src/wasm/drum_engine';
+import { fileReference, MAX_PROJECT_BYTES, missingProjectAssets, parseProject, projectDownload, projectMotionMode, type DrumProject } from '../src/project';
+import { initSync, Performance, plan_midi } from '../src/wasm/drum_engine';
 import type { PerformancePlan } from '../src/types';
 
 let fixture:DrumProject,midiFile:File;
+const seekTimes=[-.5,0,1,2.3456,4,6.1234,7.999];
+let fixturePoses:Float32Array[];
 // Independently authored sparse four-minute study: 120 BPM, then 80 BPM.
 function makeTempoStudy():Uint8Array {
   const vlq=(value:number)=>{const out=[value&127];while((value>>=7))out.unshift((value&127)|128);return out;};
@@ -27,25 +34,68 @@ function makeTempoStudy():Uint8Array {
 beforeAll(async()=>{
   initSync({module:readFileSync(new URL('../src/wasm/drum_engine_bg.wasm',import.meta.url))});
   const selection={tracks:[1],channel:0,mappingProfile:'logicDkdGm' as const,countInNote75:true,hihatPolicy:'shortOpenClose' as const,hihatOpenness:.2,omittedSourceEventIds:[],handOverrides:{}};
-  const bytes=makeInterpretationDemo(),raw=new Performance(bytes,JSON.stringify(selection));
+  const bytes=makeInterpretationDemo();
   const rig=new NativeHumanoidRigAdapter(),profile=rig.getProfile();
-  const candidate=Performance.from_json_with_profile(raw.plan_json(),JSON.stringify(profile));
+  const candidate=Performance.from_json_with_profile(plan_midi(bytes,JSON.stringify(selection)),JSON.stringify(profile));
   const plan=JSON.parse(candidate.plan_json()) as PerformancePlan;
+  // Preserve the actual pre-save poses rather than solving a third performance
+  // from the saved data to stand in for the one the user saw.
+  fixturePoses=seekTimes.map(time=>candidate.evaluate_rig_at(time));
+  candidate.free();
   midiFile=new File([Uint8Array.from(bytes)],'Authored study.mid');
   const camera=cameraPresetState('stage');
   fixture={format:'drum-vrm-project',schemaVersion:1,engineModuleSha256:'a'.repeat(64),plan,profile,selection,calibration:rig.getCalibration(),kit:structuredClone(plan.kit),rig:'native',assets:[await fileReference('midi',midiFile)],
     appearance:{preset:'studio',pieces:plan.kit.filter(piece=>!['openHat','pedalHat'].includes(piece.id)).map(piece=>({id:piece.id,settings:{...resolvePieceVisual('studio',piece.id),finishOverride:false,source:'procedural'}}))},
     camera:{view:'stage',position:camera.position.toArray(),target:camera.target.toArray(),fov:camera.fov,near:camera.near},hitResponse:{enabled:false,strength:.4},
     audio:{source:'synthesized',offsetSeconds:.125,volume:.3},view:{theme:'dark',background:'#000000',skeleton:true,model:true,character:true,timelineZoom:4},outputTime:2.25};
-  raw.free();candidate.free();rig.dispose();
-});
+  rig.dispose();
+},WASM_SHORT_PLAN_MS);
 
 describe('versioned local project',()=>{
+  it('accepts reordered geometry keys across JS and Rust but rejects a changed surface',async()=>{
+    const project=structuredClone(fixture);
+    const planned=project.plan.kit.find(piece=>piece.id==='ride')!;
+    const displayed=project.kit.find(piece=>piece.id==='ride')!;
+    planned.geometry={
+      version:1,source:'procedural',referenceRadius:planned.radius,
+      body:{center:[0,0,0],halfExtents:[.2,.01,.2]},
+      surface:{center:[0,0,0],normal:[0,1,0],radius:.2,
+        radialProfile:{bellRadius:.04,origin:[0,0,0],rotation:[0,0,0,1],points:[[0,.01],[.2,0]]}},
+    };
+    displayed.geometry=structuredClone(planned.geometry);
+    const {bellRadius,...profile}=displayed.geometry.surface.radialProfile!;
+    displayed.geometry.surface.radialProfile={...profile,bellRadius};
+    expect(JSON.stringify(displayed.geometry)).not.toBe(JSON.stringify(planned.geometry));
+    const saved=parseProject(await projectDownload(project).text());
+    expect(saved.kit).toEqual(saved.plan.kit);
+    displayed.geometry.surface.radius+=.001;
+    expect(()=>projectDownload(project)).toThrow(/saved layout differs/);
+  });
+  it('persists an opted-in WAV ending and keeps the legacy MIDI-length default',()=>{
+    const project=structuredClone(fixture);
+    project.assets.push({kind:'wav',name:'Ending.wav',sha256:'b'.repeat(64),bytes:256});
+    project.audio.source='wav';
+    expect(parseProject(JSON.stringify(project)).audio).toEqual(project.audio);
+    project.audio.keepEnding=true;
+    expect(parseProject(JSON.stringify(project)).audio.keepEnding).toBe(true);
+    expect(()=>parseProject(JSON.stringify({...project,audio:{...project.audio,keepEnding:'true'}}))).toThrow();
+  });
+  it('downloads the validated UTF-8 bytes at the size limit and rejects even one extra byte',async()=>{
+    const project=structuredClone(fixture);
+    project.assets[0].name='테스트.mid';
+    const padding={code:'TEST',message:''};
+    project.plan.diagnostics=[padding];
+    padding.message='x'.repeat(MAX_PROJECT_BYTES-new TextEncoder().encode(JSON.stringify(project)).length);
+    const download=projectDownload(project);
+    expect(download.size).toBe(MAX_PROJECT_BYTES);
+    expect(parseProject(await download.text()).assets[0].name).toBe('테스트.mid');
+    padding.message+='x';
+    expect(()=>projectDownload(project)).toThrow(/32 MiB/);
+  });
   it('reopens the Songsterr Downloader profile with the same source keys and poses',async()=>{
     const project=structuredClone(fixture),bytes=makeSongsterrStudy();
     project.selection={tracks:[1],channel:9,mappingProfile:'songsterrDownloader',countInNote75:false,hihatPolicy:'literal',hihatOpenness:.2,omittedSourceEventIds:[],handOverrides:{}};
-    const raw=new Performance(bytes,JSON.stringify(project.selection));
-    const candidate=Performance.from_json_with_profile(raw.plan_json(),JSON.stringify(project.profile));
+    const candidate=Performance.from_json_with_profile(plan_midi(bytes,JSON.stringify(project.selection)),JSON.stringify(project.profile));
     try {
       project.plan=JSON.parse(candidate.plan_json());project.kit=structuredClone(project.plan.kit);
       project.assets=[await fileReference('midi',new File([Uint8Array.from(bytes)],'Authored compatibility study.mid'))];
@@ -55,25 +105,53 @@ describe('versioned local project',()=>{
       const after=Performance.from_json_with_profile(JSON.stringify(reopened.plan),JSON.stringify(project.profile));
       try { for(const time of [2.4,0,1.5,.8])expect(after.evaluate_rig_at(time)).toEqual(candidate.evaluate_rig_at(time)); }
       finally { after.free(); }
-    } finally { raw.free();candidate.free(); }
-  });
+    } finally { candidate.free(); }
+  },2*WASM_SHORT_PLAN_MS); // Original and reopened plans.
   it('reconstructs the saved native measured profile from calibration and layout',()=>{
     const rig=new NativeHumanoidRigAdapter();
     try{expect(JSON.stringify(rig.setCalibration(fixture.calibration,fixture.kit))).toBe(JSON.stringify(fixture.profile));}
     finally{rig.dispose();}
   });
+  it('remembers the next model choice on the native rig and rejects unknown motion modes',()=>{
+    expect(projectMotionMode(parseProject(JSON.stringify(fixture)))).toBe('shared');
+    for(const motionMode of ['shared','fitted']) {
+      expect(projectMotionMode(parseProject(JSON.stringify({...fixture,motionMode})))).toBe(motionMode);
+    }
+    for(const motionMode of [null,'native',true,0]) {
+      expect(()=>parseProject(JSON.stringify({...fixture,motionMode}))).toThrow();
+    }
+  });
+  it('keeps shared VRM motion on the native plan but still requires the original avatar',async()=>{
+    const model=new File(['model bytes'],'test.vrm');
+    const avatar=await fileReference('vrm',model);
+    const project:DrumProject={...structuredClone(fixture),motionMode:'shared',rig:'vrm',assets:[...fixture.assets,avatar]};
+    const reopened=parseProject(await projectDownload(project).text());
+    expect(projectMotionMode(reopened)).toBe('shared');
+    expect(reopened.profile).toEqual(JSON.parse(JSON.stringify(fixture.profile)));
+    expect(reopened.plan).toEqual(JSON.parse(JSON.stringify(fixture.plan)));
+    const linked=new Map([[fixture.assets[0].sha256,midiFile]]);
+    expect(missingProjectAssets(reopened,linked)).toEqual([avatar]);
+    linked.set(avatar.sha256,model);
+    expect(missingProjectAssets(reopened,linked)).toEqual([]);
+    expect(()=>projectDownload({...project,assets:fixture.assets})).toThrow();
+    expect(()=>projectDownload({...project,motionMode:'fitted'})).toThrow();
+    expect(()=>projectDownload({...project,motionMode:undefined})).toThrow();
+    project.profile.id=`vrm1:${avatar.sha256}`;
+    expect(()=>projectDownload(project)).toThrow();
+    project.motionMode='fitted';
+    expect(projectMotionMode(parseProject(await projectDownload(project).text()))).toBe('fitted');
+    delete project.motionMode;
+    expect(projectMotionMode(parseProject(JSON.stringify(project)))).toBe('fitted');
+  });
   it('round-trips settings, full source evidence and a validated plan with identical arbitrary-time poses',()=>{
     const restored=parseProject(JSON.stringify(fixture));
     expect(restored).toEqual(JSON.parse(JSON.stringify(fixture)));
-    const before=Performance.from_json_with_profile(JSON.stringify(fixture.plan),JSON.stringify(fixture.profile));
     const after=Performance.from_json_with_profile(JSON.stringify(restored.plan),JSON.stringify(restored.profile));
     try {
-      const times=[-.5,0,1,2.3456,4,6.1234,7.999];
-      const poses=times.map(time=>before.evaluate_rig_at(time));
-      for(const index of [6,2,0,5,1,4,3])expect(after.evaluate_rig_at(times[index])).toEqual(poses[index]);
+      for(const index of [6,2,0,5,1,4,3])expect(after.evaluate_rig_at(seekTimes[index])).toEqual(fixturePoses[index]);
       expect(JSON.parse(after.plan_json()).sourceEvents).toEqual(fixture.plan.sourceEvents);
-    }finally{before.free();after.free();}
-  });
+    }finally{after.free();}
+  },WASM_SHORT_PLAN_MS);
   it('preserves measured collision descriptors exactly and still accepts projects without them',()=>{
     const project=structuredClone(fixture),geometry=project.profile.bodyGeometry!;
     geometry.source='mesh-estimate';geometry.sampleCount=320;
@@ -100,6 +178,24 @@ describe('versioned local project',()=>{
     for(const kit of [project.kit,project.plan.kit]) kit.find(piece=>piece.id==='hihat')!.geometry!.surface.radialProfile!.points[1][0]=-1;
     expect(()=>parseProject(JSON.stringify(project))).toThrow();
   });
+  it('round-trips oriented body bounds without reinterpreting legacy axis-aligned geometry',()=>{
+    const project=structuredClone(fixture);
+    const geometry={version:1 as const,source:'mesh-bounds' as const,referenceRadius:.2,
+      body:{center:[.03,-.1,.05] as [number,number,number],halfExtents:[.15,.1,.16] as [number,number,number],
+        rotation:[Math.sin(Math.PI/18),0,0,Math.cos(Math.PI/18)] as [number,number,number,number]},
+      surface:{center:[0,0,0] as [number,number,number],normal:[0,1,0] as [number,number,number],radius:.15}};
+    for(const kit of [project.kit,project.plan.kit]) kit.find(piece=>piece.id==='tomHigh')!.geometry=structuredClone(geometry);
+    const restored=parseProject(JSON.stringify(project));
+    expect(restored.kit.find(piece=>piece.id==='tomHigh')!.geometry).toEqual(geometry);
+    expect(restored.plan.kit.find(piece=>piece.id==='tomHigh')!.geometry).toEqual(geometry);
+    const mismatched=structuredClone(project);
+    mismatched.plan.kit.find(piece=>piece.id==='tomHigh')!.geometry!.body.rotation=[0,0,0,1];
+    expect(()=>parseProject(JSON.stringify(mismatched))).toThrow('layout differs');
+    for(const kit of [project.kit,project.plan.kit]) delete kit.find(piece=>piece.id==='tomHigh')!.geometry!.body.rotation;
+    const legacy=parseProject(JSON.stringify(project));
+    expect(legacy.kit.find(piece=>piece.id==='tomHigh')!.geometry!.body).toEqual({center:geometry.body.center,halfExtents:geometry.body.halfExtents});
+    expect(legacy.plan.kit.find(piece=>piece.id==='tomHigh')!.geometry!.body.rotation).toBeUndefined();
+  });
   it('requires same-content relinking; renamed same files match and same-name edits do not',async()=>{
     const renamed=new File([await midiFile.arrayBuffer()],'renamed.mid'),edited=new File(['changed'],midiFile.name);
     const good=await fileReference('midi',renamed),bad=await fileReference('midi',edited);
@@ -110,8 +206,7 @@ describe('versioned local project',()=>{
   it('preserves a long-song tempo change, offset and random-seek pose after reopening',async()=>{
     const project=structuredClone(fixture),bytes=makeTempoStudy();
     project.selection={tracks:[1],channel:9,mappingProfile:'gm',countInNote75:false,hihatPolicy:'literal',hihatOpenness:.2};
-    const raw=new Performance(bytes,JSON.stringify(project.selection));
-    const before=Performance.from_json_with_profile(raw.plan_json(),JSON.stringify(project.profile));
+    const before=Performance.from_json_with_profile(plan_midi(bytes,JSON.stringify(project.selection)),JSON.stringify(project.profile));
     project.plan=JSON.parse(before.plan_json());project.kit=structuredClone(project.plan.kit);
     project.assets=[await fileReference('midi',new File([Uint8Array.from(bytes)],'Tempo Study.mid'))];
     project.outputTime=180.125;project.audio.offsetSeconds=-.25;
@@ -124,14 +219,13 @@ describe('versioned local project',()=>{
       expect(restored.outputTime).toBe(180.125);
       for(const time of [239.625,96,0,95.75,96.375,180.125])expect(after.evaluate_rig_at(time)).toEqual(before.evaluate_rig_at(time));
       expect(JSON.parse(after.plan_json()).tempoMap).toEqual(project.plan.tempoMap);
-    }finally{raw.free();before.free();after.free();}
-  },150_000); // Two independent full-score plans: measured 72s on CI; browser work runs in a Worker.
+    }finally{before.free();after.free();}
+  },WASM_FULL_SCORE_MS);
   it('reopens explicit omission and hand directives without editing source events',()=>{
     const project=structuredClone(fixture),omitted=project.plan.hits.find(hit=>hit.instrument==='snare')!.sourceEventId!;
     const forced=project.plan.hits.find(hit=>hit.instrument==='crash')!.sourceEventId!;
     project.selection={...project.selection,omittedSourceEventIds:[omitted],handOverrides:{[forced]:1}};
-    const raw=new Performance(makeInterpretationDemo(),JSON.stringify(project.selection));
-    const candidate=Performance.from_json_with_profile(raw.plan_json(),JSON.stringify(project.profile));
+    const candidate=Performance.from_json_with_profile(plan_midi(makeInterpretationDemo(),JSON.stringify(project.selection)),JSON.stringify(project.profile));
     project.plan=JSON.parse(candidate.plan_json());project.kit=structuredClone(project.plan.kit);
     const reopened=parseProject(JSON.stringify(project));
     try {
@@ -140,17 +234,17 @@ describe('versioned local project',()=>{
       expect(reopened.plan.hits.some(hit=>hit.sourceEventId===omitted)).toBe(false);
       expect(reopened.selection.handOverrides).toEqual({[forced]:1});
       expect(reopened.plan.handOverrides).toEqual({[forced]:1});
-    }finally{raw.free();candidate.free();}
-  });
+    }finally{candidate.free();}
+  },WASM_SHORT_PLAN_MS);
   it('accepts the engine-valid zero-duration score with a tick-zero strike',async()=>{
     const bytes=new Uint8Array([77,84,104,100,0,0,0,6,0,0,0,1,1,224,77,84,114,107,0,0,0,8,0,0x99,38,100,0,255,47,0]);
     const project=structuredClone(fixture);project.selection={tracks:[0],channel:9,mappingProfile:'gm',countInNote75:false,hihatPolicy:'literal',hihatOpenness:.2,omittedSourceEventIds:[],handOverrides:{}};
-    const raw=new Performance(bytes,JSON.stringify(project.selection)),candidate=Performance.from_json_with_profile(raw.plan_json(),JSON.stringify(project.profile));
+    const candidate=Performance.from_json_with_profile(plan_midi(bytes,JSON.stringify(project.selection)),JSON.stringify(project.profile));
     try {
       project.plan=JSON.parse(candidate.plan_json());project.kit=structuredClone(project.plan.kit);
       project.assets=[await fileReference('midi',new File([bytes],'Tick Zero.mid'))];project.outputTime=0;
       expect(parseProject(JSON.stringify(project)).plan.duration).toBe(0);
-    }finally{raw.free();candidate.free();}
+    }finally{candidate.free();}
   });
   it('rejects inconsistent intent, layout, asset links and unknown versions before UI changes',()=>{
     const rejected=(change:(project:DrumProject)=>void)=>{const project=structuredClone(fixture);change(project);expect(()=>parseProject(JSON.stringify(project))).toThrow();};
@@ -179,7 +273,53 @@ describe('versioned local project',()=>{
 
 describe('FBX project references',()=>{
   const mapping = () => Object.fromEntries(['hips','spine','head',...['left','right'].flatMap(side=>['UpperArm','LowerArm','Hand','UpperLeg','LowerLeg','Foot'].map(part=>side+part))].map((name,index)=>[name,`0/${index}`]));
-  const fbxProject = ():DrumProject => ({...structuredClone(fixture),rig:'fbx',fbx:{bones:mapping(),metersPerUnit:.01,textures:{'0':'body.png'}},assets:[...fixture.assets,{kind:'fbx',name:'character.fbx',sha256:'b'.repeat(64),bytes:100},{kind:'fbxTexture',name:'Body.PNG',sha256:'c'.repeat(64),bytes:200}]});
+  const fbxProject = ():DrumProject => {
+    const sha256='b'.repeat(64),project=structuredClone(fixture);
+    project.profile.id=`fbx:${sha256}`;
+    return {...project,rig:'fbx',fbx:{bones:mapping(),metersPerUnit:.01,textures:{'0':'body.png'}},
+      assets:[...project.assets,{kind:'fbx',name:'character.fbx',sha256,bytes:100},{kind:'fbxTexture',name:'Body.PNG',sha256:'c'.repeat(64),bytes:200}]};
+  };
+  it('retains shared FBX mappings and textures while preserving fitted legacy playback',async()=>{
+    const project=fbxProject();
+    project.motionMode='shared';
+    project.profile=structuredClone(fixture.profile);
+    const reopened=parseProject(await projectDownload(project).text());
+    expect(projectMotionMode(reopened)).toBe('shared');
+    expect(reopened.fbx).toEqual(project.fbx);
+    expect(reopened.assets).toEqual(project.assets);
+    expect(()=>projectDownload({...project,assets:project.assets.slice(0,2)})).toThrow();
+    project.profile.id=`fbx:${project.assets[1].sha256}`;
+    expect(()=>projectDownload(project)).toThrow();
+    project.motionMode='fitted';
+    expect(projectMotionMode(parseProject(await projectDownload(project).text()))).toBe('fitted');
+    project.profile.id=`fbx:${project.assets[2].sha256}`;
+    expect(()=>projectDownload(project)).toThrow();
+    project.profile.id=`fbx:${project.assets[1].sha256}`;
+    delete project.motionMode;
+    expect(projectMotionMode(parseProject(JSON.stringify(project)))).toBe('fitted');
+  });
+  it('rebuilds shared FBX contact markers after relinking and seeking in reverse',async()=>{
+    const file=new File([encodeFBX(fbxDocument())],'authored.fbx');
+    const asset=await fileReference('fbx',file),original=await loadLocalFBX(file);
+    const project:DrumProject={...structuredClone(fixture),motionMode:'shared',rig:'fbx',assets:[...fixture.assets,asset],
+      fbx:{bones:suggestFBXBones(fbxBones(original.scene)),metersPerUnit:original.metersPerUnit,textures:{}}};
+    const sample=(state:DrumProject,loaded:LoadedFBX,poses:Float32Array[])=>{
+      const model=new FBXHumanoidRigAdapter(loaded.scene,state.fbx!,`fbx:${asset.sha256}`,loaded.release);
+      const rig=new SharedHumanoidRigAdapter(model);
+      try {
+        expect(projectMotionMode(state)).toBe('shared');
+        expect(JSON.stringify(rig.setCalibration(state.calibration,state.kit))).toBe(JSON.stringify(state.profile));
+        return poses.map(pose=>{rig.applyPose(pose);return rig.getContactSamples();});
+      } finally {rig.dispose();}
+    };
+    const before=sample(project,original,fixturePoses);
+    const reopened=parseProject(await projectDownload(project).text());
+    const renamed=new File([file],'renamed.fbx');
+    const linked=await fileReference('fbx',renamed);
+    expect(missingProjectAssets(reopened,new Map([[fixture.assets[0].sha256,midiFile],[linked.sha256,renamed]]))).toEqual([]);
+    const reverse=sample(reopened,await loadLocalFBX(renamed),[...fixturePoses].reverse());
+    expect(reverse.reverse()).toEqual(before);
+  });
   it('round-trips all material modes and accepts older settings without a mode',()=>{
     for(const materialMode of ['original','matte','unlit'] as const){
       const project=fbxProject();project.fbx!.materialMode=materialMode;

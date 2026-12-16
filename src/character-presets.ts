@@ -29,7 +29,7 @@ export function characterAssetUrl(file: string, baseUrl = import.meta.env.BASE_U
   return `${baseUrl.replace(/\/?$/, '/')}characters/${file}`;
 }
 
-/** Downloads never bypass the same importer and body-fit transaction used for local files. */
+/** Downloads use the same importer and selected motion mode as local files. */
 export async function loadCharacterPreset(
   id: string,
   signal?: AbortSignal,

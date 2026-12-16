@@ -1,12 +1,35 @@
 import { msg } from './i18n';
-import type { PerformancePlan, PoseInspection, RigProfile } from './types';
+import type { Diagnostic, PerformancePlan, PoseInspection, RigProfile, Selection } from './types';
+import { MOTION_BLOCKERS, POSE_CLEARANCE_TOLERANCE_METERS } from './review-clearance';
+
+const motionWarnings = new Set([
+  ...MOTION_BLOCKERS,
+  'BODY_PATH_CLEARANCE', 'EQUIPMENT_PATH_CLEARANCE', 'EQUIPMENT_LAYOUT_CLEARANCE', 'HIHAT_SURFACE_STATIC',
+]);
+const DETAIL_LIMIT = 100;
+
+/** Count the entire plan. Keep blocking details reachable even on a long
+ * score with many source diagnostics, without changing stored event order. */
+export function reviewDiagnostics(diagnostics: readonly Diagnostic[]) {
+  const firstBlocker = new Map<string, Diagnostic>(), others: Diagnostic[] = [];
+  let pathWarnings = 0;
+  for (const diagnostic of diagnostics) {
+    if (motionWarnings.has(diagnostic.code)) pathWarnings++;
+    if (MOTION_BLOCKERS.has(diagnostic.code) && !firstBlocker.has(diagnostic.code)) {
+      firstBlocker.set(diagnostic.code, diagnostic);
+    } else if (others.length < DETAIL_LIMIT) others.push(diagnostic);
+  }
+  return { pathWarnings, details: [...firstBlocker.values(), ...others].slice(0, DETAIL_LIMIT) };
+}
 
 export interface PoseReview {
   samples: number;
   maxOrderDifference: number;
   nonfiniteValues: number;
   durationSeconds: number;
-  proxy?: { scope: 'skeletal-proxies'; samples: number; torsoMinimumMeters: number;
+  proxy?: { scope: 'skeletal-proxies'; samples: number; packingToleranceMeters?: number; torsoMinimumMeters: number;
+    upperBodyCoreMinimumMeters?: number; upperBodyCoreSamples?: number;
+    upperBodyCoreIntersectingSamples?: number; firstUpperBodyCoreIntersectionSeconds?: number|null;
     equipmentMinimumMeters?:number; crossMinimumMeters?:number; armsMinimumMeters: number; sticksMinimumMeters: number; boneLengthMaximumErrorMeters: number;
     toolEquipmentMinimumMeters?:number; toolPairMinimumMeters?:number;
     toolSamples?:number; toolIntersectingSamples?:number; firstToolIntersectionSeconds?:number|null;
@@ -59,12 +82,21 @@ export function summarizePoseReview(times: number[], ordered: readonly Float32Ar
 export function summarizeProxyReview(times: number[], inspections: readonly PoseInspection[]): NonNullable<PoseReview['proxy']> {
   if (!times.length || times.length !== inspections.length) throw new Error(msg("Inspection sample counts do not match.", "검수 표본 수가 다릅니다."));
   const result: NonNullable<PoseReview['proxy']> = { scope:'skeletal-proxies', samples: times.length,
+    packingToleranceMeters: POSE_CLEARANCE_TOLERANCE_METERS,
     torsoMinimumMeters: Infinity, armsMinimumMeters: Infinity, sticksMinimumMeters: Infinity,
     boneLengthMaximumErrorMeters: 0, intersectingSamples: 0, firstIntersectionSeconds: null };
   inspections.forEach((sample,index) => {
     const values=[sample.torsoClearanceMeters,sample.armClearanceMeters,sample.stickClearanceMeters,sample.boneLengthErrorMeters];
     if (!values.every(Number.isFinite)) throw new Error(msg("Invalid clearance measurement.", "유효하지 않은 간격 계측값입니다."));
     result.torsoMinimumMeters=Math.min(result.torsoMinimumMeters,sample.torsoClearanceMeters);
+    if(sample.upperBodyCoreClearanceMeters!==undefined){
+      const core=sample.upperBodyCoreClearanceMeters;
+      if(!Number.isFinite(core))throw new Error(msg('Invalid clearance measurement.', '유효하지 않은 간격 계측값입니다.'));
+      result.upperBodyCoreMinimumMeters=Math.min(result.upperBodyCoreMinimumMeters??Infinity,core);
+      result.upperBodyCoreSamples=(result.upperBodyCoreSamples??0)+1;
+      result.upperBodyCoreIntersectingSamples??=0;result.firstUpperBodyCoreIntersectionSeconds??=null;
+      if(core < -POSE_CLEARANCE_TOLERANCE_METERS){result.upperBodyCoreIntersectingSamples++;result.firstUpperBodyCoreIntersectionSeconds??=times[index];}
+    }
     result.armsMinimumMeters=Math.min(result.armsMinimumMeters,sample.armClearanceMeters);
     result.sticksMinimumMeters=Math.min(result.sticksMinimumMeters,sample.stickClearanceMeters);
     result.boneLengthMaximumErrorMeters=Math.max(result.boneLengthMaximumErrorMeters,sample.boneLengthErrorMeters);
@@ -83,7 +115,7 @@ export function summarizeProxyReview(times: number[], inspections: readonly Pose
       // mixed data may retain minima, but cannot certify the missing boundary.
       result.toolSamples=(result.toolSamples??0)+Number(toolValues.length===2);
       result.toolIntersectingSamples??=0;result.firstToolIntersectionSeconds??=null;
-      if(Math.min(...toolValues)<0){result.toolIntersectingSamples++;result.firstToolIntersectionSeconds??=times[index];}
+      if(Math.min(...toolValues)<-POSE_CLEARANCE_TOLERANCE_METERS){result.toolIntersectingSamples++;result.firstToolIntersectionSeconds??=times[index];}
     }
     if (Math.min(...values.slice(0,3),...extra) < 0) { result.intersectingSamples++;result.firstIntersectionSeconds??=times[index]; }
   });
@@ -92,7 +124,7 @@ export function summarizeProxyReview(times: number[], inspections: readonly Pose
 
 /** Explicitly copy only setup and aggregate evidence. Never serialize a plan:
  * it contains the user's source note stream. The report is a local download. */
-export function createReviewSnapshot(plan: PerformancePlan, profile: RigProfile, setup: Record<string, unknown>, measurement: Record<string, unknown>) {
+export function createReviewSnapshot(plan: PerformancePlan, profile: RigProfile, selection: Selection, setup: Record<string, unknown>, measurement: Record<string, unknown>) {
   const interpretations = plan.interpretations ?? [];
   const counts = Object.fromEntries(['strike','control','countIn','unmapped','preserved','omitted'].map(kind => [kind, interpretations.filter(event => event.kind === kind).length]));
   const diagnosticCounts: Record<string, number> = {};
@@ -104,7 +136,9 @@ export function createReviewSnapshot(plan: PerformancePlan, profile: RigProfile,
     interpretation: { mappingProfile: plan.mappingProfile ?? 'gm', mappingVersion: plan.mappingVersion,
       countInNote75: plan.countInNote75 ?? false, hihatPolicy: plan.hihatPolicy ?? 'literal', hihatOpenness: plan.hihatOpenness,
       counts, unassignedHits: plan.hits.filter(hit => hit.limb === null).length, diagnosticCounts },
-    profile: structuredClone(profile), kit: structuredClone(plan.kit), setup, measurement,
+    profile: structuredClone(profile), kit: structuredClone(plan.kit),
+    // Preserve the schema-1 channel string and omit source IDs from note edits.
+    setup: { ...setup, selection: { tracks: [...selection.tracks], channel: String(selection.channel ?? 'all') } }, measurement,
     limits: ['No uploaded files or source note stream are included.', 'Sampled proxy/contact checks do not certify continuous mesh or skin clearance.'],
   };
 }

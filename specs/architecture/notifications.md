@@ -33,11 +33,22 @@ Do not paste analysis output, caveats, implementation explanations or entire
 operation histories into `.hint` paragraphs. Do not simply move those paragraphs
 into long toasts. Colors never substitute for labels.
 
+Analysis counts unmapped notes, unassigned hits and motion diagnostics across
+the full plan, including both whole-stick/equipment and stick/stick intersections.
+Each diagnostic counts once, regardless of the number of samples it describes.
+The 100-entry detail list reserves the first occurrence of each
+[blocking motion code](../../src/review-clearance.ts) before filling remaining
+slots in source order. The report retains aggregate counts for every code.
+
 ## Placement and appearance
 
-At narrow widths the toolbar menu stays on one row in both languages, including
-the language control. Compact horizontal spacing fits the 390 px layout; widths
-below the content minimum scroll horizontally instead of wrapping or clipping controls.
+On desktop the tool rail opens inspectors beside the stage. Playback and
+language controls stay in the header. At 790 px and below the tools move to
+a separate top row. Keep primary actions usable at 390 px in both languages.
+The bottom strip shows position and note density across the song. Expand
+the piano roll and repeat range controls on demand.
+During fitting or cancellable preparation, Cancel takes the place of the
+disabled playback buttons so it stays reachable above an open inspector.
 
 - Desktop: anchor to the upper-right of the **stage content**, 16 px inside its
   top/right edges, below the camera strip. Width 344 px, capped by available width.
@@ -118,6 +129,10 @@ Pause its remaining time on hover, keyboard focus, or a hidden document; resume
 the remaining time afterward. Closing a progress card does not cancel the work.
 If it was closed, show the final result once; cancellation must suppress stale
 success callbacks. New-file scope invalidates prior-file actions and late results.
+
+Keep the latest ordinary success on stage and retain earlier results and
+actions in history. Preserve hovered or focused cards, required choices,
+warnings and errors.
 
 Show at most three desktop cards or one narrow card, with 8 px between cards.
 Keep existing visible order stable. Coalesce by operation ID before queuing;

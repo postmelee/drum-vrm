@@ -5,12 +5,35 @@ use serde::{Deserialize, Serialize};
 
 #[path = "hand_solver.rs"]
 mod hand_solver;
+pub(crate) use hand_solver::routed_grip;
 pub use hand_solver::HandSolution;
 
+/// A free inward roll may soften its elbow tangent. An explicitly searched
+/// grip must keep the exact elbow geometry used to select its approach,
+/// even when the selected offset happens to be zero.
+#[derive(Clone, Copy)]
+pub(crate) enum GripApproach {
+    Free,
+    Constrained(Option<[f64; 2]>),
+}
+
 pub type Quat = [f64; 4]; // xyzw, local tool frame -> legacy world frame
+
+/// One actual tool orientation relative to the current contact approach.
+pub type OrientationControl = Quat;
+pub(crate) fn valid_orientation(q: OrientationControl, tolerance: f64) -> bool {
+    q.iter().all(|v| v.is_finite())
+        && (q.iter().map(|v| v * v).sum::<f64>() - 1.).abs() <= tolerance
+}
 pub const RIG_POSE_FLOATS: usize = POSE_FLOATS + 20;
 pub const COORDINATE_SYSTEM: &str = "legacy-y-up-z-forward-left-negative-x";
 pub const MAX_PROFILE_BYTES: usize = 64 * 1024;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PalmReference {
+    ShaftHeading,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -19,6 +42,14 @@ pub struct HandControlFrame {
     pub forearm: Vec3,
     pub palm: Vec3,
     pub desired_palm: Vec3,
+    /// Allowed roll around the target-oriented shaft relative to desired_palm.
+    /// This is an animation-style preference, independent of anatomical limits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palm_roll_range: Option<[f64; 2]>,
+    /// None keeps a world-space preference. ShaftHeading transports the desired
+    /// palm by yaw from canonical +Z forward to the shaft's horizontal heading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palm_reference: Option<PalmReference>,
 }
 
 /// Numeric envelope measurements in the profile's world basis. The torso axes
@@ -97,6 +128,11 @@ pub struct RigProfile {
     pub head: Vec3,
 }
 
+#[path = "rig_query_key.rs"]
+mod query_key;
+pub(crate) use hand_solver::YawFrames;
+pub(crate) use query_key::NumericProfileKey;
+
 pub fn rotate(q: Quat, v: Vec3) -> Vec3 {
     let u = [q[0], q[1], q[2]];
     let cross = |a: Vec3, b: Vec3| {
@@ -123,6 +159,43 @@ pub fn pitch_rotation(base: Quat, pitch: f64) -> Quat {
 }
 
 impl RigProfile {
+    pub(crate) fn inward_palm_gain(&self, limb: usize, from: Quat, to: Quat) -> f64 {
+        let Some(frames) = &self.hand_frames else {
+            return 0.;
+        };
+        let q = self.contact_rotations[limb];
+        let local = rotate([-q[0], -q[1], -q[2], q[3]], frames[limb].palm);
+        rotate(from, local)[1].abs() - rotate(to, local)[1].abs()
+    }
+    pub(crate) fn approached_grip(
+        &self,
+        limb: usize,
+        hand: HandSolution,
+        weight: f64,
+        normal: Vec3,
+        approach: GripApproach,
+    ) -> HandSolution {
+        routed_grip(self, limb, hand, weight, normal, approach, 0.)
+    }
+    /// A supported subset of the open natural grip with an identical physical mount.
+    pub(crate) fn conservative_grip(&self) -> Option<Self> {
+        let frames = self.hand_frames.as_ref()?;
+        if !frames.iter().any(hand_solver::open_palm_interval) {
+            return None;
+        }
+        let mut result = self.clone();
+        for frame in result
+            .hand_frames
+            .as_mut()?
+            .iter_mut()
+            .filter(|f| hand_solver::open_palm_interval(f))
+        {
+            let range = frame.palm_roll_range.as_mut()?;
+            range[usize::from(frame.desired_palm[0] > 0.)] = 0.;
+        }
+        Some(result)
+    }
+
     /// Numeric reference for tests/adapters; legacy constructors do not opt into
     /// its rotating-tool motion, preserving the original v1 position contract.
     pub fn primitive() -> Self {
@@ -263,6 +336,16 @@ impl RigProfile {
                     || !unit(frame.palm)
                     || !unit(frame.desired_palm)
                     || perpendicular.abs() > 1e-6
+                    || frame.palm_roll_range.is_some_and(|[min, max]| {
+                        !min.is_finite()
+                            || !max.is_finite()
+                            || min > 0.
+                            || max < 0.
+                            || min > max
+                            || min < -std::f64::consts::PI
+                            || max > std::f64::consts::PI
+                            || max - min > std::f64::consts::PI
+                    })
                 {
                     return Err("손목 기준 축은 유한한 직교 단위 방향이어야 합니다.".into());
                 }
@@ -336,6 +419,175 @@ impl RigProfile {
         self.hand_frames.as_ref().map(|frames| {
             hand_solver::solve_with_swivel(self, limb, tip, pitch, &frames[limb], swivel)
         })
+    }
+
+    /// Fixed physical orientation for an authored paired-tool cue.
+    pub(crate) fn solve_hand_with_rotation(
+        &self,
+        limb: usize,
+        tip: Vec3,
+        rotation: Quat,
+        swivel: f64,
+    ) -> HandSolution {
+        hand_solver::solve_with_rotation(self, limb, tip, rotation, swivel)
+    }
+
+    /// Evaluate physical constraints before the static solver discards its
+    /// bounded alternatives. A full search still returns its diagnostic pose
+    /// when no candidate is accepted; the caller's existing hard gate remains.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn solve_hand_with_swivel_where(
+        &self,
+        limb: usize,
+        tip: Vec3,
+        pitch: f64,
+        swivel: f64,
+        preserve_arm: bool,
+        yaws: Option<&mut YawFrames>,
+        accept: &dyn Fn(&HandSolution) -> (bool, Option<f64>),
+    ) -> Option<HandSolution> {
+        let frame = self.hand_frames.as_ref()?.get(limb)?;
+        if preserve_arm {
+            hand_solver::solve_preserving_arm_with_swivel_where(
+                self,
+                limb,
+                tip,
+                pitch,
+                frame,
+                swivel,
+                &|h| accept(h).0,
+            )
+        } else {
+            Some(hand_solver::solve_with_swivel_where(
+                self, limb, tip, pitch, frame, swivel, accept, yaws,
+            ))
+        }
+    }
+
+    /// Common natural-grip style objective, shared by static, pitch and temporal planning.
+    /// Explicit palm preferences and legacy hands retain their own intent.
+    pub fn hand_grip_preference_cost(&self, limb: usize, rotation: Quat) -> f64 {
+        if limb < 2 {
+            hand_solver::inward_grip_cost(self, limb, rotation)
+        } else {
+            0.
+        }
+    }
+
+    /// Shared policy check for prepared knots and evaluated interpolation.
+    pub fn hand_orientation_policy_valid(&self, limb: usize, rotation: Quat) -> bool {
+        limb < 2 && hand_solver::orientation_policy_valid(self, limb, rotation)
+    }
+
+    /// Continuous residual of the same declared palm policy used by final validation.
+    pub(crate) fn hand_orientation_policy_deficit(&self, limb: usize, rotation: Quat) -> f64 {
+        if limb < 2 {
+            hand_solver::orientation_policy_deficit(self, limb, rotation)
+        } else {
+            f64::INFINITY
+        }
+    }
+
+    /// Encode the selected actual tool orientation relative to its approach.
+    /// Legacy hands do not acquire an orientation track.
+    pub fn encode_hand_orientation(
+        &self,
+        limb: usize,
+        tip: Vec3,
+        pitch: f64,
+        swivel: f64,
+        rotation: Quat,
+    ) -> Option<OrientationControl> {
+        let frame = self.hand_frames.as_ref()?.get(limb)?;
+        frame.palm_roll_range?;
+        let norm = rotation.iter().map(|v| v * v).sum::<f64>();
+        if !swivel.is_finite() || !norm.is_finite() || (norm - 1.).abs() > 1e-6 {
+            return None;
+        }
+        Some(hand_solver::encode_orientation(
+            self, limb, tip, pitch, frame, rotation,
+        ))
+    }
+    /// Transport the single prepared orientation with the current approach.
+    /// No legacy roll iteration or pointwise orientation search runs here.
+    pub fn decode_hand_orientation(
+        &self,
+        limb: usize,
+        tip: Vec3,
+        pitch: f64,
+        control: OrientationControl,
+    ) -> Option<Quat> {
+        let frame = self.hand_frames.as_ref()?.get(limb)?;
+        frame.palm_roll_range?;
+        if !valid_orientation(control, 1e-6) {
+            return None;
+        }
+        Some(hand_solver::decode_orientation(
+            self, limb, tip, pitch, frame, control,
+        ))
+    }
+    /// Replay the interpolated physical orientation for bounded hands.
+    /// Legacy profiles keep their original static solver and require None.
+    pub fn solve_hand_with_swivel_and_orientation(
+        &self,
+        limb: usize,
+        tip: Vec3,
+        pitch: f64,
+        swivel: f64,
+        orientation: Option<OrientationControl>,
+    ) -> Option<HandSolution> {
+        let frame = self.hand_frames.as_ref()?.get(limb)?;
+        match (frame.palm_roll_range, orientation) {
+            (None, None) => self.solve_hand_with_swivel(limb, tip, pitch, swivel),
+            (Some(_), Some(control)) => {
+                let rotation = self.decode_hand_orientation(limb, tip, pitch, control)?;
+                Some(hand_solver::solve_with_rotation(
+                    self, limb, tip, rotation, swivel,
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    /// Replay a prepared roll; absence preserves the legacy/static solve path.
+    pub fn solve_hand_with_swivel_and_roll(
+        &self,
+        limb: usize,
+        tip: Vec3,
+        pitch: f64,
+        swivel: f64,
+        roll: Option<f64>,
+    ) -> Option<HandSolution> {
+        let Some(roll) = roll else {
+            return self.solve_hand_with_swivel(limb, tip, pitch, swivel);
+        };
+        let frame = self.hand_frames.as_ref()?.get(limb)?;
+        let [minimum, maximum] = frame.palm_roll_range?;
+        if !roll.is_finite() || roll < minimum - 1e-9 || roll > maximum + 1e-9 {
+            return None;
+        }
+        Some(hand_solver::solve_with_roll(
+            self,
+            limb,
+            tip,
+            pitch,
+            frame,
+            swivel,
+            roll.clamp(minimum, maximum),
+        ))
+    }
+
+    /// Extract an optimized witness's bounded roll for deterministic replay.
+    /// Legacy frames have no independent roll control and return None.
+    pub fn hand_roll(
+        &self,
+        limb: usize,
+        tip: Vec3,
+        pitch: f64,
+        hand: &HandSolution,
+    ) -> Option<f64> {
+        let frame = self.hand_frames.as_ref()?.get(limb)?;
+        hand_solver::selected_roll(self, limb, tip, pitch, frame, hand)
     }
 
     pub fn reachable(&self, limb: usize, tip: Vec3) -> bool {
