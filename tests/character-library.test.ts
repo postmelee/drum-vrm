@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HUB_MODELS, hubCredit, hubFileMatches, loadBundledFile, matchesListing, prepareHubFile, saveHubFile } from '../src/character-library';
+import { orderHubPresets, HUB_MODELS, hubCredit, hubFileMatches, loadBundledFile, matchesListing, prepareHubFile, saveHubFile } from '../src/character-library';
 import * as settings from '../src/character-default';
 import * as presets from '../src/character-presets';
 import { startupCharacter } from '../src/character-default';
@@ -75,6 +75,12 @@ describe('Hub source catalog', () => {
     expect(hubCredit(unity)).toContain('© Unity Technologies Japan/UCL');
   });
 
+  it('keeps the reload order for batches and renewed copies', () => {
+    const rows = HUB_MODELS.map(hub => ({id:'hub-'+hub.id,hub,sha256:'a'.repeat(64)}));
+    const updated = {...rows[0],sha256:'b'.repeat(64)};
+    expect(orderHubPresets([...rows.slice().reverse(),updated])).toEqual([updated,...rows.slice(1)]);
+  });
+
   it('uses original sizes regardless of filename and rejects drift and duplicate slots', () => {
     const a = stub(felix[0].bytes, 'renamed.VRM'), b = stub(unity.bytes);
     expect(hubFileMatches([b,a]).map(m => m.model)).toEqual([unity,felix[0]]);
@@ -110,5 +116,38 @@ describe('Hub source catalog', () => {
     expect(startupCharacter(undefined,[dev],[],[entry])).toBe(dev);
     expect(startupCharacter({ kind:'preset',id },[dev],[],[entry])).toBe(entry);
     expect(() => startupCharacter({ kind:'preset',id },[dev],[],[])).toThrow();
+  });
+});
+
+describe('private model thumbnails', () => {
+  afterEach(() => vi.restoreAllMocks());
+  it('extracts only an embedded local image and ignores oversized headers', async () => {
+    const { embeddedPreview } = await import('../src/character-thumbnail');
+    const file = new Blob([Uint8Array.from(readFileSync(new URL('../public/characters/unity-chan-sporty.vrm', import.meta.url)))]);
+    expect((await embeddedPreview(file))?.type).toBe('image/png');
+    const bytes = await file.slice(0,20).arrayBuffer();
+    new DataView(bytes).setUint32(12,0xffffffff,true);
+    expect(await embeddedPreview(new Blob([bytes]))).toBeUndefined();
+  });
+  it('never writes a preview for a removed or replaced model', async () => {
+    const { rememberPortrait } = await import('../src/character-thumbnail');
+    const entry = {id:'hub-test',hub:felix[0],sha256:'a'.repeat(64)};
+    const put = vi.fn();
+    const row = { result:undefined as unknown, onsuccess:()=>{} };
+    vi.spyOn(settings,'characterSettings').mockImplementation(async (mode,action)=>{
+      if(mode==='readwrite') {
+        action({get:()=>row,put} as unknown as IDBObjectStore);
+        row.onsuccess();
+      }
+      return undefined as never;
+    });
+    const capture = () => new Uint8ClampedArray(88*88*4);
+    await rememberPortrait(entry,capture);
+    row.result = {sha256:'b'.repeat(64)};
+    await rememberPortrait(entry,capture);
+    expect(put).not.toHaveBeenCalled();
+    row.result = entry;
+    await rememberPortrait(entry,capture);
+    expect(put).toHaveBeenCalledTimes(1);
   });
 });

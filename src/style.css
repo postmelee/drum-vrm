@@ -346,3 +346,28 @@ progress { width: 100%; height: 5px; margin-top: 14px; }
 @media(max-width:760px) { .fbx-layout { grid-template-columns: 1fr; } .fbx-visual { position: static; } .fbx-preview { height: 240px; } .fbx-setup { padding: 16px; } .fbx-setup label { grid-template-columns: 1fr; gap: 4px; } .fbx-setup .fbx-actions { bottom: -16px; } }
 .fbx-setup .fbx-more { display: flex; gap: 8px; font-size: 12px; color: var(--muted); }
 .fbx-setup .fbx-more input { width: auto; }
+
+/* Character library */
+.model-switch { display:grid; grid-template-columns:repeat(3,1fr); gap:3px; padding:3px; background:var(--surface); border-radius:9px; margin-bottom:10px; }
+.model-switch button { padding:4px 2px; font-size:12px; background:transparent; border-color:transparent; color:var(--muted); }
+.model-switch button[aria-pressed=true] { background:var(--bg); color:var(--accent); border-color:var(--soft-border); box-shadow:0 1px 3px #0001; }
+#model-builtins .field { grid-template-columns:1fr; gap:4px; }
+.model-link { color:var(--accent); border:0; padding:4px 0; font-size:12px; background:none; }
+#hub-library, #hub-drop, #model-personal { font-size:12px; }
+.hub-source { color:var(--muted); }
+#hub-state { color:var(--accent); font-weight:600; }
+#hub-library #hub-source { margin:6px 0; gap:5px; }
+#hub-source.primary, #hub-use { display:flex; align-items:center; justify-content:center; width:100%; min-height:36px; background:var(--accent); color:var(--bg); text-decoration:none; font-weight:600; border-radius:6px; }
+#hub-source:not(.primary) svg { display:none; }
+#hub-remove { margin-top:6px; width:100%; font-size:12px; }
+#hub-save { display:grid; width:100%; justify-items:center; gap:5px; padding:13px 6px; color:var(--accent); border:1px dashed var(--focus); background:color-mix(in srgb,var(--active) 36%,var(--bg)); }
+#hub-save small { color:var(--muted); font-size:11px; font-weight:400; }
+#hub-save:hover, .dragging #hub-save { background:var(--active); }
+#hub-drop { margin:10px 0; text-align:center; }
+#hub-drop .hint { margin:5px 0; }
+#model-saved { max-height:210px; overflow:auto; }
+#model-saved > div { display:flex; align-items:center; gap:6px; margin-bottom:4px; }
+#model-saved button { font-size:12px; }
+#model-saved button:first-child { display:flex; flex:1; align-items:center; text-align:start; gap:8px; padding:5px; border-color:transparent; overflow-wrap:anywhere; }
+#model-saved button:first-child span:first-child { flex:none; display:grid; place-items:center; background:var(--surface); color:var(--accent); width:38px; height:38px; border-radius:6px; overflow:hidden; }
+#model-saved canvas { width:100%; height:100%; }

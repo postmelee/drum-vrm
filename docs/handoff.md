@@ -18,6 +18,8 @@ The 17 felix catux conversions remain links and
 browser-local imports. Keep private files and the development catalog
 out of the bundle. The earlier posture review covers only the first three rigs.
 
+The character library preview adds Discover and My models. Verify one file, a batch and default restoration before requesting review. Keep the Hub API on its separate branch and wait for owner review before deployment.
+
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
 motion change against [independent songs and human takes](research/drummer-midi.md).

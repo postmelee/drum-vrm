@@ -1,9 +1,9 @@
 import { helpMarkup } from './ui-help';
 import { msg } from './i18n';
-import { createElement, AudioLines, Camera, ChartNoAxesColumn, ChevronUp, Download, Drum, FolderOpen, Piano, Repeat, RotateCcw, UserRound, Volume2 } from 'lucide';
+import { createElement, AudioLines, Camera, ChartNoAxesColumn, ChevronUp, Download, Drum, FolderOpen, Upload, Piano, Repeat, RotateCcw, UserRound, Volume2 } from 'lucide';
 
 const glyphs = {
-  logo: AudioLines, source: FolderOpen, character: UserRound, drums: Drum,
+  upload: Upload, download: Download, logo: AudioLines, source: FolderOpen, character: UserRound, drums: Drum,
   analysis: ChartNoAxesColumn, export: Download, camera: Camera, volume: Volume2,
   piano: Piano, expand: ChevronUp, repeat: Repeat, clear: RotateCcw,
 };
@@ -65,31 +65,45 @@ export const studioTemplate = `  <header class="toolbar">
     <aside id="inspector" class="inspector" hidden>
       <div class="inspector-heading"><h2 id="panel-title"></h2><button id="close-panel" aria-label="${msg("Close settings", "설정 닫기")}" title="${msg("Close (Esc)", "닫기 (Esc)")}"></button></div>
       <section id="panel-character" class="panel" hidden>
+        <div class="model-switch" role="group" aria-label="${msg('Character library','캐릭터 라이브러리')}">
+          <button aria-controls="model-builtins" aria-pressed="true">${msg('Presets','기본 제공')}</button>
+          <button aria-controls="hub-library" aria-pressed="false">${msg('Discover','추천')}</button>
+          <button aria-controls="model-personal" aria-pressed="false">${msg('My models','내 모델')}</button>
+        </div>
+        <div id="model-builtins">
         <label class="field">${msg("Character", "캐릭터")}<select id="character-preset"><option value="native">${msg("Default skeleton", "기본 스켈레톤")}</option></select></label>
-        <label class="field">${msg('Motion', '동작 적용')}<select id="motion-mode"><option value="shared">${msg('Shared skeleton', '공통 스켈레톤')}</option><option value="fitted">${msg('Fit to character', '캐릭터별 맞춤')}</option></select></label>
-        <label class="field">${msg("Display", "표시")}<select id="character-display"><option value="model">${msg("Model", "모델")}</option><option value="skeleton" selected>${msg("Skeleton", "뼈대")}</option><option value="both">${msg("Model + skeleton", "모델 + 뼈대")}</option><option value="hidden">${msg("Hidden", "숨김")}</option></select></label>
-        <div hidden><input id="character-visible" type="checkbox" checked/><input id="skeleton-visible" type="checkbox" checked/><input id="model-visible" type="checkbox"/></div>
-        <div class="button-row"><button id="character-import">${msg("Import VRM / FBX…", "VRM / FBX 불러오기…")}</button><button id="character-import-folder">${msg("Import folder…", "폴더 불러오기…")}</button><button id="character-cancel" hidden>${msg("Cancel download", "다운로드 취소")}</button></div><input id="character-file" type="file" accept=".vrm,.fbx,.png,.jpg,.jpeg" multiple hidden/><input id="character-folder" type="file" webkitdirectory multiple hidden/>
+          <button class="model-link" id="model-more">${msg('Find more on VRoid Hub →','VRoid Hub에서 더 찾기 →')}</button>
+        </div>
+        <div id="hub-library" hidden>
+          <label class="field">${msg('Recommended model','추천 모델')}<select id="hub-model"></select></label>
+          <div class="hub-source"><span id="hub-meta"></span><span id="hub-state" hidden></span></div>
+          <p class="hint" id="hub-terms"></p>
+          <a id="hub-license" target="_blank" rel="noopener noreferrer" hidden>${msg('License ↗','라이선스 ↗')}</a>
+          <a id="hub-source" target="_blank" rel="noopener noreferrer" data-glyph="download"><span></span></a>
+          <div id="hub-guide">
+            <p class="hint">${msg('Sign in on Hub, select Download, review the terms and save the .vrm file.','Hub 로그인 후 Download를 누르고 이용 조건을 확인해 .vrm 파일을 받으세요.')}</p>
+          </div>
+          <button id="hub-use" hidden>${msg('Use model','모델 적용')}</button>
+          <button id="hub-remove" hidden>${msg('Remove from browser','브라우저에서 삭제')}</button>
+        </div>
+        <div id="model-personal" hidden>
+        <div class="button-row"><button id="character-import">${msg("Import VRM / FBX…", "VRM / FBX 불러오기…")}</button><button id="character-import-folder">${msg("Import folder…", "폴더 불러오기…")}</button></div><input id="character-file" type="file" accept=".vrm,.fbx,.png,.jpg,.jpeg" multiple hidden/><input id="character-folder" type="file" webkitdirectory multiple hidden/>
+          <div id="model-saved"></div>
+          <button class="model-link" id="model-find">${msg('Browse recommendations →','추천 모델 보기 →')}</button>
+        </div>
+        <div id="hub-drop" hidden>
+          <button id="hub-save" aria-describedby="hub-help"><span data-glyph="upload"></span><small>${msg('Choose or drop one or more .vrm files','클릭 또는 .vrm 파일 드래그 · 여러 개 가능')}</small></button>
+          <input id="hub-files" type="file" multiple accept=".vrm" hidden/>
+          <p class="hint" id="hub-help">${msg('Originals from Discover are saved in this browser.','추천 목록의 원본을 이 브라우저에 저장합니다.')}</p>
+        </div>
+        <button id="character-cancel" hidden>${msg("Cancel download", "다운로드 취소")}</button>
         <div class="button-row" id="character-defaults" hidden><button id="character-default"></button><button id="character-forget">${msg("Clear browser default", "브라우저 기본값 삭제")}</button></div>
         <p class="hint" id="hub-credit" hidden><a target="_blank" rel="noopener noreferrer"></a></p>
         <p id="character-message" class="field-status"></p>
         <div id="character-info"></div>
-        <details id="hub-library">
-          <summary>${msg('VRoid Hub models', 'VRoid Hub 모델')}</summary>
-          <label class="field">${msg('Model', '모델')}<select id="hub-model"></select></label>
-          <div class="hub-source"><span class="hint" id="hub-meta"></span>
-            <a id="hub-license" target="_blank" rel="noopener noreferrer" hidden>${msg('License ↗', '라이선스 ↗')}</a>
-            <a id="hub-source" target="_blank" rel="noopener noreferrer">${msg('Source & terms ↗', '출처 · 이용 조건 ↗')}</a>
-          </div>
-          <p class="hint" id="hub-terms"></p>
-          <div class="button-row">
-            <button id="hub-use" hidden>${msg('Use model', '모델 적용')}</button>
-            <button id="hub-save" aria-describedby="hub-help">${msg('Save VRMs…', 'VRM 저장…')}</button>
-            <button id="hub-remove" hidden>${msg('Remove from browser', '브라우저에서 삭제')}</button>
-          </div>
-          <input id="hub-files" type="file" multiple accept=".vrm" hidden/>
-          <p class="hint" id="hub-help">${msg('Choose one or more original downloads to save in this browser.', '내려받은 원본을 하나 이상 선택하면 이 브라우저에 저장합니다.')}</p>
-        </details>
+        <label class="field">${msg('Motion', '동작 적용')}<select id="motion-mode"><option value="shared">${msg('Shared skeleton', '공통 스켈레톤')}</option><option value="fitted">${msg('Fit to character', '캐릭터별 맞춤')}</option></select></label>
+        <label class="field">${msg("Display", "표시")}<select id="character-display"><option value="model">${msg("Model", "모델")}</option><option value="skeleton" selected>${msg("Skeleton", "뼈대")}</option><option value="both">${msg("Model + skeleton", "모델 + 뼈대")}</option><option value="hidden">${msg("Hidden", "숨김")}</option></select></label>
+        <div hidden><input id="character-visible" type="checkbox" checked/><input id="skeleton-visible" type="checkbox" checked/><input id="model-visible" type="checkbox"/></div>
         <details class="help-section"><summary>${msg('Which motion mode?', '동작 적용 방식 안내')}</summary><p class="hint">${msg('Shared skeleton keeps the performance and kit when you change models. If hands, shoes or clothing overlap too much, Fit to character recalculates the layout and motion.', '공통 스켈레톤은 캐릭터를 바꿔도 연주와 배치를 유지합니다. 손·신발·의상이 많이 겹치면 캐릭터별 맞춤으로 배치와 동작을 다시 계산하세요.')}</p></details>
         <h3>${msg("Layout", "배치")}</h3>
         <div class="button-row"><button id="kit-fit">${msg("Automatic fit", "자동 맞춤")}</button><button id="kit-fit-restore" disabled>${msg("Undo fit", "맞춤 되돌리기")}</button></div>

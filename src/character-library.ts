@@ -18,6 +18,11 @@ export const HUB_MODELS: readonly HubModel[] = [
   ...models,
 ];
 
+export function orderHubPresets(entries: readonly HubPreset[]): HubPreset[] {
+  const byId = new Map(entries.map(entry => [entry.hub.id,entry]));
+  return HUB_MODELS.flatMap(model => byId.get(model.id) ?? []);
+}
+
 export interface HubPreset {
   id: string;
   hub: HubModel;
@@ -37,10 +42,11 @@ export function hubFileMatches(files: readonly File[]) {
   return files.map(file => {
     const candidates = HUB_MODELS.filter(model => model.bytes === file.size && model.downloadable);
     const model = candidates[0];
-    if (candidates.length !== 1 || file.size > MAX_VRM_BYTES || !/\.vrm$/i.test(file.name) || seen.has(model.id)) {
-      throw new Error(msg('Choose one original VRM per listed model. Check {0}.',
-        '목록에 있는 모델의 원본 VRM을 하나씩 선택하세요. {0} 파일을 확인하세요.', raw(file.name)));
+    if (candidates.length !== 1 || file.size > MAX_VRM_BYTES || !/\.vrm$/i.test(file.name)) {
+      throw new Error(msg('{0} does not match a recommendation. Try My models → Import VRM / FBX.',
+        '{0}은 추천 원본과 다릅니다. 내 모델 → VRM / FBX 불러오기를 사용하세요.', raw(file.name)));
     }
+    if (seen.has(model.id)) throw new Error(msg('Select only one copy of {0}.','{0} 파일은 하나만 선택하세요.',raw(model.title)));
     seen.add(model.id);
     return { model, file };
   });
@@ -131,6 +137,7 @@ export async function removeHubFile(preset: HubPreset) {
   await characterSettings('readwrite', store => {
     store.delete('hub:' + preset.id);
     store.delete('vrm:' + preset.id);
+    store.delete('portrait:' + preset.id);
     const choice = store.get('default');
     choice.onsuccess = () => {
       if (choice.result?.kind === 'preset' && choice.result.id === preset.id) store.delete('default');

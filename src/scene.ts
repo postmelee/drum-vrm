@@ -672,6 +672,29 @@ export class DrumScene {
       visual.ring.visible = !!resolved && envelope > .002;
     }
   }
+  // A separate render target keeps the user's camera and canvas untouched.
+  portrait(head: THREE.Object3D): Uint8ClampedArray<ArrayBuffer> {
+    const size = 88;
+    const camera = new THREE.OrthographicCamera(-.235,.235,.235,-.235,.01,.95);
+    camera.layers.enable(10);
+    head.getWorldPosition(camera.position);
+    camera.position.y += .07;
+    camera.position.z += .55;
+    const target = new THREE.WebGLRenderTarget(size,size,{colorSpace:THREE.SRGBColorSpace});
+    const previous = this.renderer.getRenderTarget();
+    try {
+      this.renderer.setRenderTarget(target);
+      this.renderer.render(this.scene,camera);
+      const bytes = new Uint8Array(size*size*4);
+      this.renderer.readRenderTargetPixels(target,0,0,size,size,bytes);
+      const pixels = new Uint8ClampedArray(bytes.length);
+      for (let y=0; y<size; y++) pixels.set(bytes.subarray(y*size*4,(y+1)*size*4),(size-1-y)*size*4);
+      return pixels;
+    } finally {
+      this.renderer.setRenderTarget(previous);
+      target.dispose();
+    }
+  }
   render(): void {
     if (!this.exportMode) { this.updateCameraTransition(); this.controls.update(); }
     this.renderer.render(this.scene, this.camera);
