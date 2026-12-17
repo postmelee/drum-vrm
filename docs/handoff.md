@@ -10,7 +10,8 @@ projects from the [local checks](verification/studio-0.3-candidate.md).
 Follow the [current priorities](plan.md#current-order-of-work). Inspect
 the [v57 elbow, shading and timing checks](verification/tom-transfer.md)
 and [nine-profile wrist and sleeve results](verification/roll-return.md).
-Review the linked motions in Clean without blur and compare the Studio
+Review the [performer lighting comparisons](verification/performer-lighting.md)
+before widening the shadow pass to other materials. Check the linked motions in Clean without blur and compare the Studio
 appearance with the [prior private render](verification/arm-transitions.md#private-studio-render).
 Check the left wrist and elbow together at 103.149 s in Andromeda, then
 the left elbow near 102–103 s in the 5/8 take. Look for abrupt wrist

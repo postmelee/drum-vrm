@@ -39,7 +39,7 @@ function batchFixedSupports(root: THREE.Group): void {
     geometries.forEach(geometry => geometry.dispose());
     if (!merged) throw new Error('Cannot batch fixed hardware');
     const mesh = new THREE.Mesh(merged, material); mesh.name = 'FixedHardwareBatch';
-    mesh.castShadow = mesh.receiveShadow = true; mesh.userData.hitResponseRole = 'hardware'; root.add(mesh);
+    mesh.userData.hitResponseRole = 'hardware'; root.add(mesh);
   }
 }
 
@@ -83,7 +83,7 @@ export function createPieceHardware(piece: KitPiece, kit: readonly KitPiece[], g
   const rubber = new THREE.MeshStandardMaterial({ color: 0x17191b, metalness: 0, roughness: .95 });
   const add = (shape: THREE.BufferGeometry, material: THREE.Material, center: Vec3) => {
     const mesh = new THREE.Mesh(shape, material); mesh.position.set(...center);
-    mesh.castShadow = mesh.receiveShadow = true; root.add(mesh); return mesh;
+    root.add(mesh); return mesh;
   };
   for (const [name, point] of Object.entries(pieceAnchors(piece))) {
     const anchor = new THREE.Object3D(); anchor.name = `${name}Anchor`; anchor.position.set(...point as Vec3); root.add(anchor);

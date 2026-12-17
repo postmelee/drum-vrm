@@ -39,9 +39,10 @@ The app starts in English. **EN / 한국어** changes languages without disturbi
 - **Stage and kit.** Orbit in **Stage** or compare **Front**, **Top**, both sides and the fixed **Player** view. Toggle hit feedback and switch between light and dark backgrounds. [Adjust the seat, contacts and palm direction](docs/calibration.md) or undo a fit. Choose Studio, Vintage, Electronic or models by Innerscene, Batoski and smoj. Changing drum bodies keeps the shared hardware and leaves audio unchanged.
 
 In this checkout, **Character → Head and eye movement** anticipates the next
-stroke and follows strong beats. Choose **Export → Space → Studio** for a rug
-and softer directional light. With an FBX loaded, try **Character → Material
-→ Matte lighting** to see the shape of clothing without shiny highlights.
+stroke and follows strong beats. Choose **Export → Space → Studio** for a
+rug, soft self-shadows and a subtle rim on supported surfaces. For FBX,
+choose **Character → Material → Matte lighting** for gentle shading or
+**Texture only** to keep painted colors independent of the light.
 **[Motion blur](docs/export.md)**
 retains the stick outline in exported video. Use Clean and leave blur off to
 inspect contact.

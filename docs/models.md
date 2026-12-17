@@ -130,6 +130,8 @@ Spring motion is reset for each evaluated pose so seeking and output are repeata
 
 VRM 0.0 MToon imports apply the [official shade-texture migration](https://vrm.dev/en/univrm1/migrate_vrm0/feature/): when a valid lit texture exists and the shade texture is absent, the runtime reuses the lit texture for shade. Existing shade textures, colors, other shaders and VRM 1.0 materials are preserved. This addresses the washed-out appearance caused by legacy/new MToon lighting differences; it is not an avatar-name heuristic or a change to the source file.
 
+If this leaves the light and shade inputs identical, Clean keeps bright paint close to its original color. Try **Export → Space → Studio** for stronger directional shading and soft shadows on opaque surfaces. Explicit shade maps and expression-controlled colors keep their authored settings.
+
 **Model details / terms** reports how many materials used the compatibility path. It runs for local files, presets and project restoration. It does not repair missing artwork, reconstruct arbitrary shaders or resolve fitting/contact warnings.
 
 ## Import a rigged FBX
@@ -141,7 +143,12 @@ VRM 0.0 MToon imports apply the [official shade-texture migration](https://vrm.d
 5. **Scale and file details** contains the metre conversion (`0.01` for centimetres, `1` for metres). Use a standing rest pose. **Use character** validates the full mapping and applies the selected motion mode without stretching bones. Cancel/failure preserves the active character.
 6. Successful imports remember settings for the same FBX bytes in this browser, for up to 10 files. This stores mappings, units, image names and material appearance, not model/image contents; images must be selected again. Storage availability is optional. Save a project and keep original FBX/images for portable, hash-verified reopening.
 
-After loading, choose **Character → Material** to try the three modes in the actual stage lighting. For a flat-looking jacket, try **Matte lighting** first. This choice stays with the current project. Save the project to use it again. The original preset and remembered import settings stay unchanged.
+After loading, compare the three modes in **Character → Material**. In Studio,
+**Matte lighting** keeps most of the painted color and adds soft shading to
+textured clothing. Choose **Texture only** to preserve hand-painted shadows
+and highlights under any light. Both the stage and player views use your
+choice. Save the project to keep it. The preset and remembered import settings
+stay unchanged.
 
 Images are local: up to 64 selected PNG/JPEG files totaling 50 MiB, each at most 4096 pixels per side, with a combined 64M pixel budget including used embedded images. External resources are never fetched. The [FBX import contract](../specs/architecture/rig-contract.md#fbx-import) owns further parser and scene limits.
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import { MToonMaterial } from '@pixiv/three-vrm';
 import { disposeModel } from '../src/model-procedural';
 import { DrumScene } from '../src/scene';
 import { StudioFloor, StudioLights } from '../src/studio-environment';
@@ -25,7 +26,8 @@ describe('studio space', () => {
     const stage = Object.create(DrumScene.prototype) as DrumScene;
     const render = vi.fn();
     const controls = { update: vi.fn() };
-    Object.assign(stage, { controls, renderer: { render }, nextPreview: 0 });
+    Object.assign(stage, { controls, renderer: { render, shadowMap: {enabled: false} }, nextPreview: 0,
+      lights: new StudioLights(new THREE.Scene()), rig: {root: new THREE.Group()}, camera: new THREE.Camera() });
     const clock = vi.spyOn(performance, 'now').mockReturnValue(1);
     try {
       stage.render(true);
@@ -47,6 +49,78 @@ describe('studio space', () => {
       expect(render).toHaveBeenCalledTimes(7);
       expect(controls.update).toHaveBeenCalledTimes(6);
     } finally { clock.mockRestore(); }
+  });
+
+  it('confines the Studio key to lit skinned surfaces and follows live FBX switches', () => {
+    const scene = new THREE.Scene(), lights = new StudioLights(scene);
+    const root = new THREE.Group(), camera = new THREE.Camera(), map = { enabled: false };
+    const key = scene.children.find(node => node instanceof THREE.DirectionalLight)!;
+    const lit = new THREE.MeshPhongMaterial({ alphaTest: .5 });
+    const actor = new THREE.SkinnedMesh<THREE.BufferGeometry, THREE.Material>(new THREE.BufferGeometry(), lit);
+    const unlit = new THREE.MeshBasicMaterial();
+    const outline = new MToonMaterial(); outline.isOutline = true;
+    const excluded = [
+      new THREE.Mesh(new THREE.BufferGeometry(), lit),
+      new THREE.SkinnedMesh(new THREE.BufferGeometry(), new THREE.MeshPhongMaterial({ transparent: true })),
+      new THREE.SkinnedMesh(new THREE.BufferGeometry(), [lit, new THREE.MeshPhongMaterial({ opacity: .4 })]),
+      new THREE.SkinnedMesh(new THREE.BufferGeometry(), [new MToonMaterial(), outline]),
+    ];
+    root.add(actor, ...excluded);
+    const draw = () => lights.prepareShadows(map, root, camera, false);
+    draw();
+    expect(map.enabled).toBe(false);
+    lights.setSpace('studio'); draw();
+    expect(map.enabled && key.castShadow && actor.castShadow && actor.receiveShadow).toBe(true);
+    expect(excluded.every(mesh => !mesh.castShadow && !mesh.receiveShadow)).toBe(true);
+    expect(key.shadow.mapSize.toArray()).toEqual([1024, 1024]);
+    actor.material = unlit;
+    draw();
+    expect(map.enabled || key.castShadow || actor.castShadow || actor.receiveShadow).toBe(false);
+    actor.material = lit;
+    draw();
+    expect(map.enabled).toBe(true);
+    lights.setLighting(0); draw();
+    expect(map.enabled).toBe(false);
+    lights.setLighting(1); draw();
+    expect(map.enabled).toBe(true);
+    lights.setSpace('clean'); draw();
+    expect(map.enabled || actor.castShadow || actor.receiveShadow).toBe(false);
+    lights.dispose(); disposeModel(root); unlit.dispose();
+  });
+
+  it('reuses stationary depth and refreshes it on poses, head-layer changes and model swaps', () => {
+    const scene = new THREE.Scene(), lights = new StudioLights(scene);
+    const root = new THREE.Group(), camera = new THREE.Camera(), map = { enabled: false };
+    const key = scene.children.find(node => node instanceof THREE.DirectionalLight)!;
+    const actor = new THREE.SkinnedMesh(new THREE.BufferGeometry(), new MToonMaterial());
+    const player = new THREE.SkinnedMesh(actor.geometry, actor.material);
+    actor.layers.set(10); player.layers.set(9);
+    root.add(actor, player);
+    camera.layers.enable(10);
+    lights.setSpace('studio');
+    const target = new THREE.WebGLRenderTarget(1, 1);
+    const dispose = vi.spyOn(target, 'dispose');
+    key.shadow.map = target;
+    const draw = (posed = false) => lights.prepareShadows(map, root, camera, posed);
+    draw();
+    expect(key.shadow.autoUpdate).toBe(false);
+    expect(key.shadow.needsUpdate && actor.castShadow && !player.castShadow).toBe(true);
+    camera.position.z += 1;
+    draw();
+    expect(key.shadow.needsUpdate).toBe(false);
+    draw(true);
+    expect(key.shadow.needsUpdate).toBe(true);
+    camera.layers.disable(10); camera.layers.enable(9);
+    draw();
+    expect(key.shadow.needsUpdate && !actor.castShadow && player.castShadow).toBe(true);
+    root.visible = false; draw();
+    expect(map.enabled).toBe(false);
+    root.visible = true; draw();
+    expect(key.shadow.needsUpdate).toBe(true);
+    lights.prepareShadows(map, new THREE.Group(), camera, true);
+    expect(map.enabled || player.castShadow || key.castShadow).toBe(false);
+    lights.dispose(); disposeModel(root);
+    expect(dispose).toHaveBeenCalledOnce();
   });
 
   it('keeps the Clean light rig and the selected backdrop across repeated changes', () => {

@@ -98,8 +98,6 @@ function material(color: THREE.ColorRepresentation, metalness = 0, roughness = .
 }
 function mesh(geometry: THREE.BufferGeometry, mat: THREE.Material, parent?: THREE.Object3D): THREE.Mesh {
   const result = new THREE.Mesh(geometry, mat);
-  result.castShadow = true;
-  result.receiveShadow = true;
   parent?.add(result);
   return result;
 }
@@ -237,6 +235,7 @@ export class DrumScene {
   onPieceSelect: ((id: PieceId | null) => void) | null = null;
   private readonly scene = new THREE.Scene();
   private readonly lights = new StudioLights(this.scene);
+  private shadowDirty = true;
   private floor?: StudioFloor;
   private readonly displayRoot = createLegacyDisplayRoot();
   private readonly camera = new THREE.PerspectiveCamera(35, 1, .05, 40);
@@ -334,7 +333,8 @@ export class DrumScene {
     this.plan = null; this.songTime = -PRE_ROLL;
     this.cymbalTracks = [[], []];
     for (const visual of this.visuals) { visual.hits = []; visual.contacts = []; visual.responseTrack = createHitResponseTrack([], visual.instrument); }
-    this.lastPose = createRestRigPose(this.rig.getProfile(), this.kit); this.rig.applyPose(this.lastPose); this.mechanisms?.setHits([]); this.updateHitResponses();
+    this.lastPose = createRestRigPose(this.rig.getProfile(), this.kit); this.rig.applyPose(this.lastPose); this.shadowDirty = true;
+    this.mechanisms?.setHits([]); this.updateHitResponses();
   }
   /** Reuse an idle pose only after the caller has checked profile and kit identity. */
   getIdlePose(): Float32Array | undefined {
@@ -369,7 +369,7 @@ export class DrumScene {
   applyReadyPose(pose: Float32Array): void {
     if(this.plan)return;
     if(pose.length!==77||!pose.every(Number.isFinite))throw new Error(msg("Invalid ready-pose data.", "기본 자세 데이터가 잘못되었습니다."));
-    this.rig.applyPose(pose);this.lastPose=pose;this.songTime=-PRE_ROLL;this.updateHitResponses();
+    this.rig.applyPose(pose);this.lastPose=pose;this.songTime=-PRE_ROLL;this.shadowDirty=true;this.updateHitResponses();
   }
   getRigProfile(): RigProfile { return this.rig.getProfile(); }
   getKitLayout(): KitPiece[] { return structuredClone(this.kit) as KitPiece[]; }
@@ -436,6 +436,7 @@ export class DrumScene {
   }
   setCalibration(value: Parameters<HumanoidRigAdapter['setCalibration']>[0]): RigProfile {
     const profile = this.rig.setCalibration(value, this.kit);
+    this.shadowDirty = true;
     if (!this.plan) this.applyReadyPose(createRestRigPose(profile, this.kit));
     if (!this.editorMode && this.cameraView === 'player') this.setCamera('player');
     return profile;
@@ -667,6 +668,7 @@ export class DrumScene {
       ? performerGesture(this.plan, time) : undefined;
     if (rig instanceof SharedHumanoidRigAdapter) rig.applyAt(pose, this.plan, time, present, gesture);
     else rig.applyPose(present(pose), false, gesture);
+    this.shadowDirty = true;
   }
   private refreshResponsePose(): void {
     if (this.plan && this.lastPose) this.presentPose(this.rig, this.lastPose, this.songTime);
@@ -685,6 +687,11 @@ export class DrumScene {
       visual.ring.visible = !!resolved && envelope > .002;
     }
   }
+  private draw(camera: THREE.Camera): void {
+    this.lights.prepareShadows(this.renderer.shadowMap, this.rig.root, camera, this.shadowDirty);
+    this.renderer.render(this.scene, camera);
+    this.shadowDirty = false;
+  }
   // A separate render target keeps the user's camera and canvas untouched.
   portrait(head: THREE.Object3D): Uint8ClampedArray<ArrayBuffer> {
     const size = 88;
@@ -697,7 +704,7 @@ export class DrumScene {
     const previous = this.renderer.getRenderTarget();
     try {
       this.renderer.setRenderTarget(target);
-      this.renderer.render(this.scene,camera);
+      this.draw(camera);
       const bytes = new Uint8Array(size*size*4);
       this.renderer.readRenderTargetPixels(target,0,0,size,size,bytes);
       const pixels = new Uint8ClampedArray(bytes.length);
@@ -718,7 +725,7 @@ export class DrumScene {
       if (now < this.nextPreview) return;
       this.nextPreview = now + 100;
     } else this.nextPreview = 0;
-    this.renderer.render(this.scene, this.camera);
+    this.draw(this.camera);
   }
   resize(width?: number, height?: number): void {
     this.nextPreview = 0;
@@ -785,6 +792,7 @@ export class DrumScene {
     this.clearSelection(); this.rig.dispose(); disposeModel(this.scene);
     this.imported.forEach(model => disposeModelSource(model.root)); this.imported.clear();
     this.libraries.forEach(library => this.disposeLibrary(library)); this.libraries.clear();
+    this.lights.dispose();
     this.renderer.dispose();
   }
 

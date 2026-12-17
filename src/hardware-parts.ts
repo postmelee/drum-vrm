@@ -184,7 +184,7 @@ export function createHardwarePart(segment: Support, materials: HardwareMaterial
     flat.forEach(shape => shape.dispose());
     shapes.forEach(shape => shape.dispose());
     if (!merged) throw new Error(`Cannot build hardware role ${role}`);
-    const mesh = new THREE.Mesh(merged, material); mesh.castShadow = mesh.receiveShadow = true;
+    const mesh = new THREE.Mesh(merged, material);
     mesh.userData.hitResponseRole = 'hardware'; root.add(mesh);
   }
   return root;

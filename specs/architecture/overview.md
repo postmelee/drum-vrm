@@ -76,27 +76,41 @@ a procedural rug. The **Lighting** control scales scene lights from 0 to 150%
 (default 100%). Unlit surfaces and the background retain their own colors.
 
 At 100% Studio uses a hemisphere at 1.25, a front-side key at 1.85 and a
-rear fill at 1.15. [Legacy MToon](../../src/vrm-materials.ts) surfaces that
-received a missing shade texture on import can have identical light and
-shade inputs. Only when texture sources and colors match, Studio scales
-their linear shade color by 0.08, uses a shift of 0.03 and toony factor
-of 0.2, and bypasses tone mapping on those surfaces. This leaves outlines,
-expression-bound materials and explicit shade maps intact. Switching to
-Clean restores the captured material values. The adapter makes these
-changes on adoption or space changes, outside pose evaluation.
+rear fill at 1.15. Clean uses 2.2, 3 and 1.5. The white sky tracks the
+lighting level for both material corrections below. Neither changes pose
+evaluation, the source file or the kit's tone mapping.
 
-For an active FBX, **Character → Material** switches between the original
-file settings, matte lighting and texture only. The last mode ignores
-lights. This changes the project's existing `fbx.materialMode` and invalidates
-exported video. Presets and remembered import settings stay unchanged.
+- [Legacy MToon](../../src/vrm-materials.ts) qualifies only when the importer
+  filled a missing shade map and the lit and shade colors and texture sources
+  match. Both spaces bypass tone mapping on those surfaces, use a linear shade
+  scale of 0.08, a shift of 0.03 and toony factor 0.2. The diffuse contribution
+  is scaled by 0.65 in Clean or 1 in Studio and capped per channel at the
+  painted color times the light level. Across linear luminance 0.30–0.85 a
+  smooth transition restores 48–76% of that paint in Clean or 10–55% in
+  Studio. Rim, MatCap and emission follow the diffuse mix. Only Studio adds
+  a subtle light-dependent rim when the material has no rim color, rim map
+  or MatCap texture. Outlines, expression bindings, explicit shade maps
+  and VRM 1 materials bypass this correction.
+- [Textured FBX Matte](../../src/fbx-materials.ts) uses 78% paint and 22%
+  diffuse lighting in Studio with up to 4% extra paint at grazing angles.
+  The same cap applies before occlusion and emission, without tone mapping.
+  **Character → Material** also offers File settings and Texture only.
+  Texture only ignores lighting. Live changes affect both camera layers,
+  update `fbx.materialMode` and invalidate exported video. Presets and
+  remembered import settings stay unchanged.
+
+Studio uses one 1024 × 1024 filtered depth map on the key for self-shadowing
+within a fixed 2.36 m square around the seated player. It covers lit,
+opaque skinned meshes on the active camera layer, including cutouts.
+A transparent, unlit or outline group excludes the whole mesh. Poses and
+changes to the casting set refresh depth. A stationary orbit reuses it.
+Clean, zero light and scenes without eligible skins skip the pass.
 
 The first Studio selection creates two planes and one 768 × 640 texture.
-The renderer bakes soft contact shadows onto the rug from the accepted kit
-geometry and refreshes them when that geometry changes. They cover equipment
-on the rug and stay fixed during a performance. This avoids a live shadow pass.
-The floor stays outside camera framing bounds, picking and calibration.
-Preview and export share the setting. Changing space or light leaves the
-current camera, pose and prepared plan intact.
+Equipment shadows on the rug are baked when the accepted kit geometry
+changes. They remain fixed during play. The floor stays outside camera
+framing, picking and calibration. Preview and export share the setting.
+Changing space or light preserves the camera, pose and prepared plan.
 
 While the app is busy before the first plan, draw the stationary preview
 at most once per 100 ms. Orbit changes and resize reset this wait. Camera

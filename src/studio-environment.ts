@@ -2,6 +2,19 @@ import * as THREE from 'three';
 import type { KitGeometry } from './types';
 
 export type SpacePreset = 'clean' | 'studio';
+export const STUDIO_SKY_INTENSITY = 1.25;
+export const CLEAN_SKY_INTENSITY = 2.2;
+
+// A Three shadow pass renders every visible group of a casting mesh. Reject
+// mixed groups too, so a transparent card or an MToon outline cannot stamp
+// an opaque silhouette over skin. Depth materials retain alpha-tested cutouts.
+function casts(material: THREE.Material): boolean {
+  if (!material.visible || material.transparent || material.opacity < 1) return false;
+  const toon = material as THREE.Material & { isMToonMaterial?: boolean; isOutline?: boolean };
+  return (toon.isMToonMaterial === true && !toon.isOutline) ||
+    material instanceof THREE.MeshPhongMaterial || material instanceof THREE.MeshLambertMaterial ||
+    material instanceof THREE.MeshStandardMaterial;
+}
 
 /** Both looks reuse the same light types so kit and avatar shaders stay warm. */
 export class StudioLights {
@@ -10,9 +23,22 @@ export class StudioLights {
   private readonly fill = new THREE.DirectionalLight();
   private level = 1;
   private space: SpacePreset = 'clean';
+  private performer?: THREE.Group;
+  private readonly skins: THREE.SkinnedMesh[] = [];
 
   constructor(scene: THREE.Scene) {
     scene.add(this.sky, this.key, this.fill);
+    // Fixed, seated bounds in the key's projection. Orbiting the camera does
+    // not move the texel grid. Three allocates the PCF map on first use.
+    const shadow = this.key.shadow;
+    Object.assign(shadow.camera, { left: -1.18, right: 1.18, bottom: -.46, top: 1.90, near: 2, far: 7 });
+    shadow.camera.updateProjectionMatrix();
+    shadow.mapSize.set(1024, 1024);
+    shadow.intensity = .42;
+    shadow.radius = 2.3;
+    shadow.normalBias = .0025;
+    shadow.bias = -.00015;
+    shadow.autoUpdate = false;
     this.setSpace('clean');
   }
 
@@ -35,9 +61,42 @@ export class StudioLights {
   setLighting(level: number): void {
     this.level = Number.isFinite(level) ? THREE.MathUtils.clamp(level, 0, 1.5) : 1;
     const studio = this.space === 'studio';
-    this.sky.intensity = this.level * (studio ? 1.25 : 2.2);
+    this.sky.intensity = this.level * (studio ? STUDIO_SKY_INTENSITY : CLEAN_SKY_INTENSITY);
     this.key.intensity = this.level * (studio ? 1.85 : 3);
     this.fill.intensity = this.level * (studio ? 1.15 : 1.5);
+  }
+
+  /** Reuse depth on stationary frames. Recheck the small set of skin meshes
+   * for live FBX material switches and first-person layer changes. */
+  prepareShadows(map: { enabled: boolean }, root: THREE.Group, camera: THREE.Camera, poseChanged: boolean): void {
+    const performer = this.space === 'studio' && this.level > 0 && root.visible ? root : undefined;
+    let dirty = poseChanged;
+    if (performer !== this.performer) {
+      for (const skin of this.skins) skin.castShadow = skin.receiveShadow = false;
+      this.skins.length = 0;
+      this.performer = performer;
+      performer?.traverse(node => {
+        if (node instanceof THREE.SkinnedMesh) this.skins.push(node);
+      });
+      dirty = true;
+    }
+    let enabled = false;
+    for (const skin of this.skins) {
+      const material = skin.material;
+      const active = skin.visible && skin.layers.test(camera.layers) &&
+        (Array.isArray(material) ? material.length > 0 && material.every(casts) : casts(material));
+      if (skin.castShadow !== active) dirty = true;
+      skin.castShadow = skin.receiveShadow = active;
+      enabled ||= active;
+    }
+    map.enabled = this.key.castShadow = enabled;
+    this.key.shadow.needsUpdate = enabled && (dirty || !this.key.shadow.map);
+  }
+
+  dispose(): void {
+    this.skins.length = 0;
+    this.performer = undefined;
+    this.key.dispose();
   }
 }
 

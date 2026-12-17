@@ -61,25 +61,67 @@ it('real loader migrates before MToon conversion and leaves source bytes and VRM
     const surfaces=loaded.vrm.materials!.filter(m=>m instanceof MToonMaterial);
     const snapshot=()=>surfaces.map(m=>[m.shadeColorFactor.toArray(),m.shadingShiftFactor,m.shadingToonyFactor,m.toneMapped]);
     const original=snapshot();
+    shade(false);
+    const clean=snapshot();
+    const painted=surfaces.find(m=>m.name==='authored-0')!;
+    const cleanShader=painted.fragmentShader;
+    const originalRim=[painted.parametricRimColorFactor.toArray(),painted.parametricRimLiftFactor,painted.parametricRimFresnelPowerFactor,painted.rimLightingMixFactor];
     shade(true);
     const first=snapshot();
+    const versions=surfaces.map(m=>m.version);
     shade(true);
+    expect(surfaces.map(m=>m.version)).toEqual(versions);
     expect(snapshot()).toEqual(first);
     const expected=structuredClone(original);
     if(version==='0.0')expected[surfaces.findIndex(m=>m.name==='authored-0')]=[[.08,.08,.08],.03,.2,false];
     expect(first).toEqual(expected);
+    expect(clean).toEqual(expected);
+    if(version==='0.0'){
+      expect(painted.fragmentShader).not.toBe(cleanShader);
+      for(const shader of [cleanShader,painted.fragmentShader]){
+        expect(shader.match(/vec3 paint =/g)).toHaveLength(1);
+        expect(shader).toMatch(/reflectedLight.indirectDiffuse;[\s\S]+hemisphereLights\[0\].skyColor[\s\S]+col \+= rimMix \* rim/);
+      }
+      expect(painted.parametricRimColorFactor.b).toBeGreaterThan(0);
+      expect(painted.rimLightingMixFactor).toBe(1);
+    }
     shade(false);
-    expect(snapshot()).toEqual(original);
+    expect(snapshot()).toEqual(clean);
+    expect(painted.fragmentShader).toBe(cleanShader);
+    expect([painted.parametricRimColorFactor.toArray(),painted.parametricRimLiftFactor,painted.parametricRimFresnelPowerFactor,painted.rimLightingMixFactor]).toEqual(originalRim);
     if(version==='0.0'){
       const material=loaded.vrm.materials!.find(m=>m.name==='authored-0') as MToonMaterial;
       expect(material.map).toBeTruthy(); expect(material.shadeMultiplyTexture).toBe(material.map);
-      expect(material.shadeColorFactor.toArray()).toEqual([1,1,1]);
+      expect(material.color.toArray()).toEqual([1,1,1]);
       const explicit=loaded.vrm.materials!.find(m=>m.name==='authored-1') as MToonMaterial;
       expect(explicit.shadeMultiplyTexture?.wrapS).toBe(ClampToEdgeWrapping); expect(explicit.map?.wrapS).not.toBe(ClampToEdgeWrapping);
       expect(explicit.shadeMultiplyTexture).toBeTruthy();
     } else { const material=loaded.vrm.materials!.find(m=>m.name==='authored-0') as MToonMaterial; expect(material.map).toBeTruthy(); expect(material.shadeMultiplyTexture).toBeNull(); }
     VRMUtils.deepDispose(loaded.vrm.scene);
   }
+});
+
+it('preserves an authored rim and leaves a changed shader contract untouched',async()=>{
+  mockDecode();
+  const {vrm}=await loadLocalVRM(new File([encodeGLB(document())],'authored.vrm'));
+  const m=vrm.materials!.find(m=>m.name==='authored-0') as MToonMaterial;
+  m.parametricRimColorFactor.setRGB(.1,.2,.3);
+  m.parametricRimLiftFactor=.12;
+  m.rimLightingMixFactor=.35;
+  const original=m.fragmentShader;
+  m.fragmentShader='void main() {}';
+  const version=m.version;
+  studioShading(vrm)(true);
+  expect(m.version).toBe(version);
+  m.fragmentShader=original;
+  const shade=studioShading(vrm);
+  for(const studio of [true,false,true]){
+    shade(studio);
+    expect(m.parametricRimColorFactor.toArray()).toEqual([.1,.2,.3]);
+    expect(m.parametricRimLiftFactor).toBe(.12);
+    expect(m.rimLightingMixFactor).toBe(.35);
+  }
+  VRMUtils.deepDispose(vrm.scene);
 });
 
 it('keeps authored shadows, even when the author selected a matching map and color',async()=>{
