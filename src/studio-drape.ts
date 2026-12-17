@@ -70,7 +70,7 @@ export function fitSeatDrape(model: NormalizedHumanoidRigAdapter, cushion: THREE
 
   const owner = new Map<THREE.Object3D, typeof branches[number]>();
   for (const branch of branches) branch.node.traverse(node => owner.set(node, branch));
-  const point = new THREE.Vector3();
+  const point = new THREE.Vector3(), outward = new THREE.Vector3();
   const seen = new Set<THREE.BufferAttribute | THREE.InterleavedBufferAttribute>();
   const clearance = radius + .011;
   model.root.traverse(object => {
@@ -92,14 +92,22 @@ export function fitSeatDrape(model: NormalizedHumanoidRigAdapter, cushion: THREE
         // Equal blends at a seam should steer both adjacent panels.
         if (!branch || !bind || skinWeight.getComponent(i, j) < .5) continue;
         point.fromBufferAttribute(position, i).applyMatrix4(bind).sub(seat);
-        if (point.y < -depth || point.y > 0 || point.x ** 2 + point.z ** 2 >= clearance ** 2) continue;
-        // Swing the root just far enough for this ray to clear the round
-        // cushion at its top plane, preserving each segment's length.
-        const { radial, root } = branch;
-        const across = point.x * radial.z - point.z * radial.x;
-        const edge = Math.sqrt(Math.max(0, clearance ** 2 - across ** 2)) - root.dot(radial);
-        const slope = Math.atan2(point.dot(radial) - root.dot(radial), root.y - point.y);
-        branch.angle = Math.max(branch.angle, Math.atan2(edge, root.y) - slope);
+        if (point.y < -depth || point.y > 0) continue;
+        const distance = outward.copy(point).setY(0).length();
+        if (distance >= clearance) continue;
+        // Adjacent roots can fan apart along a seam while the blended hem
+        // still cuts through the pad. Aim through the vertex at the cushion,
+        // keeping the direction and angle of the most demanding sample.
+        if (distance > 1e-9) outward.divideScalar(distance);
+        else outward.copy(branch.radial);
+        const { root } = branch;
+        const offset = root.dot(outward);
+        const slope = Math.atan2(distance - offset, root.y - point.y);
+        const angle = Math.atan2(clearance - offset, root.y) - slope;
+        if (angle > branch.angle) {
+          branch.angle = angle;
+          branch.radial.copy(outward);
+        }
       }
     }
   });

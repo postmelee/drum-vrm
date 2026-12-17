@@ -202,7 +202,17 @@ export class EngineClient {
         await onWorkerPlan(response.plan);
         this.assertCurrent(generation);
       }
-      candidate=Performance.from_prepared_json(response.prepared,midiHash,profile?JSON.stringify(profile):'');
+      const expectedProfile=profile?JSON.stringify(profile):'';
+      if ('workerMemo' in response && typeof response.workerMemo === 'string'
+          && typeof Performance.from_worker_json === 'function') {
+        try {
+          candidate=Performance.from_worker_json(response.prepared,midiHash,expectedProfile,response.workerMemo);
+        } catch {
+          // Stale or invalid supplemental data must not affect the ordinary
+          // prepared validation, its errors, or cancellation semantics.
+        }
+      }
+      candidate??=Performance.from_prepared_json(response.prepared,midiHash,expectedProfile);
       const plan=JSON.parse(candidate.plan_json()) as PerformancePlan;
       // restorePlan resets derived targets to the requested kit anchors before
       // replanning. That exact input is another representation of this already

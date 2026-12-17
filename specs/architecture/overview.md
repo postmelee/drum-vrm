@@ -125,7 +125,10 @@ Mapped human joints and their ancestors stay fixed. Candidate accessory
 roots start at least 20 mm from the pelvis axis and 70–320 mm above the
 cushion. A skin vertex with at least 50% influence from one branch bone
 within the 66 mm cushion depth and 180 mm radius (including 11 mm
-clearance) can swing the branch outward by up to 30°. Below the edge,
+clearance) can swing the branch outward by up to 30°. For each branch,
+use the vertex requiring the largest turn and aim away from the cushion
+center through that vertex. This lets two branches supporting the same
+seam lift it together even if their roots face opposite sides. Below the edge,
 the first joint at least 18 mm below the top counter-rotates to keep the
 remaining chain hanging down. The renderer reuses the fit for shadow
 and color draws and restores the original transforms after each draw.

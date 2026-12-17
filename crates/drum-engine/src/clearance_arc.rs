@@ -70,7 +70,7 @@ fn scan_core(p: &RigProfile, l: usize, hand: &HandSolution, right: Vec3) -> Core
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 enum Turn {
     Chain { axis: Vec3, elbow: bool },
     Attack(Vec3),
@@ -79,7 +79,8 @@ enum Turn {
     TipTilt(Vec3),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Arc {
     start: f64,
     peak: f64,
@@ -90,6 +91,31 @@ pub(super) struct Arc {
 type Route = [Option<Arc>; 2];
 
 impl Arc {
+    pub(super) fn valid_track(track: &[Self], duration: f64, socket: bool) -> bool {
+        let limit = if socket {
+            MAX_CORE_WINDOWS
+        } else {
+            MAX_WINDOWS + MAX_CORE_WINDOWS
+        };
+        track.len() <= limit
+            && track.windows(2).all(|p| p[0].end <= p[1].start)
+            && track.iter().all(|a| {
+                a.allowed()
+                    // Trials close to a boundary can extend either ramp
+                    // outside the playable interval by one recovery radius.
+                    && a.start >= -crate::model::PRE_ROLL - RECOVERY
+                    && a.end <= duration + crate::model::TAIL + RECOVERY
+                    && a.end - a.start <= 2. * RECOVERY + 1e-9
+                    && (!socket || matches!(a.turn, Turn::Swivel))
+                    && match a.turn {
+                        Turn::Chain { axis, .. } | Turn::Attack(axis) | Turn::TipTilt(axis) => {
+                            // turn_chain normalizes the integer search axes.
+                            (1. - 1e-8..=5. + 1e-8).contains(&super::dot(axis, axis))
+                        }
+                        Turn::Swivel | Turn::TipPivot => true,
+                    }
+            })
+    }
     fn ramp(self) -> f64 {
         (self.peak - self.start).min(self.end - self.peak)
     }

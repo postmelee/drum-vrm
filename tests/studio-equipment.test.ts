@@ -5,6 +5,7 @@ import { createPieceModel, disposeModel, resolvePieceVisual } from '../src/model
 import { NativeHumanoidRigAdapter, NormalizedHumanoidRigAdapter } from '../src/rig-humanoid';
 import { SharedHumanoidRigAdapter } from '../src/rig-shared';
 import { DrumScene } from '../src/scene';
+import { fitSeatDrape } from '../src/studio-drape';
 import { bindEquipmentShadows, StudioThrone } from '../src/studio-equipment';
 import { pieceInstrument } from '../src/types';
 
@@ -98,6 +99,39 @@ describe('Studio equipment contact', () => {
     disposeModel(scene);
     expect(padDisposal).toHaveBeenCalledOnce();
     native.dispose();
+  });
+
+  it('moves a blended rear seam clear even when its two attachment points face opposite sides', () => {
+    const root = new THREE.Group(), hips = new THREE.Bone();
+    const left = new THREE.Bone(), right = new THREE.Bone();
+    root.add(hips); hips.add(left, right);
+    hips.position.set(0, .8, .045);
+    left.position.set(-.08, .03, 0);
+    right.position.set(.08, .03, 0);
+    root.updateMatrixWorld(true);
+    const geometry = new THREE.BufferGeometry();
+    // The second point is near a side edge. Its smaller required turn
+    // should not override the direction of the rear seam.
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, .59, -.10, .17, .64, 0], 3));
+    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([0,1,0,0, 1,0,0,0], 4));
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute([.5,.5,0,0, 1,0,0,0], 4));
+    const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial());
+    root.add(mesh);
+    mesh.bind(new THREE.Skeleton([left, right]));
+    const model = Object.assign(Object.create(NormalizedHumanoidRigAdapter.prototype), {
+      root, profile: { pelvis: [0, .8, .045] },
+      humanoid: { getRawBoneNode: () => hips, rawHumanBones: { hips: { node: hips } } },
+    });
+    const seam = () => mesh.getVertexPosition(0, new THREE.Vector3());
+    const before = seam();
+    const drape = fitSeatDrape(model, new THREE.Vector3(0, .65, 0), .169, .066)!;
+    drape.apply();
+    root.updateMatrixWorld(true);
+    expect(seam().x).toBeCloseTo(0, 6);
+    expect(seam().z).toBeLessThan(-.169);
+    drape.restore();
+    expect(seam()).toEqual(before);
+    disposeModel(root);
   });
 
   it('drapes only weighted accessory branches during rendering and restores them after a failed draw', () => {

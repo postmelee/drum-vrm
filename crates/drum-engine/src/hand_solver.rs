@@ -1177,8 +1177,9 @@ fn grip_tangent_has_bounded_slope_through_saturation() {
 }
 
 // Positive reach means that the tip has crossed inward of this shoulder.
-// Carry the pivot outward until the stick clears the shoulder. When the
-// elbow is tight against the body, keep the original clearance search.
+// Carry the pivot outward until the stick clears the shoulder. On a deep
+// crossing the elbow can stay at the socket while the palm rolls back and
+// forth through -0.5. Fade the swivel there as well as on an open elbow.
 fn crossing_weights(reach: f64, palm_y: f64, outward: f64, release: Option<f64>) -> (f64, f64) {
     use crate::motion::smooth;
     let original = f64::from(palm_y < -0.5 && reach > 0.);
@@ -1189,12 +1190,10 @@ fn crossing_weights(reach: f64, palm_y: f64, outward: f64, release: Option<f64>)
     let carry = smooth(1. + reach / 0.35) * smooth((-0.30 - palm_y) / 0.20);
     // Even a short snare-to-tom reach can fold the arm into the socket.
     // Fade in the finer swivel search before reaching across the chest.
-    // Keep the original clearance correction at the shoulder itself.
+    // Short reaches at the socket retain the original clearance search.
     let across = smooth((reach - 0.12) / 0.12);
-    (
-        original + (carry - original) * room,
-        release.max(room).max(across),
-    )
+    let blend = room.max(across);
+    (original + (carry - original) * blend, release.max(blend))
 }
 
 #[derive(Clone, Copy)]
@@ -1565,6 +1564,28 @@ fn short_and_deep_crossings_refine_at_the_socket_without_losing_clearance() {
         let (_, refine) = crossing_weights(reach, -0.8, 0., Some(0.));
         let choose = |target: f64| elbow_offset(1., refine, |a, _| (a - target).powi(2)).1;
         assert!((choose(0.03999) - choose(0.04001)).abs() < 0.003);
+    }
+}
+
+#[test]
+fn deep_crossing_at_the_socket_eases_through_palm_down_after_routing() {
+    // A palm turn can otherwise add a whole swivel step while the elbow
+    // is too close to the shoulder plane for the lateral fade to activate.
+    for outward in [-0.02, 0.01, 0.04, 0.12] {
+        let weight = |y| crossing_weights(0.8, y, outward, Some(0.)).0;
+        assert_eq!(weight(-0.51), 1.);
+        assert!((weight(-0.40) - 0.5).abs() < 1e-12);
+        assert_eq!(weight(-0.30), 0.);
+        for y in [-0.50, -0.30] {
+            assert!((weight(y + 1e-6) - weight(y - 1e-6)).abs() < 1e-9);
+        }
+        // The original binary clearance search still owns grip planning.
+        assert_eq!(crossing_weights(0.8, -0.49, outward, None), (0., 0.));
+        assert_eq!(crossing_weights(0.8, -0.51, outward, None), (1., 0.));
+    }
+    for reach in [0.12, 0.24] {
+        let carry = |d| crossing_weights(d, -0.4, 0.01, Some(0.)).0;
+        assert!((carry(reach - 1e-6) - carry(reach + 1e-6)).abs() < 1e-9);
     }
 }
 

@@ -8,6 +8,17 @@ use crate::{
 
 pub(super) const ROLL_RATE: f64 = 8.;
 
+pub(super) fn directions() -> [Option<[f64; 2]>; 64] {
+    std::array::from_fn(|i| {
+        if i == 63 {
+            return None;
+        }
+        let yaw: [f64; 9] = [0., -25., 25., -50., 50., -85., 85., -125., 125.];
+        let pitch: [f64; 7] = [0., -12.5, 12.5, -25., 25., -42., 42.];
+        Some([yaw[i / 7].to_radians(), pitch[i % 7].to_radians()])
+    })
+}
+
 /// At a lone constrained contact the forward and backward rate limits
 /// would meet at a sharp minimum. Ease into that grip and back out without
 /// changing the contact weight or borrowing time from another stroke.
@@ -171,6 +182,18 @@ impl Motion {
             elbow + (next_elbow - elbow) * f,
         )
     }
+    pub(super) fn roll_times(&self) -> Vec<f64> {
+        let mut times = self.inspection_times();
+        // The regular lattice also checks gaps between sparse musical controls.
+        let end = self.plan.duration + crate::model::TAIL;
+        times.extend(
+            (0..=((end + crate::model::PRE_ROLL) * 120.).ceil() as usize)
+                .map(|i| i as f64 / 120. - crate::model::PRE_ROLL),
+        );
+        times.sort_by(f64::total_cmp);
+        times.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        times
+    }
     pub(super) fn prepare_forearm_roll(&mut self) {
         let Some(base_profile) = self.profile.as_ref() else {
             return;
@@ -184,14 +207,7 @@ impl Motion {
         let mut approach = Some([0.; 2]);
         if self.requested_grip_profile.is_some() {
             let mut scores = [0.; 64];
-            let directions: [Option<[f64; 2]>; 64] = std::array::from_fn(|i| {
-                if i == 63 {
-                    return None;
-                }
-                let yaw: [f64; 9] = [0., -25., 25., -50., 50., -85., 85., -125., 125.];
-                let pitch: [f64; 7] = [0., -12.5, 12.5, -25., 25., -42., 42.];
-                Some([yaw[i / 7].to_radians(), pitch[i % 7].to_radians()])
-            });
+            let directions = directions();
             let mut seen = std::collections::BTreeSet::new();
             for hit in self
                 .plan
@@ -261,15 +277,7 @@ impl Motion {
         }
         self.forearm_approach = approach;
         let approach_for = |limb| self.grip_approach(limb);
-        let mut times = self.inspection_times();
-        // The regular lattice also checks gaps between sparse musical controls.
-        let end = self.plan.duration + crate::model::TAIL;
-        times.extend(
-            (0..=((end + crate::model::PRE_ROLL) * 120.).ceil() as usize)
-                .map(|i| i as f64 / 120. - crate::model::PRE_ROLL),
-        );
-        times.sort_by(f64::total_cmp);
-        times.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        let times = self.roll_times();
         let mut track = Vec::with_capacity(times.len());
         let mut baseline = Vec::with_capacity(times.len());
         for time in times {

@@ -106,6 +106,50 @@ it.each([0, 1])('unfolds a low return through the other hand’s stroke on side 
   expect(sample(0)).toEqual(free);
 });
 
+it.each([0, 1])('keeps a raised lateral wrist turning during an airborne pass on side %i', limb => {
+  const side = limb ? 1 : -1;
+  const sample = (height = .09, gap = .18, shaftGap = .12, own = .12, other = .12) => {
+    const offset = new Vector3(-side * .18, .015, .30);
+    const target = offset.clone().add(new Vector3(side * .26, height, .06));
+    const heading = offset.clone().normalize();
+    const hits = [{ limb: 1 - limb, time: -other }, { limb, time: own }] as Hit[];
+    const tool = new Quaternion(), link = offset.clone();
+    const minimum = (axis: Vector3, q: Quaternion) =>
+      axis.angleTo(heading.clone().applyQuaternion(q)) - Math.acos(axis.length() / .36);
+    const before = minimum(target.clone().sub(offset), tool);
+    const fold = easeWrist(target, link, tool, heading, [.18, .18], hits, limb, 0, gap, shaftGap);
+    const wrist = target.clone().sub(link);
+    expect(wrist.clone().add(offset.applyQuaternion(tool)).distanceTo(target)).toBeLessThan(1e-10);
+    expect(fold).toBe(0);
+    return { turn: tool.angleTo(new Quaternion()), improvement: before - minimum(wrist, tool) };
+  };
+  const mid = sample();
+  expect(mid.improvement).toBeGreaterThan(.05);
+  expect(mid.turn).toBeLessThanOrEqual(.20);
+  expect(sample(.09, .18, .09).turn).toBeCloseTo(mid.turn / 2);
+  expect(sample(0).turn).toBe(0);
+  expect(sample(.09, .04).turn).toBe(0);
+  expect(sample(.09, .18, .065).turn).toBe(0);
+  expect(sample(.09, .18, .12, .015).turn).toBe(0);
+  expect(sample(.09, .18, .12, .1, .025).turn).toBe(0);
+  expect(sample()).toEqual(mid);
+});
+
+it('reserves more turn for a low extended wrist trailing the shoulder', () => {
+  const turn = (depth: number, extension: number) => {
+    const y = -.33, x = Math.sqrt(extension ** 2 - depth ** 2 - y ** 2);
+    const wrist = new Vector3(x, y, depth).multiplyScalar(.36);
+    // Equal lengths give the same minimum wrist bend in each case.
+    const axis = new Vector3(0, 1, 0).cross(wrist).normalize();
+    const heading = wrist.clone().normalize().applyAxisAngle(axis, -1.10 - Math.acos(extension));
+    const offset = heading.clone().multiplyScalar(.22);
+    const tip = wrist.clone().add(offset);
+    return easeWrist(tip, offset, new Quaternion(), heading, [.18, .18], [], 1, 0, .15, .30);
+  };
+  expect(turn(-.33, .98)).toBeGreaterThan(turn(-.14, .98));
+  expect(turn(-.33, .84)).toBeCloseTo(turn(-.14, .84), 8);
+});
+
 it.each([0, 1])('releases a deeply folded return gradually through the grip radius on side %i', limb => {
   const side = limb ? 1 : -1;
   const offset = new Vector3(-side * .25, -.03, .24);

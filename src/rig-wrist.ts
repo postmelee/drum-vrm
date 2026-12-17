@@ -24,7 +24,7 @@ export function easeWrist(target: Vector3, offset: Vector3, tool: Quaternion, fo
   lengths: readonly number[], hits: readonly Hit[], limb: number, time: number, gap: number, shaftGap: number) {
   const [upper, lower] = lengths, reach = upper + lower;
   const arm = target.clone().sub(offset), distance = arm.length(), extension = distance / reach;
-  if (extension <= .40 || extension >= 1.06 || gap <= .014 || shaftGap <= .15 || lower <= 0) return 0;
+  if (extension <= .40 || extension >= 1.06 || gap <= .014 || shaftGap <= .065 || lower <= 0) return 0;
   const cosine = (lower ** 2 + distance ** 2 - upper ** 2) / (2 * distance * lower);
   const minimum = forward.angleTo(arm) - Math.acos(MathUtils.clamp(cosine, -1, 1));
   if (minimum <= .78) return 0;
@@ -34,7 +34,8 @@ export function easeWrist(target: Vector3, offset: Vector3, tool: Quaternion, fo
   const room = MathUtils.smoothstep(minimum, .90, 1.13) * MathUtils.smoothstep(extension, .80, .90)
     * freeTurn(hits, 1 - limb, time, .03, .085)
     * MathUtils.smoothstep(shaftGap, .225, .27) * MathUtils.smoothstep(gap, .08, .145);
-  const ordinary = .115 * MathUtils.smoothstep(minimum, .78, 1.40) * freeTurn(hits, limb, time, .01, .095)
+  const bend = MathUtils.smoothstep(minimum, .78, 1.40);
+  const ordinary = .115 * bend * freeTurn(hits, limb, time, .01, .095)
     * MathUtils.smoothstep(extension, .40, .70) * (1 - MathUtils.smoothstep(extension, .94, 1.06))
     * Math.max(MathUtils.smoothstep(gap, .12, .26), room) * MathUtils.smoothstep(shaftGap, .15, .30);
   // On a low return the wrist can fold back to shoulder depth. When the
@@ -53,14 +54,30 @@ export function easeWrist(target: Vector3, offset: Vector3, tool: Quaternion, fo
     // With the tips almost touching, leave the sleeve on its original
     // path until the forearm cone actually demands a large bend.
     const clearance = Math.max(MathUtils.smoothstep(gap, .035, .08), MathUtils.smoothstep(minimum, .95, 1.07));
-    fold = Math.min(.42, (minimum - .88) * (.33 + .40 * close))
+    // Even with a distant tip, a nearly extended arm can trail behind
+    // the shoulder. Keep some bend until the wrist has passed it.
+    const back = MathUtils.smoothstep(-arm.z / reach, .14, .33) * MathUtils.smoothstep(extension, .84, .98);
+    fold = Math.min(.42, (minimum - .88) * (.33 + .40 * close + .15 * back))
       * MathUtils.smoothstep(-arm.y / reach, .12, .32) * (1 - MathUtils.smoothstep(arm.z / reach, .14, release))
       * MathUtils.smoothstep(Math.abs(arm.x) / reach, .12, .28)
       * MathUtils.smoothstep(extension, .40, .60) * (1 - MathUtils.smoothstep(extension, .98, 1.06))
       * MathUtils.smoothstep(shaftGap, .15, .22) * MathUtils.smoothstep(gap, .014, .03)
       * clearance * freeTurn(hits, limb, time, .01, .065);
   }
-  const turn = Math.max(ordinary, fold), axis = offset.clone().cross(target);
+  // During a lateral lift, approaching shafts can suppress the ordinary
+  // turn even while both hands are airborne. Share some of the lift with
+  // the arm, fading out towards a close pass and either hand's attack.
+  let lift = 0;
+  if (arm.y > 0 && shaftGap < .27 && gap > .04) {
+    const height = arm.y / reach;
+    lift = .10 * (MathUtils.smoothstep(height, 0, .22) + MathUtils.smoothstep(height, .12, .30))
+      * bend * MathUtils.smoothstep(Math.abs(arm.x) / reach, .32, .52)
+      * MathUtils.smoothstep(extension, .55, .73) * (1 - MathUtils.smoothstep(extension, .98, 1.06))
+      * MathUtils.smoothstep(shaftGap, .065, .115) * (1 - MathUtils.smoothstep(shaftGap, .15, .27))
+      * MathUtils.smoothstep(gap, .04, .15)
+      * freeTurn(hits, limb, time, .015, .080) * freeTurn(hits, 1 - limb, time, .025, .085);
+  }
+  const turn = Math.max(ordinary, fold, lift), axis = offset.clone().cross(target);
   if (!turn || axis.lengthSq() < 1e-12) return 0;
   const angle = Math.min(turn, offset.angleTo(target));
   const swing = new Quaternion().setFromAxisAngle(axis.normalize(), angle);

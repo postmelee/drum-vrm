@@ -8,22 +8,25 @@ at `faf021d` as the public baseline. The
 remains at `6b8a70d`. Compare the deployed engine hash before reopening
 projects from the [local checks](verification/studio-0.3-candidate.md).
 Follow the [current priorities](plan.md#current-order-of-work). Inspect
-the [v58 wrist, elbow, garment and timing checks](verification/arm-flight.md)
-against [v57](verification/tom-transfer.md).
+the [v59 elbow, reach, seat and timing checks](verification/crossing-and-reach.md)
+against [v58](verification/arm-flight.md).
 Review the [performer lighting comparisons](verification/performer-lighting.md)
 and [full-song Studio shadow checks](verification/studio-shadow-performance.md)
 before changing casting surfaces, resolution or shutter timing. Check the
 linked motions in Clean without blur and compare the Studio
 appearance with the [prior private render](verification/arm-transitions.md#private-studio-render).
-Trace the four right elbow discontinuities in Andromeda, including the
-count-in and tail. Inspect the 17 wrist samples above 60° on Andromeda
-and Tunnel, especially near the fast Tunnel reversal at 101 s. Keep all
-nine profiles within 60° on the demo and take. Preserve the left hat lift
+First check the common ride strike radius and layout against fixed arm
+and stick reach. All nine rigs miss the same 57 ride strikes in Tunnel.
+Review the four Andromeda misses on the festival outfit as well. Keep
+the four right elbow transitions smooth, including count-in and tail,
+and preserve the wrist reversal at 101 s in Tunnel. Keep all nine
+profiles within 60° on all four scores. Preserve the left hat lift
 at 103.149 s and the quiet snare exchanges at 102–106 s on the 5/8 take,
 the right wrists at 59.925 s on the take and 64.508 s on the demo, and the
-eight clear sleeve windows. Review the remaining seat intersections on
-the casual FBX with the preferred VRM as a control. Measure restoration
-separately from the worker reply. Preserve the 97.578–97.781 s
+eight clear sleeve windows. Check the casual FBX hem at the sides of
+the thighs while preserving seat clearance on all nine rigs. Measure
+restoration separately from the worker reply and keep the 20 s first
+selection target. Preserve the 97.578–97.781 s
 elbow fixes and the right-hand hat return at 98.234 s on the demo,
 the left elbow entering the roll at 56.517 s and left crash recovery
 at 60.536 s in Tunnel. The public build and release are unchanged.
@@ -31,6 +34,11 @@ Keep the smooth right wrist rebounds at 59.25, 170.71 and 175.95 s.
 Protect the first tom at 10.102 s, the right elbow at 100.701 s and
 cuff clearance at 86.918 and 181.450 s in the demo. Preserve the returns
 at 52.286 and 58.286 s in Tunnel and 38.566 s in Andromeda.
+
+For later integration with camera work based on `1a3a171`, check that
+the Studio seat and garment passes in `src/scene.ts` still share the
+performer transforms across camera views, shutter samples and export.
+Reconcile the common architecture overview, README and handoff then.
 
 Pages has [nine bundled presets](models.md#bundled-character-presets).
 Unity-chan · Sporty also appears in the

@@ -409,6 +409,10 @@ impl Motion {
     }
 
     pub(super) fn prepare_techniques(&mut self) {
+        self.prepare_strokes(None);
+    }
+
+    pub(super) fn prepare_strokes(&mut self, saved: Option<&[u8]>) {
         if self
             .profile
             .as_ref()
@@ -418,6 +422,26 @@ impl Motion {
             return;
         }
         let times = self.inspection_times();
+        // Reconstruct both variants from the local stroke geometry. The live
+        // worker may supply only a rejection, the base, or its no-pivot form.
+        let mut choices = Vec::new();
+        let mut select = |motion: &Motion, limb, stroke: Stroke| {
+            let chosen = match saved.and_then(|ids| ids.get(choices.len())) {
+                Some(0) => None,
+                Some(1) => Some(stroke),
+                Some(2) if stroke.pivot_rate != [0.; 3] => Some(Stroke {
+                    pivot_rate: [0.; 3],
+                    ..stroke
+                }),
+                _ => motion.checked_stroke(limb, stroke, &times),
+            };
+            choices.push(match chosen {
+                None => 0,
+                Some(s) if s.pivot_rate == stroke.pivot_rate => 1,
+                Some(_) => 2,
+            });
+            chosen
+        };
         for idx in 0..self.plan.contact_events.len() {
             let ev = &self.plan.contact_events[idx];
             let (Some(limb @ 0..=1), Some(id)) = (ev.limb, ev.hit_id) else {
@@ -502,7 +526,7 @@ impl Motion {
                         shift: add(sub(e.tip, hand.tip), mul(e.normal, 4e-7)),
                         ..base
                     };
-                    self.checked_stroke(limb, s, &times).map(|s| (e, s))
+                    select(self, limb, s).map(|s| (e, s))
                 });
             let Some((edge, s)) = edge else {
                 // A tip-only crash retains the routed pitch. Its lift,
@@ -518,7 +542,7 @@ impl Motion {
                     base.start = base.start.max(hit.time - sticking::IMPACT_WINDOW);
                     base.end = base.end.min(hit.time + sticking::IMPACT_WINDOW);
                 }
-                if let Some(s) = self.checked_stroke(limb, base, &times) {
+                if let Some(s) = select(self, limb, base) {
                     self.strokes[limb].push(s);
                 }
                 continue;
@@ -532,6 +556,7 @@ impl Motion {
             event.local_point = mul(sub(edge.point, piece.position), 1. / scale);
             event.local_normal = Some(edge.normal);
         }
+        self.stroke_choices = choices;
         self.prepare_snare_hoops(&times);
         self.prepare_side_holds(&times);
         self.prepare_cross_sticks(&times);

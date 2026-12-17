@@ -12,7 +12,7 @@ self.onmessage = async ({ data: { wasmModule, ...data } }: MessageEvent<WithModu
     try {
       self.postMessage({
         comparison: fallback.grip_comparison(),
-        response: preparedResponse(fallback),
+        response: preparedResponse(fallback, data.fresh),
       } satisfies GripResult);
     } finally {
       fallback.free();

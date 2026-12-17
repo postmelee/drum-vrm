@@ -53,7 +53,7 @@ inspect contact.
 
 | Build | What it covers |
 | --- | --- |
-| This repository | [Planner v58](docs/verification/arm-flight.md) smooths quick lifts from a hi-hat to a crash and elbow motion between soft snare strokes. Shared rigs allow for loose cuffs. Studio drapes hanging garments and tails around the seat. |
+| This repository | [Planner v59](docs/verification/crossing-and-reach.md) smooths elbow motion across the kit. Shared rigs ease wrist bend during long reaches, Studio guides hems around the back of the seat, and fresh MIDI loads reuse the worker’s motion checks. |
 | [Public app on Pages](https://postmelee.github.io/drum-vrm/) | [`faf021d`](https://github.com/postmelee/drum-vrm/commit/faf021d3889030d8db35593a49e508e67494c9a0) offers nine presets and links to 18 VRoid Hub models. Unity-chan · Sporty appears in both lists. [Pages deployment record](docs/verification/character-presets.md#guided-character-library-on-pages). |
 | [v0.3.0 archive](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) | The download and its SHA-256 checksum cover the earlier build at [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7). It includes AvatarSample_B, Seed-san and Twist, **Shared skeleton**, repeat playback and WAV endings. |
 | [Tagged v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | [Historical release](docs/verification/studio-0.2.md) with MIDI playback and export, the reference skeleton, procedural and Innerscene kits and static GLB replacement. |

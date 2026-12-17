@@ -146,6 +146,12 @@ impl Transfer {
     }
 }
 
+fn probe_order(first: usize, count: usize) -> impl Iterator<Item = usize> {
+    std::iter::once(first)
+        .chain(0..first)
+        .chain(first + 1..count)
+}
+
 impl Motion {
     pub(super) fn transfer_hand(
         &self,
@@ -243,16 +249,44 @@ impl Motion {
                 continue;
             }
             let ends = [samples[0].2[1], samples.last().unwrap().2[1]];
-            let assess = |candidate: Option<&Transfer>,
-                          bounds: Option<(&[f64; 11], &[usize; 11])>,
-                          best_transfer: Option<(f64, f64)>| {
+            // Nearby transfer candidates often fail at the same point in the
+            // phrase. Test the last rejected sample first. Limits are minima,
+            // counts and peak lift, so a partial rejection cannot improve.
+            // Keep candidate order and accumulate palm gain in score order.
+            let mut first = 0;
+            let mut cache = Vec::new();
+            let mut assess = |candidate: Option<&Transfer>,
+                              bounds: Option<(&[f64; 11], &[usize; 11])>,
+                              best_transfer: Option<(f64, f64)>,
+                              best_gain: f64| {
+                let mut gain = 0.;
+                cache.clear();
+                // A repeated stroke must strictly improve palm gain before it
+                // can win. Score it in time order and reuse those exact hands
+                // for the full geometry check of every potential winner.
+                if let Some(route) = candidate.filter(|route| route.rebound.is_some()) {
+                    for (t, p, pair) in &samples {
+                        let hand = route.sample(p, *t, pair[1])?;
+                        gain += p.inward_palm_gain(1, pair[1].rotation, hand.rotation);
+                        cache.push(hand);
+                    }
+                    if gain <= best_gain {
+                        return None;
+                    }
+                }
                 let mut worst = [0_f64; 11];
                 let mut counts = [0_usize; 11];
                 let mut lift = 0_f64;
-                let mut grip_gain = 0.;
-                for (t, p, pair) in &samples {
-                    let h = if let Some(route) = candidate {
-                        route.sample(p, *t, pair[1])?
+                for index in probe_order(first, samples.len()) {
+                    let (t, p, pair) = &samples[index];
+                    let h = if let Some(&hand) = cache.get(index) {
+                        hand
+                    } else if let Some(route) = candidate {
+                        let Some(hand) = route.sample(p, *t, pair[1]) else {
+                            first = index;
+                            return None;
+                        };
+                        hand
                     } else {
                         pair[1]
                     };
@@ -261,10 +295,8 @@ impl Motion {
                     // torso gap, then smaller peak lift. Neither component
                     // can improve as we visit the remaining samples.
                     if best_transfer.is_some_and(|best| (worst[4], -lift) <= best) {
+                        first = index;
                         return None;
-                    }
-                    if repeated {
-                        grip_gain += p.inward_palm_gain(1, pair[1].rotation, h.rotation);
                     }
                     let single = super::forearm_roll::hand_limits(
                         p,
@@ -273,20 +305,26 @@ impl Motion {
                         self.equipment.as_deref(),
                         self.contact_piece_at(1, *t),
                     );
-                    let both = super::forearm_roll::pair_limits(p, &[pair[0], h]);
-                    for (i, gap) in single.into_iter().chain(both).enumerate() {
+                    let both = || super::forearm_roll::pair_limits(p, &[pair[0], h]);
+                    for (i, gap) in single
+                        .into_iter()
+                        .chain(std::iter::once_with(both).flatten())
+                        .enumerate()
+                    {
                         worst[i] = worst[i].min(gap);
                         counts[i] += usize::from(gap < -1e-5);
                         if bounds.is_some_and(|(limits, n)| {
                             worst[i] < limits[i] - 1e-6 || counts[i] > n[i]
                         }) {
+                            first = index;
                             return None;
                         }
                     }
                 }
-                Some((worst, counts, lift, grip_gain))
+
+                Some((worst, counts, lift, gain))
             };
-            let (limits, counts, rise, _) = assess(None, None, None).unwrap();
+            let (limits, counts, rise, _) = assess(None, None, None, 0.).unwrap();
             if repeated {
                 // Repeated strokes can share one relaxed hand orientation. Drive
                 // its wrist pitch from the actual stick rise at each source time.
@@ -339,7 +377,7 @@ impl Motion {
                                 forward: 0.,
                             };
                             if let Some((_, _, _, g)) =
-                                assess(Some(&route), Some((&limits, &counts)), None)
+                                assess(Some(&route), Some((&limits, &counts)), None, gain)
                             {
                                 if g > gain {
                                     gain = g;
@@ -402,7 +440,7 @@ impl Motion {
                                 forward,
                             };
                             let Some((after, _, up, _)) =
-                                assess(Some(&route), Some((&limits, &counts)), Some(best))
+                                assess(Some(&route), Some((&limits, &counts)), Some(best), 0.)
                             else {
                                 continue;
                             };
@@ -419,7 +457,7 @@ impl Motion {
                 for settle in [0.15, 0.35, 0.55] {
                     let trial = Transfer { settle, ..route };
                     if let Some((after, _, up, _)) =
-                        assess(Some(&trial), Some((&limits, &counts)), Some(best))
+                        assess(Some(&trial), Some((&limits, &counts)), Some(best), 0.)
                     {
                         let score = (after[4], -up);
                         if score > best {
@@ -447,6 +485,18 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn early_rejection_keeps_each_sample_once_including_both_ends() {
+        for count in [1, 2, 96, 241] {
+            for first in 0..count {
+                let mut order: Vec<_> = probe_order(first, count).collect();
+                assert_eq!(order[0], first);
+                order.sort_unstable();
+                assert!(order.into_iter().eq(0..count));
+            }
+        }
+    }
 
     #[test]
     fn clearance_detour_preserves_socket_lengths_and_contact_poses() {
