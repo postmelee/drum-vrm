@@ -1,10 +1,8 @@
-# Drum VRM v0.4.0 release notes draft
+# Drum VRM v0.4.0 release notes
 
 **English** · [한국어](studio-0.4.ko.md)
 
-This local candidate is awaiting review. The [public app](https://postmelee.github.io/drum-vrm/?lang=en)
-is recorded at `faf021d`. The [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
-is the earlier build at `6b8a70d`.
+Jungle Pocket plays Studio Groove on the home page. **Save your take** shows Almond Eye performing Transparent Girl 1 from 2:00 to 2:30.
 
 ## Play and direct a song
 

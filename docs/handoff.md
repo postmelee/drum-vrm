@@ -1,22 +1,17 @@
 # Work entrypoint
 
-## Local v0.4.0 review
+## v0.4.0 landing restoration
 
-Review the [home page and v62 candidate](verification/studio-0.4-candidate.md)
-with the owner, including local MIDI import, mobile viewing, camera editing
-and the new private Studio render. See the [draft notes](studio-0.4.md).
-The local branch includes the [director](verification/camera-director.md)
-at `6c636ec` and the complete performance series through `a026979`.
-Keep the YouTube, Songsterr and conversion work in its original worktree
-for a later release. Do not publish without approval of the exact candidate.
-Preserve the shared clock in playback, seeks and every shutter sample.
-Keep motion and camera measurements separate from the public baseline.
+The [first deployment](approval.md#v040-deployment-and-landing-assets)
+at `e8eeb4b` omitted the landing character and video. Check the restored
+home page in both languages and the [release notes](studio-0.4.md).
+Use the verified Pages artifact from the approved correction for the
+release download. Keep the earlier draft archive out of the release.
+The [integration evidence](verification/studio-0.4-candidate.md) covers
+the director and v62 motion. Keep YouTube, Songsterr and conversion work
+in its original worktree for a later release. Preserve the shared clock
+in playback, seeks and every shutter sample.
 
-Use the [Pages build](verification/character-presets.md#guided-character-library-on-pages)
-at `faf021d` as the public baseline. The
-[v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
-remains at `6b8a70d`. Compare the deployed engine hash before reopening
-projects from the [local checks](verification/studio-0.3-candidate.md).
 Review the [final two transitions](verification/snare-swings.md#two-transitions-before-integration)
 for [#71](https://github.com/postmelee/drum-vrm/issues/71). Replan v61 buffers.
 Preserve both demo rolls at 56.5–58.81 and 67–69.5 s and the
@@ -48,7 +43,7 @@ restoration separately from the worker reply and keep the 18 s first
 selection target. Preserve the 97.578–97.781 s
 elbow fixes and the right-hand hat return at 98.234 s on the demo,
 the left elbow entering the roll at 56.517 s and left crash recovery
-at 60.536 s in Tunnel. The public build and release are unchanged.
+at 60.536 s in Tunnel.
 Keep the smooth right wrist rebounds at 59.25, 170.71 and 175.95 s.
 Protect the first tom at 10.102 s, the right elbow at 100.701 s and
 cuff clearance at 86.918 and 181.450 s in the demo. Preserve the returns
@@ -57,11 +52,11 @@ When integrating camera work, check the camera target during seated
 reach, marker positions after seeking, and the new default kit in
 preview and export. Reconcile the handoff and shared specifications.
 
-Pages has [nine bundled presets](models.md#bundled-character-presets).
-Unity-chan · Sporty also appears in the
+The restored studio has [ten bundled presets](models.md#bundled-character-presets).
+Jungle Pocket and Unity-chan · Sporty also appear in the
 [18 Hub listings](models.md#save-models-from-vroid-hub). Preserve its
 [credit and complete UCL files](../public/characters/unity-chan-sporty-provenance.json).
-The 17 felix catux conversions remain links and
+The other 16 felix catux conversions remain links and
 browser-local imports. Keep private files and the development catalog
 out of the bundle. The earlier posture review covers only the first three rigs.
 

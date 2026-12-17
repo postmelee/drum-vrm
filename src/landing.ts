@@ -102,9 +102,6 @@ export function mountLanding({ app, stage, scene, notifications, initialize, can
         if (view === 'wide') scene.setViewState({
           view:'stage', position:[1.65,2.1,3.2], target:[-.12,.69,.39], fov:36, near:.05,
         });
-        else if (view === 'side') scene.setViewState({
-          view:'stage', position:[1.46,1.52,1.13], target:[.04,1.14,.16], fov:32, near:.05,
-        });
         else if (view === 'front' || view === 'top' || view === 'player') scene.setCamera(view);
         scene.render();
         canvas.getContext('2d')?.drawImage(stage, 0, 0, canvas.width, canvas.height);
@@ -120,6 +117,13 @@ export function mountLanding({ app, stage, scene, notifications, initialize, can
   const toggle = byId<HTMLButtonElement>('landing-toggle'), sound = byId<HTMLButtonElement>('sound'), loading = byId('loading');
   const { Pause, Play, VolumeX, Volume2 } = transportIcons;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const concert = root.querySelector<HTMLVideoElement>('.concert')!;
+  const visibility = new IntersectionObserver(([entry]) => {
+    if (!root.isConnected) return;
+    if (entry.intersectionRatio < .3) concert.pause();
+    else if (concert.muted && !motion.matches) void concert.play().catch(() => {});
+  }, { threshold: .3 });
+  visibility.observe(concert);
   let running = !motion.matches, audible = false;
   let demo: StudioTransport | null = null;
   const setup = initialize();
@@ -158,6 +162,7 @@ export function mountLanding({ app, stage, scene, notifications, initialize, can
   updateButtons();
   const stopMotion = () => {
     if (!motion.matches) return;
+    concert.pause();
     running = false;
     void playback(false, audible);
     updateButtons();
@@ -172,6 +177,8 @@ export function mountLanding({ app, stage, scene, notifications, initialize, can
   }
   function enter() {
     if (!root.isConnected) return;
+    visibility.disconnect();
+    concert.pause();
     releaseDemo();
     layout.disconnect();
     wide.removeEventListener('change', applyView);

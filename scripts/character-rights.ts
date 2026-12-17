@@ -9,6 +9,11 @@ type LegacyReview = {
   process: 'unchanged' | 'textures-2048' | 'declare-vrm-0.0';
 };
 export const reviewedLegacy = new Map<string, LegacyReview>([
+  ['jungle-pocket', {
+    sourceSha256: '28162af48f7464513f1d6a7a0d16f73bd5753e799353bc9910445a6bee54c18e',
+    sha256: '28162af48f7464513f1d6a7a0d16f73bd5753e799353bc9910445a6bee54c18e',
+    licenseName: 'Other', process: 'unchanged',
+  }],
   ['unity-chan-sporty', {
     sourceSha256: '8b3c06d3df341816d8ed0c074cdbb5498629005da57e0df74333bee5f797a8fb',
     sha256: '8b3c06d3df341816d8ed0c074cdbb5498629005da57e0df74333bee5f797a8fb',
@@ -96,13 +101,21 @@ export function verifyCharacterRights(asset: CharacterRecord, extensions: { VRM?
   }
   if (reviewed.licenseName === 'Other') {
     const ucl = asset.id === 'unity-chan-sporty';
-    if ((!ucl && asset.licenseFile !== 'VRoid-Sample-Conditions.txt') || !asset.additionalTermsUrl
+    const jungle = asset.id === 'jungle-pocket';
+    if (jungle && (asset.sourceModelId !== '6065850769869039752'
+      || asset.source !== 'https://hub.vroid.com/en/characters/8662418909988554552/models/6065850769869039752'
+      || asset.creator !== 'felix catux' || asset.creditRequired !== false
+      || asset.licenseFile !== 'jungle-pocket-NOTICE.txt' || asset.licenseUrl !== asset.additionalTermsUrl
+      || legacy.meta.commercialUssageName !== 'Disallow')) throw mismatch();
+    if ((!ucl && !jungle && asset.licenseFile !== 'VRoid-Sample-Conditions.txt') || !asset.additionalTermsUrl
       || legacy.meta.otherLicenseUrl !== asset.additionalTermsUrl || legacy.meta.otherPermissionUrl !== asset.additionalTermsUrl) throw mismatch();
     const terms = new URL(asset.additionalTermsUrl);
     if (terms.origin !== 'https://hub.vroid.com' || terms.pathname !== '/license' || terms.searchParams.get('version') !== '1'
       || terms.searchParams.get('redistribution') !== 'allow' || terms.searchParams.get('modification') !== 'allow'
       || terms.searchParams.get('credit') !== (ucl ? 'necessary' : 'unnecessary')
-      || (ucl && (terms.searchParams.get('sexual_expression') !== 'disallow'
+      || (jungle && (terms.searchParams.get('personal_commercial_use') !== 'disallow'
+        || terms.searchParams.get('corporate_commercial_use') !== 'disallow'))
+      || ((ucl || jungle) && (terms.searchParams.get('sexual_expression') !== 'disallow'
         || terms.searchParams.get('violent_expression') !== 'disallow'))) throw mismatch();
   } else if (legacy.meta.otherLicenseUrl || legacy.meta.otherPermissionUrl
     || (reviewed.licenseName === 'CC_BY' && (asset.licenseFile !== 'CC-BY-3.0.txt' || asset.creditRequired !== true))

@@ -311,13 +311,13 @@ AvatarSample_B, Seed-san and Twist retain their VRM Public License settings and 
 required. The app does not export modified avatars. Keep Twist's bounded-fit limitation and approach-contact warnings visible. The
 [model guide](../../docs/models.md#bundled-character-presets) links individual provenance records.
 
-Six VRM 0.0 presets use [pinned source and output hashes](../../scripts/character-rights.ts). Low-Poly Godette retains CC BY 3.0 attribution. AvatarSample_A and C
+Seven VRM 0.0 presets use [pinned source and output hashes](../../scripts/character-rights.ts). Low-Poly Godette retains CC BY 3.0 attribution. AvatarSample_A and C
 keep the VRoid sample conditions and use 2048-pixel versions of the 4096-pixel textures. The CC0 beta samples Vita and Victoria Rubin add the missing VRM 0.0
 declaration. [Rebuilding the four variants](../../scripts/prepare-character-samples.mjs) does not change the importer budgets or the other samples.
 
 ### VRoid Hub library
 Connect recommendations by picker or drop. My models retains catalog order and uses embedded images or a browser-local 88×88 portrait after adoption. Cached portraits must match the saved digest and are deleted with the file.
-Unity-chan · Sporty retains its Hub ID, original SHA-256, required credit and full UCL archive. Its saved copy must match the published digest. Both menus use the verified browser copy first and fetch the bundle if that copy is unavailable or damaged.
+Jungle Pocket uses a single outfit pinned by Hub ID and original digest with noncommercial usage terms. Unity-chan · Sporty retains its Hub ID, original SHA-256, required credit and full UCL archive. Its saved copy must match the published digest. Both menus use the verified browser copy first and fetch the bundle if that copy is unavailable or damaged.
 
 [Source listings](../../src/character-library.ts) contain public model IDs as strings. A source link opens only by explicit navigation. The app makes no automatic
 Hub requests. Browser storage is opt-in. For one or more selected downloads, require a unique byte size per listing, the usual VRM preflight, matching version and

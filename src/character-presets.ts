@@ -7,6 +7,7 @@ import victoria from '../public/characters/avatar-beta-4-provenance.json';
 import godette from '../public/characters/godette-provenance.json';
 import seed from '../public/characters/seed-san-provenance.json';
 import twist from '../public/characters/twist-provenance.json';
+import jungle from '../public/characters/jungle-pocket-provenance.json';
 import sporty from '../public/characters/unity-chan-sporty-provenance.json';
 import { MAX_VRM_BYTES } from './vrm-import';
 
@@ -29,6 +30,9 @@ export interface CharacterPreset {
 }
 
 /** Distribution metadata is owned by the reviewed asset records, not UI labels. */
+export const LANDING_CHARACTER: CharacterPreset = {
+  ...jungle, label: msg('Jungle Pocket', '정글 포켓'), provenanceFile: 'jungle-pocket-provenance.json',
+};
 export const CHARACTER_PRESETS: readonly CharacterPreset[] = [
   { ...avatarB, label: avatarB.title, provenanceFile: 'avatar-sample-b-provenance.json' },
   { ...seed, label: seed.title, provenanceFile: 'seed-san-provenance.json' },
@@ -39,6 +43,7 @@ export const CHARACTER_PRESETS: readonly CharacterPreset[] = [
   { ...vita, label: vita.embeddedMetadata.title, provenanceFile: 'avatar-beta-3-provenance.json' },
   { ...victoria, label: victoria.embeddedMetadata.title, provenanceFile: 'avatar-beta-4-provenance.json' },
   { ...sporty, label: sporty.title, provenanceFile: 'unity-chan-sporty-provenance.json' },
+  LANDING_CHARACTER,
 ];
 
 export function characterAssetUrl(file: string, baseUrl = import.meta.env.BASE_URL): string {

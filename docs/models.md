@@ -2,12 +2,12 @@
 
 **English** · [한국어](models.ko.md) · [Documentation](README.md) · [Open the app](https://postmelee.github.io/drum-vrm/?lang=en)
 
-The public app lets you choose from nine presets, save [VRoid Hub downloads](#save-models-from-vroid-hub) in your browser or import your own character. The earlier [v0.3.0 archive](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) includes three presets — AvatarSample_B, Seed-san and Twist. See the [Pages deployment record](verification/character-presets.md#guided-character-library-on-pages).
+Choose from ten presets, save [VRoid Hub downloads](#save-models-from-vroid-hub) in your browser or import your own character.
 
 ## Bundled character presets
 
-Open **Character** and choose a sample from the dropdown. Its file downloads only
-when selected; the initial skeleton needs no model download. The app uses the same
+The home page uses Jungle Pocket unless you have saved a browser default.
+Choose a preset under **Character** to download that model. The app uses the same
 import checks and selected motion mode as a local VRM. Use
 **Cancel download** to keep the current model while stopping a preset download.
 
@@ -22,6 +22,7 @@ import checks and selected motion mode as a local VRM. Use
 | [Twist sample](../public/characters/twist-provenance.json) | pixiv Inc., VRM Public License | Constraints and auxiliary rig. |
 | [Low-Poly Godette](../public/characters/godette-provenance.json) | SirRichard94 & Lyuma, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), **credit required** | [Original model](https://github.com/SirRichard94/low-poly-godette) by SirRichard94, VRM adaptation © 2021 Lyuma. |
 | [Unity-chan · Sporty](../public/characters/unity-chan-sporty-provenance.json) | 氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL, **credit required** | VRM 0.0 from [VRoid Hub](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270), [Unity-Chan License](https://unity3d.jp/unity-chan_contents/license.php?lang=ja). |
+| [Jungle Pocket](../public/characters/jungle-pocket-provenance.json) | VRM conversion by felix catux, noncommercial use only | Original VRM 0.0 used on the home page. |
 
 Each preset links to its source, file hashes, changes and terms. When publishing
 videos with Seed-san, Low-Poly Godette or Unity-chan · Sporty, include the credit in that record.
@@ -42,10 +43,10 @@ The [model listing](https://hub.vroid.com/en/characters/4802476145633298032/mode
 
 The app compares size, VRM version and embedded redistribution, credit and commercial terms. For other files use **My models → Import VRM / FBX…**. Models without embedded previews get a portrait on first use. Keep your originals.
 
-The app lists 18 source pages. Unity-chan · Sporty is the only listing also available as a bundled preset.
+Of the 18 Hub listings, Unity-chan · Sporty and Jungle Pocket are also bundled presets.
 
 - If you already downloaded [Unity-chan · Sporty](#unity-chan--sporty), you can link the exact original using the same steps. The app reuses the verified browser copy and downloads the bundled preset if the copy is missing or damaged. To replace any saved model with a different file, remove its old copy first.
-- [felix catux](https://hub.vroid.com/en/users/53092188) lists 17 conversions, including both Jungle Pocket outfits. Save your own downloads in the browser. Hub lists redistribution as allowed, credit as optional and commercial use as prohibited. The uploader describes converting other creators’ models for MateEngine. Permission from the original mesh creators to redistribute these files with the app remains unverified.
+- Of the 17 conversions by [felix catux](https://hub.vroid.com/en/users/53092188), the owner confirmed redistribution rights for the [Jungle Pocket model](../public/characters/jungle-pocket-provenance.json) shown on the home page. The other 16, including the alternate outfit, require your own downloads. Commercial use is prohibited.
 
 Check the source again before publishing or sharing. A file passing the import checks does not establish permission for your intended use.
 

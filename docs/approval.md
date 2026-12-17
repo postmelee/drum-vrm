@@ -193,3 +193,35 @@ documentation-only follow-up through merge. The [main merge](https://github.com/
 and approved candidate share tree `e79c0f491a6e5046eaa39c7ea2327ae16329f4ea`.
 The [deployment record](verification/character-presets.md#guided-character-library-on-pages)
 covers checks and limitations. No Hub API activation, release tag or GitHub Release was included.
+
+## v0.4.0 deployment and landing assets
+
+On 2026-12-18 KST the owner approved deployment of
+`7cd91251987012c3d594b35d7c56c8a1c01bcd42` in [PR #72](https://github.com/postmelee/drum-vrm/pull/72).
+The [main merge](https://github.com/postmelee/drum-vrm/commit/e8eeb4b474c41cf31a9a2ca63ed113fe7f7d0c76)
+has the identical tree `2cf27a7babdf56d6d0e9a7eacf2b514b3406ba58`.
+[PR checks](https://github.com/postmelee/drum-vrm/actions/runs/50125873534),
+[main CI](https://github.com/postmelee/drum-vrm/actions/runs/50128602979) and
+[Pages](https://github.com/postmelee/drum-vrm/actions/runs/50128645089) passed.
+The owner also approved the corresponding tag and release. Publication
+paused at draft stage when the owner identified two missing landing assets.
+
+All 78 files at the [public site](https://postmelee.github.io/drum-vrm/)
+matched Pages artifact `17150928156` by SHA-256, one after retry.
+The draft archive SHA-256 was
+`0cd626fbae914136de6e98be841347a5f934ea28f21e3ed2fc9abf4e4b0c0c01`.
+The deployed WASM digest was
+`0027c04b43fd6b5bfd54af9459bc2b20823cb89bd54c8e74034106029d189635`.
+On macOS Chromium, the Korean 390 px layout opened Transparent Girl 1.
+The English desktop studio saved nine shots after locking, regenerating,
+undoing and redoing. A fresh session restored the track, one lock and
+20.35 s position. The Posture study export decoded to 383 VP9 frames
+at 720p30 and stereo Opus audio at 48 kHz.
+
+The design preview had used a local preferred character and a local MP4.
+On the same date, the owner confirmed original creator and recording
+permissions and authorized public redistribution of the exact
+[Jungle Pocket VRM](../public/characters/jungle-pocket-provenance.json)
+and [30-second Almond Eye excerpt with sound](../public/demos/transparent-girl-1-excerpt-provenance.json).
+The approval excludes other models, source recordings and link integrations.
+The revised tree requires a separate publication decision.
