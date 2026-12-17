@@ -80,7 +80,10 @@ export function validateCameraTrack(value: unknown, duration:number):CameraTrack
     previous = start;
     const manual = bool(shot.manual);
     if ((shot.from === undefined) !== (shot.to === undefined) || (shot.from && !manual)) throw invalid();
-    return {start, manual, locked:bool(shot.locked), lens:choice(shot.lens,lenses), motion:number(shot.motion,-1.5,1.5),
+    const motion = number(shot.motion,-1.5,1.5);
+    const margin = .75 - Math.abs(motion)/2;
+    return {start, manual, locked:bool(shot.locked), lens:choice(shot.lens,lenses), motion,
+      ...(shot.offset !== undefined ? {offset:number(shot.offset,-margin-1e-12,margin+1e-12)} : {}),
       ...(shot.from !== undefined ? {from:validateProjectView(shot.from),to:validateProjectView(shot.to)} : {})};
   });
   return {enabled:bool(track.enabled),style:choice(track.style,styles),strength:number(track.strength,0,1),shots};

@@ -1,8 +1,8 @@
 import { CameraHistory } from './camera-history';
-import { msg, onLocaleChange, translate } from './i18n';
+import { bindText, msg, onLocaleChange, translate } from './i18n';
 import { cameraAt, frameLenses } from './camera-framing';
-import { direct, lenses, minimumShot, regenerate, shotIndex, shutterTime, styles,
-  type CameraTrack, type Lens, type Style } from './camera-track';
+import { direct, lenses, minimumShot, newTake, regenerate, shotIndex, shutterTime, styles,
+  type CameraTrack, type Lens, type Shot, type Style } from './camera-track';
 import { outputAtSong, songAtOutput, outputDuration } from './studio-time';
 import type { DrumScene } from './scene';
 import type { PerformancePlan } from './types';
@@ -33,7 +33,7 @@ export const cameraMarkup = `
     </span>
     <label>${msg('Style','스타일')} <select id="camera-style">${styles.map(s=>`<option value="${s}">${presets[s]}</option>`).join('')}</select></label>
     <label>${msg('Intensity','강도')} <input id="camera-strength" type="range" min="0" max="100"></label>
-    <button id="camera-generate" title="${msg('Replace all unlocked shots, including manual edits','잠근 구간만 남기고 수동 편집을 포함한 나머지 구간을 다시 생성합니다')}">${msg('Regenerate','자동 생성')}</button>
+    <button id="camera-generate" title="${msg('Try a new take for all unlocked shots, including manual edits','잠근 구간만 남기고 수동 편집을 포함한 나머지를 매번 다르게 연출합니다')}">${msg('Regenerate','자동 생성')}</button>
     <label>${msg('Shot','구도')} <select id="camera-lens">
       <option value="custom" disabled>${msg('Custom','사용자 지정')}</option>
       ${lenses.map(l=>`<option value="${l}">${names[l]}</option>`).join('')}
@@ -50,12 +50,15 @@ export const cameraMarkup = `
 const get = <T extends HTMLElement = HTMLButtonElement>(name:string) =>
   document.getElementById('camera-'+name) as T;
 
-export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalidate:()=>void) {
+export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalidate:()=>void, pause:()=>void) {
   const editor = get('editor'), tools = get<HTMLFieldSetElement>('tools');
   const lane = get('lane'), strip = get('strip'), marker = lane.querySelector('i')!;
   const preset = get<HTMLSelectElement>('style'), strength = get<HTMLInputElement>('strength');
   const lens = get<HTMLSelectElement>('lens'), auto = get('auto');
   const history = new CameraHistory();
+  const context = get<HTMLDivElement>('context'), pin = get('pin'), keep = get('keep');
+  const unlock = get('unlock'), revert = get('revert');
+  let draft: Shot | undefined;
   let track: CameraTrack | undefined, score: PerformancePlan | undefined;
   let frame: ReturnType<typeof frameLenses>;
   let time = 0, end = 0, scale = 1, scroll = 0, selected = -1;
@@ -68,10 +71,30 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     const i = shotIndex(track.shots,t);
     scene.setViewState(cameraAt(track.shots[i],until(i),t,frame));
   };
+  function updateContext() {
+    context.hidden = !track || tools.disabled;
+    const shot = track && current();
+    if (draft !== shot) draft = undefined;
+    // Keep a draft in the same 16:9 frame it will occupy after pinning.
+    document.getElementById('stage')!.classList.toggle('directed',active() || !!draft);
+    if (!shot) return;
+    pin.hidden = !draft || shot.locked;
+    unlock.hidden = !shot.locked;
+    keep.hidden = !!draft || !shot.manual || shot.locked || !active();
+    revert.hidden = active();
+    context.toggleAttribute('data-edited',!!draft || !keep.hidden);
+    const label = shot.locked ? msg('Shot locked','컷 잠김')
+      : draft ? msg('View changed','구도 변경됨')
+      : !keep.hidden ? msg('Edited shot','편집한 컷')
+      : msg('Drag to frame a shot','화면을 드래그해 구도 조정');
+    const state = get<HTMLSpanElement>('state');
+    if (state.textContent !== translate(label)) bindText(state,label);
+  }
   function mode(enabled:boolean) {
+    if (enabled || !track) draft = undefined;
     if (track) track.enabled = enabled;
     auto.setAttribute('aria-pressed',String(active()));
-    document.getElementById('stage')!.classList.toggle('directed',active());
+    updateContext();
     if (active()) {
       for (const button of document.querySelectorAll('[data-camera]')) button.setAttribute('aria-pressed','false');
       apply(time);
@@ -88,6 +111,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     strip.children[i]?.setAttribute('aria-current','true');
     (strip.children[i] as HTMLElement).tabIndex = 0;
     selected = i;
+    updateContext();
     lens.value = shot.from ? 'custom' : shot.lens;
     lens.disabled = shot.locked;
     for (const name of ['save','from','to']) get(name).disabled = shot.locked;
@@ -100,6 +124,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     editor.hidden = !track;
     get('undo').disabled = !history.canUndo;
     get('redo').disabled = !history.canRedo;
+    get('generate').disabled = !track || track.shots.every(shot => shot.locked);
     if (!track) return;
     for (const [i,shot] of track.shots.entries()) {
       const button = document.createElement('button');
@@ -219,21 +244,43 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     event.preventDefault();
     restore(direction);
   });
-  function generate() {
+  function generate(vary:boolean) {
     if (!score || !track) return;
     const style = preset.value as Style, intensity = strength.valueAsNumber/100;
-    const shots = regenerate(direct(score,style,intensity),track.shots);
+    const shots = vary ? newTake(score,{...track,style,strength:intensity})
+      : regenerate(direct(score,style,intensity),track.shots);
     edit(() => { Object.assign(track!, {style, strength:intensity, shots}); });
   }
-  get('generate').onclick = generate;
-  preset.onchange = generate;
-  strength.onchange = generate;
+  get('generate').onclick = () => generate(true);
+  preset.onchange = strength.onchange = () => generate(false);
   get('toggle').onclick = () => {
     lane.hidden = tools.hidden = !tools.hidden;
     get('toggle').setAttribute('aria-expanded',String(!tools.hidden));
   };
   auto.onclick = () => { mode(!active()); invalidate(); };
-  scene.onOrbit(() => { if (active() && !auto.disabled) { mode(false); invalidate(); } });
+  function preview() {
+    if (!track || auto.disabled) return;
+    if (draft === current()) return;
+    pause();
+    draft = current();
+    mode(false);
+    invalidate();
+  }
+  scene.onOrbit(preview);
+  revert.onclick = () => { mode(true); invalidate(); };
+  pin.onclick = () => {
+    if (!draft || draft !== current() || draft.locked || tools.disabled) return;
+    const view = scene.getViewState();
+    // Undo returns to the directed shot, before the temporary inspection.
+    mode(true);
+    edit(() => {
+      const shot = current();
+      shot.from = shot.to = view;
+      shot.manual = shot.locked = true;
+    });
+  };
+  keep.onclick = () => edit(() => { current().locked = true; }, false);
+  unlock.onclick = () => edit(() => { current().locked = false; }, false);
   get('lock').onclick = () => edit(() => { current().locked = !current().locked; }, false);
   lens.onchange = () => edit(() => {
     const shot = current();
@@ -268,10 +315,10 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     apply(time);
   };
   return {
-    apply, reframe, manual:()=>mode(false), snapshot:()=>track && structuredClone(track),
+    apply, reframe, manual:preview, snapshot:()=>track && structuredClone(track),
     shutter:(center:number,sample:number)=>shutterTime(track,center,sample),
     setTime(output:number) { time = songAtOutput(output); select(); },
-    disable(value:boolean) { auto.disabled = value || !track; tools.disabled = value; lane.inert = value; },
+    disable(value:boolean) { auto.disabled = value || !track; tools.disabled = value; lane.inert = value; updateContext(); },
     viewport(label:number, pixels:number, left:number) {
       get('toggle').style.width = label+'px';
       scroll = left;

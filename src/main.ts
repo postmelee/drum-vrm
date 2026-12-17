@@ -95,7 +95,7 @@ try { scene = new DrumScene(stage); } catch { notifications.post('startup', 'err
 // Resolve the active engine at evaluation time. A project can replace it atomically.
 const camera = mountCamera(scene, time => {
   audio?.pause(); audio?.seek(time); updateFrame(time);
-}, invalidateVideo);
+}, invalidateVideo, () => { if (audio?.playing) audio.pause(); });
 const studio = new StudioStage([
   bindTrack(t => engine.evaluate(t), (pose, t) => scene.applyPose(pose, t)),
   camera.apply,

@@ -50,12 +50,18 @@ and adjust Intensity. On small screens, scroll the controls if needed.
   select its neighbor and Alt + Left/Right to move the cut by 50 ms.
 - **Split** cuts at the playhead. **Delete** extends the previous shot or,
   at the start, the next one. **Lock** protects both edges and the contents.
-- Orbit the stage or choose a view to pause direction. **Save view** holds it
-  for the shot. Use **Set start** and **Set end** with different views for a
-  smooth move. Return to **Director** for a 16:9 preview and directed export.
+- Drag the stage, zoom or choose a view. Playback pauses. When **View changed**
+  appears, choose **Pin to shot** to hold that view for the entire shot and
+  lock it in one step. **Revert view** returns to the directed shot.
+  To change a locked shot, choose **Unlock shot** first.
+- **Save view** holds a view without locking it. Use **Set start** and
+  **Set end** for a smooth move, then **Lock shot** to preserve the move.
+  Return to **Director** for a 16:9 preview and directed export.
 - **Lock** (◆) every shot you want to keep before choosing **Regenerate**
   or changing Style or Intensity. All unlocked shots are replaced, including
   manual edits (•). Unlock a shot to replace it on the next pass.
+- Each **Regenerate** tries new framing and angles to the same music.
+  Fixed stays still. When every shot is locked, Regenerate is disabled.
 - To compare a new sequence with your edits, use **Undo camera edit** and
   **Redo camera edit** on the left of the camera toolbar. One undo restores
   the whole sequence before regeneration, including keys, locks, style and

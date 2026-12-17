@@ -11,6 +11,8 @@ export interface Shot {
   start: number;
   lens: Lens;
   motion: number;
+  /** Shift the center along the lens path, including for static shots. */
+  offset?: number;
   manual: boolean;
   locked: boolean;
   from?: SceneViewState;
@@ -89,7 +91,7 @@ function phrases(plan: PerformancePlan, style: Style) {
   return cues.sort((a,b) => a.time - b.time || b.priority - a.priority);
 }
 
-export function direct(plan: PerformancePlan, style: Style, strength: number): Shot[] {
+export function direct(plan: PerformancePlan, style: Style, strength: number, random?: () => number): Shot[] {
   const shots: Shot[] = [];
   const add = (start: number, lens: Lens, closing = false) => {
     const travel = style === 'fixed' ? 0 : strength * (style === 'cinematic' ? 1.5 : 1);
@@ -119,9 +121,11 @@ export function direct(plan: PerformancePlan, style: Style, strength: number): S
     // Dense repeating accents must not veto the bar grid indefinitely.
     if (skip && gap < pace * 2.4) continue;
     const recent = shots.slice(-5).map(s => s.lens);
-    const lens = cue.angles.filter(l => !recent.slice(-2).includes(l))
-      .sort((a,b) => recent.lastIndexOf(a)-recent.lastIndexOf(b))[0];
-    if (!lens) continue;
+    const options = cue.angles.filter(l => !recent.slice(-2).includes(l))
+      .sort((a,b) => recent.lastIndexOf(a)-recent.lastIndexOf(b));
+    if (!options.length) continue;
+    const lens = random && options.length > 1 && random() < .35
+      ? options[1 + Math.floor(random() * (options.length-1))] : options[0];
     add(cue.time, lens);
     resume = cue.resume ?? 0;
     if (cue.priority >= 7) lastDetail = cue.time;
@@ -152,4 +156,23 @@ export function regenerate(generated: Shot[], old: Shot[]) {
   }
   fill(Infinity);
   return result;
+}
+
+// Sample once per explicit Regenerate action. Playback, export, project loading
+// and redo all evaluate the stored shots without reading a random source.
+export function newTake(plan: PerformancePlan, track: CameraTrack, random = Math.random) {
+  const generated = direct(plan,track.style,track.strength,random);
+  const shots = regenerate(generated,track.shots);
+  for (const shot of shots) {
+    if (shot.locked) continue;
+    const previous = track.shots[shotIndex(track.shots,shot.start)];
+    const prior = previous.offset ?? 0;
+    let offset = (random() < .5 ? -1 : 1) * (.10 + random() * .18);
+    if (Math.abs(offset - prior) < .10) offset = -offset;
+    shot.offset = offset;
+    // Both ends must stay within the framing solver's tested [-.75,.75] path.
+    const travel = Math.min(Math.abs(shot.motion), 1.5 - 2*Math.abs(offset));
+    if (travel) shot.motion = Math.sign(shot.motion) * (random() < .25 ? -travel : travel);
+  }
+  return shots;
 }

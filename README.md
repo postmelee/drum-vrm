@@ -12,7 +12,9 @@ Turn a drum MIDI track into a 3D performance in your browser. Watch a drummer pl
 
 ## Direct a performance in the local v0.4.0 candidate
 
-Load MIDI and play. **Director** follows the music. Open **Piano roll** to edit
+Load MIDI and play. **Director** follows the music. Drag the stage and choose
+**Pin to shot** to keep a view. **Regenerate** tries new angles for the
+unlocked shots each time. Open **Piano roll** to edit
 the camera row, drag a boundary or save an orbit as a keyframe. Choose a fixed
 view to inspect the motion. Return to **Director** to export the sequence.
 See [editing and saving shots](docs/projects.md#edit-the-camera-track).

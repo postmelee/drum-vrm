@@ -16,6 +16,7 @@ function sameTrack(a: CameraTrack, b: CameraTrack) {
     && a.shots.length === b.shots.length && a.shots.every((shot,i) => {
       const other = b.shots[i];
       return shot.start === other.start && shot.lens === other.lens && shot.motion === other.motion
+        && (shot.offset ?? 0) === (other.offset ?? 0)
         && shot.manual === other.manual && shot.locked === other.locked
         && JSON.stringify(shot.from) === JSON.stringify(other.from)
         && JSON.stringify(shot.to) === JSON.stringify(other.to);

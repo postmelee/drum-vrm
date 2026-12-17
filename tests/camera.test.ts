@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cameraAt, frameLenses } from '../src/camera-framing';
-import { direct, lenses, regenerate, shotIndex, shutterTime, type CameraTrack } from '../src/camera-track';
+import { direct, lenses, newTake, regenerate, shotIndex, shutterTime, type CameraTrack } from '../src/camera-track';
 import { DEFAULT_KIT } from '../src/kit-default';
 import { validateCameraTrack } from '../src/project';
 import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
@@ -42,6 +42,44 @@ describe('song-time director',()=>{
     for (let i=1; i<shots.length; i++) {
       expect(shots[i].start-shots[i-1].start).toBeGreaterThan(1.5);
       expect(shots[i].lens).not.toBe(shots[i-1].lens);
+    }
+  });
+
+  it('varies unlocked framing even with identical draws and preserves exact locked intervals',()=>{
+    const plan = score();
+    const track:CameraTrack = {enabled:true,style:'live',strength:.7,shots:direct(plan,'live',.7)};
+    track.shots[1].locked = true;
+    track.shots[2].manual = true;
+    const before = structuredClone(track);
+    const first = newTake(plan,track,()=>.9);
+    const next = newTake(plan,{...track,shots:first},()=>.9);
+    expect(track).toEqual(before);
+    for (const shots of [first,next]) {
+      expect(shots[1]).toEqual(before.shots[1]);
+      expect(shots[2].start).toBe(before.shots[2].start);
+      expect(shots.some(s=>s.manual)).toBe(false);
+    }
+    expect(next[0].offset).not.toBe(first[0].offset);
+    expect(newTake(plan,track,()=>0).map(s=>s.lens)).not.toEqual(first.map(s=>s.lens));
+    track.shots.forEach(s=>{s.locked=true;});
+    expect(newTake(plan,track)).toEqual(track.shots);
+  });
+
+  it('round-trips sampled framing within lens travel limits and keeps fixed shots static',()=>{
+    const plan = score();
+    for (const style of ['fixed','live','drums','cinematic'] as const) {
+      const track:CameraTrack = {enabled:true,style,strength:1,shots:direct(plan,style,1)};
+      track.shots = newTake(plan,track,()=>.99);
+      const copy = validateCameraTrack(JSON.parse(JSON.stringify(track)),plan.duration);
+      expect(copy).toEqual(track);
+      for (const shot of copy.shots) expect(Math.abs(shot.offset!)+Math.abs(shot.motion)/2).toBeLessThanOrEqual(.75);
+      if (style==='fixed') {
+        expect(copy.shots).toHaveLength(1);
+        expect(copy.shots[0].motion).toBe(0);
+        expect(copy.shots[0].offset).not.toBe(0);
+      }
+      copy.shots[0].offset = .9;
+      expect(()=>validateCameraTrack(copy,plan.duration)).toThrow();
     }
   });
 

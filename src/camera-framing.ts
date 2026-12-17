@@ -103,7 +103,7 @@ export function frameLenses(body: RigProfile, kit: KitPiece[]) {
 export function cameraAt(shot:Shot, end:number, time:number, frame:ReturnType<typeof frameLenses>):SceneViewState {
   const u = Math.min(1,Math.max(0,(time-shot.start)/(end-shot.start)));
   const ease = u*u*(3-2*u);
-  if (!shot.from || !shot.to) return frame(shot.lens,shot.motion*(.28*u+.72*ease-.5));
+  if (!shot.from || !shot.to) return frame(shot.lens,(shot.offset ?? 0) + shot.motion*(.28*u+.72*ease-.5));
   const {from,to} = shot;
   if (!u) return from;
   if (u === 1) return to;

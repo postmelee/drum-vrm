@@ -52,6 +52,13 @@ export const studioTemplate = `  <header class="toolbar">
     <section class="studio" aria-label="${msg("3D drum performance", "3D 드럼 연주")}">
       <div class="stage-bar">
         <span id="status">${msg("Idle", "대기")}</span>
+        <div id="camera-context" hidden>
+          <span id="camera-state" aria-live="polite"></span>
+          <button id="camera-pin" hidden title="${msg('Save this view for the entire shot and lock it','현재 구도를 이 컷 전체에 저장하고 잠급니다')}">${msg('Pin to shot','이 컷에 고정')}</button>
+          <button id="camera-keep" hidden title="${msg('Protect this edit on regeneration','자동 생성해도 이 편집을 유지합니다')}">${msg('Lock shot','컷 잠금')}</button>
+          <button id="camera-unlock" hidden>${msg('Unlock shot','잠금 해제')}</button>
+          <button id="camera-revert" hidden title="${msg('Return to the directed view','자동 연출 시점으로 돌아갑니다')}">${msg('Revert view','시점 복귀')}</button>
+        </div>
         <div class="view-controls" role="group" data-glyph="camera" aria-label="${msg("Camera view", "카메라 시점")}">
           <button id="camera-auto" aria-pressed="false" disabled>${msg("Director", "자동 연출")}</button>
           <button data-camera="stage" aria-pressed="true">${msg("Stage", "연주")}</button>

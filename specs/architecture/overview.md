@@ -65,6 +65,14 @@ four seconds stays wide. Live balances rhythm and details, Cinematic holds longe
 Drum cam favors details and Fixed uses a static wide shot. New sessions with
 reduced motion start on Fixed. Intensity changes pace and camera travel.
 
+Only explicit regeneration samples new angles from eligible cues, varies
+travel direction and shifts framing along each unlocked lens path. Fixed
+keeps zero travel. Sampling ends before playback. Seeks, redo, project
+restore and export use the stored shot values. Dragging or choosing a view
+pauses playback and exposes shot controls beside the view presets. Pinning
+saves identical start and end views and locks the shot in one history step.
+Locking an edited move preserves both keys.
+
 [Framing](../../src/camera-framing.ts) uses display coordinates and the visible
 model's seated head and chest even in shared mode. Twelve views combine pan,
 dolly and elevation. The solver scores sight lines against body and kit spheres

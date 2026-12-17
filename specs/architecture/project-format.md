@@ -27,7 +27,10 @@ frame-rounded MIDI output end. A shot stores its lens, signed motion from
 keys for a manual edit. Missing tracks retain the saved inspection view
 with direction off. Reopening restores both flags and all saved keys.
 Regeneration preserves only locked intervals, including their exact boundaries,
-lens, motion and keys. The manual flag records an edit without protecting it.
+lens, motion, framing offset and keys. Optional shot `offset` defaults to 0.
+The sum of its absolute value and half the absolute motion must be at most
+0.75. This keeps both endpoints on the fitted lens path. The manual flag
+records an edit without protecting it.
 This rule applies to Regenerate, style and intensity changes, and camera
 regeneration after replanning the same score within its new duration.
 

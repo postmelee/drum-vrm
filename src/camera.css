@@ -30,3 +30,16 @@
 }
 .camera-history { display: flex; flex: none; gap: 3px; }
 .camera-history button { padding: 0; width: 32px; }
+#camera-context { display:flex; align-items:center; gap:5px; margin-left:auto; color:var(--muted); font-size:12px; }
+#camera-context:not([hidden]) + .view-controls { margin-left:0; }
+#camera-context button { min-height:32px; font-size:12px; padding-inline:8px; }
+#camera-context :is(#camera-pin,#camera-keep) { background:var(--active); border-color:transparent; color:var(--accent); }
+#camera-context :is(#camera-pin,#camera-keep):hover { border-color:var(--accent); }
+#camera-context[data-edited] #camera-state { color:var(--accent); font-weight:600; }
+#stage.directed { cursor:grab; }
+#stage.directed:active { cursor:grabbing; }
+@container stage (max-width: 850px) {
+  #camera-context:not([hidden]) + .view-controls { margin-left:auto; }
+  #camera-context { gap:4px; }
+  #camera-context button { padding-inline:6px; }
+}

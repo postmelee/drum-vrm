@@ -377,7 +377,17 @@ export class DrumScene {
     return (this.rig instanceof SharedHumanoidRigAdapter ? this.rig.model : this.rig).getProfile();
   }
   get editingKit() { return this.editorMode; }
-  onOrbit(start: () => void) { this.controls.addEventListener('start', start); }
+  private applyingView = false;
+  onOrbit(change: () => void) {
+    // A pointer down alone starts OrbitControls, even for a simple click.
+    // Ignore updates from the director while the pointer is held still.
+    let gesture = false;
+    this.controls.addEventListener('start', () => { gesture = true; });
+    this.controls.addEventListener('end', () => { gesture = false; });
+    this.controls.addEventListener('change', () => {
+      if (gesture && !this.applyingView && !this.editorMode && !this.exportMode) change();
+    });
+  }
   getRigProfile(): RigProfile { return this.rig.getProfile(); }
   getKitLayout(): KitPiece[] { return structuredClone(this.kit) as KitPiece[]; }
   /** Measure a proposed layout against the currently selected appearances before
@@ -784,7 +794,9 @@ export class DrumScene {
     const preset=cameraPresetState(state.view),position=new THREE.Vector3(...state.position),target=new THREE.Vector3(...state.target),distance=position.distanceTo(target);
     this.applyCameraState({...preset,position,target,fov:state.fov,near:state.near,minDistance:Math.min(preset.minDistance,distance*.5),maxDistance:Math.max(preset.maxDistance,distance*1.5)});
     if (previous !== state.view) this.rig.setFirstPerson?.(state.view==='player');
-    this.controls.enabled=!this.exportMode;this.controls.update();
+    this.controls.enabled=!this.exportMode;
+    this.applyingView = true;
+    try { this.controls.update(); } finally { this.applyingView = false; }
   }
   setBackground(color: string): void {
     this.scene.background = new THREE.Color(color);
