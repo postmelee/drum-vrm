@@ -12,6 +12,8 @@ use crate::{
 
 #[path = "crash_follow.rs"]
 mod crash_follow;
+#[path = "free_turn.rs"]
+mod free_turn;
 #[path = "hat_approach.rs"]
 mod hat_approach;
 #[path = "snare_exchange.rs"]
@@ -151,6 +153,7 @@ enum Guide {
     },
     Hat(hat_approach::Approach),
     Transfer(f64),
+    HoldGrip,
     Follow,
 }
 
@@ -166,6 +169,7 @@ impl Bridge {
             // cannot leak through a fade-in. Ease out into the live route.
             Guide::Transfer(turn) => (None, smooth(4. * (1. - u)), turn * smooth(4. * u)),
             Guide::Hat(guide) => return guide.at(time, p, base, self.poles),
+            Guide::HoldGrip => return Some(base),
             Guide::Follow => return self.follow_at(time, p, base),
             Guide::Arc {
                 pivot,
@@ -862,6 +866,7 @@ impl Motion {
         {
             return;
         }
+        self.quiet_rolls();
         self.ease_crash_returns();
         let mut phrases: Vec<_> = self
             .hat_releases
@@ -980,6 +985,7 @@ impl Motion {
         for t in self.sharp_transfer_turns() {
             self.ease_arm(1, t - 0.003, t + 0.003, t, Focus::Elbow);
         }
+        self.ease_free_turns();
     }
 }
 

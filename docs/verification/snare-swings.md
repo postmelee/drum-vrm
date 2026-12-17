@@ -204,3 +204,107 @@ normal speed and 0.986 at quarter speed. The silent 32 s edit at
 30 fps covers seven profiles. White dots identify the measured
 samples. Review covered all ten cuts and 33 decoded frame pairs at
 the targets and adjacent frames.
+
+## Separating joint pops from strokes
+
+Compare `e72bec0` with the [free arm guides](../../crates/drum-engine/src/free_turn.rs)
+and [shared reach changes](../../src/rig-shared.ts). Build this change
+against that commit to isolate it from simultaneous MIDI work. The
+v62 release WASM SHA-256 for this comparison is
+`fe94198149c5609b941bb6f535243b6e5f030ec5da08d51b79a2c3c88d2ae58b`.
+Regenerate from MIDI. Keep the same four arrangements, nine shared rigs
+and 120 Hz grid starting at −0.5 s. The arm guides are derived on load.
+
+### Screening the movements
+
+The 2,202 flags above map to 578 distinct score, arm, joint and frame
+combinations, or 465 if both joints count together. Retain every flag
+for the comparison, including strikes. For each sample compare adjacent
+tip displacements, distance in time to the nearest strike of that hand,
+native arm motion and the result on each shared rig.
+
+- A reversing stick at a strike or rebound can have high displacement
+  change. Skip those turns in the native travel search. Look for an elbow
+  or wrist doubling back while the bead carries on. Compare both joins
+  as well as the middle of each proposed correction.
+- Check optional forearm turns on a waiting hand separately. In the
+  demo at 153.5 s the grip kept turning and returning while the tip
+  barely moved. On distant reaches a short arm could instead run out
+  of elbow bend. Compare the clavicle, wrist and tip together.
+- A single queue of 32 trials resolved 341 flags. Expanding it to 128
+  introduced three new flags in Tunnel. Reserving 32 trials each for
+  elbow guides and wrist pivots let smaller wrist turns through. On
+  the 5/8 take at 35.317–35.400 s peak shared wrist change fell from
+  35.30 to 8.70 mm. At 59.867–59.983 s it fell from 28.66 to 13.28 mm.
+
+| Score | Elbow flags | Wrist flags |
+| --- | ---: | ---: |
+| Transparent Girl 1 | 245 → 226 | 421 → 378 |
+| Drummer 5, 5/8 | 112 → 37 | 249 → 188 |
+| Andromeda | 110 → 84 | 401 → 389 |
+| Tunnel | 206 → 132 | 458 → 313 |
+
+In total 194 elbow and 261 wrist samples fell below the 20 mm threshold.
+No new sample exceeded it. The remaining 1,747 include 348 distinct
+score, arm and frame combinations. Of the original flags, 715 were
+within 25 ms of a same-hand strike and 24 more had opposing native tip
+steps. Of the 455 resolved flags, 451 came from outside these groups.
+The shared shoulder can change the arm during a rebound even when the
+native guide skips it. The striking arm's pose at impact stayed exact.
+
+Keep the unresolved cases visible.
+At 124.692 s on the 5/8 take the turn eased, but the wrist still reverses
+at 124.742 s. In Tunnel the left elbow still peaks at 31.47 mm on the
+sixth shot's rig at 53.550 s, 21 ms before the next snare. A brief
+approach of the two shared shafts within 12 mm also persists near
+the waiting grip in shot 10. These checks cannot establish skin or
+clothing clearance or classify all remaining turns as intentional.
+
+### Preserving the stroke
+
+During the two strictly alternating runs above, all 4,842 in-run
+shared poses matched exactly across the nine rigs. The preferred
+VRM kept mean tip rises of 180.1 and 176.1 mm, pitch ranges of 28.8°
+and 27.4° and mean peak shaft speeds of 11.7 and 11.0 rad/s. A right
+arm adjustment at 69.400–69.450 s follows the final strike. Peak
+shared wrist bend across all scores went from 59.513° to 59.535°.
+
+Hit records and contact events matched. Across 2,466,941 native samples
+at 3,840 Hz no tool pair, tool against equipment or upper body core
+gap fell below −1 µm. The broader planner diagnostics remain. The
+demo's posture count fell from 496 to 492 and Andromeda's equipment
+warnings from five to two. Other diagnostic records matched.
+
+All 45,198 contact markers passed the 1 mm check. The striking arm
+and tool orientation matched exactly on all 30,060 shared hand
+contacts. Between hits, nine native and 114 shared tip samples
+differed by up to 0.014 and 0.035 mm respectively. Alternating seeks
+after worker restore matched all 77,095 native poses. Forward and
+reverse shared replay matched all 693,855 poses. Rust formatting,
+501 release tests, Clippy with warnings denied and 569 web tests passed.
+
+### Private comparison
+
+The 52 s silent H.264 edit at 1080p60 uses the same view, score time and
+rig on both sides. Each shot runs for 2 s at speed, then repeats 800 ms
+at quarter speed. Dots mark the frame under test. Values below are the
+displacement changes in mm on the displayed rig at that frame.
+
+| Quarter-speed marker (s) | Score | Source (s) | Arm | Elbow | Wrist |
+| ---: | --- | ---: | --- | ---: | ---: |
+| 3.6 | Tunnel | 59.942 | Right | | 49.89 → 3.27 |
+| 8.8 | Tunnel | 47.925 | Right | 47.57 → 6.12 | |
+| 14.0 | Transparent Girl 1 | 153.458 | Left | 21.73 → 0.76 | 20.53 → 3.14 |
+| 19.2 | Drummer 5 | 165.858 | Right | 37.68 → 4.38 | 44.17 → 4.76 |
+| 24.4 | Drummer 5 | 110.283 | Right | 23.92 → 3.41 | |
+| 29.6 | Tunnel | 53.475 | Left | 29.98 → 3.89 | |
+| 34.8 | Andromeda | 21.725 | Right | 22.96 → 0.47 | |
+| 40.0 | Tunnel | 37.617 | Right | 21.84 → 1.84 | 21.92 → 1.94 |
+| 45.2 | Transparent Girl 1 | 59.100 | Right | | 45.72 → 3.38 |
+| 50.4 | Tunnel | 48.567 | Right | | 22.72 → 7.10 |
+
+Matched the two sets of source frames and the final rig buffers.
+Reviewed all ten shots, 60 decoded pairs across both speeds and the
+updated frame at 15.65 s. Maximum measured bone error in 4,800
+captured poses stayed below 0.00025 mm. Keep the edit, source frames,
+per-rig measurements and original media private.

@@ -234,10 +234,12 @@ impl Motion {
             return (roll[limb], elbow);
         };
         let f = (time - start) / (end - start);
-        (
-            roll[limb] + (next_roll[limb] - roll[limb]) * f,
-            elbow + (next_elbow - elbow) * f,
-        )
+        let weight = if self.holds_grip(limb, time) {
+            0.
+        } else {
+            roll[limb] + (next_roll[limb] - roll[limb]) * f
+        };
+        (weight, elbow + (next_elbow - elbow) * f)
     }
     pub(super) fn roll_times(&self) -> Vec<f64> {
         let mut times = self.inspection_times();

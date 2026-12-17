@@ -224,15 +224,7 @@ choice of contact. The thresholds and angles below are engineering choices.
 
 ## Movement between hits
 
-When a quiet alternating snare roll ends toward a side stick, the
-[rim return](../../crates/drum-engine/src/snare_roll.rs) can separate
-one or two successive rim strokes within 350 ms of the first. Keep the
-radius and normalize the radial direction plus 0.25 times the outward
-unit shoulder axis projected onto the head. Each hand must come from
-a center hit within 700 ms and return to center within 350 ms on the
-same drum. Require unedited strokes, valid contacts, reach and the
-existing tip speed limit. Reject the whole change on failure. Repeated
-side sticks on one hand keep their planted target.
+When a quiet alternating snare roll ends toward a side stick, the [rim return](../../crates/drum-engine/src/snare_roll.rs) can separate one or two successive rim strokes within 350 ms of the first. Keep the radius and normalize the radial direction plus 0.25 times the outward unit shoulder axis projected onto the head. Each hand must come from a center hit within 700 ms and return to center within 350 ms on the same drum. Require unedited strokes, valid contacts, reach and the existing tip speed limit. Reject the whole change on failure. Repeated side sticks on one hand keep their planted target.
 
 Blend the vertical count-in plane into the stroke normal with the same base weight as the cue, normalizing the result. Keep both endpoints exact.
 For a [right-arm rebound](../../crates/drum-engine/src/rebound_path.rs) involving an independent forearm lift at either endpoint, allow wrist speeds up to 2.5 m/s. At higher speeds require the wrist velocity vector to stay within 1.2 m/s of the original stroke. Apply the same test on restore. When one endpoint retains the original route, use the current elbow for its side of the interpolation before solving the two bone lengths.
@@ -332,12 +324,15 @@ At 3,840 Hz exclude count-ins, preserve arm and pair limits and require the peak
 Over the [bell](../../crates/drum-engine/src/contact.rs), ease the airborne grip slope from the surface slope to the outer bow slope at the seam times radius / bell radius over 30–90 mm of clearance. Keep physical normals for contact and collision. For each hand inspect the first two [hat-to-crash lifts](../../crates/drum-engine/src/hat_approach.rs) of at least 100 mm in 60 to under 120 ms. Trim 1/240 s per end. Pivot around the moving tip and guide wrist and elbow toward the lines joining their endpoints, peaking at weight 0.4 halfway. Scale swivel by the same weight (+0.02 rad left, −0.02 right). Preserve shaft gap up to 2 mm and require over 5% reduction in peak wrist step at 120 Hz.
 Check the first 64 [alternating snare center pairs](../../crates/drum-engine/src/snare_exchange.rs) on one piece, velocity ≤48 and spacing 1–70,000 µs. Between the leading hand and its adjacent centers on that piece 140–400 ms away, trim 40 ms per end and rank each interval’s peak 960 Hz elbow displacement change exceeding the wrist’s by over 2 mm. Check the top four. Preserve wrist and stick. Try half-widths of 7, 5 and 3 frames at 120 Hz and outward swivel of 0, 0.05, 0.10 or 0.15 rad. Require peak elbow displacement change to drop by over 50% at 3,840 Hz and over 10% at 120 Hz. Both guides exclude intervening strikes, count-ins and overlapping same-arm guides. Apply arm and pair limits at 3,840 Hz and the seven-rate checks above.
 
+On preparation and restore, [separate joint reversals from strokes](../../crates/drum-engine/src/free_turn.rs). Before the other arm guides, check up to 32 optional roll pulses per hand bounded by zero weights within 100 ms and over 150 ms from either adjacent strike. Hold the fitted grip through the pulse if the tip stays within 10⁻⁸ m and the motion cost above falls by more than 15% including eight ticks on each side. Leave the cached roll and elbow controls intact.
+After the other guides, consider same-hand intervals of at least 180 ms (240 ms on the same snare). At 120 Hz omit 25 ms at each end. For three consecutive positions let D be the magnitude of the change between the two displacement vectors. Skip opposing tip steps. Rank max(D elbow, D wrist) − 2 D tip above 16 mm. Test up to 32 elbow-only candidates and 32 with a wrist pivot in descending score order.
+Try elbow guides of half-width 8, 6, 4, 3 or 2 frames with 100%, 75%, 50% or 25% blend. Keep 16 ms clear of this hand’s contacts. Above D tip + 14 mm of wrist change, also guide the wrist between the endpoints by rotating the grip about the moving tip.
+When the wrist is less than 0.25 forearm lengths ahead of the shoulder, also test that pivot at full strength with a forward elbow swivel of 0.35 rad. Offset both wrist guides outward by 1/12 and up by 1/30 of the upper arm length.
+Require over 15% lower cost within ±100 ms. Across all eight phases of 120 Hz, each joint’s D must stay below the larger of 16 mm and its original value within 10⁻⁸ m. Both passes check arm and pair constraints at 960 Hz and off-grid hand contacts. Skip count-in and overlapping guides.
+
 ## Shared shoulder motion
 
-[Shoulder reach](../../src/rig-shoulder.ts) uses absolute score time. Require
-a shaft-heading grip and a directly mapped clavicle with a 10–300 mm lever
-pointing at least 40% outward. Leave unsupported sides unchanged. Weight each
-hit with two smoothsteps from 0 at −300 ms to 1 at −22 ms and 0 at +280 ms.
+[Shoulder reach](../../src/rig-shoulder.ts) uses absolute score time. Require a shaft-heading grip and a directly mapped clavicle with a 10–300 mm lever pointing at least 40% outward. Leave unsupported sides unchanged. Weight each hit with two smoothsteps from 0 at −300 ms to 1 at −22 ms and 0 at +280 ms.
 Let `w` be this weight, `e = w (0.60 + 0.40 velocity/127)` and `s` be −1 for left or +1 for right.
 Divide target displacement from the resting shoulder by arm length. Apply smoothstep
 to height (−0.48 to 0.16), inward distance (0.70–1.15) and forward distance
@@ -370,6 +365,9 @@ the two grip openings toward 0.34 and 0.30 rad respectively and add a lateral
 axis component of 1.3 to tilt the passing shaft. Reduce its axial roll by 46%.
 Keep the same routed tips. Combine overlapping weights with opposite signs
 for each crossing side and clamp the result to ±1 for the grips.
+
+For a high airborne reach with no stick slide, [rotate the clavicle](../../src/rig-shared.ts) toward the tip about its base, preserving length. Limit travel to the remaining angle and 0.85 rad times smoothsteps of that angle (0.60–0.95 rad), shoulder-to-tip distance minus grip lever (0.88–1.18 arm lengths), uncorrected wrist height relative to shoulder (−0.33 to 0.10 arm lengths), smaller tip and shaft midpoint gap (300–500 mm) and nearest same-hand strike distance in time.
+That last weight reaches one at 50 ms. Lower its onset from 23 to 12 ms by smoothstep of tip height above the shoulder (−0.10 to 0.10 arm lengths). The target and contact times stay fixed.
 
 ## Shared elbow posture
 

@@ -151,6 +151,32 @@ function handReach(body: RigProfile, plan: PerformancePlan, time: number) {
   return sum.lengthSq() ? sum.divideScalar(Math.max(weight, 1)) : undefined;
 }
 
+/** On a high, distant transfer the target can briefly pass beyond the
+ * straight arm and stick. Bring the shoulder forward on its clavicle
+ * before elbow flexion and wrist yaw both run out at full extension. */
+function reserveReach(root: Vector3, tip: Vector3, offset: Vector3, torso: Quaternion, clavicle: Vec3,
+  shift: Vector3, arm: number, room: number, hits: readonly Hit[], limb: number, time: number) {
+  const target = tip.clone().sub(root);
+  const extension = (target.length() - offset.length()) / arm;
+  // Let the wrist finish a low rebound before lifting the shoulder.
+  const start = MathUtils.lerp(.023, .012, MathUtils.smoothstep(target.y / arm, -.10, .10));
+  const phase = MathUtils.smoothstep(extension, 0.88, 1.18)
+    * MathUtils.smoothstep((target.y - offset.y) / arm, -0.33, 0.1)
+    * MathUtils.smoothstep(room, .30, .50)
+    * freeTurn(hits, limb, time, start, .050);
+  if (!phase) return;
+  const rest = new Vector3(...clavicle);
+  const link = rest.clone().add(shift).applyQuaternion(torso);
+  target.add(link);
+  const angle = link.angleTo(target);
+  const swing = 0.85 * phase * MathUtils.smoothstep(angle, .60, .95);
+  if (!swing) return;
+  const axis = link.clone().cross(target).normalize();
+  const next = link.clone().applyAxisAngle(axis, Math.min(swing, angle));
+  root.add(next).sub(link);
+  shift.copy(next.applyQuaternion(torso.clone().invert())).sub(rest);
+}
+
 /** Reserve elbow bend from the uncorrected wrist in one swing about the tip.
  * Allow a little more rotation on a wide lateral return to avoid locking
  * the elbow at full extension on shorter arms. */
@@ -486,8 +512,14 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
   if (angle) {
     // Keep the lower shaft below the opposing butt. Ease out as soon
     // as the other wrist itself lifts, even on a level rebound.
-    const lowPass = MathUtils.smoothstep(lead, .28, .30) * (1 - MathUtils.smoothstep(rise, .16, .26))
+    // Avoid turning a waiting grip all the way over and back when a
+    // passing stick releases it for just a moment.
+    const passRoom = MathUtils.smoothstep(lead, .28, .30) * (1 - MathUtils.smoothstep(rise, .16, .26))
       * (1 - MathUtils.smoothstep(-wristHeight, .03, .09));
+    const wait = lanes && passRoom > .15 && time > lanes.spans[limb][0] && time < lanes.spans[limb][1]
+      ? freeTurn(lanes.hands, limb, time, .16, .24) * MathUtils.smoothstep(pose[i + 1] - pose[i + 10], .16, .28)
+        * (freeTurn(lanes.hands, 1 - limb, time, .08, .13) - freeTurn(lanes.hands, 1 - limb, time, .18, .25)) : 0;
+    const lowPass = wait ? MathUtils.lerp(passRoom, .15 + .1 * Math.tanh((passRoom - .15) / .1), wait) : passRoom;
     // On a shared head, yaw alone preserves the planned strike pitch.
     const tilt = (-.2 + .4 * lowPass) * (1 - Math.max(alternating, lowHead));
     const axis = new Vector3(0, 1, 0).addScaledVector(front, tilt * (1 - Math.abs(pass)))
@@ -762,7 +794,12 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
         bellRebound(target, root, lanes.hands, time, support);
         target.toArray(result, i + 9);
       }
-      const delta = target.clone().sub(root), natural = frame?.palmReference === 'shaftHeading';
+      const natural = frame?.palmReference === 'shaftHeading', clavicle = clavicles?.[limb];
+      if (natural && lanes && shoulders && clavicle && !slide) {
+        reserveReach(root, target, offset, torso, clavicle, shoulders.offsets[limb], lengths[0] + lengths[1],
+          room, lanes.hands, limb, time);
+      }
+      const delta = target.clone().sub(root);
       const anchor = plan && surfaceAnchor(plan, limb, time);
       const before = anchor?.offset(tool);
       // A free bead can complete the yaw earlier than an anchored shoulder.

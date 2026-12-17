@@ -7,11 +7,12 @@ at `faf021d` as the public baseline. The
 [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
 remains at `6b8a70d`. Compare the deployed engine hash before reopening
 projects from the [local checks](verification/studio-0.3-candidate.md).
-Review the [shared elbow follow-up](verification/snare-swings.md#shared-elbow-follow-up)
+Review the [joint reversals](verification/snare-swings.md#separating-joint-pops-from-strokes)
 for [#71](https://github.com/postmelee/drum-vrm/issues/71). Replan v61 buffers.
-Compare the two rolls at 56.5–58.81 and 67–69.5 s in the demo. Keep the
-12 corrected samples below 20 mm and inspect adjacent reversals around
-153.5 s in the demo and 107.525 s on the 5/8 take. Preserve the
+Preserve both demo rolls at 56.5–58.81 and 67–69.5 s and the
+[12 corrected samples](verification/snare-swings.md#shared-elbow-follow-up).
+Compare the demo at 59.1 and 153.5 s and the 5/8 take at 165.858 s.
+Check the approach to the snare at 53.550 s in Tunnel. Preserve the
 [v61 hat accents](verification/connected-strokes.md) and quiet 5/8 snare.
 Follow the [current priorities](plan.md#current-order-of-work). Inspect
 the [v60 ride, arm, clothing and timing checks](verification/ride-reach.md)

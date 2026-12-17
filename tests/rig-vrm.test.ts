@@ -426,6 +426,35 @@ describe('shared performance on an imported visual model', () => {
     } finally { shared.dispose(); }
   });
 
+  it.each([0, 1])('shares an airborne reach with the clavicle before arm lockout on side %i', limb => {
+    const { vrm } = generatedVRM(.86, true, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'airborne-reach');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const pose = createRestRigPose(shared.setCalibration(shared.getCalibration(), DEFAULT_KIT), DEFAULT_KIT);
+      const body = model.getProfile(), i = limb * 12, side = limb ? 1 : -1;
+      const offset = new Vector3(...body.gripOffsets[limb]).add(new Vector3(...body.tipOffsets[limb]));
+      const [a, b] = body.lengths[limb];
+      const direction = new Vector3(side * .25, .45, .85).normalize();
+      // The raised tip sits 10 mm beyond the fully straightened arm and stick.
+      const target = new Vector3(...body.roots[limb]).addScaledVector(direction, a + b + offset.length() + .010);
+      target.toArray(pose, i + 9);
+      new Quaternion().setFromUnitVectors(offset.normalize(), direction).toArray(pose, 57 + limb * 4);
+      const hit = { limb, instrument: 'crash', target: target.toArray(), velocity: 96, track: 1, channel: 9, note: 49 } as const;
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [], kit: DEFAULT_KIT,
+        hits: [{ ...hit, id: 1, tick: 480, time: .6 }, { ...hit, id: 2, tick: 960, time: 1.4 }] };
+      const apply = (time: number) => {
+        shared.applyAt(pose, plan, time);
+        return shared.getContactSamples()[limb];
+      };
+      const airborne = apply(1);
+      expect(airborne.errorMeters).toBeLessThan(1e-6);
+      expect(airborne.elbowInteriorDegrees!).toBeLessThan(170);
+      apply(.6);
+      expect(apply(1)).toEqual(airborne);
+    } finally { shared.dispose(); }
+  });
+
   it('keeps a short lateral arm bent when the ordinary swing would run out of reach', () => {
     const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'wide-return');
     const shared = new SharedHumanoidRigAdapter(model);
