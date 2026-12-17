@@ -3,6 +3,13 @@ import type { SceneViewState } from './scene';
 import type { KitPiece, RigProfile, Vec3 } from './types';
 import type { Lens, Shot } from './camera-track';
 
+// Portrait playback can crop the sides. Hold one scale through the cut so
+// stick strokes and moving cymbals never cause the framing to pump.
+export const viewingScale: Readonly<Record<Lens,number>> = {
+  wide:1.68, hero:1.25, left:1.4, right:1.32, face:1.26, high:1.2,
+  snare:1.12, fill:1.34, pedal:1.2, down:1.44, rear:1.36, front:1.22,
+};
+
 // Display space. Reference positions and focus points define directions,
 // independent of any score, clock, or character.
 const poses: Record<Lens, [number,number,number,number,number,number,number]> = {

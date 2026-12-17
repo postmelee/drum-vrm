@@ -57,6 +57,14 @@
   }
   .stage-bar:has(+ .stage-view #stage.watching) #camera-state { font-weight:500; color:var(--muted); }
   #camera-open { color:var(--accent); }
+  .studio:has(#stage.watching) { position:relative; }
+  .stage-bar.playing:has(+ .stage-view #stage.watching) {
+    position:absolute; z-index:2; inset:0 0 auto;
+    background:var(--bg); opacity:0; pointer-events:none;
+  }
+  .stage-bar.playing:is(.revealed,:has(:focus-visible)):has(+ .stage-view #stage.watching) {
+    opacity:1; pointer-events:auto;
+  }
   #stage:not(.encoding) { width:100%; height:100%; max-height:none; }
   /* A DOM overlay leaves the encoder and pointer gestures untouched. */
   #app:has(#roll-detail:not([hidden]) #camera-tools:not([hidden]), #camera-fixed:checked, #panel-export:not([hidden]))

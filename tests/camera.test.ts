@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { cameraAt, frameLenses } from '../src/camera-framing';
+import { cameraAt, frameLenses, viewingScale } from '../src/camera-framing';
 import { boundaryStart, direct, lenses, minimumShot, newTake, regenerate, shotIndex, shutterTime, type CameraTrack } from '../src/camera-track';
 import { DEFAULT_KIT } from '../src/kit-default';
 import { validateCameraTrack } from '../src/project';
 import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
 import { frameTiming } from '../src/studio-time';
 import type { Instrument, PerformancePlan } from '../src/types';
+
+it('keeps more side room in the mobile hand and overhead views than in wide shots', () => {
+  for (const lens of lenses) {
+    expect(viewingScale[lens]).toBeGreaterThanOrEqual(1);
+    expect(viewingScale[lens]).toBeLessThanOrEqual(1.7);
+  }
+  expect(viewingScale.snare).toBeLessThan(viewingScale.high);
+  expect(viewingScale.high).toBeLessThan(viewingScale.wide);
+});
 
 function score(duration = 36): PerformancePlan {
   const events: [number, Instrument][] = [];

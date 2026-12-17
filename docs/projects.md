@@ -59,6 +59,8 @@ and adjust Intensity.
   Drag, pinch or pick a view while playback continues. These changes stay
   out of shots, project files and exports. **Reset view** resumes the original
   camera. **Edit camera** opens the timeline with the 16:9 output guide.
+  Each shot type has its own viewing scale. During playback, tap the stage
+  to show or hide the view controls. They return when you pause.
 - In the editor, drag the stage, zoom or choose a view. Playback pauses. When **View changed**
   appears, choose **Pin to shot** to hold that view for the entire shot and
   lock it in one step. The lock button inside the editor also becomes

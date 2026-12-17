@@ -98,11 +98,16 @@ and export panel show a guide over the canvas. Encoding uses unit zoom
 and the original lens. The guide and preview zoom stay out of saved shots.
 
 Closing the roll or camera lane on mobile switches to viewing mode. It
-magnifies the fitted preview by up to 1.5×, capped at unit zoom, and lifts
+uses a [scale per lens](../../src/camera-framing.ts) from 1.12× to 1.68×
+with no extra crop on fixed views or custom keyframes. Scale stays constant
+within a shot, including seeks. The projection caps zoom at one and lifts
 the image by up to 7% of stage height where space permits. A temporary orbit
 or preset suspends camera following without pausing playback. Reset, editing
 and export restore the current directed shot or original fixed view. Temporary
 views bypass history, project serialization and the output camera.
+During mobile viewing playback, a stage tap toggles an overlay that hides
+after 3.5 seconds. A second pointer or movement over 6 CSS pixels cancels
+the tap. Pausing restores the toolbar. Keyboard focus reveals its controls.
 
 [Head and eye movement](../../src/performer-gesture.ts) reads assigned hand
 targets and dynamics in song time. Simultaneous hands share a weighted

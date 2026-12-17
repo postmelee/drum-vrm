@@ -1537,6 +1537,7 @@ function tick() {
       get<HTMLInputElement>('seek').value=String(time);
       bindText(get('current-time'),clockText(time));timeline.setTime(time);
       const playing=audio?.playing??false;
+      camera.setPlaying(playing);
       if(get('play').dataset.icon!==(playing?'pause':'play')){
         setButtonIcon(get('play'),playing?'pause':'play');
         bindAttribute(get('play'),'aria-label',playing?msg('Pause','일시정지'):msg('Play','재생'));

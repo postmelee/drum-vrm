@@ -1,6 +1,6 @@
 import { CameraHistory } from './camera-history';
 import { bindText, msg, onLocaleChange, translate } from './i18n';
-import { cameraAt, frameLenses } from './camera-framing';
+import { cameraAt, frameLenses, viewingScale } from './camera-framing';
 import { boundaryStart, direct, lenses, minimumShot, newTake, regenerate, shotIndex, shutterTime, styles,
   type CameraTrack, type Lens, type Shot, type Style } from './camera-track';
 import { outputAtSong, songAtOutput, outputDuration } from './studio-time';
@@ -94,9 +94,11 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   const index = () => shotIndex(track!.shots,time);
   const current = () => track!.shots[index()];
   const active = () => !!track?.enabled;
+  const watchScale = (shot:Shot) => active() && !shot.from ? viewingScale[shot.lens] : 1;
   const apply = (t:number) => {
     if (!track?.enabled || exploring || scene.editingKit) return;
     const i = shotIndex(track.shots,t);
+    if (watching) scene.setViewingScale(watchScale(track.shots[i]));
     scene.setViewState(cameraAt(track.shots[i],until(i),t,frame));
   };
   // A temporary orbit never becomes the saved fixed view or a shot edit.
@@ -109,9 +111,40 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     const original = projectView();
     exploring = false;
     scene.setViewState(original);
+    scene.setViewingScale(watchScale(current()));
     for (const button of document.querySelectorAll<HTMLButtonElement>('[data-camera]'))
       button.setAttribute('aria-pressed',String(button.dataset.camera === fixedView?.view));
   }
+  // A tap toggles the overlay. Orbit, pinch and cancelled gestures do not.
+  let playing = false, hideTimer: number | undefined;
+  let tap: PointerEvent | undefined;
+  const bar = document.querySelector<HTMLElement>('.stage-bar')!;
+  function hideMenu() {
+    clearTimeout(hideTimer);
+    bar.classList.remove('revealed');
+    tap = undefined;
+  }
+  function showMenu() {
+    if (!playing || !watching) return;
+    clearTimeout(hideTimer);
+    bar.classList.add('revealed');
+    hideTimer = window.setTimeout(hideMenu,3500);
+  }
+  bar.addEventListener('click',showMenu);
+  stage.addEventListener('pointerdown',e => {
+    tap = watching && playing && e.isPrimary && e.button === 0 ? e : undefined;
+  });
+  stage.addEventListener('pointermove',e => {
+    if (tap && Math.hypot(tap.clientX-e.clientX,tap.clientY-e.clientY) > 6) tap = undefined;
+  });
+  stage.addEventListener('pointercancel',() => { tap = undefined; });
+  stage.addEventListener('pointerup',e => {
+    if (tap?.pointerId === e.pointerId) {
+      if (bar.classList.contains('revealed')) hideMenu();
+      else showMenu();
+    }
+    tap = undefined;
+  });
   function updateContext() {
     context.hidden = !track || tools.disabled;
     const shot = track && current();
@@ -123,6 +156,8 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     if (watch !== watching || stage.classList.contains('directed') !== framed) {
       returnToTrack();
       watching = watch;
+      hideMenu();
+      if (watch && shot) scene.setViewingScale(watchScale(shot));
       fixedView = watch && !active() ? scene.getViewState() : undefined;
       stage.classList.toggle('watching',watch);
       stage.classList.toggle('directed',framed);
@@ -446,6 +481,12 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   };
   return {
     apply, reframe, projectView, returnToTrack,
+    setPlaying(value:boolean) {
+      if (playing === value) return;
+      playing = value;
+      bar.classList.toggle('playing',value);
+      hideMenu();
+    },
     manual:preview,
     snapshot:()=>track && structuredClone(track),
     shutter:(center:number,sample:number)=>shutterTime(track,center,sample),

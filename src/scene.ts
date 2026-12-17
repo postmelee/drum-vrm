@@ -54,9 +54,9 @@ export function cameraPresetState(view: CameraView): CameraState {
   };
 }
 // Expand the short axis around the original shot without changing its stored FOV.
-export function previewZoom(aspect: number, framed: boolean, watching = false): number {
+export function previewZoom(aspect: number, framed: boolean, scale = 1): number {
   const fit = Math.min(1, aspect / (framed ? 16 / 9 : 1));
-  return watching ? Math.min(1, fit * 1.5) : fit;
+  return Math.min(1, fit * scale);
 }
 
 /** Frame only on an explicit view choice; songs and seeking never move a camera. */
@@ -780,11 +780,20 @@ export class DrumScene {
     this.renderer.setSize(w, h, false);
     // Fractional layout pixels matter for the guide, even when the backing buffer rounds up.
     this.camera.aspect = !this.exportMode && rect.width && rect.height ? rect.width / rect.height : w / h;
+    this.updateProjection();
+  }
+  private viewingScale = 1;
+  setViewingScale(scale: number) {
+    if (scale === this.viewingScale) return;
+    this.viewingScale = scale;
+    this.updateProjection();
+  }
+  private updateProjection() {
     const watching = !this.exportMode && this.canvas.classList.contains('watching');
-    this.camera.zoom = this.exportMode ? 1 : previewZoom(this.camera.aspect, this.canvas.classList.contains('directed'), watching);
+    this.camera.zoom = this.exportMode ? 1 : previewZoom(this.camera.aspect, this.canvas.classList.contains('directed'), watching ? this.viewingScale : 1);
     // Shift upward only into spare portrait space. Reset before editing or encoding.
     const lift = watching ? Math.min(.07, (1 - this.camera.zoom) / 2) : 0;
-    if (lift > 0) this.camera.setViewOffset(w,h,0,h*lift,w,h);
+    if (lift > 0) this.camera.setViewOffset(this.camera.aspect,1,0,lift,this.camera.aspect,1);
     else this.camera.clearViewOffset();
   }
   setCamera(preset: CameraView): void {
