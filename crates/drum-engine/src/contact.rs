@@ -156,6 +156,19 @@ fn radial_height(points: &[[f64; 2]], radius: f64) -> (f64, f64) {
 /// Profile-local curved contact, including cymbal bows/bells. Unknown imported
 /// surfaces retain their declared plane instead of inventing a radial profile.
 pub fn normal_at(piece: &KitPiece, world_point: Vec3) -> Vec3 {
+    radial_normal(piece, world_point, false)
+}
+
+/// Only the grip uses this plane. Above a cymbal bell, projecting a
+/// passing bead onto the steep wall can swivel the wrist abruptly at
+/// the bow seam. Continue the outer slope across the raised cap, fading
+/// its horizontal component to zero at the spindle. Keep the measured
+/// profile at and near contact, including deliberate bell attacks.
+pub(crate) fn grip_normal_at(piece: &KitPiece, world_point: Vec3) -> Vec3 {
+    radial_normal(piece, world_point, true)
+}
+
+fn radial_normal(piece: &KitPiece, world_point: Vec3, flight: bool) -> Vec3 {
     let Some((profile, origin, scale)) = radial_frame(piece) else {
         return surface(piece).1;
     };
@@ -164,7 +177,17 @@ pub fn normal_at(piece: &KitPiece, world_point: Vec3) -> Vec3 {
         1. / scale,
     );
     let radius = local[0].hypot(local[2]);
-    let slope = radial_height(&profile.points, radius).1;
+    let (height, mut slope) = radial_height(&profile.points, radius);
+    if flight {
+        if let Some(bell) = profile.bell_radius.filter(|&b| radius <= b) {
+            let clearance = (local[1] - height) * scale;
+            if clearance > 0.03 {
+                let bow = radial_height(&profile.points, bell.next_up()).1;
+                let weight = crate::motion::smooth((clearance - 0.03) / 0.06);
+                slope += weight * (bow * (radius / bell) - slope);
+            }
+        }
+    }
     let normal = if radius > 1e-9 {
         [-slope * local[0] / radius, 1., -slope * local[2] / radius]
     } else {
@@ -473,6 +496,30 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn airborne_grip_crosses_a_tilted_bell_without_changing_attack_normals() {
+        let mut piece = tilted_piece([0., 1., 0.]);
+        let q = [0.1_f64.sin(), 0., 0., 0.1_f64.cos()];
+        let geometry = piece.geometry.as_mut().unwrap();
+        piece.radius = 0.8 * geometry.reference_radius;
+        geometry.surface.radial_profile = Some(crate::equipment::RadialSurfaceProfile {
+            origin: [0.; 3],
+            rotation: q,
+            points: vec![[0., 0.], [0.04, -0.03], [0.14, -0.04]],
+            bell_radius: Some(0.04),
+        });
+        let point = |r, y| add(piece.position, crate::rig::rotate(q, mul([r, y, 0.], 0.8)));
+        let left = point(0.04 - 1e-8, 0.12);
+        let right = point(0.04 + 1e-8, 0.12);
+        assert!(distance(normal_at(&piece, left), normal_at(&piece, right)) > 0.4);
+        let aim = |p| grip_normal_at(&piece, p);
+        assert!(distance(aim(left), aim(right)) < 1e-6);
+        assert!(distance(aim(point(0., 0.12)), crate::rig::rotate(q, [0., 1., 0.])) < 1e-8);
+        for p in [point(0.02, -0.015), point(0.035, -0.01), right] {
+            assert_eq!(aim(p), normal_at(&piece, p));
+        }
+    }
+
     #[test]
     fn curved_profile_targets_and_normals_follow_tilted_bell_bow_and_edge() {
         let mut piece = tilted_piece([0., 1., 0.]);

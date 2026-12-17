@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Instrument, RigProfile } from './types';
+import type { NormalizedHumanoidRigAdapter } from './rig-humanoid';
+import { fitSeatDrape, type SeatDrape } from './studio-drape';
 
 /** Wire the replaceable bodies once, after measuring them. The Studio key
  * enables shadows only for a visible, lit performer. No stands or hit rings. */
@@ -22,6 +24,7 @@ export function bindEquipmentShadows(root: THREE.Group, instrument: Instrument, 
   visit(root);
 }
 
+const PAD_RADIUS = .169;
 const PAD_DEPTH = .066;
 function tripod() {
   // The combined frame scales vertically from rug level to the underside of
@@ -45,10 +48,11 @@ function tripod() {
 /** Display-only seat. The imported body's calibrated hip roots stay fixed
  * during leans, while its moving skin casts shadows on the cushion. */
 export class StudioThrone extends THREE.Group {
+  private readonly drapes = new WeakMap<RigProfile['roots'], SeatDrape | undefined>();
   private readonly frame = tripod();
   private readonly pad = new THREE.Mesh(new THREE.LatheGeometry([
     new THREE.Vector2(0, -PAD_DEPTH), new THREE.Vector2(.151, -PAD_DEPTH),
-    new THREE.Vector2(.167, -.054), new THREE.Vector2(.169, -.021),
+    new THREE.Vector2(.167, -.054), new THREE.Vector2(PAD_RADIUS, -.021),
     new THREE.Vector2(.160, -.006), new THREE.Vector2(.14, 0), new THREE.Vector2(0, 0),
   ], 32), new THREE.MeshStandardMaterial({ color: 0x363641, roughness: .85 }));
 
@@ -59,7 +63,8 @@ export class StudioThrone extends THREE.Group {
     this.add(this.pad, this.frame);
   }
 
-  fit(profile: RigProfile, receive: boolean) {
+  fit(model: NormalizedHumanoidRigAdapter, receive: boolean) {
+    const { profile } = model;
     const left = profile.roots[2], right = profile.roots[3];
     const legs = profile.bodyGeometry?.legRadii;
     // Bound garment estimates and allow slight cushion compression.
@@ -69,5 +74,12 @@ export class StudioThrone extends THREE.Group {
     this.pad.position.y = height;
     this.frame.scale.y = height - PAD_DEPTH;
     this.pad.receiveShadow = receive;
+    // Calibration replaces the roots array. Keep even an empty result
+    // until then, without retaining a previously unloaded model.
+    if (!this.drapes.has(profile.roots)) {
+      const seat = this.position.clone().setY(height);
+      this.drapes.set(profile.roots, fitSeatDrape(model, seat, PAD_RADIUS, PAD_DEPTH));
+    }
+    return this.drapes.get(profile.roots);
   }
 }

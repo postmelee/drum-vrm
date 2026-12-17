@@ -137,7 +137,7 @@ impl Motion {
         let normal = |piece: Option<&str>| {
             piece
                 .and_then(|id| self.plan.kit.iter().find(|p| p.id == id))
-                .map_or([0., 1., 0.], |p| crate::contact::normal_at(p, tip))
+                .map_or([0., 1., 0.], |p| crate::contact::grip_normal_at(p, tip))
         };
         // Switching the tangent plane at the midpoint can move the wrist
         // centimetres in one sample even though the tip is continuous.

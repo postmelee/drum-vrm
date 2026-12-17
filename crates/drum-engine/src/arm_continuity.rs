@@ -14,6 +14,8 @@ use crate::{
 mod crash_follow;
 #[path = "hat_approach.rs"]
 mod hat_approach;
+#[path = "snare_exchange.rs"]
+mod snare_exchange;
 #[path = "tom_transfer.rs"]
 mod tom_transfer;
 
@@ -973,6 +975,8 @@ impl Motion {
         self.ease_tom_to_hat();
         self.ease_crash_follow();
         self.ease_tom_transfers();
+        self.ease_snare_exchanges();
+        self.ease_cymbal_lifts();
     }
 }
 

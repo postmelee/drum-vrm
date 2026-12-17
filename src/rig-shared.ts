@@ -6,7 +6,7 @@ import { lowerElbows } from './rig-elbow';
 import { handBreaks, restGrip, restMotion } from './rig-rest';
 import { sharedModelSeat } from './rig-seat';
 import { shoulderReach } from './rig-shoulder';
-import { easeWrist, freeTurn, settleFold } from './rig-wrist';
+import { easeWrist, freeCuff, freeTurn, settleFold } from './rig-wrist';
 import { carryBeadPitch, carryRimPitch } from './rig-snare';
 import {
   CROSS_STICK_SLIDE, NativeHumanoidRigAdapter, solveBentChain, stickGripSlide,
@@ -397,10 +397,17 @@ function clearTorso(body: RigProfile, limb: number, pose: Float32Array, torso: Q
     const wrist = target.clone().sub(offset);
     const lateral = side * wrist.dot(right);
     const depth = wrist.dot(front) - advance;
+    const currentLever = -side * offset.dot(right);
+    // Hold the opening as a flared cuff passes the shoulder. A small
+    // change in reach can otherwise release and reapply the turn. Retain
+    // the reach reserve for large overhangs and longer yaw levers.
+    const hold = MathUtils.smoothstep(lower - upper, 0, .014)
+      * (1 - MathUtils.smoothstep(overhang, .11, .14)) * (1 - MathUtils.smoothstep(currentLever, .20, .24));
     const yaw = .21 * diverging * MathUtils.smoothstep(lower, .04, .06) * MathUtils.smoothstep(overhang, .075, .10)
-      * MathUtils.smoothstep(-wrist.y / reach, .28, .55) * (1 - MathUtils.smoothstep(wrist.length() / reach, .76, .96))
-      * (1 - MathUtils.smoothstep(lateral - overhang, -.05, .15)) * MathUtils.smoothstep(lateral, -.025, .065)
-      * (1 - MathUtils.smoothstep(depth, .10, .22)) * MathUtils.smoothstep(-side * offset.dot(right), .04, .22)
+      * MathUtils.smoothstep(-wrist.y / reach, .28, .55)
+      * (1 - MathUtils.smoothstep(wrist.length() / reach, .76 + .08 * hold, .96 + .04 * hold))
+      * (1 - MathUtils.smoothstep(lateral - overhang, -.05, .15)) * MathUtils.smoothstep(lateral + .025 * hold, -.025, .065)
+      * (1 - MathUtils.smoothstep(depth, .10, .22)) * MathUtils.smoothstep(currentLever, .04, .22)
       * freeTurn(lanes.hands, limb, time, .02, .11)
       * (1 - freeTurn(lanes.hands, 1 - limb, time, .16, .24));
     if (yaw) {
@@ -577,6 +584,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   const shaftRoom = MathUtils.smoothstep(shaftGap, diameter, .08);
   const opening = MathUtils.smoothstep(gap, .14, .42) * shaftRoom;
   const diverging = (1 - opening) * MathUtils.smoothstep(shaftGap, .14, .24);
+  let sliding = 0;
   for (let limb = 0; limb < 4; limb++) {
     const i = limb * 12, q = 57 + limb * 4;
     const root = new Vector3(...body.roots[limb]);
@@ -632,6 +640,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
         fold = easeWrist(target.clone().sub(root), offset, tool, heading, lengths, gripHits(plan).hands, limb, time, gap, shaftGap);
       }
       if (slide > 0) {
+        sliding |= 1 << limb;
         // Fade ordinary yaw accommodation during a regrip. Keep the
         // planned hinge and shaft heading through the entire supported run.
         const weight = MathUtils.smoothstep(slide, 0, CROSS_STICK_SLIDE);
@@ -657,6 +666,9 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     tool.toArray(result, q);
   }
   lowerElbows(result, body, torso, shoulders?.offsets, rest?.weight);
+  if (lanes) for (let limb = 0; limb < 2; limb++) {
+    if (!(sliding & (1 << limb))) freeCuff(result, body, limb, torso, lanes.hands, time, gap, shaftGap);
+  }
   return result;
 }
 

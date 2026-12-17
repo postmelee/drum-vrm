@@ -33,7 +33,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v57";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v58";
 pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.
@@ -1154,6 +1154,10 @@ impl Motion {
     }
 
     fn prepare_hand_controls(&mut self) -> Result<(), String> {
+        self.prepare_torso();
+        self.prepare_hand_graph(tool_pair_path::slices::Hints::Serial)
+    }
+    fn prepare_torso(&mut self) {
         let motion = self;
         if let Some(profile) = &motion.profile {
             if profile.torso_pivot.is_some() {
@@ -1213,7 +1217,14 @@ impl Motion {
                 );
             }
         }
-        motion.prepare_tool_pair_path();
+    }
+    fn prepare_hand_graph(
+        &mut self,
+        mut hints: tool_pair_path::slices::Hints,
+    ) -> Result<(), String> {
+        let motion = self;
+        motion.prepare_tool_pair_path(&mut hints);
+        drop(hints);
         if let Some(profile) = &motion.profile {
             if profile.hand_frames.is_some() {
                 let make_input = |time| motion.hand_coordination_input(time);
@@ -1958,7 +1969,7 @@ impl Motion {
             }
         }
     }
-    fn prepare_tool_pair_path(&mut self) {
+    fn prepare_tool_pair_path(&mut self, hints: &mut tool_pair_path::slices::Hints) {
         let (Some(profile), Some(ctx)) = (&self.profile, &self.equipment) else {
             return;
         };
@@ -1968,6 +1979,7 @@ impl Motion {
         let times = tool_pair_path::check_times(&self.equipment_path);
         let inputs: Vec<_> = times
             .into_iter()
+            .filter(|&time| hints.includes(time))
             .map(|time| {
                 let samples = [self.stroke_at(0, time), self.stroke_at(1, time)];
                 let weight = self.count_in.base_weight(time);
@@ -2014,7 +2026,7 @@ impl Motion {
                 })
             })
             .collect();
-        tool_pair_path::route(&mut self.equipment_path, &inputs, &locks);
+        tool_pair_path::route_with_hints::<true>(&mut self.equipment_path, &inputs, &locks, hints);
     }
     fn stroke_at(&self, limb: usize, time: f64) -> (Vec3, f64) {
         if limb >= 2 {

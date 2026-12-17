@@ -83,7 +83,100 @@ fn preserves_pair_margin(before: f64, after: f64) -> bool {
     after >= before.min(crate::posture::MARGIN) - 1e-10
 }
 
+fn fast_lift(a: &Hit, b: &Hit) -> bool {
+    matches!(a.instrument, Instrument::Hihat | Instrument::OpenHat)
+        && b.instrument == Instrument::Crash
+        && (60_000..120_000).contains(&b.time_us.saturating_sub(a.time_us))
+        && b.target[1] - a.target[1] >= 0.1
+}
+
 impl Motion {
+    // Share a steep lift between the wrist and elbow. Rotate the shaft
+    // about the moving tip, leaving both impact and early rebound intact.
+    fn cymbal_lift(&self, l: usize, a: f64, b: f64) -> Option<Bridge> {
+        let (start, end) = (a + PROBE / 2., b - PROBE / 2.);
+        if self.arm_bridges[l]
+            .iter()
+            .any(|g| g.start < end && g.end > start)
+            || (l == 1 && self.overlaps_recovery(start, end))
+            || self
+                .plan
+                .hits
+                .get(self.plan.hits.partition_point(|h| h.time <= a))
+                .is_some_and(|h| h.time < b)
+        {
+            return None;
+        }
+        let hands = [
+            self.arm_sample(start)?.hands[l],
+            self.arm_sample(end)?.hands[l],
+        ];
+        let bridge = Bridge {
+            start,
+            end,
+            poles: hands.map(|h| h.middle),
+            guide: Guide::Arc {
+                pivot: Some(hands.map(|h| h.end)),
+                swivel: if l == 0 { 0.02 } else { -0.02 },
+                weight: 0.4,
+            },
+        };
+        // Check both joins over two extra 30 Hz frames on each side.
+        let mut wrist = Vec::new();
+        let mut elbow = Vec::new();
+        for i in -256..=((b - a) * CHECK_HZ).ceil() as i32 + 256 {
+            let t = a + f64::from(i) / CHECK_HZ;
+            let s = self.arm_sample(t)?;
+            let old = s.hands[l];
+            let next = if t > start && t < end {
+                let h = bridge.at(l, t, &s.profile, old)?;
+                let gap = crate::clearance::tool_pair_clearance(
+                    &s.profile,
+                    &packed(h),
+                    &packed(s.hands[1 - l]),
+                );
+                if self.count_in.is_active(t)
+                    || !preserves_pair_margin(s.pair[3], gap)
+                    || !self.accepts_arm(&s, l, h)
+                {
+                    return None;
+                }
+                h
+            } else {
+                old
+            };
+            wrist.push([old.end, next.end]);
+            elbow.push([old.middle, next.middle]);
+        }
+        let peak = |k| {
+            wrist
+                .windows(33)
+                .map(|w| distance(w[0][k], w[32][k]))
+                .fold(0., f64::max)
+        };
+        (peak(1) < 0.95 * peak(0)
+            && super::crash_follow::preserves_motion(&wrist)
+            && super::crash_follow::preserves_motion(&elbow))
+        .then_some(bridge)
+    }
+
+    pub(super) fn ease_cymbal_lifts(&mut self) {
+        for l in 0..2 {
+            let hits = &self.plan.hits;
+            let lifts = self.limbs[l]
+                .windows(2)
+                .map(|p| (&hits[p[0]], &hits[p[1]]))
+                .filter(|&(a, b)| fast_lift(a, b))
+                .take(MAX_CHECKS);
+            for (a, b) in lifts {
+                if let Some(bridge) = self.cymbal_lift(l, a.time, b.time) {
+                    self.arm_bridges[l].push(bridge);
+                    self.arm_bridges[l].sort_by(|a, b| a.start.total_cmp(&b.start));
+                }
+            }
+        }
+    }
+
     fn hat_approach(&self, time: f64) -> Option<(f64, f64, Bridge)> {
         let start = time - WINDOW;
         let end = time + WINDOW;
@@ -186,6 +279,20 @@ impl Motion {
 mod tests {
     use super::*;
     use crate::motion::inspection_tests::{crossed_swing, two_strokes};
+
+    #[test]
+    fn quick_lifts_require_separate_heights_and_leave_longer_returns_alone() {
+        let mut a = two_strokes().plan.hits[0].clone();
+        a.instrument = Instrument::OpenHat;
+        let mut b = a.clone();
+        b.instrument = Instrument::Crash;
+        b.time_us += 75_000;
+        assert!(!fast_lift(&a, &b));
+        b.target[1] += 0.18;
+        assert!(fast_lift(&a, &b));
+        b.time_us = a.time_us + 120_000;
+        assert!(!fast_lift(&a, &b));
+    }
 
     #[test]
     fn a_hat_approach_preserves_the_stick_margin_or_an_existing_tighter_gap() {

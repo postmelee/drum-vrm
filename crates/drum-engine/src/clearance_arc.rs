@@ -1042,7 +1042,7 @@ impl Motion {
     // Use the renderer's hand solve and f32 conversion without assembling
     // feet, head and the rest of the pose. A local subdivision may need
     // just one hand. Keep the full evaluator's fallback and time clamping.
-    fn scan_hands(
+    pub(super) fn scan_hands(
         &self,
         time: f64,
         profile: &RigProfile,

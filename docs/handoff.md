@@ -8,22 +8,22 @@ at `faf021d` as the public baseline. The
 remains at `6b8a70d`. Compare the deployed engine hash before reopening
 projects from the [local checks](verification/studio-0.3-candidate.md).
 Follow the [current priorities](plan.md#current-order-of-work). Inspect
-the [v57 elbow, shading and timing checks](verification/tom-transfer.md)
-and [nine-profile wrist and sleeve results](verification/roll-return.md).
+the [v58 wrist, elbow, garment and timing checks](verification/arm-flight.md)
+against [v57](verification/tom-transfer.md).
 Review the [performer lighting comparisons](verification/performer-lighting.md)
 and [full-song Studio shadow checks](verification/studio-shadow-performance.md)
 before changing casting surfaces, resolution or shutter timing. Check the
 linked motions in Clean without blur and compare the Studio
 appearance with the [prior private render](verification/arm-transitions.md#private-studio-render).
-Check the left wrist and elbow together at 103.149 s in Andromeda, then
-the left elbow near 102–103 s in the 5/8 take. Look for abrupt wrist
-changes at 59.925 s in the take and 64.508 s in the demo, especially
-where a sleeve turn releases.
-Recheck the remaining Agnes Tachyon intersections at 10.80, 50.73 and
-166.70 s and retain the improved right wrist return there. Keep the
-nine profiles within 60° on the demo and take. Review the 17 remaining
-samples on Andromeda and Tunnel. Inspect full first-preparation timing,
-including worker reply and restoration. Preserve the 97.578–97.781 s
+Trace the four right elbow discontinuities in Andromeda, including the
+count-in and tail. Inspect the 17 wrist samples above 60° on Andromeda
+and Tunnel, especially near the fast Tunnel reversal at 101 s. Keep all
+nine profiles within 60° on the demo and take. Preserve the left hat lift
+at 103.149 s and the quiet snare exchanges at 102–106 s on the 5/8 take,
+the right wrists at 59.925 s on the take and 64.508 s on the demo, and the
+eight clear sleeve windows. Review the remaining seat intersections on
+the casual FBX with the preferred VRM as a control. Measure restoration
+separately from the worker reply. Preserve the 97.578–97.781 s
 elbow fixes and the right-hand hat return at 98.234 s on the demo,
 the left elbow entering the roll at 56.517 s and left crash recovery
 at 60.536 s in Tunnel. The public build and release are unchanged.

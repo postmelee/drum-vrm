@@ -1,5 +1,5 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
-import type { Hit } from './types';
+import type { Hit, RigProfile } from './types';
 
 /** Return the fraction of the turn available between this hand's strikes. */
 export function freeTurn(hits: readonly Hit[], limb: number, time: number, start: number, window: number) {
@@ -41,16 +41,20 @@ export function easeWrist(target: Vector3, offset: Vector3, tool: Quaternion, fo
   // shafts diverge, let this hand keep turning through the opposite hit.
   // A tip inside the grip radius needs more swing to open the same bend.
   let fold = 0;
-  if (minimum > .88 && arm.z < .40 * reach && arm.y < -.12 * reach) {
+  // A separated pair gives the hand room to turn through the forward
+  // reach as well. Releasing on the first few cm makes the wrist snap.
+  const spread = MathUtils.smoothstep(shaftGap, .34, .44);
+  const release = .40 + .20 * spread;
+  if (minimum > .88 && arm.z < release * reach && arm.y < -.12 * reach) {
     // With the shafts far apart a fold can persist past the grip radius.
     // Spread its release over more travel without opening a close roll.
     const ratio = target.length() / offset.length();
-    const close = 1 - MathUtils.smoothstep(ratio, .74, 1 + .15 * MathUtils.smoothstep(shaftGap, .34, .44));
+    const close = 1 - MathUtils.smoothstep(ratio, .74, 1 + .15 * spread);
     // With the tips almost touching, leave the sleeve on its original
     // path until the forearm cone actually demands a large bend.
     const clearance = Math.max(MathUtils.smoothstep(gap, .035, .08), MathUtils.smoothstep(minimum, .95, 1.07));
     fold = Math.min(.42, (minimum - .88) * (.33 + .40 * close))
-      * MathUtils.smoothstep(-arm.y / reach, .12, .32) * (1 - MathUtils.smoothstep(arm.z / reach, .14, .40))
+      * MathUtils.smoothstep(-arm.y / reach, .12, .32) * (1 - MathUtils.smoothstep(arm.z / reach, .14, release))
       * MathUtils.smoothstep(Math.abs(arm.x) / reach, .12, .28)
       * MathUtils.smoothstep(extension, .40, .60) * (1 - MathUtils.smoothstep(extension, .98, 1.06))
       * MathUtils.smoothstep(shaftGap, .15, .22) * MathUtils.smoothstep(gap, .014, .03)
@@ -81,4 +85,49 @@ export function settleFold(root: Vector3, elbow: Vector3, wrist: Vector3, tip: V
   elbow.copy(arm.applyQuaternion(swing)).add(root);
   wrist.sub(root).applyQuaternion(swing).add(root);
   tool.premultiply(swing);
+}
+
+/** A hanging cuff can extend beyond the wrist even when the forearm
+ * itself clears the torso. After both elbows settle, rotate the forearm,
+ * hand and stick together about the elbow-to-tip line between strikes. */
+export function freeCuff(pose: Float32Array, body: RigProfile, limb: number, torso: Quaternion,
+  hits: readonly Hit[], time: number, gap: number, shaftGap: number) {
+  const geometry = body.bodyGeometry;
+  if (geometry?.source !== 'mesh-estimate' || body.handFrames?.[limb].palmReference !== 'shaftHeading' || !body.torsoPivot) return;
+  const [upper, lower] = geometry.armRadii[limb];
+  if (lower <= upper || shaftGap <= .08 || gap <= .013) return;
+  const side = limb ? 1 : -1, i = limb * 12, q = 57 + limb * 4;
+  const elbow = new Vector3().fromArray(pose, i + 3);
+  const wrist = new Vector3().fromArray(pose, i + 6);
+  const forearm = wrist.clone().sub(elbow);
+  // Keep the planned pitch through shallow strokes. A steeply
+  // descending arm can leave its cuff hanging alongside the waist.
+  const drop = MathUtils.smoothstep(-forearm.y / body.lengths[limb][1], .58, .80);
+  const timing = freeTurn(hits, limb, time, .012, .085);
+  if (!drop || !timing) return;
+
+  const pivot = new Vector3(...body.torsoPivot);
+  const center = new Vector3(...geometry.torso.center).sub(pivot).applyQuaternion(torso).add(pivot)
+    .add(new Vector3().fromArray(pose, 48)).sub(new Vector3(...body.pelvis));
+  const outward = new Vector3(side, 0, 0).applyQuaternion(torso).setY(0).normalize();
+  const front = new Vector3(-outward.z, 0, outward.x).multiplyScalar(side);
+  // Probe beyond the wrist in the torso's horizontal ellipse. Allow for
+  // both the flared hem and a wider garment below the measured chest.
+  const [rx, , rz] = geometry.torso.halfExtents;
+  const cuff = wrist.clone().addScaledVector(forearm, .65).sub(center);
+  const x = cuff.dot(outward), z = cuff.dot(front);
+  const dist = Math.hypot(x / (rx + 2.5 * lower), z / (rz + 2.5 * lower));
+  const close = (1 - MathUtils.smoothstep(dist, .95, 1.20)) * MathUtils.smoothstep(x, .1 * rx, .8 * rx);
+  if (!close) return;
+
+  // Only turn if the rotation moves the wrist outwards on this side.
+  const axis = new Vector3().fromArray(pose, i + 9).sub(elbow).normalize();
+  const tangent = axis.clone().cross(forearm).multiplyScalar(side);
+  const turn = .09 * timing * drop * close * MathUtils.smoothstep(lower - upper, 0, .015)
+    * MathUtils.smoothstep(shaftGap, .08, .15) * MathUtils.smoothstep(gap, .013, .055)
+    * MathUtils.smoothstep(tangent.dot(outward), 0, .060);
+  if (!turn) return;
+  const swing = new Quaternion().setFromAxisAngle(axis, side * turn);
+  forearm.applyQuaternion(swing).add(elbow).toArray(pose, i + 6);
+  new Quaternion().fromArray(pose, q).premultiply(swing).toArray(pose, q);
 }

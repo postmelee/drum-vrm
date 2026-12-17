@@ -116,8 +116,21 @@ The Studio cushion receives the same shadow. Its center sits 45 mm behind
 the calibrated upper-leg midpoint. Its top is one average thigh radius
 minus 6 mm below that midpoint, clamped to a 45–95 mm drop with a
 70 mm fallback and a minimum height of 140 mm. The two-mesh throne is
-display-only and appears with a visible imported player. It does not
-change the rig, camera bounds, equipment calibration or picking.
+display-only and appears with a visible imported player. It leaves the
+human pose, camera bounds, equipment calibration and picking unchanged.
+
+On the first Studio draw after calibration, the [seat drape](../../src/studio-drape.ts)
+checks branches attached at the pelvis, including through FBX helpers.
+Mapped human joints and their ancestors stay fixed. Candidate accessory
+roots start at least 20 mm from the pelvis axis and 70–320 mm above the
+cushion. A skin vertex with at least 50% influence from one branch bone
+within the 66 mm cushion depth and 180 mm radius (including 11 mm
+clearance) can swing the branch outward by up to 30°. Below the edge,
+the first joint at least 18 mm below the top counter-rotates to keep the
+remaining chain hanging down. The renderer reuses the fit for shadow
+and color draws and restores the original transforms after each draw.
+This approximation needs separate accessory bones. It does not simulate
+cloth or guarantee clearance of all triangles, legs or nearby equipment.
 
 The first Studio selection creates two planes and one 768 × 640 texture.
 Equipment shadows on the rug are baked when the accepted kit geometry

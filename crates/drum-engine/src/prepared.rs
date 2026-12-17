@@ -808,6 +808,47 @@ mod tests {
             assert!(start().finish_planning(Some(&merged)).is_err());
         }
     }
+    #[test]
+    fn route_slices_preserve_prepared_bytes_and_reject_invalid_choices() {
+        use crate::motion::tool_pair_path::slices;
+        use crate::physical_hand_path::slices::checksum;
+        let fixture = sample_equipment();
+        let start = || {
+            Motion::initialize_grip(
+                fixture.plan.clone(),
+                fixture.profile.clone().unwrap(),
+                false,
+            )
+            .unwrap()
+        };
+        let mut owner = start();
+        let pitches = owner.prepare_equipment_path(None).unwrap();
+        owner.prepare_torso();
+        let json = owner.prepared_json();
+        let tag = checksum(json.as_bytes());
+        let mut worker = start();
+        let initial = worker.prepared_json();
+        let mut parts = (0..3)
+            .map(|offset| slices::compute(&mut worker, &json, offset, 3).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(worker.prepared_json(), initial);
+        assert!(slices::compute(&mut worker, &json, 3, 3).is_err());
+        assert!(slices::compute(&mut worker, &json, 0, 6).is_err());
+        let mut stale = start();
+        stale.plan.midi_hash.push('x');
+        assert!(slices::compute(&mut stale, &json, 0, 3).is_err());
+        let hints = slices::replay(tag, parts.clone()).unwrap();
+        assert!(slices::replay(tag ^ 1, parts.clone()).is_err());
+        parts.swap(0, 2);
+        assert!(slices::replay(tag, parts.clone()).is_err());
+        parts.swap(0, 2);
+        parts[2].push('x');
+        assert!(slices::replay(tag, parts).is_err());
+        owner.prepare_hand_graph(hints).unwrap();
+        let actual = owner.finish_curves(pitches, Default::default()).unwrap();
+        let serial = start().finish_planning(None).unwrap();
+        assert_eq!(actual.prepared_json(), serial.prepared_json());
+    }
     fn sample_orientations(mixed: bool) -> Motion {
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();

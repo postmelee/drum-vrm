@@ -51,7 +51,7 @@
 
 | 빌드 | 제공 범위 |
 | --- | --- |
-| 이 저장소 | [연주 계획기 v57](docs/verification/tom-transfer.md)은 탐 연타 중 반대쪽 팔꿈치의 이동을 다듬습니다. 공통 모드에서는 빠른 롤 이후 손목 움직임이 부드러워집니다. 스튜디오는 밝은 면과 그늘 색이 같은 구형 VRM에 입체감을 더합니다. |
+| 이 저장소 | [연주 계획기 v58](docs/verification/arm-flight.md)은 하이햇에서 크래시로 넘어갈 때 손목 이동과 약한 스네어 교대 타격 사이의 팔꿈치 움직임을 다듬습니다. 공통 모드는 넓은 소매를 고려하고 스튜디오는 옷자락과 꼬리가 의자 밖으로 늘어지게 합니다. |
 | [Pages 공개 앱](https://postmelee.github.io/drum-vrm/) | [`faf021d`](https://github.com/postmelee/drum-vrm/commit/faf021d3889030d8db35593a49e508e67494c9a0)에서 프리셋 9종을 바로 선택하고 VRoid Hub 모델 18종의 출처를 볼 수 있습니다. Unity-chan · Sporty는 두 목록에 모두 있습니다. [Pages 배포 기록](docs/verification/character-presets.md#guided-character-library-on-pages)을 참고하세요. |
 | [v0.3.0 다운로드](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) | 다운로드 파일과 SHA-256 검증값은 이전 빌드 [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7) 기준입니다. AvatarSample_B, Seed-san, Twist와 **공통 스켈레톤**, 구간 반복, WAV 여운 유지 기능이 포함됩니다. |
 | [태그 v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | MIDI 재생·출력, 기본 스켈레톤, 자체 도형과 Innerscene 키트, 정적 GLB 교체를 제공한 [과거 릴리스](docs/verification/studio-0.2.md)입니다. |

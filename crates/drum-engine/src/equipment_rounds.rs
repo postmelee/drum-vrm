@@ -1,6 +1,6 @@
 //! Keep the adaptive equipment grid on the grip owner. Persistent slice
 //! workers return equipment ordinals, then speculate on physical hand curves.
-use super::{prepared, Motion};
+use super::{prepared, tool_pair_path::slices, Motion};
 use crate::physical_hand_path::slices::{checksum, Work};
 use crate::{equipment_motion::PathSample, initialize_grip, Performance};
 use wasm_bindgen::prelude::*;
@@ -27,6 +27,7 @@ pub struct EquipmentSearch {
     rounds: EquipmentRounds,
     complete: Option<[Vec<f64>; 2]>,
     curve_tag: Option<u64>,
+    route_tag: Option<u64>,
 }
 
 fn error(s: String) -> JsValue {
@@ -47,6 +48,7 @@ impl EquipmentSearch {
             rounds,
             complete: None,
             curve_tag: None,
+            route_tag: None,
         })
     }
 
@@ -81,8 +83,41 @@ impl EquipmentSearch {
         })
     }
 
+    // Workers prepare exact swivel hints while the grip owner retains the
+    // sole authoritative path and repair budget.
+    pub fn begin_route(&mut self) -> Result<String, JsValue> {
+        if self.complete.is_none() || self.curve_tag.is_some() || self.route_tag.is_some() {
+            return Err(error("Missing equipment route".into()));
+        }
+        self.motion.prepare_torso();
+        let json = self.motion.prepared_json();
+        self.route_tag = Some(checksum(json.as_bytes()));
+        Ok(json)
+    }
+    pub fn route_slice(
+        &mut self,
+        json: &str,
+        offset: usize,
+        stride: usize,
+    ) -> Result<String, JsValue> {
+        if self.complete.is_some() {
+            return Err(error("Already prepared equipment".into()));
+        }
+        slices::compute(&mut self.motion, json, offset, stride).map_err(error)
+    }
+    pub fn begin_routed_curves(&mut self, parts: Vec<String>) -> Result<String, JsValue> {
+        let tag = self
+            .route_tag
+            .ok_or_else(|| error("Missing route inputs".into()))?;
+        let hints = slices::replay(tag, parts).map_err(error)?;
+        self.motion.prepare_hand_graph(hints).map_err(error)?;
+        self.route_tag = None;
+        let json = self.motion.prepared_json();
+        self.curve_tag = Some(checksum(json.as_bytes()));
+        Ok(json)
+    }
     pub fn begin_curves(&mut self) -> Result<String, JsValue> {
-        if self.complete.is_none() || self.curve_tag.is_some() {
+        if self.complete.is_none() || self.curve_tag.is_some() || self.route_tag.is_some() {
             return Err(error("Missing equipment path".into()));
         }
         self.motion.prepare_hand_controls().map_err(error)?;
@@ -117,7 +152,7 @@ impl EquipmentSearch {
         Ok(Performance { motion })
     }
     pub fn finish(self) -> Result<Performance, JsValue> {
-        if self.curve_tag.is_some() {
+        if self.curve_tag.is_some() || self.route_tag.is_some() {
             return Err(error("Already preparing curves".into()));
         }
         let unsupported = self

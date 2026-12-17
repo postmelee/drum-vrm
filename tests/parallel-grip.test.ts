@@ -129,6 +129,41 @@ it.each(['ok', 'worker', 'replay'])('reuses equipment workers for curve fits wit
   children.forEach(c => expect(c.terminate).toHaveBeenCalledOnce());
 });
 
+it.each(['ok', 'worker', 'stale'])('orders swivel hints before hand curves and discards invalid routes (%s)', async failure => {
+  const children = [child(), child(), child()];
+  const owner = {
+    ...search,
+    begin_curves: vi.fn(),
+    begin_route: vi.fn(() => 'route input'),
+    begin_routed_curves: vi.fn(() => {
+      if (failure === 'stale') throw new Error('stale route');
+      return 'tracks';
+    }),
+    finish_curves: vi.fn(() => open),
+  };
+  search.start.mockReturnValueOnce(owner);
+  let next = 0;
+  const job = planGrip({ plan: '{}', profile: '{}', slices: 3 }, false, () => children[next++] as unknown as Worker);
+  children.forEach(c => c.send(Uint8Array.of(0, 1)));
+  await vi.waitFor(() => expect(children[2].postMessage).toHaveBeenLastCalledWith({ route: 'route input' }));
+  children[2].send('last');
+  children[1].send(failure === 'worker' ? null : 'second');
+  children[0].send('first');
+  if (failure === 'ok') {
+    await vi.waitFor(() => expect(children[2].postMessage).toHaveBeenLastCalledWith('tracks'));
+    children.forEach(c => c.send('curve'));
+  }
+  expect(await job).toBe(open);
+  expect(owner.begin_curves).not.toHaveBeenCalled();
+  expect(owner.begin_route).toHaveBeenCalledOnce();
+  if (failure === 'worker') expect(owner.begin_routed_curves).not.toHaveBeenCalled();
+  else expect(owner.begin_routed_curves).toHaveBeenCalledWith(['first', 'second', 'last']);
+  expect(owner.finish_curves).toHaveBeenCalledTimes(failure === 'ok' ? 1 : 0);
+  expect(owner.free).toHaveBeenCalledTimes(failure === 'ok' ? 0 : 1);
+  expect(wasm.from_grip_candidate).toHaveBeenCalledTimes(failure === 'ok' ? 0 : 1);
+  children.forEach(c => expect(c.terminate).toHaveBeenCalledOnce());
+});
+
 it('releases all sample workers and solves the same grip locally when one fails', async () => {
   const children = [child(), child(), child()];
   let next = 0;

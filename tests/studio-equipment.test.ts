@@ -54,7 +54,7 @@ describe('Studio equipment contact', () => {
     const scene = new THREE.Scene(), stage = Object.create(DrumScene.prototype) as DrumScene;
     const floor = { visible: false }, native = new NativeHumanoidRigAdapter();
     const model = Object.assign(Object.create(NormalizedHumanoidRigAdapter.prototype), {
-      root: new THREE.Group(), profile: native.getProfile(),
+      root: new THREE.Group(), profile: native.getProfile(), humanoid: native.humanoid,
     });
     const shared = Object.assign(Object.create(SharedHumanoidRigAdapter.prototype), { model });
     Object.assign(stage, { scene, floor, modelVisible: true, rig: shared });
@@ -98,5 +98,69 @@ describe('Studio equipment contact', () => {
     disposeModel(scene);
     expect(padDisposal).toHaveBeenCalledOnce();
     native.dispose();
+  });
+
+  it('drapes only weighted accessory branches during rendering and restores them after a failed draw', () => {
+    const scene = new THREE.Scene(), stage = Object.create(DrumScene.prototype) as DrumScene;
+    const root = new THREE.Group(), hips = new THREE.Bone(), helper = new THREE.Bone(), thigh = new THREE.Bone();
+    const hem = new THREE.Bone(), tip = new THREE.Bone(), other = new THREE.Bone();
+    scene.add(root); root.add(hips); hips.add(helper); helper.add(thigh, hem, other); hem.add(tip);
+    hips.position.set(0, .8, .045);
+    helper.position.set(0, .03, -.1);
+    tip.position.set(0, -.22, -.05);
+    scene.updateMatrixWorld(true);
+    hem.matrixAutoUpdate = false;
+
+    // A separate clothing palette has no hips. A helper shared with a human
+    // leg must not move even if its skin sample would hit the cushion.
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, .64, -.12, 0, .64, -.12, 0, .64, -.12,
+    ], 3));
+    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([
+      0,0,0,0, 1,0,0,0, 2,0,0,0,
+    ], 4));
+    const weights = new THREE.Float32BufferAttribute([1,0,0,0, 1,0,0,0, .1,.9,0,0], 4);
+    geometry.setAttribute('skinWeight', weights);
+    const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial());
+    root.add(mesh);
+    mesh.bind(new THREE.Skeleton([hem, helper, other]));
+    const native = new NativeHumanoidRigAdapter();
+    const profile = native.getProfile();
+    profile.pelvis = [0, .8, .045];
+    profile.roots[2] = [-.08, .72, .045]; profile.roots[3] = [.08, .72, .045];
+    profile.bodyGeometry!.legRadii = [[.076,.05],[.076,.05]];
+    const model = Object.assign(Object.create(NormalizedHumanoidRigAdapter.prototype), {
+      root, profile, humanoid: { getRawBoneNode: () => hips, rawHumanBones: { hips: { node: hips }, leftUpperLeg: { node: thigh } } },
+    });
+    const before = [hem, tip, other, thigh].map(bone => bone.matrixWorld.clone());
+    const sample = () => mesh.getVertexPosition(0, new THREE.Vector3()).z;
+    const atRest = sample();
+    const renderer = { shadowMap: { enabled: true }, render: () => {
+      scene.updateMatrixWorld(true);
+      expect(sample()).toBeLessThan(-.169);
+      expect(thigh.matrixWorld).toEqual(before[3]);
+      expect(other.matrixWorld).toEqual(before[2]);
+      expect(tip.getWorldQuaternion(new THREE.Quaternion()).w).toBeCloseTo(1);
+      throw new Error('interrupted');
+    } };
+    Object.assign(stage, { scene, floor: { visible: true }, modelVisible: true, rig: model,
+      renderer, lights: { prepareShadows: vi.fn() } });
+    const read = vi.spyOn(weights, 'getComponent');
+    const draw = () => Reflect.get(stage, 'draw').call(stage, new THREE.Camera());
+    expect(draw).toThrow('interrupted');
+    expect(read).toHaveBeenCalled();
+    read.mockClear();
+    expect(draw).toThrow('interrupted');
+    expect(read).not.toHaveBeenCalled();
+    expect(sample()).toBe(atRest);
+    expect([hem, tip, other, thigh].map(bone => bone.matrixWorld)).toEqual(before);
+    expect(hem.matrixAutoUpdate).toBe(false);
+    expect(tip.matrixAutoUpdate).toBe(true);
+    profile.roots = structuredClone(profile.roots);
+    expect(draw).toThrow('interrupted');
+    expect(read).toHaveBeenCalled();
+    native.dispose();
+    disposeModel(scene);
   });
 });

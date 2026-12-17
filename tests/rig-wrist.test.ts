@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { easeWrist, freeTurn, settleFold } from '../src/rig-wrist';
+import { easeWrist, freeCuff, freeTurn, settleFold } from '../src/rig-wrist';
+import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
 import type { Hit } from '../src/types';
 
 it('keeps the sleeve pivot out of the attack and rebound for the active hand', () => {
@@ -139,4 +140,62 @@ it.each([-1, 1])('settles the folded arm about the tip with wrist bend intact on
   expect(elbow.distanceTo(root)).toBeCloseTo(arm.length(), 10);
   expect(wrist.clone().sub(elbow).distanceTo(forearm.applyQuaternion(tool))).toBeLessThan(1e-10);
   expect(wrist.add(offset.applyQuaternion(tool)).distanceTo(tip)).toBeLessThan(1e-10);
+});
+
+it.each([0, 1])('carries a folded wrist through the forward return only with room on side %i', limb => {
+  const side = limb ? 1 : -1;
+  const amount = (depth: number, shaftGap = .46) => {
+    const offset = new Vector3(-side * .25, -.03, .24);
+    const target = offset.clone().add(new Vector3(side * .21, -.16, depth * .36));
+    const heading = new Vector3(-side * .85, -.10, .52).normalize();
+    return easeWrist(target, offset, new Quaternion(), heading, [.18, .18], [], limb, 0, .29, shaftGap);
+  };
+  expect(amount(.42)).toBeGreaterThan(amount(.52));
+  expect(amount(.52)).toBeGreaterThan(0);
+  expect(amount(.60)).toBe(0);
+  expect(amount(.42, .34)).toBe(0);
+  expect(amount(.42, .39)).toBeLessThan(amount(.42));
+});
+
+it.each([0, 1])('opens a hanging cuff between hits with elbow, stick tip and wrist bend fixed on side %i', limb => {
+  const body = new NativeHumanoidRigAdapter().getProfile();
+  body.torsoPivot = [0, .75, 0];
+  body.lengths[limb] = [.19, .20];
+  body.handFrames![limb].palmReference = 'shaftHeading';
+  body.bodyGeometry = {
+    version: 1, source: 'mesh-estimate', sampleCount: 100,
+    torso: { center: [0, .98, 0], halfExtents: [.14, .15, .12] },
+    armRadii: [[.05, .066], [.05, .066]], handRadii: [.03, .03],
+  };
+  const i = limb * 12, q = 57 + limb * 4, side = limb ? 1 : -1;
+  const pose = new Float32Array(77);
+  pose.set(body.pelvis, 48);
+  const elbow = new Vector3(side * .23, 1.04, .035);
+  const wrist = new Vector3(side * .20, .85, .09);
+  const tip = new Vector3(side * .04, .82, .37);
+  elbow.toArray(pose, i + 3);
+  wrist.toArray(pose, i + 6);
+  tip.toArray(pose, i + 9);
+  new Quaternion().toArray(pose, q);
+  const hits = [{ time: 1, limb }, { time: 1.1, limb: 1 - limb }] as Hit[];
+  const sample = (time: number, gap = .15, shafts = .2) => {
+    const p = pose.slice();
+    freeCuff(p, body, limb, new Quaternion(), hits, time, gap, shafts);
+    return p;
+  };
+  const open = sample(1.1);
+  const rotation = new Quaternion().fromArray(open, q);
+  const hand = new Vector3().fromArray(open, i + 6);
+  expect(side * (hand.x - wrist.x)).toBeGreaterThan(.005);
+  expect(rotation.angleTo(new Quaternion())).toBeLessThanOrEqual(.09001);
+  expect(open.slice(i, i + 6)).toEqual(pose.slice(i, i + 6));
+  expect(open.slice(i + 9, i + 12)).toEqual(pose.slice(i + 9, i + 12));
+  expect(wrist.clone().sub(elbow).applyQuaternion(rotation).add(elbow).distanceTo(hand)).toBeLessThan(1e-6);
+  expect(tip.clone().sub(wrist).applyQuaternion(rotation).add(hand).distanceTo(tip)).toBeLessThan(1e-6);
+  expect(sample(1.01)).toEqual(pose);
+  expect(sample(1.1, .01)).toEqual(pose);
+  expect(sample(1.1, .15, .08)).toEqual(pose);
+  expect(sample(1.1)).toEqual(open);
+  body.bodyGeometry.armRadii[limb] = [.05, .05];
+  expect(sample(1.1)).toEqual(pose);
 });

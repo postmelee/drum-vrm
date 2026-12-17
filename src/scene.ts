@@ -689,7 +689,7 @@ export class DrumScene {
       visual.ring.visible = !!resolved && envelope > .002;
     }
   }
-  private updateStudioSeat(shadows: boolean): void {
+  private updateStudioSeat(shadows: boolean) {
     const model = this.rig instanceof SharedHumanoidRigAdapter ? this.rig.model : this.rig;
     if (!this.floor?.visible || !this.modelVisible || !model.root.visible ||
         !(model instanceof NormalizedHumanoidRigAdapter) || model instanceof NativeHumanoidRigAdapter) {
@@ -701,14 +701,16 @@ export class DrumScene {
       this.scene.add(this.throne);
     }
     this.throne.visible = true;
-    this.throne.fit(model.profile, shadows);
+    return this.throne.fit(model, shadows);
   }
   private draw(camera: THREE.Camera, reuseDepth = false): void {
     // Only adjacent subframes of the same exposure may borrow depth. The
     // center, normal playback and the first draw after cancellation refresh it.
     this.lights.prepareShadows(this.renderer.shadowMap, this.rig.root, camera, this.shadowDirty && !reuseDepth);
-    this.updateStudioSeat(this.renderer.shadowMap.enabled);
-    this.renderer.render(this.scene, camera);
+    const drape = this.updateStudioSeat(this.renderer.shadowMap.enabled);
+    drape?.apply();
+    try { this.renderer.render(this.scene, camera); }
+    finally { drape?.restore(); }
     if (!reuseDepth) this.shadowDirty = false;
   }
   // A separate render target keeps the user's camera and canvas untouched.
