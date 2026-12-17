@@ -14,8 +14,9 @@ is the earlier build at `6b8a70d`.
 - **Director** follows accents, rests and fills. Choose Live, Cinematic,
   Drum cam or Fixed. With reduced motion, new songs start on Fixed.
 - Open **Piano roll** to [edit the camera track](projects.md#edit-the-camera-track).
-  Drag a cut, split a shot or save two views for a move. Manual and locked
-  shots survive regeneration. Use a fixed inspection view to check the hands.
+  Drag a cut, split a shot or save two views for a move. Lock shots to keep
+  them when regenerating. Unlocked edits are replaced. Use a fixed inspection
+  view to check the hands.
 - Studio adds lighting, shadows and seated garment adjustment. Return to
   **Director** before [exporting](export.md). Optional motion blur respects cuts.
   The final view holds if you keep a longer WAV ending.

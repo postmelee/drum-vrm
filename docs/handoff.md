@@ -2,9 +2,10 @@
 
 ## Local v0.4.0 review
 
-Review the [integration results](verification/studio-0.4-candidate.md),
-[release notes draft](studio-0.4.md), full private Studio video,
-camera editor and mobile captures with the owner. The local integration
+Review [lock-only camera regeneration](projects.md#edit-the-camera-track)
+with the owner. The [initial integration results](verification/studio-0.4-candidate.md),
+private video and captures predate this change. See the updated
+[release notes draft](studio-0.4.md). The local integration
 combines v59 at `e1e9f53` with the [director](verification/camera-director.md)
 at `6c636ec`. Keep both source worktrees. No publication is approved.
 Preserve the shared clock in playback, seeks and every shutter sample.

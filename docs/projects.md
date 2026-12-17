@@ -53,5 +53,8 @@ and adjust Intensity. On small screens, scroll the controls if needed.
 - Orbit the stage or choose a view to pause direction. **Save view** holds it
   for the shot. Use **Set start** and **Set end** with different views for a
   smooth move. Return to **Director** for a 16:9 preview and directed export.
-- **Regenerate** and style changes preserve manual edits (•) and locks (◆).
-  Save the project to keep them. Older projects open on their saved view.
+- **Lock** (◆) every shot you want to keep before choosing **Regenerate**
+  or changing Style or Intensity. All unlocked shots are replaced, including
+  manual edits (•). Unlock a shot to replace it on the next pass.
+- Saving and reopening a project keeps all shots and their lock states.
+  Older projects without a camera track open on their saved view.

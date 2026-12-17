@@ -53,9 +53,34 @@ describe('song-time director',()=>{
     const old = direct(score(),'live',1);
     old[1].manual = true; old[2].locked = true;
     const result = regenerate(fixed,old);
-    expect(result.slice(1,3)).toEqual(old.slice(1,3));
-    expect(result[3].start).toBe(old[3].start);
-    expect(result[3].lens).toBe('wide');
+    expect(result).toEqual([fixed[0],old[2],{...fixed[0],start:old[3].start}]);
+  });
+
+  it('keeps only a locked custom interval between manual splits until unlocked',()=>{
+    const generated = direct(score(),'live',.7);
+    const rig = new NativeHumanoidRigAdapter();
+    const view = frameLenses(rig.getProfile(),DEFAULT_KIT);
+    const manual = {...generated[0], manual:true, from:view('left',0), to:view('front',0)};
+    rig.dispose();
+    const locked = {...manual,start:3,locked:true};
+    const old = [manual,locked,{...manual,start:7}];
+    const next = regenerate(generated,old);
+    const i = shotIndex(next,3);
+    expect(next[i]).toEqual(locked);
+    expect(next[i+1]).toEqual({...generated[shotIndex(generated,7)],start:7});
+    expect(next.filter(s=>s.manual || s.from || s.to)).toEqual([locked]);
+    expect(regenerate(generated,next)).toEqual(next);
+    next[i].locked = false;
+    expect(regenerate(generated,next)).toEqual(generated);
+  });
+
+  it('preserves adjacent locks and the final lock while replacing the gap',()=>{
+    const [wide] = direct(score(),'fixed',1);
+    const old = direct(score(),'live',1);
+    for (const shot of old) shot.manual = true;
+    const last = old[old.length-1];
+    old[0].locked = old[1].locked = last.locked = true;
+    expect(regenerate([wide],old)).toEqual([old[0],old[1],{...wide,start:old[2].start},last]);
   });
 
   it('keeps the center side on both sides of a shutter cut, even in pre-roll',()=>{

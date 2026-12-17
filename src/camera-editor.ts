@@ -26,7 +26,7 @@ export const cameraMarkup = `
   <fieldset id="camera-tools" aria-label="${msg('Camera editing','카메라 편집')}">
     <label>${msg('Style','스타일')} <select id="camera-style">${styles.map(s=>`<option value="${s}">${presets[s]}</option>`).join('')}</select></label>
     <label>${msg('Intensity','강도')} <input id="camera-strength" type="range" min="0" max="100"></label>
-    <button id="camera-generate">${msg('Regenerate','자동 생성')}</button>
+    <button id="camera-generate" title="${msg('Replace all unlocked shots, including manual edits','잠근 구간만 남기고 수동 편집을 포함한 나머지 구간을 다시 생성합니다')}">${msg('Regenerate','자동 생성')}</button>
     <label>${msg('Shot','구도')} <select id="camera-lens">
       <option value="custom" disabled>${msg('Custom','사용자 지정')}</option>
       ${lenses.map(l=>`<option value="${l}">${names[l]}</option>`).join('')}

@@ -25,7 +25,11 @@ Starts begin at −0.5 and leave at least 0.1 seconds per shot through the
 frame-rounded MIDI output end. A shot stores its lens, signed motion from
 −1.5 to 1.5, manual and lock flags, and optionally both validated camera
 keys for a manual edit. Missing tracks retain the saved inspection view
-with direction off. Regeneration preserves manual and locked intervals.
+with direction off. Reopening restores both flags and all saved keys.
+Regeneration preserves only locked intervals, including their exact boundaries,
+lens, motion and keys. The manual flag records an edit without protecting it.
+This rule applies to Regenerate, style and intensity changes, and camera
+regeneration after replanning the same score within its new duration.
 
 Optional `view` fields are `space` (`clean` or `studio`), `lighting` (0 to
 1.5) and the booleans `gestures` and `motionBlur`. Missing fields restore

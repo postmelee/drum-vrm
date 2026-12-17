@@ -130,7 +130,8 @@ export function direct(plan: PerformancePlan, style: Style, strength: number): S
   return shots;
 }
 
-// Overlay edited intervals. Restore the generated shot active at the far edge
+// Only locks protect intervals. Read the end from the unfiltered track so
+// discarding an unlocked neighbor never extends a lock. Resume the active shot
 // even if the new preset contains a single shot covering the whole song.
 export function regenerate(generated: Shot[], old: Shot[]) {
   const result: Shot[] = [];
@@ -144,7 +145,7 @@ export function regenerate(generated: Shot[], old: Shot[]) {
     }
   };
   for (const [i, shot] of old.entries()) {
-    if (!shot.manual && !shot.locked) continue;
+    if (!shot.locked) continue;
     fill(shot.start);
     result.push(shot);
     start = old[i+1]?.start ?? Infinity;
