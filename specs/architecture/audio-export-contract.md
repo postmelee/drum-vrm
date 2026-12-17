@@ -101,6 +101,9 @@ WebM VP9/Opus, then WebM VP8/Opus, subject to actual support.
 Motion blur defaults to off. When enabled, each frame has a centered 90° shutter
 (8.33 ms at 30 fps). Evaluate the stage at the midpoints of four equal slices,
 at offsets of ±1/960 and ±3/960 seconds. Clamp samples at the start of pre-roll.
+A cut belongs to the incoming shot. When a sample crosses a directed cut,
+use the frame center for every track in that sample. The last camera pose
+holds across any retained WAV extension. WAV offset changes audio alone.
 Average the opaque sRGB draws on one reusable 2D canvas, then draw the exact
 frame pose at 40% opacity to preserve the outline. This leaves 15% for each
 surrounding sample. The first draw replaces the preceding exposure. Check for

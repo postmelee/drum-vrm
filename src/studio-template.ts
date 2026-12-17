@@ -1,3 +1,4 @@
+import { cameraMarkup } from './camera-editor';
 import { helpMarkup } from './ui-help';
 import { msg } from './i18n';
 import { createElement, AudioLines, Camera, ChartNoAxesColumn, ChevronUp, Download, Drum, FolderOpen, Upload, Piano, Repeat, RotateCcw, UserRound, Volume2 } from 'lucide';
@@ -52,6 +53,7 @@ export const studioTemplate = `  <header class="toolbar">
       <div class="stage-bar">
         <span id="status">${msg("Idle", "대기")}</span>
         <div class="view-controls" role="group" data-glyph="camera" aria-label="${msg("Camera view", "카메라 시점")}">
+          <button id="camera-auto" aria-pressed="false" disabled>${msg("Director", "자동 연출")}</button>
           <button data-camera="stage" aria-pressed="true">${msg("Stage", "연주")}</button>
           <button data-camera="front" aria-pressed="false">${msg("Front", "정면")}</button>
           <button data-camera="top" aria-pressed="false">${msg("Top", "위")}</button>
@@ -200,6 +202,7 @@ export const studioTemplate = `  <header class="toolbar">
       </div>
     </div>
     <div id="roll-detail" hidden>
+      ${cameraMarkup}
       <div id="timeline"></div>
     </div>
   </section>

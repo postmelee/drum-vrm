@@ -112,7 +112,7 @@ export function createTimelineNotes(plan:PerformancePlan):TimelineNote[] {
   });
 }
 interface NoteRow { note: number; name: string; hits: TimelineNote[]; }
-interface TimelineOptions { overview?: HTMLCanvasElement; onSeek: (outputTime: number) => void; onInspect?: (hit: Hit | null) => void; onSourceInspect?: (sourceEventId: string | null) => void; }
+interface TimelineOptions { onViewport?: (label:number, scale:number, scroll:number) => void; overview?: HTMLCanvasElement; onSeek: (outputTime: number) => void; onInspect?: (hit: Hit | null) => void; onSourceInspect?: (sourceEventId: string | null) => void; }
 type Theme = 'light' | 'dark';
 
 const colors = {
@@ -147,7 +147,7 @@ export class DrumTimeline {
   private labelWidth = 126;
   private readonly rulerHeight = 27;
   private readonly rowHeight = 20;
-  private readonly onScroll = () => { this.draw(); this.drawPlayhead(); };
+  private readonly onScroll = () => { this.syncViewport(); this.draw(); this.drawPlayhead(); };
   private readonly onPointer = (event: PointerEvent) => this.pointer(event);
   private readonly onKey = (event: KeyboardEvent) => this.key(event);
 
@@ -190,6 +190,10 @@ export class DrumTimeline {
     if (options.overview) this.observer.observe(options.overview);
     this.setPlan(null);
     this.stopLocaleUpdates = onLocaleChange(() => this.draw());
+  }
+
+  private syncViewport() {
+    this.options.onViewport?.(this.labelWidth,this.pixelsPerSecond,this.scroll.scrollLeft);
   }
 
   setPlan(plan: PerformancePlan | null, duration?: number): void {
@@ -305,7 +309,7 @@ export class DrumTimeline {
     if (playhead < this.scroll.scrollLeft || playhead > this.scroll.scrollLeft + this.width - this.labelWidth) {
       this.scroll.scrollLeft = Math.max(0, playhead - (this.width - this.labelWidth) * .25);
     }
-    this.draw(); this.drawPlayhead();
+    this.syncViewport(); this.draw(); this.drawPlayhead();
   }
 
   private draw(): void {

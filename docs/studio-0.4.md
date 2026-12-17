@@ -1,0 +1,36 @@
+# Drum VRM v0.4.0 release notes draft
+
+**English** · [한국어](studio-0.4.ko.md)
+
+This local candidate is awaiting review. The [public app](https://postmelee.github.io/drum-vrm/?lang=en)
+is recorded at `faf021d`. The [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
+is the earlier build at `6b8a70d`.
+
+## Play and direct a song
+
+- Planner v59 smooths the return from cymbals, the transition into rolls and
+  the elbow path across the kit. Shared motion reduces wrist bend on long
+  reaches. The drummer looks ahead to the next phrase. MIDI hit times stay fixed.
+- **Director** follows accents, rests and fills. Choose Live, Cinematic,
+  Drum cam or Fixed. With reduced motion, new songs start on Fixed.
+- Open **Piano roll** to [edit the camera track](projects.md#edit-the-camera-track).
+  Drag a cut, split a shot or save two views for a move. Manual and locked
+  shots survive regeneration. Use a fixed inspection view to check the hands.
+- Studio adds lighting, shadows and seated garment adjustment. Return to
+  **Director** before [exporting](export.md). Optional motion blur respects cuts.
+  The final view holds if you keep a longer WAV ending.
+
+## Reopen a project
+
+Save the project to keep the camera track. A matching project without a track
+opens at its saved view. Engine checks still apply. Keep the original files
+and matching build for older projects. Reimport MIDI and relink audio and models
+to start a new performance if the engine differs.
+
+## Known limits
+
+Long scores can take time to prepare. Some ride hits remain out of reach
+on the test kit. Sleeves, hair and cymbals can hide the hands. Skirts can
+overlap the thighs. Check close shots before exporting. Private review
+models and recordings are excluded. [Asset terms](../README.md#research-and-licenses)
+still apply.

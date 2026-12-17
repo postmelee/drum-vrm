@@ -10,6 +10,14 @@
 
 *위 화면은 연주 계획기 v49를 적용한 [Drum VRM v0.3.0](#어떤-버전을-사용하고-있나요)입니다.*
 
+## 로컬 v0.4.0 후보에서 연출하기
+
+MIDI를 불러와 재생하면 **자동 연출**이 음악에 맞춰 시점을 바꿉니다. **피아노 롤**을
+열고 카메라 줄에서 경계를 끌거나 직접 돌려 본 시점을 키프레임으로 저장하세요.
+고정 시점으로 동작을 확인한 뒤 **자동 연출**로 돌아와 영상을 내보낼 수 있습니다.
+[구도 편집과 저장](docs/projects.ko.md#카메라-트랙-편집)을 참고하세요.
+[릴리스 노트 초안](docs/studio-0.4.ko.md)에서 연주 동작과 카메라 편집, 프로젝트 호환성을 확인하세요. 현재 공개 전 검토 단계입니다.
+
 ## 사용 방법
 
 **짧은 연주로 시작하기** — 첫 화면에서 **데모 재생 준비**를 누른 다음 **재생**을 누르면 12초짜리 자세 검증 패턴을 볼 수 있습니다. **캐릭터**에서 AvatarSample_B, Seed-san, Twist로 바꿔 가며 [같은 연주를 비교](docs/models.ko.md#같은-연주로-모델-비교하기)해 보세요.
@@ -51,7 +59,7 @@
 
 | 빌드 | 제공 범위 |
 | --- | --- |
-| 이 저장소 | [연주 계획기 v59](docs/verification/crossing-and-reach.md)는 몸을 가로질러 하이햇을 칠 때 팔꿈치가 튀는 현상을 줄입니다. 공통 모드는 팔을 뻗을 때 손목을 덜 꺾고 스튜디오는 의자 뒤쪽 옷자락을 보정합니다. 첫 연주를 준비할 때 방금 계산한 결과를 다시 사용합니다. |
+| 로컬 v0.4.0 후보 | [연주 계획기 v59](docs/verification/crossing-and-reach.md)는 몸을 가로질러 하이햇을 칠 때 팔꿈치가 튀는 현상을 줄입니다. 공통 모드는 팔을 뻗을 때 손목을 덜 꺾고 스튜디오는 의자 뒤쪽 옷자락을 보정합니다. 첫 연주를 준비할 때 방금 계산한 결과를 다시 사용합니다. |
 | [Pages 공개 앱](https://postmelee.github.io/drum-vrm/) | [`faf021d`](https://github.com/postmelee/drum-vrm/commit/faf021d3889030d8db35593a49e508e67494c9a0)에서 프리셋 9종을 바로 선택하고 VRoid Hub 모델 18종의 출처를 볼 수 있습니다. Unity-chan · Sporty는 두 목록에 모두 있습니다. [Pages 배포 기록](docs/verification/character-presets.md#guided-character-library-on-pages)을 참고하세요. |
 | [v0.3.0 다운로드](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) | 다운로드 파일과 SHA-256 검증값은 이전 빌드 [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7) 기준입니다. AvatarSample_B, Seed-san, Twist와 **공통 스켈레톤**, 구간 반복, WAV 여운 유지 기능이 포함됩니다. |
 | [태그 v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | MIDI 재생·출력, 기본 스켈레톤, 자체 도형과 Innerscene 키트, 정적 GLB 교체를 제공한 [과거 릴리스](docs/verification/studio-0.2.md)입니다. |
@@ -116,7 +124,7 @@ Rust가 MIDI를 해석해 `PerformancePlan`을 만듭니다. WASM은 요청한 �
 
 ## 개발 방향
 
-현재 목표는 WAV에 맞춰 한 곡 전체를 자연스럽게 연주하는 것입니다. [장기적인 스튜디오 계획](specs/requirements.ko.md#스튜디오의-장기-방향과-개발-원칙)에는 카메라 전환과 키프레임, 한 무대에서 각자의 파트를 연주하는 베이스·기타, 이후의 DAW 연동이 포함됩니다. 주법 프로필과 표현량 조절, 일반 휴머노이드 GLB 매핑, 피부 간격 정밀 보정, 고해상도와 3D 동작 출력도 후속 과제입니다. 진행 상황은 [이슈](https://github.com/postmelee/drum-vrm/issues)에서 관리합니다.
+[장기적인 스튜디오 계획](specs/requirements.ko.md#스튜디오의-장기-방향과-개발-원칙)에는 한 무대에서 각자의 파트를 연주하는 베이스·기타, 이후의 DAW 연동이 포함됩니다. 주법 프로필과 표현량 조절, 일반 휴머노이드 GLB 매핑, 피부 간격 정밀 보정, 고해상도와 3D 동작 출력도 후속 과제입니다. 진행 상황은 [이슈](https://github.com/postmelee/drum-vrm/issues)에서 관리합니다.
 
 ## 연구와 라이선스
 

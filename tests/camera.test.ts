@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { cameraAt, frameLenses } from '../src/camera-framing';
+import { direct, lenses, regenerate, shotIndex, shutterTime, type CameraTrack } from '../src/camera-track';
+import { DEFAULT_KIT } from '../src/kit-default';
+import { validateCameraTrack } from '../src/project';
+import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
+import { frameTiming } from '../src/studio-time';
+import type { Instrument, PerformancePlan } from '../src/types';
+
+function score(duration = 36): PerformancePlan {
+  const events: [number, Instrument][] = [];
+  for (let i=0; i<duration*2; i++) {
+    if (i<32 || i>=44) events.push([i/2,'hihat']);
+  }
+  for (const [t,kind] of [[4,'tomMid'],[9,'snare'],[14,'kick']] as const)
+    for (let j=0; j<6; j++) events.push([t+.09*j,kind]);
+  events.push([25,'crash']);
+  return {
+    duration, ppq:480, tempoMap:[{tick:0,time:0,microsecondsPerQuarter:500000},
+      {tick:9600,time:10,microsecondsPerQuarter:375000}],
+    timeSignatures:[{tick:0,numerator:4,denominator:4},{tick:9600,numerator:5,denominator:8}],
+    hits: events.filter(([time])=>time<duration).sort((a,b)=>a[0]-b[0]).map(([time,instrument])=>({
+      time, instrument, velocity:110, tick:time<=10 ? time*960 : 9600+(time-10)*1280,
+    })),
+  } as PerformancePlan;
+}
+
+describe('song-time director',()=>{
+  it('anticipates runs, holds a break and returns on changing meter without touching hits',()=>{
+    const plan = score(), original = structuredClone(plan);
+    const shots = direct(plan,'live',.7);
+    const at = (t:number) => shots[shotIndex(shots,t)];
+    expect(plan).toEqual(original);
+    expect(shots).toEqual(direct(plan,'live',.7));
+    expect(at(-.5).lens).toBe('wide');
+    expect(at(3.98).lens).toBe('fill');
+    expect(at(8.98).lens).toBe('snare');
+    expect(at(13.98).lens).toBe('pedal');
+    expect(at(20).lens).toBe('face');
+    expect(at(33).lens).not.toBe('face');
+    expect(at(200).lens).toBe('wide');
+    for (let i=1; i<shots.length; i++) {
+      expect(shots[i].start-shots[i-1].start).toBeGreaterThan(1.5);
+      expect(shots[i].lens).not.toBe(shots[i-1].lens);
+    }
+  });
+
+  it('handles short and fixed shots and protects the exact interval on regeneration',()=>{
+    expect(direct(score(1),'live',1)).toHaveLength(1);
+    const fixed = direct(score(),'fixed',1);
+    expect(fixed).toHaveLength(1);
+    expect(fixed[0].motion).toBe(0);
+    const old = direct(score(),'live',1);
+    old[1].manual = true; old[2].locked = true;
+    const result = regenerate(fixed,old);
+    expect(result.slice(1,3)).toEqual(old.slice(1,3));
+    expect(result[3].start).toBe(old[3].start);
+    expect(result[3].lens).toBe('wide');
+  });
+
+  it('keeps the center side on both sides of a shutter cut, even in pre-roll',()=>{
+    const track:CameraTrack = {enabled:true,style:'live',strength:.7,shots:direct(score(),'live',.7)};
+    const t = frameTiming(10).songTime;
+    track.shots[1].start = t;
+    expect(shutterTime(track,t,t-.001)).toBe(t);
+    expect(shutterTime(track,t-.001,t)).toBe(t-.001);
+    expect(shutterTime(track,t,t+.001)).toBe(t+.001);
+    expect(shutterTime({...track,enabled:false},t,t-.001)).toBe(t-.001);
+  });
+
+  it('frames every view deterministically and orbits opposite custom positions',()=>{
+    const rig = new NativeHumanoidRigAdapter();
+    const profile = rig.getProfile(), frame = frameLenses(profile,DEFAULT_KIT);
+    const shot = direct(score(),'live',1)[0];
+    for (const lens of lenses) {
+      const at = (t:number)=>cameraAt({...shot,lens},5,t,frame);
+      const initial = at(2);
+      expect(at(0).position).not.toEqual(at(4).position);
+      expect(at(2)).toEqual(initial);
+      expect([...initial.position,...initial.target].every(Number.isFinite)).toBe(true);
+    }
+    const from = {...frame('front',0),position:[1,0,0] as [number,number,number],target:[0,0,0] as [number,number,number]};
+    const to = {...from,position:[-1,0,0] as [number,number,number]};
+    const custom = {...shot,from,to,manual:true};
+    expect(cameraAt(custom,4.5,-.5,frame)).toEqual(from);
+    expect(Math.hypot(...cameraAt(custom,4.5,2,frame).position)).toBeCloseTo(1);
+    expect(cameraAt(custom,4.5,9,frame)).toEqual(to);
+    const saved = {enabled:true,style:'live',strength:1,shots:[custom]};
+    expect(validateCameraTrack(saved,5)).toEqual(saved);
+    for (const bad of [[],[custom,custom],[{...custom,to:null}],[{...custom,lens:'bad'}],[{...custom,start:0}]])
+      expect(()=>validateCameraTrack({...saved,shots:bad},5)).toThrow();
+    rig.dispose();
+  });
+});

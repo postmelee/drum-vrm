@@ -49,10 +49,30 @@ song time to each track's evaluator and display adapter, then draws once.
 Playback, seeking and export use the same track path. Orbiting a paused scene
 can draw without evaluating a new pose.
 
-There is one connected track today, the drums. MIDI interpretation and expensive
-motion preparation run outside the frame path. The stage interface is independent
-of the drum pose buffer and kit. The current camera transitions serve inspection.
-Authored shots and ensemble tracks are future work.
+The drum and [camera](../../src/camera-track.ts) tracks share song seconds.
+The drum adapter supplies the score, calibrated body and equipment to the director.
+StudioStage knows no kit or pose layout. Editing a shot leaves MIDI interpretation,
+motion preparation and audio intact. At each stage sample the drummer applies
+the pose and moving contact corrections before the camera sets the view.
+Studio uses that same posed performer for the seat, garment and shadow passes.
+The camera never changes the common rig profile or strike targets.
+Additional instruments are future work.
+
+The director uses tempo and meter changes, bar and four-bar starts, velocity,
+gaps and upcoming runs. It reserves lead time for fills, alternates angles and
+limits cutting by elapsed time. It starts and finishes wide. A short score under
+four seconds stays wide. Live balances rhythm and details, Cinematic holds longer,
+Drum cam favors details and Fixed uses a static wide shot. New sessions with
+reduced motion start on Fixed. Intensity changes pace and camera travel.
+
+[Framing](../../src/camera-framing.ts) uses display coordinates and the visible
+model's seated head and chest even in shared mode. Twelve views combine pan,
+dolly and elevation. The solver scores sight lines against body and kit spheres
+at three travel positions and backs up to fit the subject in 16:9. It reuses
+the correction throughout each shot. This estimates visibility and cannot
+guarantee clearance for moving limbs, clothing, hair or stands. Explicit keys
+use world positions, eased target and lens changes and a short spherical arc
+around the target. Free orbit and inspection views suspend the director.
 
 [Head and eye movement](../../src/performer-gesture.ts) reads assigned hand
 targets and dynamics in song time. Simultaneous hands share a weighted

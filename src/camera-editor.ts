@@ -1,0 +1,252 @@
+import { msg, onLocaleChange, translate } from './i18n';
+import { cameraAt, frameLenses } from './camera-framing';
+import { direct, lenses, minimumShot, regenerate, shotIndex, shutterTime, styles,
+  type CameraTrack, type Lens, type Style } from './camera-track';
+import { outputAtSong, songAtOutput, outputDuration } from './studio-time';
+import type { DrumScene } from './scene';
+import type { PerformancePlan } from './types';
+import './camera.css';
+
+const names: Record<Lens,string> = {
+  wide:msg('Wide','전체'), hero:msg('Three-quarter','사선'), left:msg('Left angle','왼쪽 사선'),
+  right:msg('Right angle','오른쪽 사선'), face:msg('Portrait','인물'), high:msg('Overhead','상단'),
+  snare:msg('Hands','손'),fill:msg('Shoulder','어깨 너머'),pedal:msg('Pedal','페달'),
+  down:msg('High angle','하이 앵글'),rear:msg('Rear','후면'),front:msg('Front','정면'),
+};
+const presets: Record<Style,string> = {
+  live:msg('Live','라이브'), cinematic:msg('Cinematic','시네마틱'), drums:msg('Drum cam','드럼 캠'), fixed:msg('Fixed','고정'),
+};
+
+export const cameraMarkup = `
+<div id="camera-editor" hidden>
+  <div class="shot-row">
+    <button id="camera-toggle" aria-expanded="true" aria-controls="camera-tools">${msg('Camera','카메라')}</button>
+    <div id="camera-lane"><div id="camera-strip"></div><i></i></div>
+  </div>
+  <fieldset id="camera-tools" aria-label="${msg('Camera editing','카메라 편집')}">
+    <label>${msg('Style','스타일')} <select id="camera-style">${styles.map(s=>`<option value="${s}">${presets[s]}</option>`).join('')}</select></label>
+    <label>${msg('Intensity','강도')} <input id="camera-strength" type="range" min="0" max="100"></label>
+    <button id="camera-generate">${msg('Regenerate','자동 생성')}</button>
+    <label>${msg('Shot','구도')} <select id="camera-lens">
+      <option value="custom" disabled>${msg('Custom','사용자 지정')}</option>
+      ${lenses.map(l=>`<option value="${l}">${names[l]}</option>`).join('')}
+    </select></label>
+    <button id="camera-split">${msg('Split','분할')}</button>
+    <button id="camera-delete">${msg('Delete','삭제')}</button>
+    <button id="camera-lock" aria-pressed="false">${msg('Lock','잠금')}</button>
+    <button id="camera-save">${msg('Save view','시점 저장')}</button>
+    <button id="camera-from">${msg('Set start','시작 지정')}</button>
+    <button id="camera-to">${msg('Set end','끝 지정')}</button>
+  </fieldset>
+</div>`;
+
+const get = <T extends HTMLElement = HTMLButtonElement>(name:string) =>
+  document.getElementById('camera-'+name) as T;
+
+export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalidate:()=>void) {
+  const editor = get('editor'), tools = get<HTMLFieldSetElement>('tools');
+  const lane = get('lane'), strip = get('strip'), marker = lane.querySelector('i')!;
+  const preset = get<HTMLSelectElement>('style'), strength = get<HTMLInputElement>('strength');
+  const lens = get<HTMLSelectElement>('lens'), auto = get('auto');
+  let track: CameraTrack | undefined, score: PerformancePlan | undefined;
+  let frame: ReturnType<typeof frameLenses>;
+  let time = 0, end = 0, scale = 1, scroll = 0, selected = -1;
+  const until = (i:number) => track!.shots[i+1]?.start ?? end;
+  const index = () => shotIndex(track!.shots,time);
+  const current = () => track!.shots[index()];
+  const active = () => !!track?.enabled;
+  const apply = (t:number) => {
+    if (!track?.enabled || scene.editingKit) return;
+    const i = shotIndex(track.shots,t);
+    scene.setViewState(cameraAt(track.shots[i],until(i),t,frame));
+  };
+  function mode(enabled:boolean) {
+    if (track) track.enabled = enabled;
+    auto.setAttribute('aria-pressed',String(active()));
+    document.getElementById('stage')!.classList.toggle('directed',active());
+    if (active()) {
+      for (const button of document.querySelectorAll('[data-camera]')) button.setAttribute('aria-pressed','false');
+      apply(time);
+    }
+  }
+  function select() {
+    if (!track) return;
+    marker.style.left = (outputAtSong(time)*scale-scroll)+'px';
+    const i = index(), shot = track.shots[i];
+    get('split').disabled = shot.locked || time-shot.start < minimumShot || until(i)-time < minimumShot;
+    if (selected === i) return;
+    const previous = strip.children[selected] as HTMLElement | undefined;
+    if (previous) { previous.removeAttribute('aria-current'); previous.tabIndex = -1; }
+    strip.children[i]?.setAttribute('aria-current','true');
+    (strip.children[i] as HTMLElement).tabIndex = 0;
+    selected = i;
+    lens.value = shot.from ? 'custom' : shot.lens;
+    lens.disabled = shot.locked;
+    for (const name of ['save','from','to']) get(name).disabled = shot.locked;
+    get('delete').disabled = shot.locked || !!(track.shots[i-1] ?? track.shots[1])?.locked || track.shots.length === 1;
+    get('lock').setAttribute('aria-pressed',String(shot.locked));
+  }
+  function render() {
+    selected = -1;
+    strip.replaceChildren();
+    editor.hidden = !track;
+    if (!track) return;
+    for (const [i,shot] of track.shots.entries()) {
+      const button = document.createElement('button');
+      const label = translate(shot.from ? msg('Custom','사용자 지정') : names[shot.lens]);
+      button.tabIndex = -1;
+      const width = (until(i)-shot.start)*scale;
+      const mark = shot.locked ? '◆' : shot.manual ? '•' : '';
+      const compact = width < label.length*8+14;
+      button.textContent = compact ? mark || (width >= 19 ? label[0] : '') : mark+label;
+      button.onkeydown = event => {
+        if (event.altKey || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
+        event.preventDefault();
+        const next = strip.children[i+(event.key==='ArrowRight'?1:-1)] as HTMLButtonElement | undefined;
+        next?.click(); next?.focus({preventScroll:true});
+      };
+      button.title = `${outputAtSong(shot.start).toFixed(3)} – ${outputAtSong(until(i)).toFixed(3)} s · ${label}`;
+      button.setAttribute('aria-label',button.title+(shot.locked ? translate(msg(' locked',' 잠김')) : ''));
+      button.style.left = outputAtSong(shot.start)*scale+'px';
+      button.style.width = (until(i)-shot.start)*scale+'px';
+      button.onclick = () => {
+        if (tools.disabled) return;
+        time = shot.start + .001;
+        seek(outputAtSong(time));
+        if (!active()) { mode(true); invalidate(); }
+        select();
+      };
+      strip.append(button);
+      if (!i || shot.locked || track.shots[i-1].locked) continue;
+      const handle = document.createElement('span');
+      handle.className = 'cut';
+      handle.title = translate(msg('Drag boundary or use Alt + arrows','경계 드래그 또는 Alt + 방향키'));
+      button.append(handle);
+      button.setAttribute('aria-keyshortcuts','Alt+ArrowLeft Alt+ArrowRight');
+      const before = track.shots[i-1];
+      const move = (t:number) => {
+        if (tools.disabled) return;
+        shot.start = Math.min(until(i)-minimumShot,Math.max(before.start+minimumShot,t));
+        before.manual = shot.manual = true;
+        time = shot.start+.001;
+        seek(outputAtSong(time)); changed();
+      };
+      button.addEventListener('keydown', e => {
+        if (!e.altKey || !['ArrowRight','ArrowLeft'].includes(e.key)) return;
+        e.preventDefault();
+        move(shot.start+(e.key==='ArrowRight'?.05:-.05));
+        (strip.children[i] as HTMLElement).focus({preventScroll:true});
+      });
+      handle.onclick = e => e.stopPropagation();
+      handle.onpointerdown = e => {
+        if (tools.disabled) return;
+        e.preventDefault();
+        handle.setPointerCapture(e.pointerId);
+        const start = e.clientX;
+        const prev = strip.children[i-1] as HTMLElement;
+        const preview = (delta:number) => {
+          const x = Math.min(until(i)-minimumShot,Math.max(before.start+minimumShot,shot.start+delta/scale));
+          prev.style.width = (x-before.start)*scale+'px';
+          button.style.left = outputAtSong(x)*scale+'px';
+          button.style.width = (until(i)-x)*scale+'px';
+        };
+        handle.onpointermove = ev => preview(ev.clientX-start);
+        handle.onpointercancel = () => { preview(0); handle.onpointermove = null; };
+        handle.onpointerup = ev => {
+          handle.onpointermove = null;
+          if (ev.clientX !== start) move(shot.start+(ev.clientX-start)/scale);
+        };
+      };
+    }
+    select();
+  }
+  function changed() { mode(true); render(); invalidate(); }
+  function generate() {
+    if (!score || !track) return;
+    track.style = preset.value as Style;
+    track.strength = strength.valueAsNumber/100;
+    track.shots = regenerate(direct(score,track.style,track.strength),track.shots);
+    changed();
+  }
+  get('generate').onclick = generate;
+  preset.onchange = generate;
+  strength.onchange = generate;
+  get('toggle').onclick = () => {
+    lane.hidden = tools.hidden = !tools.hidden;
+    get('toggle').setAttribute('aria-expanded',String(!tools.hidden));
+  };
+  auto.onclick = () => { mode(!active()); invalidate(); };
+  scene.onOrbit(() => { if (active() && !auto.disabled) { mode(false); invalidate(); } });
+  get('lock').onclick = () => { current().locked = !current().locked; render(); };
+  lens.onchange = () => {
+    const shot = current();
+    shot.lens = lens.value as Lens;
+    delete shot.from; delete shot.to;
+    shot.manual = true;
+    changed();
+  };
+  for (const name of ['save','from','to']) get(name).onclick = () => {
+    const shot = current(), view = scene.getViewState(), stop = until(index());
+    const first = cameraAt(shot,stop,shot.start,frame), last = cameraAt(shot,stop,stop,frame);
+    shot.from = name === 'to' ? first : view;
+    shot.to = name === 'from' ? last : view;
+    shot.manual = true;
+    changed();
+  };
+  get('split').onclick = () => {
+    const i = index(), shot = current(), stop = until(i);
+    const first = cameraAt(shot,stop,shot.start,frame), middle = cameraAt(shot,stop,time,frame);
+    const last = cameraAt(shot,stop,stop,frame);
+    shot.manual = true;
+    shot.from = first; shot.to = middle;
+    track!.shots.splice(i+1,0,{...shot,start:time,from:middle,to:last});
+    changed();
+  };
+  get('delete').onclick = () => {
+    const i = index(), shots = track!.shots;
+    const [removed] = shots.splice(i,1);
+    if (!i) shots[0].start = removed.start;
+    shots[Math.max(0,i-1)].manual = true;
+    changed();
+  };
+  onLocaleChange(render);
+  const reframe = () => {
+    frame = frameLenses(scene.getCameraBody(),scene.getKitLayout());
+    apply(time);
+  };
+  return {
+    apply, reframe, manual:()=>mode(false), snapshot:()=>track && structuredClone(track),
+    shutter:(center:number,sample:number)=>shutterTime(track,center,sample),
+    setTime(output:number) { time = songAtOutput(output); select(); },
+    disable(value:boolean) { auto.disabled = value || !track; tools.disabled = value; lane.inert = value; },
+    viewport(label:number, pixels:number, left:number) {
+      get('toggle').style.width = label+'px';
+      scroll = left;
+      strip.style.transform = 'translateX('+(-left)+'px)';
+      if (scale !== pixels) { scale = pixels; render(); }
+      else select();
+    },
+    replan(plan:PerformancePlan) {
+      if (!track) return false;
+      score = plan;
+      end = songAtOutput(outputDuration(plan));
+      const kept = track.shots.filter(shot => shot.start <= end-minimumShot);
+      track.shots = regenerate(direct(plan,track.style,track.strength),kept);
+      reframe();
+      render();
+      return true;
+    },
+    load(plan?:PerformancePlan, saved?:CameraTrack, legacy=false) {
+      score = plan;
+      if (plan) {
+        end = songAtOutput(outputDuration(plan));
+        const style = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'fixed' : 'live';
+        track = saved ?? {enabled:!legacy,style,strength:.7,shots:direct(plan,style,.7)};
+        preset.value = track.style;
+        strength.valueAsNumber = track.strength*100;
+        reframe();
+      } else track = undefined;
+      mode(active()); render();
+    },
+  };
+}

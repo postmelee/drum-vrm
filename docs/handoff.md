@@ -1,6 +1,13 @@
 # Work entrypoint
 
-## Next version goal
+## Local v0.4.0 review
+
+Review the [release notes draft](studio-0.4.md), full private Studio video,
+camera editor and mobile captures with the owner. The local integration
+combines v59 at `e1e9f53` with the [director](verification/camera-director.md)
+at `6c636ec`. Keep both source worktrees. No publication is approved.
+Preserve the shared clock in playback, seeks and every shutter sample.
+Keep motion and camera measurements separate from the public baseline.
 
 Use the [Pages build](verification/character-presets.md#guided-character-library-on-pages)
 at `faf021d` as the public baseline. The
@@ -34,11 +41,6 @@ Keep the smooth right wrist rebounds at 59.25, 170.71 and 175.95 s.
 Protect the first tom at 10.102 s, the right elbow at 100.701 s and
 cuff clearance at 86.918 and 181.450 s in the demo. Preserve the returns
 at 52.286 and 58.286 s in Tunnel and 38.566 s in Andromeda.
-
-For later integration with camera work based on `1a3a171`, check that
-the Studio seat and garment passes in `src/scene.ts` still share the
-performer transforms across camera views, shutter samples and export.
-Reconcile the common architecture overview, README and handoff then.
 
 Pages has [nine bundled presets](models.md#bundled-character-presets).
 Unity-chan · Sporty also appears in the
@@ -75,8 +77,8 @@ plus kick ending and explicit omission of the extra snare. Check the
 before changing the planner. Follow the [studio direction and development
 principles](../specs/requirements.md#studio-direction-and-development-principles).
 Keep the common song clock and stage independent of drum poses. Make frequent
-actions simple and reveal detailed controls on demand. Camera tracks, ensemble
-instruments and DAW integration follow this milestone.
+actions simple and reveal detailed controls on demand. Ensemble instruments
+and DAW integration follow camera review.
 
 1. [#13](https://github.com/postmelee/drum-vrm/issues/13) and
    [#15](https://github.com/postmelee/drum-vrm/issues/15) cover WAV playback

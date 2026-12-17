@@ -19,6 +19,14 @@ See the [user workflow](../../docs/projects.md).
 | `camera`, `hitResponse`, `view` | Actual camera position/target, view mode, feedback, theme/background, visibility and piano-roll zoom |
 | `audio`, `outputTime` | Synthesized/WAV choice, explicit song-time WAV offset, optional `keepEnding` boolean (default false, WAV only), volume and output-time playhead |
 
+Optional `cameraTrack` stores enabled state, style (live, cinematic, drums or
+fixed), intensity from 0 to 1 and 1–3,100 ordered shots in song seconds.
+Starts begin at −0.5 and leave at least 0.1 seconds per shot through the
+frame-rounded MIDI output end. A shot stores its lens, signed motion from
+−1.5 to 1.5, manual and lock flags, and optionally both validated camera
+keys for a manual edit. Missing tracks retain the saved inspection view
+with direction off. Regeneration preserves manual and locked intervals.
+
 Optional `view` fields are `space` (`clean` or `studio`), `lighting` (0 to
 1.5) and the booleans `gestures` and `motionBlur`. Missing fields restore
 Clean, 100%, no head or eye gestures and sharp export for older projects.

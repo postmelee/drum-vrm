@@ -1,3 +1,5 @@
+import { lenses, styles, minimumShot, type CameraTrack } from './camera-track';
+import { PRE_ROLL, outputDuration, songAtOutput } from './studio-time';
 import { validateFBXConfig, imageKey, type FBXConfig } from './fbx-config';
 import { msg } from './i18n';
 import { sameKitLayout, validateKitLayout } from './kit-calibration';
@@ -29,7 +31,7 @@ export interface DrumProject {
   motionMode?:MotionMode;
   rig:'native'|'vrm'|'fbx';fbx?:FBXConfig;assets:ProjectAsset[];
   appearance:{preset:KitPresetId;pieces:{id:PieceId;settings:PieceVisualSettings}[]};
-  camera:SceneViewState;hitResponse:HitResponseSettings;
+  camera:SceneViewState;cameraTrack?:CameraTrack;hitResponse:HitResponseSettings;
   audio:{source:'synthesized'|'wav';offsetSeconds:number;keepEnding?:boolean;volume:number};
   view:{theme:'light'|'dark';background:string;skeleton:boolean;model:boolean;character:boolean;timelineZoom:number;
     space?:SpacePreset;lighting?:number;gestures?:boolean;motionBlur?:boolean};
@@ -64,6 +66,24 @@ export function validateProjectView(value:unknown):SceneViewState {
   if(Math.hypot(...position.map((v,i)=>v-target[i]))<.01)throw new Error(msg("The camera position is too close to its target.", "카메라 위치와 목표가 너무 가깝습니다."));
   return {view:choice(camera.view,['stage','front','top','left','right','player']),position,target,
     fov:number(camera.fov,15,100),near:number(camera.near,.005,.5)};
+}
+
+export function validateCameraTrack(value: unknown, duration:number):CameraTrack {
+  const track = record(value);
+  const invalid = () => new Error(msg('Invalid camera track.', '카메라 트랙이 올바르지 않습니다.'));
+  if (!Array.isArray(track.shots) || !track.shots.length || track.shots.length > 3100) throw invalid();
+  let previous = -Infinity;
+  const shots = track.shots.map((item,i) => {
+    const shot = record(item);
+    const start = number(shot.start,-PRE_ROLL,songAtOutput(outputDuration({duration})) - minimumShot + 1e-8);
+    if ((!i && start !== -PRE_ROLL) || start - previous < minimumShot - 1e-8) throw invalid();
+    previous = start;
+    const manual = bool(shot.manual);
+    if ((shot.from === undefined) !== (shot.to === undefined) || (shot.from && !manual)) throw invalid();
+    return {start, manual, locked:bool(shot.locked), lens:choice(shot.lens,lenses), motion:number(shot.motion,-1.5,1.5),
+      ...(shot.from !== undefined ? {from:validateProjectView(shot.from),to:validateProjectView(shot.to)} : {})};
+  });
+  return {enabled:bool(track.enabled),style:choice(track.style,styles),strength:number(track.strength,0,1),shots};
 }
 
 /** The browser validates bounded presentation fields; Rust validates the full
@@ -135,6 +155,7 @@ export function parseProject(json:string):DrumProject {
   return {format:'drum-vrm-project',schemaVersion:1,engineModuleSha256,plan,profile:profile as unknown as RigProfile,kit,rig,assets,...(motionMode?{motionMode}:{}),...(fbx?{fbx}:{}),
     calibration:{seatHeight:number(calibration.seatHeight,.3,1.2),seatForward:number(calibration.seatForward,-.5,.5),palmOrientation:choice(calibration.palmOrientation,['natural','up','inward','down'])},
     selection:{tracks,channel,mappingProfile,countInNote75,hihatPolicy,hihatOpenness,omittedSourceEventIds,handOverrides},appearance:{preset,pieces},camera:validateProjectView(input.camera),
+    ...(input.cameraTrack === undefined ? {} : {cameraTrack:validateCameraTrack(input.cameraTrack,plan.duration)}),
     hitResponse:validateHitResponse(record(input.hitResponse) as unknown as HitResponseSettings),
     audio:{source:audioSource,...(bool(audio.keepEnding??false)&&audioSource==='wav'?{keepEnding:true}:{}),offsetSeconds:number(audio.offsetSeconds,-300,300),volume:number(audio.volume,0,1)},
     view:{theme:choice(view.theme,['light','dark']),background:color(view.background),skeleton:bool(view.skeleton),model:bool(view.model),character:bool(view.character),timelineZoom:number(view.timelineZoom,1,16),

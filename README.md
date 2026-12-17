@@ -10,6 +10,14 @@ Turn a drum MIDI track into a 3D performance in your browser. Watch a drummer pl
 
 *The studio shown here uses [Drum VRM v0.3.0](#which-version-am-i-using) with motion planner v49.*
 
+## Direct a performance in the local v0.4.0 candidate
+
+Load MIDI and play. **Director** follows the music. Open **Piano roll** to edit
+the camera row, drag a boundary or save an orbit as a keyframe. Choose a fixed
+view to inspect the motion. Return to **Director** to export the sequence.
+See [editing and saving shots](docs/projects.md#edit-the-camera-track).
+The [release notes draft](docs/studio-0.4.md) covers motion, camera editing and project compatibility. This candidate is awaiting review.
+
 ## Use the app
 
 **Try a short performance.** Select **Prepare demo** and then **Play** to watch the 12-second Posture study. Open **Character** to [compare the same performance](docs/models.md#compare-the-same-performance-across-models) on AvatarSample_B, Seed-san and Twist.
@@ -53,7 +61,7 @@ inspect contact.
 
 | Build | What it covers |
 | --- | --- |
-| This repository | [Planner v59](docs/verification/crossing-and-reach.md) smooths elbow motion across the kit. Shared rigs ease wrist bend during long reaches, Studio guides hems around the back of the seat, and fresh MIDI loads reuse the worker’s motion checks. |
+| Local v0.4.0 candidate | [Planner v59](docs/verification/crossing-and-reach.md) smooths elbow motion across the kit. Shared rigs ease wrist bend during long reaches, Studio guides hems around the back of the seat, and fresh MIDI loads reuse the worker’s motion checks. |
 | [Public app on Pages](https://postmelee.github.io/drum-vrm/) | [`faf021d`](https://github.com/postmelee/drum-vrm/commit/faf021d3889030d8db35593a49e508e67494c9a0) offers nine presets and links to 18 VRoid Hub models. Unity-chan · Sporty appears in both lists. [Pages deployment record](docs/verification/character-presets.md#guided-character-library-on-pages). |
 | [v0.3.0 archive](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) | The download and its SHA-256 checksum cover the earlier build at [`6b8a70d`](https://github.com/postmelee/drum-vrm/commit/6b8a70d0cffd2082b18bcf32ac101ae6179fa4e7). It includes AvatarSample_B, Seed-san and Twist, **Shared skeleton**, repeat playback and WAV endings. |
 | [Tagged v0.2.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.2.0) | [Historical release](docs/verification/studio-0.2.md) with MIDI playback and export, the reference skeleton, procedural and Innerscene kits and static GLB replacement. |
@@ -118,7 +126,7 @@ See the [architecture diagram](specs/architecture/overview.md), [MIDI interpreta
 
 ## Roadmap
 
-The current goal is natural motion through a complete song in sync with a WAV. [Future studio work](specs/requirements.md#studio-direction-and-development-principles) includes camera cuts and keyframes, separate bass and guitar parts on one stage, and eventually DAW integration. Technique profiles, expression controls, generic humanoid GLB mapping, finer skin clearance, higher resolutions and 3D motion export also remain future work. [Issues](https://github.com/postmelee/drum-vrm/issues) track implementation.
+[Future studio work](specs/requirements.md#studio-direction-and-development-principles) includes separate bass and guitar parts on one stage, and eventually DAW integration. Technique profiles, expression controls, generic humanoid GLB mapping, finer skin clearance, higher resolutions and 3D motion export also remain future work. [Issues](https://github.com/postmelee/drum-vrm/issues) track implementation.
 
 ## Research and licenses
 

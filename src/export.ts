@@ -190,6 +190,7 @@ export async function probeExport(muted = false, signal?: AbortSignal): Promise<
 
 export interface ExportOptions {
   canvas: HTMLCanvasElement;
+  shutterTime?: (center:number, sample:number) => number;
   /** Only paired shutter draws may reuse the previous sample's shadow depth. */
   renderFrame: (songTime: number, reuseDepth?: boolean) => void | Promise<void>;
   motionBlur?: boolean;
@@ -216,7 +217,7 @@ const yieldToUi = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 const shutterStep = (90 / 360) / FPS / 4;
 const shutterOffsets = [-1.5, -.5, .5, 1.5].map(step => step * shutterStep);
 
-function createExposure({ canvas, renderFrame, signal }: ExportOptions) {
+function createExposure({ canvas, renderFrame, signal, shutterTime }: ExportOptions) {
   const output = document.createElement('canvas');
   output.width = canvas.width;
   output.height = canvas.height;
@@ -244,7 +245,8 @@ function createExposure({ canvas, renderFrame, signal }: ExportOptions) {
       // Pair the draws on either side of center. Depth is at most 1/480 s old
       // within a pair. No frame, center pose or retry inherits another's depth.
       for (const [i, offset] of shutterOffsets.entries()) {
-        await sample(Math.max(-PRE_ROLL, songTime + offset), 1 / (i + 1), i % 2 === 1);
+        const time = Math.max(-PRE_ROLL, songTime + offset);
+        await sample(shutterTime?.(songTime,time) ?? time, 1 / (i + 1), i % 2 === 1);
       }
       // Leave the stage at the exact pose, with sharp stick and hand contours.
       await sample(songTime, .4);
