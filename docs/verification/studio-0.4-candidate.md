@@ -199,3 +199,93 @@ frame. Only the pedal shot lost stick tips. Face, snare and pedal close-ups
 still crop parts of cymbals. The samples approximate framing and cannot
 establish mesh visibility, complete stroke coverage or occlusion.
 The edit guide retained unit scale. Physical phone testing remains open.
+
+## Home page and planner v62 on 2026-12-18 KST
+
+Application snapshot `79c9f9014664d37c01e5c73904dbb789723638df` includes
+the mobile and desktop work through `d92612e` and merge `ab5d799`.
+The latter brings in all six motion commits through
+`a026979151213b02095bc7a7e937ac38264487e2`, including
+[ride reach](ride-reach.md) and [#71 wrist and elbow corrections](snare-swings.md).
+The [release notes](../studio-0.4.md) describe this local candidate.
+The Pages and download baselines above are unchanged. Review the final
+branch tip including this record before deciding on publication.
+
+### Build and entry paths
+
+- On macOS with Node 24.15.0, Rust formatting, 503 locked Rust tests,
+  Clippy with warnings denied, the release WASM build, 589 Vitest tests
+  in 64 files, type checking, notice generation, production build and
+  documentation checks passed. The production WASM matches the isolated
+  motion handoff at SHA-256
+  `239779e64b2b13defd73899cc876442b9273b536214c1b4c8d30a82cd18d9b33`.
+  The local output includes build paths in source maps and compiler
+  diagnostics. Keep it private and use the verified CI build for Pages.
+  Vite still reports large bundles and plugin timing.
+- The root serves the bilingual landing page with a live Studio Groove
+  demo. It uses the release engine and ships no private concert, cached
+  poses, link importer, browser extension, video player or local launcher.
+  The bundled font license and service mark sources are linked in the footer.
+- Chromium production checks used AvatarSample_B. At 320 CSS pixels an
+  English MIDI selection interrupted a pending demo. At 390 pixels the
+  Korean chooser rejected a text file, then opened Transparent Girl 1 and
+  played it in View. At 1440 pixels the English demo entered the editor.
+  The guide drew all five views. The placeholder controls were disabled
+  inside an inert subtree. No external requests or page errors occurred.
+  Direct entry and a forced landing chunk failure both opened the studio.
+  Existing session feedback handles preparation and import errors.
+  Physical phone and Safari testing remain open.
+
+### Motion and camera
+
+The integrated WASM restored all four frozen inputs. Normal and worker
+restoration agreed at 6,317 contacts. Forward and reversed sampling at
+120 Hz reproduced all 77,095 reference poses byte for byte. In the browser
+the preferred shared Jungle Pocket rig reproduced view, pose and contact
+samples in reverse at 1,720 demo, 677 Andromeda, 978 Tunnel and 1,641
+5/8 strikes. The four director styles left each plan unchanged.
+
+Using the matching reference event poses and integrated shared rig code,
+all 45,198 planned non-beater markers across nine rigs were within 1 mm.
+This includes all 57 Tunnel ride bells per rig, superseding the v59 reach
+limitation for this kit. The marker screen cannot establish skin,
+garment or full path clearance. Existing posture and path warnings remain.
+Inspected wide, three-quarter, high and front views on Jungle Pocket,
+Gold Ship and Almond Eye. Cymbals can obscure an arm or a stick.
+
+Five regenerations preserved the locked interval and varied unlocked
+shots. Checked undo, redo, the all-locked state, saved shot restoration,
+and a project without a camera track on the matching engine.
+
+### Preparation time
+
+Under the [v59 sampling conditions](crossing-and-reach.md#first-preparation)
+the first Transparent Girl 1 selection took 19.291, 20.783 and 20.083 s
+after loading the preferred character and WAV. The median of 20.083 s
+exceeds the historical v59 median by 0.476 s and misses the 18 s target.
+These were separate sessions with different system load. A stricter
+80% idle probe and one 65% attempt timed out before selection. Retried
+at the original 65% threshold, requiring four consecutive samples.
+The three second selections took 0.155, 0.157 and 0.161 s with no
+second plan job. The isolated worker restore for that song took 1.306 s.
+These measurements exclude home page startup. In the production checks
+under concurrent load, the home page demo controls became ready after
+about 14 s. MIDI import can interrupt demo preparation.
+
+### Full-song verification
+
+The new private render used the shared Jungle Pocket character, Studio
+lighting 0.94, shadows, Live and motion blur. The browser worker result
+matched the frozen Transparent Girl 1 plan. Reversed seeks and a loop
+preserved pose and view. None of the 30,580 draws crossed a cut within
+an exposure. The 97 checked preview and export centers matched exactly,
+including both sides of the 47 cuts.
+
+The new WebM was converted to a local H.264/AAC viewing copy with audio
+timestamps from sample indices. Decoding confirmed 6,116 frames at
+1280 × 720 and 30 fps, duration 203.866667 s and 48 kHz audio.
+The WAV ending was retained. Six one-second windows at source seconds
+8, 53, 97, 153, 189 and 197 all peaked at +1.875 s (1.375 s offset
+plus 0.5 s pre-roll), with correlations of 0.9967 to 0.9994 at 8 kHz.
+Reviewed 16 decoded frames including the ending. Private assets and
+verification media stay outside the source tree.
