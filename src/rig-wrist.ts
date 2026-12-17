@@ -77,7 +77,22 @@ export function easeWrist(target: Vector3, offset: Vector3, tool: Quaternion, fo
       * MathUtils.smoothstep(gap, .04, .15)
       * freeTurn(hits, limb, time, .015, .080) * freeTurn(hits, 1 - limb, time, .025, .085);
   }
-  const turn = Math.max(ordinary, fold, lift), axis = offset.clone().cross(target);
+  // Near full extension the elbow has little leverage. Carry the grip
+  // through the change from separated shafts to a lateral lift. A low
+  // return with widely separated tips can continue past the other strike.
+  let extended = 0;
+  if (shaftGap < .32 && gap > .05 && extension > .84 && minimum > .98) {
+    const height = arm.y / reach;
+    const rising = MathUtils.smoothstep(height, 0, .15)
+      * MathUtils.smoothstep(Math.abs(arm.x) / reach, .54, .76)
+      * freeTurn(hits, 1 - limb, time, .025, .085);
+    const low = MathUtils.smoothstep(-height, .45, .68) * MathUtils.smoothstep(gap, .24, .34);
+    extended = Math.max(.10 * rising, .06 * low) * MathUtils.smoothstep(minimum, .98, 1.28)
+      * MathUtils.smoothstep(extension, .84, .95) * (1 - MathUtils.smoothstep(extension, .98, 1.06))
+      * MathUtils.smoothstep(gap, .05, .14) * MathUtils.smoothstep(shaftGap, .065, .095)
+      * (1 - MathUtils.smoothstep(shaftGap, .25, .32)) * freeTurn(hits, limb, time, .015, .080);
+  }
+  const turn = Math.max(ordinary, fold, lift, extended), axis = offset.clone().cross(target);
   if (!turn || axis.lengthSq() < 1e-12) return 0;
   const angle = Math.min(turn, offset.angleTo(target));
   const swing = new Quaternion().setFromAxisAngle(axis.normalize(), angle);

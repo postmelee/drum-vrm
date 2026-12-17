@@ -33,7 +33,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v59";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v60";
 pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.
@@ -1226,7 +1226,10 @@ impl Motion {
     ) -> Result<(), String> {
         let motion = self;
         motion.prepare_tool_pair_path(&mut hints);
-        drop(hints);
+        let approaches = match hints {
+            tool_pair_path::slices::Hints::Replay(_, rows) => Some(rows),
+            _ => None,
+        };
         if let Some(profile) = &motion.profile {
             if profile.hand_frames.is_some() {
                 let make_input = |time| motion.hand_coordination_input(time);
@@ -1242,6 +1245,7 @@ impl Motion {
                     &inputs,
                     &checks,
                     &motion.hand_source_times(),
+                    approaches.as_ref(),
                 )?;
                 motion.hand_swivels = hands.swivels;
                 motion.hand_orientations = hands.orientations;
@@ -2236,6 +2240,7 @@ impl Motion {
                         self.equipment
                             .as_ref()
                             .map_or(&[], |ctx| ctx.geometry().bodies.as_slice()),
+                        &self.plan.kit,
                     ) {
                         return tip;
                     }

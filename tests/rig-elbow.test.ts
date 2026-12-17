@@ -158,3 +158,34 @@ it.each([0, 1])('opens a thick sleeve on a low same-side reach without moving th
   expect(pose.slice(0, i + 3)).toEqual(before.slice(0, i + 3));
   expect(pose.slice(i + 6)).toEqual(before.slice(i + 6));
 });
+
+it('dampens the swivel when the nearest sleeve section is next to the pinned wrist', () => {
+  const { body, pose, frame } = loweredArmFixture();
+  const root = new Vector3(-.065, 1, 0);
+  const elbow = new Vector3(-.24, .84, -.10);
+  const wrist = new Vector3(-.19, .74, .085);
+  body.torsoPivot = [0, .8, 0];
+  body.bodyGeometry!.torso = { center: [0, .85, 0], halfExtents: [.16, .18, .16] };
+  body.bodyGeometry!.armRadii[0] = [.06, .06];
+  body.roots[0] = root.toArray();
+  body.lengths[0] = [root.distanceTo(elbow), wrist.distanceTo(elbow)];
+  frame.forearm = wrist.clone().sub(elbow).normalize().toArray();
+  pose.set(body.pelvis, 48);
+  pose.set([...root.toArray(), ...elbow.toArray(), ...wrist.toArray(), -.24, .60, .38]);
+  const before = pose.slice();
+  // Raising only the tip suppresses side clearance, leaving the gravity
+  // and wrist passes identical. Measure the extra swivel separately.
+  const high = pose.slice();
+  high[10] = 1;
+  lowerElbows(high, body, new Quaternion());
+  lowerElbows(pose, body, new Quaternion());
+  const after = new Vector3().fromArray(pose, 3);
+  const swivel = after.distanceTo(new Vector3().fromArray(high, 3));
+  // The nearest section is 83% of the way to the wrist. The old
+  // undifferentiated correction pulled the elbow outward by 53 mm.
+  expect(swivel).toBeGreaterThan(.020);
+  expect(swivel).toBeLessThan(.030);
+  expect(after.distanceTo(root)).toBeCloseTo(body.lengths[0][0], 6);
+  expect(after.distanceTo(wrist)).toBeCloseTo(body.lengths[0][1], 6);
+  expect(pose.slice(6)).toEqual(before.slice(6));
+});

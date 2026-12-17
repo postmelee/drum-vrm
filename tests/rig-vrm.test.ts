@@ -263,6 +263,20 @@ describe('shared performance on an imported visual model', () => {
       cue[other + 7] = cue[i + 7];
       shared.applyPose(cue);
       expect(shared.getContactSamples()[limb].shaftDirection![2]).toBeCloseTo(Math.cos(1.08), 6);
+      // With the same wide tip spread, a passing shaft above the contact
+      // diameter should no longer snap the upper wrist shut and open.
+      const crossing = (distance: number) => {
+        cue[other + 10] = cue[i + 10] - distance;
+        shared.applyPose(cue);
+        const strike = shared.getContactSamples()[limb];
+        expect(strike.errorMeters).toBeLessThan(1e-6);
+        return new Vector3(...strike.shaftDirection!);
+      };
+      const clear = crossing(.060);
+      expect(crossing(.045).angleTo(clear)).toBeLessThan(.01);
+      expect(crossing(.022).angleTo(clear)).toBeGreaterThan(.06);
+      expect(crossing(diameter).z).toBeCloseTo(Math.cos(1.08), 6);
+      expect(crossing(.060)).toEqual(clear);
       // An oblique sleeve still needs room when the wrist alone clears
       // the garment by 30 mm. Move both tips together to isolate depth.
       const garment = .11 + .065 + Math.max(0, body.bodyGeometry!.torso.center[2] - root.z);
@@ -275,6 +289,27 @@ describe('shared performance on an imported visual model', () => {
       tip.set(root.x - side * .48, root.y + .14, root.z + .22);
       angle.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -.52));
       expect(sample(-.12, .5).depth).toBeGreaterThan(sample(.16, .5).depth + .05);
+
+      // In flight, start a high crossover before the tip passes half
+      // an arm length. Keep the approach unchanged close to impact.
+      const pass = createRestRigPose(profile, DEFAULT_KIT);
+      tip.set(root.x - side * .21, root.y + .04, root.z + .23);
+      tip.toArray(pass, i + 9);
+      angle.toArray(pass, 57 + limb * 4);
+      tip.clone().add(new Vector3(side * .4, -.28, 0)).toArray(pass, other + 9);
+      pass[other + 7] = pass[i + 7] - .18;
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 3, tempoCount: 1, diagnostics: [], kit: DEFAULT_KIT,
+        hits: [{ id: 1, time: 2, limb, velocity: 85, track: 1, tick: 960, channel: 9, note: 42,
+          instrument: 'hihat', target: tip.toArray() }] };
+      const carry = (time: number) => {
+        shared.applyAt(pass, plan, time);
+        expect(shared.getContactSamples()[limb].errorMeters).toBeLessThan(1e-6);
+        return hand.getWorldPosition(new Vector3()).z;
+      };
+      const impact = carry(2);
+      expect(carry(1.87)).toBeGreaterThan(impact + .01);
+      expect(carry(1.97)).toBeCloseTo(impact, 6);
+      expect(carry(2)).toBe(impact);
     } finally { shared.dispose(); }
   });
 
@@ -330,6 +365,20 @@ describe('shared performance on an imported visual model', () => {
       expect(sample(2, { ...plan, hits: [hit, { ...previous, limb }] })).toEqual(neutral);
       expect(sample(2.16)).toEqual(neutral);
       expect(sample(2)).toEqual(strike);
+
+      // If this hand waits after the double, carry the opening into
+      // the rest without moving the tip or disturbing a quick follow-up.
+      const center = { ...hit, articulation: 'center' };
+      const waitingAfter = (gap: number, time: number) => sample(time, {
+        ...plan, hits: [previous, center, { ...center, id: 3, time: 2 + gap }],
+      });
+      root.clone().add(new Vector3(-sign * .01, -.22, .41)).toArray(pose, 12 * limb + 9);
+      root.clone().add(new Vector3(-sign * .36, -.05, .27)).toArray(pose, 12 * (1 - limb) + 9);
+      new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -sign * .25).toArray(pose, 57 + limb * 4);
+      const long = waitingAfter(.80, 2.18);
+      expect(long.depth).toBeGreaterThan(waitingAfter(.40, 2.18).depth + .004);
+      expect(waitingAfter(.80, 2)).toEqual(waitingAfter(.40, 2));
+      expect(waitingAfter(.80, 2.18)).toEqual(long);
     } finally { shared.dispose(); }
   });
 
@@ -425,7 +474,7 @@ describe('shared performance on an imported visual model', () => {
     } finally { shared.dispose(); }
   });
 
-  it('reserves a bend on a lateral return only while the two tips have room', () => {
+  it('eases a lateral return as the tips separate or the raised shafts diverge behind the shoulder', () => {
     const model = new VRMHumanoidRigAdapter(generatedVRM(.86, true).vrm, 'lateral-return');
     const shared = new SharedHumanoidRigAdapter(model);
     try {
@@ -434,9 +483,10 @@ describe('shared performance on an imported visual model', () => {
       const tip = new Vector3(-.90, -.15, .05).multiplyScalar(a + b)
         .add(new Vector3(...body.roots[0])).add(new Vector3(...body.gripOffsets[0]))
         .add(new Vector3(...body.tipOffsets[0]));
-      const sample = (separation: number) => {
+      const sample = (separation: number, oppositeYaw?: number) => {
         const pose = createRestRigPose(profile, DEFAULT_KIT);
         new Quaternion().toArray(pose, 57);
+        if (oppositeYaw !== undefined) new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), oppositeYaw).toArray(pose, 61);
         tip.toArray(pose, 9);
         tip.clone().add(new Vector3(separation, 0, 0)).toArray(pose, 21);
         shared.applyPose(pose);
@@ -449,6 +499,13 @@ describe('shared performance on an imported visual model', () => {
       expect(wide.elbowInteriorDegrees!).toBeLessThan(close.elbowInteriorDegrees! - 5);
       expect(sample(.4).elbowInteriorDegrees!).toBeGreaterThan(wide.elbowInteriorDegrees!);
       expect(sample(.24)).toEqual(close);
+      // A trailing wrist has less time to begin bending on the return.
+      // Only the opposite shaft moves while the tips keep their spacing.
+      tip.z -= .24 * (a + b);
+      const parallel = sample(.15, 0), separated = sample(.15, -1.2);
+      expect(parallel.shaftDirection![2]).toBeCloseTo(1, 6);
+      expect(separated.elbowInteriorDegrees!).toBeLessThan(parallel.elbowInteriorDegrees! - 3);
+      expect(sample(.15, 0)).toEqual(parallel);
     } finally { shared.dispose(); }
   });
 
@@ -575,6 +632,53 @@ describe('shared performance on an imported visual model', () => {
       expect(measure(3)).toBeGreaterThan(atImpact);
       expect(measure(2)).toBe(atImpact);
       expect(pose).toEqual(original);
+    } finally { shared.dispose(); }
+  });
+
+  it.each([0, 1])('sustains a distant bell across rebounds and preserves a simultaneous backbeat on side %i', side => {
+    const model = new VRMHumanoidRigAdapter(generatedVRM(.8, true, true).vrm, 'short-bell');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const pose = createRestRigPose(shared.setCalibration(shared.getCalibration(), DEFAULT_KIT), DEFAULT_KIT);
+      const body = model.getProfile(), [a, b] = body.lengths[side], other = 1 - side;
+      const link = (l: number) => new Vector3(...body.gripOffsets[l]).add(new Vector3(...body.tipOffsets[l]));
+      const axis = new Vector3(side ? .81 : -.81, .08, .58).normalize();
+      const reach = a + b + link(side).length(), root = new Vector3(...body.roots[side]);
+      const target = root.clone().addScaledVector(axis, reach * 1.065);
+      const snare = new Vector3(...body.roots[other]).add(new Vector3(0, -.21, .47));
+      target.toArray(pose, 12 * side + 9);
+      snare.toArray(pose, 12 * other + 9);
+      new Quaternion().setFromUnitVectors(link(side).normalize(), axis).toArray(pose, 57 + 4 * side);
+      new Quaternion().setFromUnitVectors(link(other).normalize(), new Vector3(0, 0, 1)).toArray(pose, 57 + 4 * other);
+      const bell = { id: 1, time: 2, limb: side, velocity: 90, track: 1, tick: 960, channel: 9, note: 53,
+        instrument: 'ride', articulation: 'bell', target: target.toArray() as Vec3 } as const;
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 4, tempoCount: 1, diagnostics: [], kit: DEFAULT_KIT,
+        hits: [bell, { ...bell, id: 2, limb: other, instrument: 'snare', articulation: 'center', note: 38, target: snare.toArray() },
+          { ...bell, id: 3, time: 2.21 }] };
+      const at = (time: number, input = pose, score = plan) => {
+        let result!: Float32Array;
+        shared.applyAt(input, score, time, p => result = p);
+        return result;
+      };
+      const source = pose.slice();
+      at(1);
+      expect(shared.getContactSamples()[side].errorMeters).toBeGreaterThan(.01);
+      const strike = at(2);
+      for (const hand of [side, other]) {
+        expect(shared.getContactSamples()[hand].errorMeters).toBeLessThan(1e-6);
+        const tip = 12 * hand + 9;
+        expect(strike.slice(tip, tip + 3)).toEqual(pose.slice(tip, tip + 3));
+      }
+      const rebound = pose.slice();
+      root.clone().addScaledVector(axis, 1.16 * reach).toArray(rebound, 12 * side + 9);
+      const raised = at(2.105, rebound);
+      expect(raised.slice(73)).toEqual(strike.slice(73));
+      const high = new Vector3().fromArray(raised, 12 * side + 9);
+      expect(high.distanceTo(new Vector3().fromArray(raised, 12 * side))).toBeLessThanOrEqual(.951 * reach);
+      expect(shared.getContactSamples()[side].errorMeters).toBeLessThan(1e-6);
+      expect(at(2)).toEqual(strike);
+      expect(at(2, pose, { ...plan, hits: [...plan.hits].reverse() })).toEqual(strike);
+      expect(pose).toEqual(source);
     } finally { shared.dispose(); }
   });
 

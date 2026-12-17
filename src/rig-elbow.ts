@@ -155,5 +155,9 @@ function sleeveSwing(geometry: BodyGeometry, limb: number, right: Vector3, cente
   const f = t * MathUtils.smoothstep(a - b, -.01, .01);
   const nx = ex + f * dx, nz = ez + f * dz;
   const slope = (1 - f) * r * (nx * x(tangent) + nz * z(tangent)) / Math.max(.1, Math.hypot(nx, nz));
-  return MathUtils.clamp(deficit * slope / (.0012 + slope * slope), -.34, .34);
+  // The wrist is pinned. As the nearest section approaches it, a swivel
+  // loses leverage. Dampen the correction there so the elbow does not
+  // jump out and back as the closest point passes onto the hand.
+  const damping = .0012 * (1 + 2 * f * f);
+  return MathUtils.clamp(deficit * slope / (damping + slope * slope), -.34, .34);
 }

@@ -115,6 +115,37 @@ it.each([0, 1])('opens hand %i under a descending stroke before a paired crossin
   expect(at(.90, [{ ...high, target: [-side * .38, .98, .65] }, hits[1], low]).under[limb]).toBe(0);
 });
 
+it.each([0, 1])('shares a vertical reversal with the stick during the paired pass on side %i', limb => {
+  const { body, hits, levers } = passage(limb), side = limb ? 1 : -1;
+  body.lengths[limb] = [.20, .20];
+  const high: Hit = { ...hits[0], limb: 1 - limb, time: .65, target: [-side * .38, 1.2, .65] };
+  const low: Hit = { ...hits[2], time: 1, target: [-side * .07, .82, .63] };
+  const model = new NativeHumanoidRigAdapter();
+  model.getProfile = model.setCalibration = () => structuredClone(body);
+  Object.defineProperty(model, 'sharedClavicles', { value: levers });
+  const shared = new SharedHumanoidRigAdapter(model);
+  try {
+    const pose = createRestRigPose(shared.setCalibration(shared.getCalibration()));
+    const plan: PerformancePlan = { schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [], kit: [],
+      hits: [high, hits[1], low] };
+    const i = 12 * limb, root = new Vector3(...body.roots[limb]);
+    new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -side * 1.12).toArray(pose, 57 + limb * 4);
+    pose.set(low.target, (1 - limb) * 12 + 9);
+    const wrist = (height: number, time: number) => {
+      root.clone().add(new Vector3(-side * .32, height, .44)).toArray(pose, i + 9);
+      let attached!: Float32Array;
+      shared.applyAt(pose, plan, time, p => attached = p);
+      expect(attached.slice(i + 9, i + 12)).toEqual(pose.slice(i + 9, i + 12));
+      return attached[i + 7];
+    };
+    const pass = wrist(.03, .90) - wrist(-.03, .90);
+    const after = wrist(.03, 1.30) - wrist(-.03, 1.30);
+    expect(pass).toBeGreaterThan(0);
+    expect(pass).toBeLessThan(.8 * after);
+    expect(wrist(.03, .90) - wrist(-.03, .90)).toBe(pass);
+  } finally { shared.dispose(); }
+});
+
 it.each([0, 1])('carries hand %i across the chest after an alternating edge hit and clears the cuff on arrival', limb => {
   const { body } = passage(limb), side = limb ? 1 : -1;
   const edge: Hit = {

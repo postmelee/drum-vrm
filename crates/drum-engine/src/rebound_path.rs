@@ -127,9 +127,18 @@ fn connect(
             let max_elbow = distance(prev.original.middle, right.middle) + 0.75 * dt;
             let wrist_offset = sub(right.end, hand.end);
             for (i, old) in prev.choices.iter().enumerate() {
+                // All three travel penalties are nonnegative. Even a
+                // stationary connection must strictly beat the first
+                // witness. Keep the subtraction in the same order below.
+                if old.cost - gain * dt >= best {
+                    continue;
+                }
                 let turn = 2. * difference(old.hand.rotation, hand.rotation).sqrt();
+                if turn > max_turn + 1e-8 {
+                    continue;
+                }
                 let travel = distance(old.hand.middle, hand.middle);
-                if turn > max_turn + 1e-8 || travel > max_elbow + 1e-8 {
+                if travel > max_elbow + 1e-8 {
                     continue;
                 }
                 // A forearm lift can change while the elbow and shaft
@@ -468,6 +477,28 @@ mod tests {
             tip: super::super::add(end, [0., 0., 0.34]),
             rotation: [0., 0., 0., 1.],
             reachable: true,
+        }
+    }
+
+    #[test]
+    fn rebound_connection_retains_first_equal_cost_and_later_improvements() {
+        let hand = arm(0.);
+        let step = Step {
+            time: 0.,
+            original: hand,
+            choices: [0., 0., 1., -0.5, -0.5]
+                .map(|cost| Choice {
+                    id: 0,
+                    hand,
+                    cost,
+                    parent: 0,
+                })
+                .to_vec(),
+        };
+        for gain in [-0.05, 0., 3.] {
+            let next = connect(Some(&step), 0.01, hand, vec![(0, hand, gain)], true);
+            assert_eq!(next[0].parent, 3);
+            assert_eq!(next[0].cost, -0.5 - gain * 0.01);
         }
     }
 

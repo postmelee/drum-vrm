@@ -977,6 +977,9 @@ impl Motion {
         self.ease_tom_transfers();
         self.ease_snare_exchanges();
         self.ease_cymbal_lifts();
+        for t in self.sharp_transfer_turns() {
+            self.ease_arm(1, t - 0.003, t + 0.003, t, Focus::Elbow);
+        }
     }
 }
 

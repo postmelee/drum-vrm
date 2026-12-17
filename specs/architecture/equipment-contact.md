@@ -155,7 +155,7 @@ contact anchor. A mismatch above 3 mm remains unresolved; no long lateral linkag
 or implicit remote hi-hat conceals it. Common fitting keeps this relationship.
 
 Native defaults tilt the snare 4°, rack toms 25°, ride 10°, left crash 12° and right crash 15° toward the player.
-The floor tom and hi-hat stay level. Right crash Y is 1.30 m. High and mid tom Y stay at 1.105 and 1.075 m when tilted.
+The default ride anchor is (0.78, 1.15, 0.58) m. The floor tom and hi-hat stay level. Right crash Y is 1.30 m. High and mid tom Y stay at 1.105 and 1.075 m when tilted.
 Linked closed and open hi-hat Z is 0.43 m and pedal Z is 0.4466294836 m.
 
 The left crash starts at (−0.49, 1.17, 0.70) m. The reference rig can continue from the hi-hat with its
@@ -282,7 +282,7 @@ their existing sole-contact anchors.
 | Articulation | Engineering radial fraction `α` |
 | --- | --- |
 | Snare/tom `center` | 0 by default, up to 0.07 for quieter phrases as below |
-| Ride `bell`, `inner`, `outer` | 0.12, 0.38, 0.62 |
+| Ride `bell`, `inner`, `outer` | 0.12, 0.38, 0.64 |
 | `edge`, `rimshotEdge`, `sideStick` | 0.86 |
 | `crash`, `china`, `splash` | 0.88 |
 | Other stick-played hi-hat articulations | 0.62 |
@@ -293,7 +293,7 @@ or 0.035 on toms. From 80 to below 96, only snare shifts (0.035). Limit displace
 These project heuristics add no random scatter and preserve source times, IDs, velocities and pieces.
 Restoration accepts legacy anchors or bounded surface points. Profile preparation recomputes the region.
 
-When a radial profile declares `bellRadius`, move the nominal bell fraction outward for fixed felt, stick radius and posture clearance, capped at that scaled radius.
+For a measured ride, aim at the player-facing slope by raising the nominal radius to at least 75% of the declared bell radius, capping this correction at 18% of the cymbal radius. For any radial profile declaring `bellRadius`, then move the target outward as needed for fixed felt, stick radius and posture clearance, capped at that scaled radius.
 The mounting hardware stays fixed. An undersized bell still fails equipment checks. Other profiles keep their approximate nominal target.
 
 The primary event owns the actual intended marker. For a [shoulder strike](performance-expression.md#stroke-articulation),
@@ -371,7 +371,7 @@ require an ordinary-core-clear witness. Joint tool routing must preserve that so
 [motion_transfer.rs](../../crates/drum-engine/src/motion_transfer.rs) shapes travel before
 scalar corrections. Arch clearance uses the smoothstep chord's obstacle entry/exit,
 not just its midpoint; an available underpass limits rebound below overhead bodies.
-Different-height contacts may use two smoothstep legs through a body-face waypoint,
+For a waypoint leg crossing a radial surface’s box, skip the empty corner if the segment stays outside the horizontal projection of a sphere enclosing all profile rings plus 8 mm. Whole-stick and hardware checks still apply. Different-height contacts may use two smoothstep legs through a body-face waypoint,
 chosen for the complete interval, independent of playback phase. Candidates preserve
 both contact points/times, add at most 0.20 m vertically, and obey the 12 m/s tip
 speed budget. The coherent route has no additional framewise clipped radial

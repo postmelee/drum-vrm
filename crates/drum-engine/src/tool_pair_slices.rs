@@ -4,6 +4,7 @@
 use super::{swivel_angles, MAX_REPAIR_EVALUATIONS};
 use crate::{
     equipment_motion::{PathSample, MAX_LIFT},
+    hand_coordination::{search_approach, Approach, Approaches, MAX_CONTROL_KNOTS},
     model::{PRE_ROLL, TAIL},
     motion::{prepared::MAX_EQUIPMENT_SAMPLES, Motion, MAX_GRIP_SLICES},
     physical_hand_path::slices::checksum,
@@ -22,7 +23,7 @@ pub(in crate::motion) enum Hints {
         stride: usize,
         values: Vec<Hint>,
     },
-    Replay(HashMap<Key, u8>),
+    Replay(HashMap<Key, u8>, Approaches),
 }
 fn band(time: f64, stride: usize) -> usize {
     ((time + PRE_ROLL) as usize) % stride
@@ -42,7 +43,7 @@ impl Hints {
     }
     pub(super) fn get(&self, key: &Key) -> Option<u8> {
         match self {
-            Self::Replay(map) => map.get(key).copied(),
+            Self::Replay(map, _) => map.get(key).copied(),
             _ => None,
         }
     }
@@ -102,8 +103,25 @@ pub(in crate::motion) fn compute(
         values: vec![],
     };
     let matched = motion.prepared_json() == json;
+    let mut searches = Vec::new();
     if matched {
         motion.prepare_tool_pair_path(&mut hints);
+        if motion
+            .profile
+            .as_ref()
+            .and_then(|p| p.hand_frames.as_ref())
+            .is_some_and(|frames| frames.iter().any(|f| f.palm_roll_range.is_some()))
+        {
+            if let Ok(times) = crate::motion::prepared::control_times(
+                &motion.plan,
+                &motion.count_in.transition_times(),
+            ) {
+                for time in times.into_iter().filter(|&t| hints.includes(t)) {
+                    let input = motion.hand_coordination_input(time);
+                    searches.extend((0..2).filter_map(|limb| search_approach(&input, limb)));
+                }
+            }
+        }
     }
     motion.body_turns = body;
     motion.equipment_path = track;
@@ -113,8 +131,15 @@ pub(in crate::motion) fn compute(
     let Hints::Slice { values, .. } = hints else {
         unreachable!()
     };
-    let payload = serde_json::to_string(&(checksum(json.as_bytes()), offset, stride, values))
-        .map_err(|_| invalid())?;
+    let tag = checksum(json.as_bytes());
+    let encode = |rows: &[Approach]| {
+        serde_json::to_string(&(tag, offset, stride, &values, rows)).map_err(|_| invalid())
+    };
+    let mut payload = encode(&searches)?;
+    // Preserve the existing wire budget even for a dense, uneven partition.
+    if payload.len() + 21 > 8 * 1024 * 1024 / stride {
+        payload = encode(&[])?;
+    }
     Ok(format!("{}:{payload}", checksum(payload.as_bytes())))
 }
 pub(in crate::motion) fn replay(tag: u64, parts: Vec<String>) -> Result<Hints, String> {
@@ -125,15 +150,27 @@ pub(in crate::motion) fn replay(tag: u64, parts: Vec<String>) -> Result<Hints, S
         return Err(invalid());
     }
     let mut cache = HashMap::new();
+    let mut approaches = Approaches::new();
     for (offset, part) in parts.into_iter().enumerate() {
         let (hash, payload) = part.split_once(':').ok_or_else(invalid)?;
         if hash.parse::<u64>().ok() != Some(checksum(payload.as_bytes())) {
             return Err(invalid());
         }
-        let (id, index, count, values): (u64, usize, usize, Vec<Hint>) =
+        let (id, index, count, values, searches): (u64, usize, usize, Vec<Hint>, Vec<Approach>) =
             serde_json::from_str(payload).map_err(|_| invalid())?;
-        if (id, index, count) != (tag, offset, stride) || values.len() > MAX_HINTS / stride {
+        if (id, index, count) != (tag, offset, stride)
+            || values.len() > MAX_HINTS / stride
+            || approaches.len() + searches.len() > 2 * MAX_CONTROL_KNOTS
+        {
             return Err(invalid());
+        }
+        for row in searches {
+            if !row.valid()
+                || band(f64::from_bits(row.time), stride) != offset
+                || approaches.insert((row.time, row.limb), row).is_some()
+            {
+                return Err(invalid());
+            }
         }
         let swivels = swivel_angles().count();
         for (key, ordinal) in values {
@@ -149,7 +186,7 @@ pub(in crate::motion) fn replay(tag: u64, parts: Vec<String>) -> Result<Hints, S
             }
         }
     }
-    Ok(Hints::Replay(cache))
+    Ok(Hints::Replay(cache, approaches))
 }
 
 #[cfg(test)]
@@ -157,7 +194,8 @@ pub(in crate::motion) fn replay(tag: u64, parts: Vec<String>) -> Result<Hints, S
 fn reject_invalid_swivel_hints_even_with_valid_checksums() {
     let first = ((-PRE_ROLL).to_bits(), 0, 1_f64.to_bits(), 0);
     let part = |offset: usize, values: &[Hint]| {
-        let payload = serde_json::to_string(&(42_u64, offset, 2, values)).unwrap();
+        let payload =
+            serde_json::to_string(&(42_u64, offset, 2, values, Vec::<Approach>::new())).unwrap();
         format!("{}:{payload}", checksum(payload.as_bytes()))
     };
     let ordered = |values: &[Hint]| replay(42, vec![part(0, values), part(1, &[])]);

@@ -68,11 +68,13 @@ it('reassembles both hands by source index even when the last slice finishes fir
   const input = { plan: '{}', profile: '{}', slices: 3 };
   let next = 0;
   const job = planGrip(input, true, () => children[next++] as unknown as Worker);
+  expect(search.start).toHaveBeenCalledWith('{}', '{}', true);
+  expect(search.advance).not.toHaveBeenCalled();
   children[2].send(Uint8Array.of(4, 5));
   children[0].send(Uint8Array.of(0, 1, 6, 7));
   children[1].send(Uint8Array.of(2, 3));
   expect(await job).toBe(open);
-  expect(search.start).toHaveBeenCalledWith('{}', '{}', true);
+  expect(search.start).toHaveBeenCalledOnce();
   expect(search.advance).toHaveBeenCalledWith(Uint8Array.of(0, 1, 2, 3, 4, 5, 6, 7));
   expect(search.finish).toHaveBeenCalledOnce();
   expect(search.free).not.toHaveBeenCalled();
@@ -170,6 +172,7 @@ it('releases all sample workers and solves the same grip locally when one fails'
   const job = planGrip({ plan: '{}', profile: '{}', slices: 3 }, false, () => children[next++] as unknown as Worker);
   children[1].send(null);
   expect(await job).toBe(open);
+  expect(search.free).toHaveBeenCalledOnce();
   expect(wasm.from_grip_candidate).toHaveBeenCalledWith('{}', '{}', false, undefined);
   children.forEach(child => expect(child.terminate).toHaveBeenCalledOnce());
 });

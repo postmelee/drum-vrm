@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { legacyPositionToNative, type NormalizedHumanoidRigAdapter } from './rig-humanoid';
+import { createRestRigPose, legacyPositionToNative, type NormalizedHumanoidRigAdapter } from './rig-humanoid';
 
 interface Turn {
   node: THREE.Object3D;
@@ -64,7 +64,7 @@ export function fitSeatDrape(model: NormalizedHumanoidRigAdapter, cushion: THREE
     const radial = root.clone().sub(pelvis).setY(0);
     root.sub(seat);
     if (radial.length() < .02 || root.y < .07 || root.y > .32) return [];
-    return [{ node, root, radial: radial.normalize(), angle: 0 }];
+    return [{ node, root, radial: radial.normalize(), angle: 0, drop: new THREE.Vector3() }];
   });
   if (!branches.length) return;
 
@@ -92,6 +92,7 @@ export function fitSeatDrape(model: NormalizedHumanoidRigAdapter, cushion: THREE
         // Equal blends at a seam should steer both adjacent panels.
         if (!branch || !bind || skinWeight.getComponent(i, j) < .5) continue;
         point.fromBufferAttribute(position, i).applyMatrix4(bind).sub(seat);
+        if (point.y <= .06) branch.drop.add(outward.subVectors(point, branch.root));
         if (point.y < -depth || point.y > 0) continue;
         const distance = outward.copy(point).setY(0).length();
         if (distance >= clearance) continue;
@@ -118,10 +119,43 @@ export function fitSeatDrape(model: NormalizedHumanoidRigAdapter, cushion: THREE
     const rotation = new THREE.Matrix4().makeRotationAxis(axis.clone().applyQuaternion(parent.invert()), angle);
     turns.push({ node, rotation, before: new THREE.Matrix4(), auto: true });
   }
-  for (const { node, radial, angle } of branches) {
-    if (!Number.isFinite(angle) || angle <= 0) continue;
+  // Use the calibrated knees rather than the first displayed pedal pose.
+  // A panel faces a raised thigh only in a sector on either side of the
+  // drummer's lap. Leave space in front for the snare.
+  const { degToRad, radToDeg, smoothstep } = THREE.MathUtils;
+  const profile = model.profile;
+  const rest = profile.bodyGeometry && createRestRigPose(profile);
+  const knees = rest && [2, 3].map(limb => {
+    const knee = new THREE.Vector3().fromArray(rest, limb * 12 + 3);
+    const thigh = knee.clone().sub(new THREE.Vector3(...profile.roots[limb]));
+    knee.sub(new THREE.Vector3(...profile.pelvis));
+    return {
+      heading: radToDeg(Math.atan2(-knee.x, knee.z)),
+      rise: radToDeg(Math.atan2(Math.hypot(thigh.x, thigh.z), -thigh.y)),
+    };
+  });
+  for (const { node, root, radial, angle, drop } of branches) {
+    let swing = Math.min(angle, Math.PI / 6);
+    const p = root.clone().add(seat).sub(pelvis);
+    if (knees && drop.y < 0 && p.y >= 0 && Math.abs(p.x) < radius && p.z > -.02) {
+      // Halfway between straight ahead and the bisector of the knee rays.
+      const middle = (knees[0].heading + knees[1].heading) / 4;
+      const bearing = radToDeg(Math.atan2(p.x, p.z));
+      const sign = bearing > middle ? 1 : -1;
+      const { heading, rise } = knees[sign > 0 ? 0 : 1];
+      const side = (bearing - heading) * sign;
+      // A flared panel is already partly lifted in the bind pose.
+      const flare = radToDeg(Math.atan2(Math.hypot(drop.x, drop.z), -drop.y));
+      const lift = degToRad(Math.min(61, rise - .8 * flare) * smoothstep(Math.abs(bearing - middle), 10, 18)
+        * (1 - smoothstep(side, 24, 56)));
+      if (lift > swing) {
+        const steer = degToRad(sign * Math.max(32, sign * heading + .75 * side));
+        radial.set(Math.sin(steer), 0, Math.cos(steer));
+        swing = lift;
+      }
+    }
+    if (!Number.isFinite(swing) || swing <= 0) continue;
     const axis = new THREE.Vector3(0, -1, 0).cross(radial);
-    const swing = Math.min(angle, Math.PI / 6);
     turn(node, axis, swing);
     // Let a longer chain hang freely past the edge instead of fanning
     // the entire panel or tail out along the upper segment.

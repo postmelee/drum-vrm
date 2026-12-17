@@ -61,10 +61,14 @@ export async function planGrip(
   let owner: EquipmentSearch | undefined;
   try {
     for (let i = 0; i < slices; i++) workers.push(makeWorker());
+    // Both grids depend only on the immutable job. Start the owner's
+    // grid while the children sample theirs. Observe child failures even
+    // if initialization itself throws before we can await the replies.
     const first = Promise.all(workers.map((worker, offset) =>
-      sample(worker, { plan, profile, conservative, offset, stride: slices })));
-    const parts = await first;
+      sample(worker, { plan, profile, conservative, offset, stride: slices }))).catch(() => null);
     owner = EquipmentSearch.start(plan, profile, conservative);
+    const parts = await first;
+    if (!parts) throw new Error('Equipment worker unavailable');
     let times = owner.advance(join(parts));
     while (times.length) {
       const next = await Promise.all(workers.map(worker => sample(worker, times)));

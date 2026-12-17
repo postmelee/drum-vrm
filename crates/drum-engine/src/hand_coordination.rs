@@ -439,16 +439,91 @@ pub(crate) fn unconstrained_cost(profile: &RigProfile, tips: [Vec3; 2], pitches:
     }
     best
 }
+// A route worker can search for the best approach at the same graph knots
+// while its owner waits for the other slices. Keep only winning angles.
+// Time fixes the profile, cue, and intended piece in this immutable job.
+// Neighboring repairs can change the tip or pitch, so compare both exactly.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct Approach {
+    pub time: u64,
+    pub limb: usize,
+    tip: [u64; 3],
+    pitch: u64,
+    angles: Vec<Option<f64>>,
+}
+pub(crate) type Approaches = HashMap<(u64, usize), Approach>;
+
+impl Approach {
+    pub fn valid(&self) -> bool {
+        self.limb < 2
+            && [self.time, self.pitch]
+                .into_iter()
+                .chain(self.tip)
+                .all(|x| f64::from_bits(x).is_finite())
+            && self.angles.len() == AXIS_STATES
+            && self
+                .angles
+                .iter()
+                .flatten()
+                .all(|v| v.abs() <= std::f64::consts::FRAC_PI_4)
+    }
+    fn matches(&self, input: &HandCoordinationInput) -> bool {
+        self.tip == input.tips[self.limb].map(f64::to_bits)
+            && self.pitch == input.pitches[self.limb].to_bits()
+    }
+}
+
+fn environment(
+    input: &HandCoordinationInput,
+    limb: usize,
+) -> crate::equipment_motion::HandEnvironment<'_> {
+    crate::equipment_motion::HandEnvironment {
+        equipment: input.equipment.as_deref(),
+        intended_piece: input.intended_pieces[limb].as_deref(),
+    }
+}
+
+pub(crate) fn search_approach(input: &HandCoordinationInput, limb: usize) -> Option<Approach> {
+    input.profile.hand_frames.as_ref()?[limb].palm_roll_range?;
+    if input.cue_orientation.is_some_and(|cue| cue.weight == 1.) {
+        return None;
+    }
+    let assess = environment(input, limb).assessor(&input.profile, limb);
+    let mut frames = crate::rig::YawFrames::default();
+    let mut angles = Vec::with_capacity(AXIS_STATES);
+    for i in 0..AXIS_STATES {
+        input.profile.solve_hand_with_swivel_where(
+            limb,
+            input.tips[limb],
+            input.pitches[limb],
+            i as f64 * ANGLE_STEP - MAX_SWIVEL,
+            false,
+            Some(&mut frames),
+            &assess,
+        );
+        angles.push(frames.winner.take());
+    }
+    angles.iter().any(Option::is_some).then(|| Approach {
+        time: input.time.to_bits(),
+        limb,
+        tip: input.tips[limb].map(f64::to_bits),
+        pitch: input.pitches[limb].to_bits(),
+        angles,
+    })
+}
+
 fn node_costs(
     input: &HandCoordinationInput,
     sources: [bool; 2],
+    approaches: Option<&Approaches>,
 ) -> (Vec<f64>, NodeOrientations, NodeKinematics, Vec<u8>) {
     let hands: [Vec<_>; 2] = std::array::from_fn(|limb| {
-        let solve = crate::equipment_motion::HandEnvironment {
-            equipment: input.equipment.as_deref(),
-            intended_piece: input.intended_pieces[limb].as_deref(),
-        }
-        .solver(
+        let prior = approaches
+            .and_then(|a| a.get(&(input.time.to_bits(), limb)))
+            .filter(|a| a.matches(input));
+        let mut frames = crate::rig::YawFrames::default();
+        let assess = environment(input, limb).assessor(&input.profile, limb);
+        let solve = environment(input, limb).solver(
             &input.profile,
             limb,
             input.tips[limb],
@@ -468,6 +543,17 @@ fn node_costs(
                         cue.rotations[limb],
                         swivel,
                     ))
+                } else if let Some(yaw) = prior.and_then(|a| a.angles[i]) {
+                    frames.replay = Some(yaw);
+                    input.profile.solve_hand_with_swivel_where(
+                        limb,
+                        input.tips[limb],
+                        input.pitches[limb],
+                        swivel,
+                        false,
+                        Some(&mut frames),
+                        &assess,
+                    )
                 } else {
                     solve(swivel)
                 };
@@ -672,7 +758,7 @@ impl Transitions {
         band[previous - start]
     }
 
-    /// With no coupled edge penalties and a common source count, the
+    /// With a common source count the unpenalized
     /// predecessor choice depends only on cost. Keep one right-hand row
     /// hot while scanning the left bands, still adding right before left.
     fn uniform_predecessors(
@@ -719,43 +805,13 @@ impl Transitions {
         }
     }
 
-    fn predecessors(
+    fn mixed_predecessors(
         &self,
         previous: &[PathScore],
-        edges: &HashMap<usize, f64>,
         rows: &mut [(PathScore, usize)],
         parents: &mut [u16],
         next: &mut [PathScore],
     ) {
-        let steps = self.steps;
-
-        // The base transition is separable. Nonnegative sparse edge penalties
-        // cannot displace its winner unless that particular edge is penalized.
-        // Keep the existing right-then-left addition and hierarchical tie order.
-        debug_assert!(edges.values().all(|penalty| *penalty >= 0.));
-        if edges.is_empty() && steps == 0 {
-            // Sub-step intervals have only the identity transition.
-            for state in 0..STATES {
-                let (l, r) = (state / AXIS_STATES, state % AXIS_STATES);
-                let score = previous[state].add(self.costs[1][r]).add(self.costs[0][l]);
-                parents[state] = if score.cost.is_finite() {
-                    state as u16
-                } else {
-                    0
-                };
-                next[state] = score;
-            }
-            return;
-        }
-        if edges.is_empty()
-            && previous
-                .iter()
-                .all(|s| s.source_failures == previous[0].source_failures)
-        {
-            self.uniform_predecessors(previous, parents, next);
-            return;
-        }
-
         // All left rows use the same right-hand band. Scan each pair
         // of contiguous slices in the original predecessor order.
         for r in 0..AXIS_STATES {
@@ -790,8 +846,51 @@ impl Transitions {
             }
             next[state] = best.0;
             parents[state] = best.1 as u16;
-            let selected = parents[state] as usize * STATES + state;
-            if !edges.is_empty() && edges.get(&selected).is_some_and(|penalty| *penalty > 0.) {
+        }
+    }
+
+    fn predecessors(
+        &self,
+        previous: &[PathScore],
+        edges: &HashMap<usize, f64>,
+        rows: &mut [(PathScore, usize)],
+        parents: &mut [u16],
+        next: &mut [PathScore],
+    ) {
+        let steps = self.steps;
+
+        // The base transition is separable. Nonnegative sparse edge penalties
+        // cannot displace its winner unless that particular edge is penalized.
+        // Keep the existing right-then-left addition and hierarchical tie order.
+        debug_assert!(edges.values().all(|penalty| *penalty >= 0.));
+        if steps == 0 {
+            // Sub-step intervals have only the identity transition.
+            for state in 0..STATES {
+                let (l, r) = (state / AXIS_STATES, state % AXIS_STATES);
+                let score = previous[state].add(self.costs[1][r]).add(self.costs[0][l]);
+                parents[state] = if score.cost.is_finite() {
+                    state as u16
+                } else {
+                    0
+                };
+                next[state] = score;
+            }
+        } else if previous
+            .iter()
+            .all(|s| s.source_failures == previous[0].source_failures)
+        {
+            self.uniform_predecessors(previous, parents, next);
+        } else {
+            self.mixed_predecessors(previous, rows, parents, next);
+        }
+
+        // Every destination has its unpenalized winner. Only a penalty
+        // on that exact predecessor can change it. Rescan the full band
+        // with all its penalties, preserving the right-before-left tie.
+        for (&edge, &penalty) in edges {
+            let state = edge % STATES;
+            if edge / STATES == parents[state] as usize && penalty > 0. {
+                let (l, r) = (state / AXIS_STATES, state % AXIS_STATES);
                 next[state] = PathScore::UNREACHABLE;
                 parents[state] = 0;
                 let mut best_tie = (usize::MAX, f64::INFINITY, usize::MAX);
@@ -833,7 +932,7 @@ fn graph_path_with_sources(
         .zip(directions.windows(2))
         .map(|(pair, d)| Transitions::new(&d[0], &d[1], pair[1].time - pair[0].time))
         .collect();
-    graph_path_with_transitions(costs, source_failures, &transitions, edges)
+    graph_path_with_transitions(costs, source_failures, &transitions, edges, false)
 }
 
 fn graph_path_with_transitions(
@@ -841,11 +940,34 @@ fn graph_path_with_transitions(
     source_failures: &[Vec<u8>],
     bands: &[Transitions],
     edges: &[HashMap<usize, f64>],
+    clear_sources: bool,
 ) -> Vec<usize> {
-    let mut previous: Vec<_> = costs[0]
-        .iter()
-        .enumerate()
-        .map(|(s, &cost)| PathScore::new(source_failures[0][s] as u32, cost))
+    // Once a refinement has reached every source, no path that loses
+    // even one can beat it. Mask those nodes by cost and keep one source
+    // count across the entire frontier, including masked entries.
+    let node = |score: PathScore, i: usize, state: usize| {
+        let failures = source_failures[i][state] as u32;
+        let cost = costs[i][state];
+        let value = if i == 0 {
+            PathScore::new(failures, cost)
+        } else {
+            score.with_node(failures, cost)
+        };
+        if clear_sources {
+            PathScore {
+                source_failures: 0,
+                cost: if failures == 0 {
+                    value.cost
+                } else {
+                    f64::INFINITY
+                },
+            }
+        } else {
+            value
+        }
+    };
+    let mut previous: Vec<_> = (0..STATES)
+        .map(|s| node(PathScore::new(0, 0.), 0, s))
         .collect();
     let mut parents = vec![vec![0u16; STATES]; costs.len()];
     // Every slot is overwritten at each knot, including unreachable rows.
@@ -855,13 +977,19 @@ fn graph_path_with_transitions(
         let transitions = &bands[i - 1];
         transitions.predecessors(&previous, &edges[i], &mut rows, &mut parents[i], &mut next);
         for (state, score) in next.iter_mut().enumerate() {
-            *score = score.with_node(source_failures[i][state] as u32, costs[i][state]);
+            *score = node(*score, i, state);
         }
         std::mem::swap(&mut previous, &mut next);
     }
     let mut state = (0..STATES)
         .min_by(|&a, &b| previous[a].compare(previous[b]))
         .unwrap();
+    if clear_sources && !previous[state].cost.is_finite() {
+        // Even if finite penalties overflowed, retain the ordinary
+        // diagnostic path and its original tie order.
+        drop(parents);
+        return graph_path_with_transitions(costs, source_failures, bands, edges, false);
+    }
     let mut path = vec![0; costs.len()];
     for i in (0..costs.len()).rev() {
         path[i] = state;
@@ -877,6 +1005,7 @@ pub fn plan_with_checks(
     inputs: &[HandCoordinationInput],
     checks: &[HandCoordinationInput],
     source_times: &[Vec<f64>; 2],
+    approaches: Option<&Approaches>,
 ) -> Result<HandPlan, String> {
     check_control_budget(inputs.len())?;
     if inputs.is_empty() {
@@ -910,7 +1039,7 @@ pub fn plan_with_checks(
                 .get(at)
                 .is_some_and(|time| (*time - input.time).abs() < 1e-9)
         });
-        let (cost, orientation, direction, failures) = node_costs(input, sources);
+        let (cost, orientation, direction, failures) = node_costs(input, sources, approaches);
         source_failures.push(failures);
         costs.push(cost);
         orientations.push(orientation);
@@ -929,7 +1058,13 @@ pub fn plan_with_checks(
     // Retain only the last result at each check, local to this graph.
     let mut poses = vec![None; ordered_checks.len()];
     for _ in 0..REFINEMENTS {
-        let path = graph_path_with_transitions(&costs, &source_failures, &bands, &edges);
+        let path = graph_path_with_transitions(
+            &costs,
+            &source_failures,
+            &bands,
+            &edges,
+            best.0.source_failures == 0,
+        );
         let track: Vec<_> = inputs
             .iter()
             .zip(&path)
@@ -1056,7 +1191,7 @@ pub fn plan_with_checks(
 }
 #[cfg(test)]
 fn plan(inputs: &[HandCoordinationInput]) -> Vec<SwivelSample> {
-    plan_with_checks(inputs, inputs, &[Vec::new(), Vec::new()])
+    plan_with_checks(inputs, inputs, &[Vec::new(), Vec::new()], None)
         .unwrap()
         .swivels
 }
@@ -1298,6 +1433,47 @@ mod tests {
         p
     }
     #[test]
+    fn worker_approach_requires_identical_target_and_replays_every_swivel() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
+        let mut input = HandCoordinationInput {
+            cue_orientation: None,
+            time: 0.25,
+            profile: serde_json::from_value(fixture["profile"].clone()).unwrap(),
+            tips: [[-0.35, 1.25, 0.7], [-0.32, 0.95, 0.5]],
+            pitches: [-0.5; 2],
+            equipment: None,
+            intended_stick_contact: false,
+            close_tool_approach: false,
+            intended_pieces: [None, None],
+        };
+        let mut rows = Approaches::new();
+        for limb in 0..2 {
+            if let Some(row) = search_approach(&input, limb) {
+                let json = serde_json::to_string(&row).unwrap();
+                let mut row: Approach = serde_json::from_str(&json).unwrap();
+                assert!(row.valid() && row.matches(&input));
+                let pitch = input.pitches[limb];
+                input.pitches[limb] = f64::from_bits(pitch.to_bits() + 1);
+                assert!(!row.matches(&input));
+                input.pitches[limb] = pitch;
+                let angle = row.angles[0].replace(1.);
+                assert!(!row.valid());
+                row.angles[0] = angle;
+                rows.insert((row.time, limb), row);
+            }
+        }
+        assert!(!rows.is_empty());
+        for dx in [0., 0.001] {
+            for tip in &mut input.tips {
+                tip[0] += dx;
+            }
+            let a = node_costs(&input, [true; 2], None);
+            let b = node_costs(&input, [true; 2], Some(&rows));
+            assert_eq!((a.0, a.1, a.3), (b.0, b.1, b.3));
+        }
+    }
+    #[test]
     fn bounded_orientations_are_selected_once_and_interpolated_with_legacy_hands() {
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
@@ -1383,7 +1559,7 @@ mod tests {
         }
         let mut changed = inputs;
         changed[1].profile.hand_frames.as_mut().unwrap()[0].palm_roll_range = None;
-        assert!(plan_with_checks(&changed, &changed, &[Vec::new(), Vec::new()]).is_err());
+        assert!(plan_with_checks(&changed, &changed, &[Vec::new(), Vec::new()], None).is_err());
     }
     #[test]
     fn coordination_preserves_contacts_and_bounds_interpolated_motion() {
@@ -1565,8 +1741,7 @@ mod tests {
     }
     #[test]
     fn empty_edges_keep_all_predecessors_including_ties_and_unreachable_states() {
-        // A stored zero penalty forces the general lexicographic scan without
-        // changing any transition. Compare every parent, not just the winner.
+        // Compare every parent to the general lexicographic scan.
         for steps in [0, 1, 4, AXIS_STATES - 1] {
             let width = (2 * steps + 1).min(AXIS_STATES);
             let transitions = Transitions {
@@ -1591,17 +1766,69 @@ mod tests {
                         }
                     })
                     .collect();
-                let scan = |edges| {
+                let scan = |general| {
                     let mut rows = vec![(PathScore::UNREACHABLE, 0); STATES];
                     let mut parents = vec![u16::MAX; STATES];
                     let mut next = vec![PathScore::UNREACHABLE; STATES];
-                    transitions.predecessors(&previous, &edges, &mut rows, &mut parents, &mut next);
+                    if general {
+                        transitions.mixed_predecessors(
+                            &previous,
+                            &mut rows,
+                            &mut parents,
+                            &mut next,
+                        );
+                    } else {
+                        transitions.predecessors(
+                            &previous,
+                            &HashMap::new(),
+                            &mut rows,
+                            &mut parents,
+                            &mut next,
+                        );
+                    }
                     (parents, next)
                 };
-                assert_eq!(scan(HashMap::new()), scan(HashMap::from([(0, 0.)])));
+                assert_eq!(scan(true), scan(false));
             }
         }
     }
+    #[test]
+    fn retaining_all_sources_matches_the_full_lexicographic_graph() {
+        let nodes = [vec![None; AXIS_STATES], vec![None; AXIS_STATES]];
+        let bands: Vec<_> = [0., 0.025, 0.1, 0.05]
+            .into_iter()
+            .map(|dt| Transitions::new(&nodes, &nodes, dt))
+            .collect();
+        let mut costs = vec![vec![0.; STATES]; 5];
+        let mut failures = vec![vec![0; STATES]; 5];
+        let mut edges = vec![HashMap::new(); 5];
+        for i in 0..5 {
+            for s in 0..STATES {
+                costs[i][s] = ((s * 7 + i) % 5) as f64;
+                failures[i][s] = u8::from((s + i) % 4 == 0);
+            }
+        }
+        let compare = |failures: &[Vec<u8>], edges: &[HashMap<usize, f64>]| {
+            let ordinary = graph_path_with_transitions(&costs, failures, &bands, edges, false);
+            assert_eq!(
+                ordinary,
+                graph_path_with_transitions(&costs, failures, &bands, edges, true)
+            );
+            ordinary
+        };
+        for _ in 0..4 {
+            let path = compare(&failures, &edges);
+            for (i, &s) in path.iter().enumerate() {
+                assert_eq!(failures[i][s], 0);
+                if i > 0 {
+                    edges[i].insert(path[i - 1] * STATES + s, 50.);
+                }
+            }
+        }
+        failures[3].fill(1);
+        compare(&failures, &edges);
+    }
+
     #[test]
     fn source_feasibility_precedes_finite_cost_without_relaxing_rate_or_losing_fallback() {
         let p = profile();
@@ -1675,11 +1902,11 @@ mod tests {
         };
         // Both exact tips occupy the same point. No pair of shaft witnesses
         // can realize two simultaneous real hits with positive tool clearance.
-        let (joint_cost, _, _, simultaneous) = node_costs(&input, [true, true]);
+        let (joint_cost, _, _, simultaneous) = node_costs(&input, [true, true], None);
         assert!(simultaneous.iter().all(|failures| *failures > 0));
         // If only one hand owns an immutable impact, the other may be repaired
         // by the subsequent phase curve. Do not freeze its temporary overlap.
-        let (one_cost, _, _, one_source) = node_costs(&input, [true, false]);
+        let (one_cost, _, _, one_source) = node_costs(&input, [true, false], None);
         assert!(one_source.contains(&0));
         assert_eq!(joint_cost, one_cost);
     }
@@ -2022,7 +2249,7 @@ mod tests {
             close_tool_approach: false,
             intended_pieces: [None, None],
         };
-        let (costs, _, _, _) = node_costs(&input, [false; 2]);
+        let (costs, _, _, _) = node_costs(&input, [false; 2], None);
         let expected = angles(
             (0..STATES)
                 .min_by(|&a, &b| costs[a].total_cmp(&costs[b]))
