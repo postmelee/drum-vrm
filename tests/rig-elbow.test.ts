@@ -189,3 +189,30 @@ it('dampens the swivel when the nearest sleeve section is next to the pinned wri
   expect(after.distanceTo(wrist)).toBeCloseTo(body.lengths[0][1], 6);
   expect(pose.slice(6)).toEqual(before.slice(6));
 });
+
+it('steadies the elbow through a roll while preserving the moving grip and fixed bone lengths', () => {
+  const { body, pose, frame } = loweredArmFixture();
+  const root = new Vector3().fromArray(pose);
+  const axis = new Vector3(-.6, 0, .8);
+  const wrist = root.clone().addScaledVector(axis, .30);
+  wrist.toArray(pose, 6);
+  const reference = new Vector3(-.8, 0, -.6).applyAxisAngle(axis, .85).multiplyScalar(.20);
+  const center = root.clone().addScaledVector(axis, .15);
+  frame.forearm = wrist.clone().sub(center).sub(reference).normalize().toArray();
+  const elbow = (angle: number, weight: number) => {
+    const input = pose.slice();
+    reference.clone().applyAxisAngle(axis, angle).add(center).toArray(input, 3);
+    const output = input.slice();
+    lowerElbows(output, body, new Quaternion(), undefined, 0, { x: -.16, weight });
+    expect(output.slice(0, 3)).toEqual(input.slice(0, 3));
+    expect(output.slice(6)).toEqual(input.slice(6));
+    const e = new Vector3().fromArray(output, 3);
+    expect(e.distanceTo(root)).toBeCloseTo(.25, 6);
+    expect(e.distanceTo(wrist)).toBeCloseTo(.25, 6);
+    return e;
+  };
+  const travel = (weight: number) => elbow(-.1, weight).distanceTo(elbow(.1, weight));
+  expect(travel(1)).toBeLessThan(.9 * travel(0));
+  frame.forearm = [0, -1, 0];
+  expect(elbow(0, 1)).toEqual(elbow(0, 0));
+});

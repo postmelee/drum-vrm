@@ -7,7 +7,7 @@ import { handBreaks, restGrip, restMotion } from './rig-rest';
 import { sharedModelSeat } from './rig-seat';
 import { shoulderReach } from './rig-shoulder';
 import { easeWrist, freeCuff, freeTurn, settleFold } from './rig-wrist';
-import { carryBeadPitch, carryRimPitch } from './rig-snare';
+import { carryBeadPitch, carryRimPitch, snareRollAt, snareRolls } from './rig-snare';
 import {
   CROSS_STICK_SLIDE, NativeHumanoidRigAdapter, solveBentChain, stickGripSlide,
   type HumanoidCalibration, type HumanoidRigAdapter,
@@ -205,6 +205,7 @@ function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion,
 interface HeadStroke { hit: Hit; alternating: boolean; next?: Hit }
 const gripLanes = new WeakMap<PerformancePlan, {
   hands: Hit[]; heads: HeadStroke[]; breaks: [number, number][]; spans: [number, number][]; bells: boolean;
+  rolls: ReturnType<typeof snareRolls>;
 }>();
 const GRIP_WINDOW = .20;
 const CUFF_RELEASE = .10;
@@ -233,7 +234,8 @@ function gripHits(plan: PerformancePlan) {
       if (alternating) pending[limb] = head;
       heads.push(head);
     }
-    lanes = { hands, heads, spans, breaks: handBreaks(plan, hands), bells: hands.some(hit => hit.articulation === 'bell') };
+    lanes = { hands, heads, spans, breaks: handBreaks(plan, hands), rolls: snareRolls(hands),
+      bells: hands.some(hit => hit.articulation === 'bell') };
     gripLanes.set(plan, lanes);
   }
   return lanes;
@@ -558,7 +560,7 @@ function bendPole(pose: Float32Array, limb: number, direction: Vector3, source: 
  * hand/forearm alignment is shaft · (hand × forearm). Use one bounded step,
  * then transport the elbow along the new shoulder-to-wrist direction. */
 function relaxGrip(body: RigProfile, limb: number, root: Vector3, middle: Vector3, end: Vector3,
-  offset: Vector3, tool: Quaternion, forward: Vector3, pass: number) {
+  offset: Vector3, tool: Quaternion, forward: Vector3, pass: number, room: number, free: number, transfer: number) {
   const frame = body.handFrames?.[limb];
   if (frame?.palmReference !== 'shaftHeading' || !frame.palmRollRange) return;
   const [a, b] = body.lengths[limb], reach = a + b;
@@ -581,8 +583,13 @@ function relaxGrip(body: RigProfile, limb: number, root: Vector3, middle: Vector
   const extension = distance / reach;
   const onset = .08 * (1 - MathUtils.smoothstep(extension, .56, .66))
     + .05 * MathUtils.smoothstep(extension, .70, .92);
+  // With little load on the grip, avoid a late axial kick as the
+  // shafts separate. Release the roll on long, unobstructed returns.
+  const light = transfer * MathUtils.smoothstep(room, .10, .20) * (1 - MathUtils.smoothstep(room, .30, .45))
+    * (1 - MathUtils.smoothstep(weight, .15, .30));
+  const release = transfer * free * MathUtils.smoothstep(room, .40, .55) * MathUtils.smoothstep(extension, .60, .75);
   const confidence = MathUtils.smoothstep(side.length(), .06, .24)
-    * MathUtils.smoothstep(Math.abs(slope), onset, .18)
+    * MathUtils.smoothstep(Math.abs(slope), MathUtils.lerp(onset, .08, light), .18) * (1 - .8 * release)
     * (1 - MathUtils.smoothstep(extension, .985, .99));
   const step = MathUtils.clamp(2 * slope, -.68, .68) * weight * confidence;
   let roll = MathUtils.clamp(step, Math.min(0, low - current), Math.max(0, high - current));
@@ -668,6 +675,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   const result = pose.slice();
   const torso = pose.length === 77 ? new Quaternion().fromArray(pose, 73) : new Quaternion();
   const lanes = plan && pose.length === 77 && body.torsoPivot && clavicles ? gripHits(plan) : undefined;
+  const roll = lanes && snareRollAt(lanes.rolls, time);
   const rest = lanes && clavicles?.[0] && clavicles[1] ? restMotion(lanes.breaks, time, pose, body) : undefined;
   const shoulders = lanes && clavicles && shoulderReach(body, clavicles, lanes.hands, time, rest?.weight);
   const translation = new Vector3().fromArray(pose, 48).sub(new Vector3(...source.pelvis));
@@ -721,7 +729,10 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   const clearance = MathUtils.lerp(.08, .04, MathUtils.smoothstep(gap, .24, .35));
   // Spread yaw over more of the approach and rebound to soften elbow
   // reversals while the tips are moving quickly past one another.
-  const opening = MathUtils.smoothstep(gap, .11, .44) * MathUtils.smoothstep(shaftGap, diameter, clearance);
+  const clear = MathUtils.smoothstep(shaftGap, diameter, clearance);
+  const opening = MathUtils.smoothstep(gap, .11, .44) * clear;
+  const separated = MathUtils.smoothstep(gap, .14, .42) * clear;
+  const room = Math.min(gap, shaftGap);
   const diverging = (1 - opening) * MathUtils.smoothstep(shaftGap, .14, .24);
   let sliding = 0;
   for (let limb = 0; limb < 4; limb++) {
@@ -741,6 +752,9 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     const offset = lever.clone().applyQuaternion(tool);
     const lengths = body.lengths[limb];
     const frame = limb < 2 ? body.handFrames?.[limb] : undefined;
+    // An isolated strike has no return to blend into.
+    const span = lanes?.spans[limb];
+    const transfer = span && span[0] < span[1] ? 1 - (roll?.hold ?? 0) : 0;
     const pass = (limb ? 1 : -1) * (shoulders?.pass ?? 0);
     let bias: Vector3 | undefined, fold = 0;
     if (limb < 2) {
@@ -751,7 +765,10 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
       const delta = target.clone().sub(root), natural = frame?.palmReference === 'shaftHeading';
       const anchor = plan && surfaceAnchor(plan, limb, time);
       const before = anchor?.offset(tool);
-      if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, opening, shaftRoom, diverging,
+      // A free bead can complete the yaw earlier than an anchored shoulder.
+      const lead = .8 * transfer * MathUtils.smoothstep(gap, .25, .36) * (1 - MathUtils.smoothstep(anchor?.weight ?? 0, 0, .4));
+      const yaw = MathUtils.lerp(opening, separated, lead);
+      if (natural) bias = clearTorso(body, limb, pose, torso, delta, offset, tool, yaw, shaftRoom, diverging,
         plan, time, pass, shoulders);
       if (rest) restGrip(body, limb, target, offset, tool, rest.grip);
       if (natural && plan && body.bodyGeometry?.source === 'mesh-estimate') {
@@ -797,19 +814,32 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     const pole = bendPole(pose, limb, end.clone().sub(root), source);
     const forward = frame && new Vector3(...frame.forearm).applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert()).applyQuaternion(tool);
     if (forward) {
-      // Keep the combined bias shorter than the unit bend pole so the
-      // projected plane cannot reverse as the two directions oppose.
-      if (bias) pole.normalize().add(bias.addScaledVector(forward, -.8).clampLength(0, .85));
-      else pole.normalize().addScaledVector(forward, -.8);
+      pole.normalize();
+      if (bias) {
+        // For close alternating strokes the avatar's straight-wrist plane
+        // should carry more of the turn while the reference pole changes.
+        const close = lanes ? transfer * freeTurn(lanes.hands, limb, time, .012, .035)
+          * MathUtils.smoothstep(end.distanceTo(root) / (lengths[0] + lengths[1]), .50, .72)
+          * MathUtils.smoothstep(shaftGap, .15, .24) * (1 - MathUtils.smoothstep(shaftGap, .30, .35))
+          * MathUtils.smoothstep(gap, .012, .05) * (1 - MathUtils.smoothstep(gap, .16, .21)) : 0;
+        bias.addScaledVector(forward, -.8 - .18 * close).clampLength(0, .85).multiplyScalar(1 + .25 * close);
+        // Bound opposition along the unit pole to preserve its hemisphere.
+        bias.addScaledVector(pole, Math.max(0, -.85 - pole.dot(bias)));
+        pole.add(bias);
+      } else pole.addScaledVector(forward, -.8);
     }
     const middle = solveBentChain(root, end, lengths, pole);
-    if (forward) relaxGrip(body, limb, root, middle, end, offset, tool, forward, pass);
+    if (forward) {
+      const free = lanes && span && time > span[0] && time < span[1]
+        ? freeTurn(lanes.hands, limb, time, .12, .22) : 0;
+      relaxGrip(body, limb, root, middle, end, offset, tool, forward, pass, room, free, transfer);
+    }
     if (forward && frame?.palmReference === 'shaftHeading') settleElbow(root, middle, end, forward, lengths[0], lengths[1]);
     if (fold) settleFold(root, middle, end, new Vector3().fromArray(result, i + 9), tool, lengths[0], fold);
     root.toArray(result, i); middle.toArray(result, i + 3); end.toArray(result, i + 6);
     tool.toArray(result, q);
   }
-  lowerElbows(result, body, torso, shoulders?.offsets, rest?.weight);
+  lowerElbows(result, body, torso, shoulders?.offsets, rest?.weight, roll?.weight ? roll : undefined);
   if (lanes) for (let limb = 0; limb < 2; limb++) {
     if (!(sliding & (1 << limb))) freeCuff(result, body, limb, torso, lanes.hands, time, gap, shaftGap);
   }

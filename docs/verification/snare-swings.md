@@ -118,3 +118,89 @@ matched all native frames byte for byte. Times above are individual Node
 WASM runs with concurrent checks. Browser selection latency remains
 unmeasured. Rust release tests (498), Clippy, formatting, WASM and web
 builds and the web suite (563 tests) passed.
+
+## Shared elbow follow-up
+
+Compare the shared adapter at `8de27af` with the local follow-up on
+2026-12-17. Both runs used the same v62 WASM hash above, prepared plans,
+native poses and nine fitted profiles. No change to strike times, native
+motion, the export shutter or the prepared format was needed.
+
+The lifted stick made the upper arm follow each reversal. Suppressing
+axial grip roll reduced elbow travel but raised peak wrist bend from
+42.38° to 58.84° in the first passage. Keep the grip and guide the elbow
+around the fixed shoulder-to-wrist axis toward a steady direction relative
+to the torso. The [roll envelope](../../specs/architecture/performance-expression.md#shared-elbow-posture)
+also protects the pickup and release. Away from the roll, use the
+[distance between sticks and reach](../../specs/architecture/rig-contract.md)
+to ease grip opening, bend direction and axial rotation. An isolated
+strike has no return to blend. This preserves the original single-hit
+pose on both sides.
+
+### Preferred shared VRM
+
+Repeat the same-hand measurements above at 120 Hz with the nearest
+frame at each endpoint. The columns give means per completed return.
+
+| Demo time (s) | Returns | Elbow travel (mm) | Wrist travel (mm) | Tip rise (mm) | Shaft range (°) | Peak shaft speed (rad/s) | Relative hand swing (°) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 56.50–58.81 | 26 | 84.7 → 69.2 | 112.4 | 180.1 | 28.8 | 11.7 | 31.6 → 33.6 |
+| 67–69.5 | 27 | 83.3 → 69.5 | 117.9 | 176.1 | 27.4 | 11.0 | 28.9 → 29.9 |
+
+Single values were unchanged. The wrist positions, tip positions and tool
+rotations matched exactly in both windows. Relative swing changes with
+the forearm direction. For the 28 strictly alternating hits in each run,
+sum travel of both elbows over complete frame intervals inside the first
+and last hits. At 56.517–58.754 s it fell from 2.434 to 2.033 m (16.5%).
+At 67.132–69.382 s it fell from 2.456 to 2.071 m (15.7%). Peak elbow
+speed stayed near 3.62 and 3.35 m/s, respectively. Across the nine rigs
+the tips matched during both runs. Three rigs with a subsequent cuff
+correction showed wrist differences up to 4.77 mm between hits.
+
+### Displacement changes at 120 Hz
+
+Compare `|p[i+1] − 2p[i] + p[i−1]|` for the same score, rig, arm,
+joint and frame. The eight elbow and four wrist samples newly above
+20 mm in v62 all fell below it. No new sample crossed the threshold
+relative to either v62 or v61.
+
+| Score | Elbow samples above 20 mm | Wrist samples above 20 mm | Markers within 1 mm |
+| --- | ---: | ---: | ---: |
+| Transparent Girl 1 | 267 → 245 | 429 → 421 | 15,534 / 15,534 |
+| Drummer 5, 5/8 | 154 → 112 | 252 → 249 | 14,769 / 14,769 |
+| Andromeda | 115 → 110 | 403 → 401 | 6,093 / 6,093 |
+| Tunnel | 206 → 206 | 459 → 458 | 8,802 / 8,802 |
+
+The 12 samples appear in the following order in the local quarter-speed
+comparison. Two cuts each cover two measurements on the same rig.
+
+| Edit (s) | Score | Source (s) | Joint | Change (mm) |
+| ---: | --- | ---: | --- | ---: |
+| 1.6 | Transparent Girl 1 | 153.458 | Left elbow | 21.579 → 19.661 |
+| 1.6 | Transparent Girl 1 | 153.458 | Left wrist | 20.698 → 19.500 |
+| 4.8 | Transparent Girl 1 | 153.500 | Left elbow | 21.414 → 19.894 |
+| 5.0 | Transparent Girl 1 | 153.550 | Left elbow | 20.364 → 19.174 |
+| 8.0 | Transparent Girl 1 | 153.550 | Left wrist | 20.107 → 18.580 |
+| 11.2 | Drummer 5, 5/8 | 52.283 | Right elbow | 20.204 → 19.877 |
+| 14.4 | Drummer 5, 5/8 | 107.525 | Right elbow | 21.655 → 19.608 |
+| 17.6 | Drummer 5, 5/8 | 124.883 | Right elbow | 20.161 → 18.920 |
+| 20.8 | Drummer 5, 5/8 | 144.875 | Right elbow | 20.091 → 18.058 |
+| 24.0 | Andromeda | 0.033 | Right wrist | 20.069 → 19.919 |
+| 27.2 | Andromeda | 18.933 | Left elbow | 20.963 → 19.369 |
+| 30.4 | Andromeda | 82.200 | Right wrist | 20.290 → 19.919 |
+
+The screen still flags 2,202 samples, including nearby rapid reversals.
+Peak wrist bend remained 59.513°. Forward and reverse replay matched
+on all 693,855 shared poses. All 45,198 markers passed. These measurements
+cannot establish skin or garment clearance. The web build and 565 web
+tests passed. The final replay after excluding isolated strikes matched
+the comparison pose buffers byte for byte.
+
+Both 1080p comparisons stay private. The preferred VRM edit is 26 s at
+60 fps with synchronized audio. The right and left elbow close-ups
+start at 3 and 16 s. Graphs show one arm over the displayed shot.
+Decoded audio correlations with the aligned WAV exceeded 0.999 at
+normal speed and 0.986 at quarter speed. The silent 32 s edit at
+30 fps covers seven profiles. White dots identify the measured
+samples. Review covered all ten cuts and 33 decoded frame pairs at
+the targets and adjacent frames.

@@ -381,20 +381,9 @@ Weight this rotation with smoothsteps of elbow height relative to the shoulder
 wrist bend (0–1.02 rad) and clearance from the opposite hand (5–140 mm).
 Use the enclosing sphere of the hand capsule or the wrist sphere if unavailable.
 
-When wrist bend b reaches 1.02 rad, guide the forearm toward the hand instead
-of lowering the elbow. Let d be the unit shoulder-to-wrist direction dotted
-with the cross product of the unit forearm and hand forward directions.
-Limit `(cos(0.98) − cos(b)) d / (0.08 + d²)` to ±0.16 rad. Multiply by
-reach and opposite-hand clearance, fading in at 1.02–1.08 rad and out at
-1.15–1.40 rad. The elbow swivels around the fixed shoulder-to-wrist axis.
+When wrist bend b reaches 1.02 rad, guide the forearm toward the hand instead of lowering the elbow. Let d be the unit shoulder-to-wrist direction dotted with the cross product of the unit forearm and hand forward directions. Limit `(cos(0.98) − cos(b)) d / (0.08 + d²)` to ±0.16 rad. Multiply by reach and opposite-hand clearance, fading in at 1.02–1.08 rad and out at 1.15–1.40 rad. The elbow swivels around the fixed shoulder-to-wrist axis.
 
-Expand both horizontal radii of the torso ellipse by 1.25 times the larger arm
-radius. In unit-circle coordinates, use the nearest point along the forearm to
-define the support normal. Let g be positive elbow clearance along this normal
-and d the inward loss under the proposed turn, both floored at zero. Multiply
-the angle by `g / hypot(g, 0.22 + d)`. This downward preference uses one pose,
-keeps both segment lengths and permits a raised elbow on constrained strokes.
-It does not model joint forces or certify clothing clearance.
+Expand both horizontal radii of the torso ellipse by 1.25 times the larger arm radius. In unit-circle coordinates, use the nearest point along the forearm to define the support normal. Let g be positive elbow clearance along this normal and d the inward loss under the proposed turn, both floored at zero. Multiply the angle by `g / hypot(g, 0.22 + d)`. This downward preference uses one pose, keeps both segment lengths and permits a raised elbow on constrained strokes. It does not model joint forces or certify clothing clearance.
 
 For a wrist crossing the body, add one swivel before applying the combined
 rotation. Let A be the upper arm, a its length, R the outward torso axis
@@ -407,6 +396,15 @@ Clamp the sum to ±0.45 rad. Weight by inward wrist travel (0.06–0.28 arm
 lengths), reach, opposite hand clearance and inverse wrist bend (0.77–0.98 rad).
 The shoulder and wrist remain fixed during the swivel.
 Only for the crossing correction, take the larger of the opposite hand weight and smoothstep(c, 0, 0.54). Here c is the cosine between the elbow-to-wrist vector and the vector from the wrist to the opposite hand capsule centre. Use zero for a degenerate vector.
+
+For [snare rolls](../../src/rig-snare.ts), group at least four consecutive alternating `center` hits on one snare, 40–112.5 ms apart. Ignore pedals.
+Use smoothstep of mean velocity (48–88) for strength. Protect the grip at that strength from 200 ms before the first hit to 200 ms after the last, fading out by 320 ms on either side. Take the strongest overlapping hold.
+Ease the [elbow swivel](../../src/rig-elbow.ts) in and out over 120 ms **inside** the run. Apply it after the sleeve swivel and before cuff clearance.
+Let s be −1 on the left and +1 on the right. Set k by smoothstep of `s × (rest shoulder X − first target X) / a` over 0.10–0.90.
+Set torso-relative G to `(s × (1.2 + 0.15k), −1, −0.65 + 0.50k)` scaled to length a. Recompute T after the earlier swivels.
+Rotate about the same axis by `0.4 tanh((G·T) / (0.4 × (0.03a² + T·T)))` rad, holding the wrist and stick fixed.
+Multiply by the eased strength, opposite hand clearance, outward wrist reach (0–14% of arm length), inverse bend (0.60–0.98 rad) and inverse overhang (0.60–0.70 a).
+Overhang is torso half-width plus the larger arm radius minus the lateral rest shoulder offset from torso centre. Fade in by the smaller sleeve gap before and after the proposed turn (0–8 mm).
 
 ## Meaning of 0–100
 

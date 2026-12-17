@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { carryBeadPitch, carryRimPitch } from '../src/rig-snare';
+import { carryBeadPitch, carryRimPitch, snareRollAt, snareRolls } from '../src/rig-snare';
 import type { Hit, KitPiece } from '../src/types';
 
 const radius = .1778, tube = .007, reach = .86 * (radius - tube);
@@ -107,5 +107,27 @@ it('keeps rejected strokes, unrelated hits, missing hoops and inactive windows u
     carryRimPitch([event], pieces, mode === 'opposite' ? 0 : 1, mode === 'expired' ? 1.08 : 1, pose, tool, offset);
     expect(tool.equals(before)).toBe(true);
     expect(offset.equals(vector)).toBe(true);
+  }
+});
+
+it('carries a single elbow preference between alternating centers with quiet entry and exit', () => {
+  const hits = Array.from({ length: 8 }, (_, i) => ({
+    ...hit, articulation: 'center', limb: i % 2, time: 1 + .08 * i, velocity: 100,
+  }));
+  const rolls = snareRolls(hits);
+  const at = (t: number) => snareRollAt(rolls, t);
+  expect(at(1.30)?.weight).toBe(1);
+  expect(at(hits.at(-1)!.time)?.weight).toBe(0);
+  expect(at(1.65)?.hold).toBe(1);
+  expect(at(1.90)).toBeUndefined();
+  expect(at(1.06)?.weight).toBeCloseTo(.5);
+  expect(at(1.50)?.weight).toBeCloseTo(.5);
+  expect(at(1)?.weight).toBe(0);
+  expect(at(1.30)?.weight).toBe(1);
+  expect(snareRolls(hits.map(h => ({ ...h, velocity: 48 })))).toEqual([]);
+  expect(snareRolls(hits.slice(0, 3))).toEqual([]);
+  for (const change of [{ limb: 0 }, { time: 1.01 }, { time: 1.14 }, { pieceId: 'tomHigh' as const },
+    { articulation: 'sideStick' }, { instrument: 'tomHigh' as const }]) {
+    expect(snareRolls([hits[0], { ...hits[1], ...change }, hits[2], hits[3]])).toEqual([]);
   }
 });
