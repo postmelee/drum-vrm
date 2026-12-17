@@ -225,3 +225,35 @@ permissions and authorized public redistribution of the exact
 and [30-second Almond Eye excerpt with sound](../public/demos/transparent-girl-1-excerpt-provenance.json).
 The approval excludes other models, source recordings and link integrations.
 The revised tree requires a separate publication decision.
+
+## v0.4.0 publication
+
+On 2026-12-18 KST the owner explicitly approved revised candidate
+`51217444284fb3bfea6acf390a735b1e901ea604` for [PR #73](https://github.com/postmelee/drum-vrm/pull/73),
+merge after verification, Pages redeployment, replacement of the unpublished
+draft assets, tagging and publication. The [main merge](https://github.com/postmelee/drum-vrm/commit/64719f2c9260161c42923be0eec5311193fbf724)
+and tag `v0.4.0` resolve to `64719f2c9260161c42923be0eec5311193fbf724`.
+The candidate and main share tree `ae118ecf0a286f42b2495feb389a9f3064923ea0`.
+[PR CI](https://github.com/postmelee/drum-vrm/actions/runs/50133529770),
+[main CI](https://github.com/postmelee/drum-vrm/actions/runs/50136489432) and
+[Pages](https://github.com/postmelee/drum-vrm/actions/runs/50136526107) passed.
+This approval excludes subsequent releases and external link integration.
+
+All 83 [site](https://postmelee.github.io/drum-vrm/) files matched Pages
+artifact `17155357324` by SHA-256. Its ZIP digest was
+`d4b2a17f79b7b4ba9abd86445c5ac97203742f2bfc069bd80a6a32f7123e6aa7`.
+The engine digest matches the initial deployment above.
+The [release](https://github.com/postmelee/drum-vrm/releases/tag/v0.4.0)
+replaced both draft files. The anonymous download of
+`drum-vrm-v0.4.0-pages.tar.gz` (100,221,658 bytes) matched
+`SHA256SUMS.txt` at `c8e853f40bdc8a642c42791039688c320b56e947b71f6711540ba2d2a21d20d1`.
+Decompression reproduced the exact Pages tar.
+
+Chrome on macOS displayed Jungle Pocket on Korean desktop and English
+phone-width layouts. The 30-second excerpt played muted in view, sought,
+paused off screen and respected reduced motion. On the Korean phone layout
+Transparent Girl 1 loaded and played. In English, saved camera data showed
+that regeneration preserved the lock and undo/redo restored each state.
+A fresh session restored nine shots, one lock and the 20.35 s position.
+The 720p30 Posture study export decoded to 383 VP9 frames with audible
+48 kHz Opus audio. Physical phones and Safari remain unverified.

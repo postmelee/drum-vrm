@@ -1,12 +1,13 @@
 # Work entrypoint
 
-## v0.4.0 landing restoration
+## v0.4.0 public baseline
 
-The [first deployment](approval.md#v040-deployment-and-landing-assets)
-at `e8eeb4b` omitted the landing character and video. Check the restored
-home page in both languages and the [release notes](studio-0.4.md).
-Use the verified Pages artifact from the approved correction for the
-release download. Keep the earlier draft archive out of the release.
+[Pages](https://postmelee.github.io/drum-vrm/) and the
+[v0.4.0 release](https://github.com/postmelee/drum-vrm/releases/tag/v0.4.0)
+use `64719f2c9260161c42923be0eec5311193fbf724`. See the
+[approval and public verification](approval.md#v040-publication)
+and [release notes](studio-0.4.md). Keep the landing preset and video
+in production checks. Test with a clean browser and a saved default.
 The [integration evidence](verification/studio-0.4-candidate.md) covers
 the director and v62 motion. Keep YouTube, Songsterr and conversion work
 in its original worktree for a later release. Preserve the shared clock
