@@ -2,6 +2,11 @@
 
 ## Next version goal
 
+Turn MIDI into a finished drum performance with automatic camera direction.
+Let users revise shots on the timeline. Review the [director checks](verification/camera-director.md)
+and private playback before considering publication. Continue human motion
+work independently and retain the checks below.
+
 Use the [Pages build](verification/character-presets.md#guided-character-library-on-pages)
 at `faf021d` as the public baseline. The
 [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
@@ -67,8 +72,8 @@ plus kick ending and explicit omission of the extra snare. Check the
 before changing the planner. Follow the [studio direction and development
 principles](../specs/requirements.md#studio-direction-and-development-principles).
 Keep the common song clock and stage independent of drum poses. Make frequent
-actions simple and reveal detailed controls on demand. Camera tracks, ensemble
-instruments and DAW integration follow this milestone.
+actions simple and reveal detailed controls on demand. Ensemble instruments
+and DAW integration follow camera review.
 
 1. [#13](https://github.com/postmelee/drum-vrm/issues/13) and
    [#15](https://github.com/postmelee/drum-vrm/issues/15) cover WAV playback

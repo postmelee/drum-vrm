@@ -10,6 +10,14 @@ Turn a drum MIDI track into a 3D performance in your browser. Watch a drummer pl
 
 *The studio shown here uses [Drum VRM v0.3.0](#which-version-am-i-using) with motion planner v49.*
 
+## Direct a performance in the repository build
+
+Load MIDI and play. **Director** follows the music. Open **Piano roll** to edit
+the camera row, drag a boundary or save an orbit as a keyframe. Choose a fixed
+view to inspect the motion. Return to **Director** to export the sequence.
+See [editing and saving shots](docs/projects.md#edit-the-camera-track).
+This feature awaits review for publication.
+
 ## Use the app
 
 **Try a short performance.** Select **Prepare demo** and then **Play** to watch the 12-second Posture study. Open **Character** to [compare the same performance](docs/models.md#compare-the-same-performance-across-models) on AvatarSample_B, Seed-san and Twist.
@@ -118,7 +126,7 @@ See the [architecture diagram](specs/architecture/overview.md), [MIDI interpreta
 
 ## Roadmap
 
-The current goal is natural motion through a complete song in sync with a WAV. [Future studio work](specs/requirements.md#studio-direction-and-development-principles) includes camera cuts and keyframes, separate bass and guitar parts on one stage, and eventually DAW integration. Technique profiles, expression controls, generic humanoid GLB mapping, finer skin clearance, higher resolutions and 3D motion export also remain future work. [Issues](https://github.com/postmelee/drum-vrm/issues) track implementation.
+The next version aims to turn a MIDI file into a complete drum performance with automatic camera direction and editable shots on the timeline. [Future studio work](specs/requirements.md#studio-direction-and-development-principles) includes separate bass and guitar parts on one stage, and eventually DAW integration. Technique profiles, expression controls, generic humanoid GLB mapping, finer skin clearance, higher resolutions and 3D motion export also remain future work. [Issues](https://github.com/postmelee/drum-vrm/issues) track implementation.
 
 ## Research and licenses
 

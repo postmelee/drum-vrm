@@ -373,6 +373,11 @@ export class DrumScene {
     if(pose.length!==77||!pose.every(Number.isFinite))throw new Error(msg("Invalid ready-pose data.", "기본 자세 데이터가 잘못되었습니다."));
     this.rig.applyPose(pose);this.lastPose=pose;this.songTime=-PRE_ROLL;this.shadowDirty=true;this.updateHitResponses();
   }
+  getCameraBody(): RigProfile {
+    return (this.rig instanceof SharedHumanoidRigAdapter ? this.rig.model : this.rig).getProfile();
+  }
+  get editingKit() { return this.editorMode; }
+  onOrbit(start: () => void) { this.controls.addEventListener('start', start); }
   getRigProfile(): RigProfile { return this.rig.getProfile(); }
   getKitLayout(): KitPiece[] { return structuredClone(this.kit) as KitPiece[]; }
   /** Measure a proposed layout against the currently selected appearances before
@@ -773,9 +778,11 @@ export class DrumScene {
   setViewState(state:SceneViewState):void {
     if(!['front','stage','top','left','right','player'].includes(state.view)||state.position.length!==3||state.target.length!==3||![...state.position,...state.target,state.fov,state.near].every(Number.isFinite)||state.fov<15||state.fov>100||state.near<.005||state.near>.5)throw new Error(msg("Invalid camera settings.", "카메라 설정이 잘못되었습니다."));
     this.transition=null;this.savedCamera=null;
+    const previous=this.cameraView;
     const preset=cameraPresetState(state.view),position=new THREE.Vector3(...state.position),target=new THREE.Vector3(...state.target),distance=position.distanceTo(target);
     this.applyCameraState({...preset,position,target,fov:state.fov,near:state.near,minDistance:Math.min(preset.minDistance,distance*.5),maxDistance:Math.max(preset.maxDistance,distance*1.5)});
-    this.rig.setFirstPerson?.(state.view==='player');this.controls.enabled=!this.exportMode;this.controls.update();
+    if (previous !== state.view) this.rig.setFirstPerson?.(state.view==='player');
+    this.controls.enabled=!this.exportMode;this.controls.update();
   }
   setBackground(color: string): void {
     this.scene.background = new THREE.Color(color);

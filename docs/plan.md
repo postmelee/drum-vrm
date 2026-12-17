@@ -18,8 +18,9 @@ attention across parallel work. They are adjustable priorities, not measured pro
 | 15% | Contact and body fit | Protect source times, count-in, tip and shaft contacts and pedal support. Check actual sleeve surfaces as well as joint and capsule estimates on multiple builds. |
 | 10% | First preparation | Compare fresh runs on the same device and source, verify the resulting plan, and report repeat loads separately. |
 
-Review the unblurred song through the WAV tail before expanding the studio.
-Prioritize camera cuts, then keyframes, then a second independent bass track.
+The next version combines automatic performance and direction from MIDI with
+timeline editing. Review cuts, keyframes and the WAV tail alongside the sharp
+motion checks before adding a second independent bass track.
 Verify per-track changes and seek order before adding guitar, ensemble lighting
 or DAW transport. The [studio requirements](../specs/requirements.md#studio-direction-and-development-principles)
 define ownership of the song clock and instrument adapters.

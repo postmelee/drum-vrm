@@ -38,3 +38,20 @@ revisions. The [project contract](../specs/architecture/project-format.md) descr
 the format and validation boundaries.
 
 FBX projects also preserve explicit humanoid bone paths, metre conversion, material-image assignments and the automatic file settings/matte/unlit appearance choice. Keep every selected PNG/JPEG companion with the FBX; renamed identical files are accepted by their hashes. See [FBX import](models.md#import-a-rigged-fbx).
+
+## Edit the camera track
+
+In the repository build, **Director** starts with a new performance. Open
+**Piano roll** and expand **Camera**. Pick Live, Cinematic, Drum cam or Fixed
+and adjust Intensity. On small screens, scroll the controls if needed.
+
+- Zoom in to see longer labels. Choose a shot or seek, then change **Shot**.
+  Drag the left edge to move a cut. With a shot focused, use Left/Right to
+  select its neighbor and Alt + Left/Right to move the cut by 50 ms.
+- **Split** cuts at the playhead. **Delete** extends the previous shot or,
+  at the start, the next one. **Lock** protects both edges and the contents.
+- Orbit the stage or choose a view to pause direction. **Save view** holds it
+  for the shot. Use **Set start** and **Set end** with different views for a
+  smooth move. Return to **Director** for a 16:9 preview and directed export.
+- **Regenerate** and style changes preserve manual edits (•) and locks (◆).
+  Save the project to keep them. Older projects open on their saved view.
