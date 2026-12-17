@@ -53,6 +53,13 @@ export function cameraPresetState(view: CameraView): CameraState {
     maxPolarAngle: player || fixed ? Math.PI : Math.PI * .49, enableRotate: !player && !fixed, enablePan: !player, enableZoom: !player,
   };
 }
+/** A shoulder view uses the ordinary stage layer so the head remains visible.
+ * Stored 'player' views still use the legacy first-person layer and eye anchor. */
+export function playerView([x,h,z]: Vec3): SceneViewState {
+  const lift = Math.max(-.06, Math.min(.13, h - 1.46));
+  return { view:'stage', position:[-x + .48, 1.745 + lift, z - .265],
+    target:[.105,.94,.66], fov:66, near:.04 };
+}
 // Expand the short axis around the original shot without changing its stored FOV.
 export function previewZoom(aspect: number, framed: boolean, scale = 1): number {
   const fit = Math.min(1, aspect / (framed ? 16 / 9 : 1));
@@ -371,7 +378,7 @@ export class DrumScene {
     this.setStickTrace(null);
     if (previous.root !== adapter.root) previous.dispose();
     else if (previous instanceof SharedHumanoidRigAdapter) previous.detachModel();
-    if (!this.editorMode && this.cameraView === 'player') this.setCamera('player');
+    if (!this.editorMode && this.cameraView === 'player') this.applyPreset('player');
   }
   /** Common-engine idle pose; never replace a prepared performance's pose. */
   applyReadyPose(pose: Float32Array): void {
@@ -463,7 +470,7 @@ export class DrumScene {
     const profile = this.rig.setCalibration(value, this.kit);
     this.shadowDirty = true;
     if (!this.plan) this.applyReadyPose(createRestRigPose(profile, this.kit));
-    if (!this.editorMode && this.cameraView === 'player') this.setCamera('player');
+    if (!this.editorMode && this.cameraView === 'player') this.applyPreset('player');
     return profile;
   }
   getRigContactSamples(): RigContactSample[] { return this.rig.getContactSamples(); }
@@ -797,6 +804,15 @@ export class DrumScene {
     else this.camera.clearViewOffset();
   }
   setCamera(preset: CameraView): void {
+    if (this.editorMode) return;
+    if (this.canvas.classList.contains('watching')) this.setViewingScale(preset === 'player' ? 1.26 : 1);
+    if (preset === 'player') {
+      this.setViewState(playerView(this.rig.getProfile().head));
+      return;
+    }
+    this.applyPreset(preset);
+  }
+  private applyPreset(preset: CameraView): void {
     if (this.editorMode) return;
     this.transition = null; this.savedCamera = null;
     const bounds = new THREE.Box3().setFromObject(this.kitGroup);

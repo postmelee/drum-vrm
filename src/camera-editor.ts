@@ -115,59 +115,18 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     for (const button of document.querySelectorAll<HTMLButtonElement>('[data-camera]'))
       button.setAttribute('aria-pressed',String(button.dataset.camera === fixedView?.view));
   }
-  // A tap toggles the overlay. Orbit, pinch and cancelled gestures do not.
-  let playing = false, hideTimer: number | undefined;
-  let tap: PointerEvent | undefined;
-  const bar = document.querySelector<HTMLElement>('.stage-bar')!;
-  function hideMenu() {
-    clearTimeout(hideTimer);
-    bar.classList.remove('revealed');
-    tap = undefined;
-  }
-  function showMenu() {
-    if (!playing || !watching) return;
-    clearTimeout(hideTimer);
-    bar.classList.add('revealed');
-    hideTimer = window.setTimeout(hideMenu,3500);
-  }
-  const hideChoice = get<HTMLSelectElement>('hide');
-  const lower = document.querySelector<HTMLElement>('.editor')!;
-  hideChoice.onchange = () => {
-    lower.classList.toggle('hide-roll',hideChoice.value === 'roll');
-    hideMenu();
-  };
-  bar.addEventListener('click',showMenu);
-  // Never fade a slider while it is being dragged.
-  lower.addEventListener('pointerdown', () => clearTimeout(hideTimer));
-  for (const event of ['pointerup','pointercancel','change']) lower.addEventListener(event,() => {
-    if (bar.classList.contains('revealed')) showMenu();
-  });
-  stage.addEventListener('pointerdown',e => {
-    tap = watching && playing && e.isPrimary && e.button === 0 ? e : undefined;
-  });
-  stage.addEventListener('pointermove',e => {
-    if (tap && Math.hypot(tap.clientX-e.clientX,tap.clientY-e.clientY) > 6) tap = undefined;
-  });
-  stage.addEventListener('pointercancel',() => { tap = undefined; });
-  stage.addEventListener('pointerup',e => {
-    if (tap?.pointerId === e.pointerId) {
-      if (bar.classList.contains('revealed')) hideMenu();
-      else showMenu();
-    }
-    tap = undefined;
-  });
+  let fullscreen = false;
   function updateContext() {
     context.hidden = !track || tools.disabled;
     const shot = track && current();
     if (draft !== shot) draft = undefined;
     // Directed and fixed video use the same frame, including during inspection.
     const framed = !!track && !scene.editingKit;
-    const watch = framed && mobile.matches && !tools.disabled && outputPanel.hidden
-      && (roll.getAttribute('aria-expanded') === 'false' || !!tools.hidden);
+    const watch = framed && !tools.disabled && outputPanel.hidden
+      && (fullscreen || (mobile.matches && roll.getAttribute('aria-expanded') === 'false'));
     if (watch !== watching || stage.classList.contains('directed') !== framed) {
       returnToTrack();
       watching = watch;
-      hideMenu();
       if (watch && shot) scene.setViewingScale(watchScale(shot));
       fixedView = watch && !active() ? scene.getViewState() : undefined;
       stage.classList.toggle('watching',watch);
@@ -177,8 +136,6 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     directed.checked = active();
     fixed.checked = !!track && !active();
     get<HTMLFieldSetElement>('output').disabled = !track || tools.disabled;
-    get('return').hidden = !exploring;
-    get('open').hidden = !watching || exploring;
     if (!shot) return;
     pin.hidden = watching || !draft || shot.locked;
     unlock.hidden = watching || !shot.locked;
@@ -395,11 +352,10 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     if (mobile.matches && track && !tools.closest('[hidden]')) focusShot(outputAtSong(time));
   }
   roll.addEventListener('click', () => { updateContext(); focusMobile(); });
-  get('open').onclick = () => {
+  function openEditor() {
     if (roll.getAttribute('aria-expanded') === 'false') roll.click();
     if (tools.hidden) get('toggle').click();
-  };
-  get('return').onclick = () => { returnToTrack(); updateContext(); };
+  }
   // Use the desktop controls in the modal too, keeping one set of values and handlers.
   for (const [button,options] of [['views','view'],['edit','shot'],['settings','style']]) {
     const group = get<HTMLDivElement>(options+'-options');
@@ -492,11 +448,14 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   };
   return {
     apply, reframe, projectView, returnToTrack,
-    setPlaying(value:boolean) {
-      if (playing === value) return;
-      playing = value;
-      bar.classList.toggle('playing',value);
-      hideMenu();
+    openEditor,
+    get watching() { return watching; },
+    get exploring() { return exploring; },
+    get directed() { return active(); },
+    setFullscreen(value:boolean) {
+      fullscreen = value;
+      updateContext();
+      scene.resize();
     },
     manual:preview,
     snapshot:()=>track && structuredClone(track),

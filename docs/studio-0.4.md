@@ -13,7 +13,10 @@ is the earlier build at `6b8a70d`.
   reaches. The drummer looks ahead to the next phrase. MIDI hit times stay fixed.
 - **Director** follows accents, rests and fills. Choose Live, Cinematic,
   Drum cam or Fixed. With reduced motion, new songs start on Fixed.
-- Open **Piano roll** to [edit the camera track](projects.md#edit-the-camera-track).
+- On phones, **View** keeps a miniature piano roll under the player.
+  Try **Player** for a view over the drummer’s shoulder. Full screen
+  hides the roll on phones and desktops.
+- Open **Edit** on phones or **Piano roll** on desktop to [edit the camera track](projects.md#edit-the-camera-track).
   Drag a cut, split a shot or save two views for a move. Drag the stage and
   select **Pin to shot** to save and lock a view. Each **Regenerate** tries
   new framing and replaces unlocked edits. Undo or redo the entire generation

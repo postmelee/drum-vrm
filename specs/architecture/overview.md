@@ -97,26 +97,33 @@ The centered 16:9 region keeps the export projection. The camera lane
 and export panel show a guide over the canvas. Encoding uses unit zoom
 and the original lens. The guide and preview zoom stay out of saved shots.
 
-Closing the roll or camera lane on mobile switches to viewing mode. It
-uses a [scale per lens](../../src/camera-framing.ts) from 1.12× to 1.68×
-with no extra crop on fixed views or custom keyframes. Scale stays constant
-within a shot, including seeks. The projection caps zoom at one and lifts
-the image by up to 7% of stage height where space permits. A temporary orbit
-or preset suspends camera following without pausing playback. Reset, editing
-and export restore the current directed shot or original fixed view. Temporary
-views bypass history, project serialization and the output camera.
-At widths up to 880 CSS pixels, the same controls move above the piano roll
-in volume, time and button order with play on the right. With the roll closed,
-the song title and controls sit over a gradient. Playback hides the upper view
-menu and either the transport (default) or the collapsed roll and seek bar.
-The choice lasts for the session. Opening the roll keeps both rows visible.
+On mobile, View collapses the piano roll to a seekable overview. Edit opens
+the roll and keeps a separate toolbar above the stage and playback controls
+above the timeline. Collapsing only the camera lane keeps Edit active. Above
+880 CSS pixels, the desktop transport and volume slider stay in place. The
+view selector floats on a transparent toolbar over the loaded scene.
 
-During mobile viewing playback, a stage tap toggles an overlay that hides
-after 3.5 seconds. A second pointer or movement over 6 CSS pixels cancels
-the tap. Pausing restores the toolbar. Keyboard focus reveals its controls.
-The toolbar stays above the canvas even when paused, so toggling playback
-does not resize the render buffer. It fades out over 280 ms and in over
-160 ms. Reduced motion skips both transitions.
+Mobile View and full screen use a [scale per lens](../../src/camera-framing.ts)
+from 1.12× to 1.68×. Fixed views and explicit keyframes use unit scale.
+The scale stays constant within a shot across seeks. Projection zoom is
+capped at one and the image lifts by up to 7% of stage height. Temporary
+orbits and presets suspend camera following without pausing playback.
+They stay out of history, project files and export. Returning to the track
+restores the directed shot or saved fixed view.
+
+The Player preset looks over the shoulder. For a head at (0, 1.46, 0.14) m,
+the camera is at (0.48, 1.745, −0.125) m and targets (0.105, 0.94, 0.66) m.
+Its vertical field of view is 66° and near plane is 0.04 m. Height adjustment
+is limited to −0.06 through +0.13 m. The temporary viewing scale is 1.26×.
+New keys use the stage layer. Legacy `player` keys retain head masking.
+
+Full screen hides the roll. Playback and full screen controls fade after
+3.2 s of inactivity. A stage tap toggles them, a second pointer or motion
+over 6 CSS pixels cancels the tap. Keyboard focus or moving a mouse to the
+top or bottom reveals controls. Transitions take 280 ms out and 160 ms in,
+or no time with reduced motion. Scrubbing captures the pointer through
+release, so crossing the roll cannot seek twice. It resumes a playing song
+after the drag unless the playhead has reached the end.
 
 [Head and eye movement](../../src/performer-gesture.ts) reads assigned hand
 targets and dynamics in song time. Simultaneous hands share a weighted

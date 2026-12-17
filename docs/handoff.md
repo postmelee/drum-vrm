@@ -2,10 +2,10 @@
 
 ## Local v0.4.0 review
 
-Review [mobile shot editing and pinning](projects.md#edit-the-camera-track)
-and [video camera selection](export.md)
-with the owner. The [initial integration results](verification/studio-0.4-candidate.md),
-private video and captures predate this change. See the updated
+Review [mobile View and Edit](projects.md#edit-the-camera-track), the
+shoulder preset, desktop toolbar and full screen with the owner. Check
+[video camera selection](export.md) separately. The original video predates
+the [player checks](verification/studio-0.4-candidate.md). See the updated
 [release notes draft](studio-0.4.md). The local integration
 combines v59 at `e1e9f53` with the [director](verification/camera-director.md)
 at `6c636ec`. Keep both source worktrees. No publication is approved.

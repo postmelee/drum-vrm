@@ -20,6 +20,8 @@ import {msg, raw, bindText, boundText, bindAttribute, bindStaticTranslations, jo
 import {diagnosticTitle, engineMessage} from './engine-messages';
 import './style.css';
 import './camera.css';
+import './viewing-player.css';
+import { mountViewingPlayer } from './viewing-player';
 import { NotificationStore } from './notification-store';
 import { NotificationFeedback } from './notification-feedback';
 import { mountNotifications } from './notifications';
@@ -73,7 +75,9 @@ const notifications = new NotificationStore();
 function showSongTitle(name: string) {
   bindText(get('stage-file'), raw(name));
   bindText(get('song-file'), raw(name));
-  bindText(get('song-title'), raw(name.replace(/\.midi?$/i, '') || name));
+  const title = raw(name.replace(/\.midi?$/i, '') || name);
+  bindText(get('song-title'), title);
+  bindText(get('track-name'), title);
 }
 
 const disposeNotifications = mountNotifications(notifications, get('stage-view'), get('notifications-toggle'));
@@ -1523,6 +1527,7 @@ get('export').onclick=async()=>{
 };
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|SELECT|BUTTON|TEXTAREA/.test((e.target as HTMLElement).tagName)){e.preventDefault();get<HTMLButtonElement>('play').click();}});
 const resizeObserver=new ResizeObserver(()=>{if(!exporting){scene.resize();timeline.resize();}});resizeObserver.observe(get('stage-view'));
+const player = mountViewingPlayer(app, camera, () => audio);
 let disposed=false;
 // Orbit and resize still render while paused. Avoid evaluating an identical
 // performance and walking a potentially large imported skeleton each frame.
@@ -1537,7 +1542,6 @@ function tick() {
       get<HTMLInputElement>('seek').value=String(time);
       bindText(get('current-time'),clockText(time));timeline.setTime(time);
       const playing=audio?.playing??false;
-      camera.setPlaying(playing);
       if(get('play').dataset.icon!==(playing?'pause':'play')){
         setButtonIcon(get('play'),playing?'pause':'play');
         bindAttribute(get('play'),'aria-label',playing?msg('Pause','일시정지'):msg('Play','재생'));
@@ -1547,6 +1551,7 @@ function tick() {
         status(done?msg('Performance complete','연주 완료'):msg('Paused','일시정지'),done?'ready':'');
       }
     }
+    player.sync();
     studio.draw();
   }
   requestAnimationFrame(tick);

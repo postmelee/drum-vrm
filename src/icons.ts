@@ -1,7 +1,7 @@
 import { bindText } from './i18n';
-import { createElement, Play, Pause, SkipBack, X, Moon, Sun, Upload, Download, type IconNode } from 'lucide';
+import { createElement, Play, Pause, SkipBack, X, Moon, Sun, Upload, Download, Volume2, VolumeX, Maximize, ChevronLeft, type IconNode } from 'lucide';
 
-const icons: Record<string, IconNode> = { play: Play, pause: Pause, reset: SkipBack, close: X, dark: Moon, light: Sun, upload: Upload, download: Download };
+const icons: Record<string, IconNode> = { mute: VolumeX, sound: Volume2, expand: Maximize, back: ChevronLeft, play: Play, pause: Pause, reset: SkipBack, close: X, dark: Moon, light: Sun, upload: Upload, download: Download };
 
 /** Keep the native button and its accessible name; only update SVG on state changes. */
 export function setButtonIcon(button: HTMLElement, name: keyof typeof icons, text?: string): void {

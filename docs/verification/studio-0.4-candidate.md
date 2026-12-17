@@ -150,3 +150,25 @@ For one-second windows at source 8, 53, 97, 153, 189 and 197 s, normalized
 correlation at 8 kHz peaked at 1.875 s in all six cases (0.99677–0.99930).
 Chrome played the MP4 after a seek into the ending. Private review
 material stays local. Owner review is pending.
+
+## Viewing and editing integration on top of f69e7c6
+
+On 2026-12-17, Chromium ran Transparent Girl 1 with the preferred shared
+Jungle Pocket rig and the original WAV at +1.375 s with its ending kept.
+At 390 CSS pixels the Korean edit toolbar occupied a separate opaque row
+above the canvas. The camera picker retained its themed glass panel.
+At 1300 pixels the desktop view toolbar was transparent over the stage.
+Reviewed light and dark captures and the English layout at 320 pixels.
+
+The shoulder view at 100 s held across five seeks. Mouse and touch scrubs
+crossing into the MIDI overview produced zero overview input events, both
+paused and playing. Checked mute, idle fade, tap, mouse reveal and exit.
+The 48 shots survived viewing and full screen unchanged. Pinned the shoulder
+view, regenerated, exercised undo and redo, saved and reopened it. A legacy
+project without a track reopened on its original first-person layer.
+
+All 571 web tests, type checking and the production build passed. The build
+retains a chunk size warning. The production preview also passed a View,
+Player, Edit and desktop full screen round trip with the bundled demo and
+default model. These checks used Chromium, without a physical iPhone or
+Safari. The original export evidence above predates this UI revision.

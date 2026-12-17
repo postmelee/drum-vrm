@@ -42,10 +42,10 @@ FBX projects also preserve explicit humanoid bone paths, metre conversion, mater
 ## Edit the camera track
 
 In the repository build, **Director** starts with a new performance. Open
-**Piano roll** and expand **Camera**. Pick Live, Cinematic, Drum cam or Fixed
+**Edit** on a phone or **Piano roll** on desktop, then expand **Camera**. Pick Live, Cinematic, Drum cam or Fixed
 and adjust Intensity.
 
-- On a phone, choose a preset from **View** and change style and intensity
+- On a phone, choose a preset from **Views** and change style and intensity
   in **Style…**. **Edit shot** opens at the playhead and zooms in on long songs.
   Use **Previous** and **Next** to select a shot. Adjust **Start** or **End**
   with the 50 ms buttons. A locked neighbor protects the shared edge.
@@ -55,16 +55,15 @@ and adjust Intensity.
   select its neighbor and Alt + Left/Right to move the cut by 50 ms.
 - **Split** cuts at the playhead. **Delete** extends the previous shot or,
   at the start, the next one. **Lock** protects both edges and the contents.
-- On mobile, close the piano roll or camera lane to watch a closer view.
-  Drag, pinch or pick a view while playback continues. These changes stay
-  out of shots, project files and exports. **Reset view** resumes the original
-  camera. **Edit camera** opens the timeline with the 16:9 output guide.
-  Each shot type has its own viewing scale. During playback, tap the stage
-  to show or hide the view controls. They return when you pause.
-- With the piano roll collapsed, open **View → Hide during playback**.
-  Choose **Playback controls** to keep the seek bar or **Piano roll** to
-  keep the title and playback buttons. Tap the stage to reveal both rows.
-  The playback controls stay visible while editing the camera.
+- On a phone, choose **View** to watch with a small piano roll. Drag the
+  playback bar to seek, or tap the speaker to mute. Open the camera button
+  and choose **Player** to look across the kit from the drummer’s shoulder.
+  Choose **Director** or **Fixed view** to resume the original camera.
+  Exploring a view leaves the shots, project and export unchanged.
+- Tap the stage to show or hide controls. Full screen hides the piano roll.
+  On desktop, use the full screen button beside **Player** and move the
+  pointer to the bottom to reveal playback controls. Press Escape to exit.
+  Mobile **Edit** keeps the playback controls above the timeline.
 - In the editor, drag the stage, zoom or choose a view. Playback pauses. When **View changed**
   appears, choose **Pin to shot** to hold that view for the entire shot and
   lock it in one step. The lock button inside the editor also becomes
@@ -73,8 +72,8 @@ and adjust Intensity.
 - **Save view** holds a view without locking it. Use **Set start** and
   **Set end** for a smooth move, then **Lock shot** to preserve the move.
   Return to **Director** to follow the camera track during preview and export.
-- On phones, tap the title above playback to see the full filename. Open
-  **Piano roll** and expand **Camera** to see the 16:9 video frame. The
+- On phones, tap the song title to see the full filename. Open
+  **Edit** and expand **Camera** to see the 16:9 video frame. The
   shaded area outside it is visible only in the editor.
 - **Lock** (◆) every shot you want to keep before choosing **Regenerate**
   or changing Style or Intensity. All unlocked shots are replaced, including
