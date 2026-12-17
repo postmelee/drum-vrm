@@ -2,7 +2,7 @@
 
 [English](README.md) · **한국어** · [Drum VRM](../README.ko.md)
 
-[앱 사용 흐름과 로컬 실행](../README.ko.md#사용-방법)부터 시작하세요. 안내는 저장소 빌드를 설명하며, 공개 앱과의 차이는 [버전 표](../README.ko.md#어떤-버전을-사용하고-있나요)에서 확인할 수 있습니다.
+[앱 사용 방법](../README.ko.md#사용-방법)에서 데모 재생과 MIDI 불러오기부터 시작하세요.
 
 [한국어 앱 열기](https://postmelee.github.io/drum-vrm/?lang=ko). 세션 중에도 도구 모음의 **EN / 한국어**로 화면 언어를 바꿀 수 있습니다.
 

@@ -2,7 +2,7 @@
 
 **English** · [한국어](README.ko.md) · [Drum VRM](../README.md)
 
-Start with the [app workflow and local setup](../README.md#use-the-app). These guides describe the repository build; the [version table](../README.md#which-version-am-i-using) identifies differences from the public app.
+See [Use the app](../README.md#use-the-app) to play a demo or open a MIDI file.
 
 [Open the English app](https://postmelee.github.io/drum-vrm/?lang=en). Use **EN / 한국어** in the toolbar to change the interface language during a session.
 

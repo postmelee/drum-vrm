@@ -2,9 +2,6 @@
 
 **English** · [한국어](export.ko.md) · [Open the app](https://postmelee.github.io/drum-vrm/?lang=en)
 
-This guide describes the repository build. Check the [version table](../README.md#which-version-am-i-using)
-before assuming that a local change is on the public site.
-
 1. Load MIDI and prepare the performance in **Files / Audio**.
 2. In the same panel, choose **Load WAV…** under **Performance audio**. The WAV
    replaces synthesized drum sound for both preview and video; it is not mixed with it.
