@@ -206,8 +206,21 @@ within the 66 mm cushion depth and 180 mm radius (including 11 mm
 clearance) can swing the branch outward by up to 30°. For each branch,
 use the vertex requiring the largest turn and aim away from the cushion
 center through that vertex. This lets two branches supporting the same
-seam lift it together even if their roots face opposite sides. Below the edge,
-the first joint at least 18 mm below the top counter-rotates to keep the
+seam lift it together even if their roots face opposite sides.
+
+For profiles with body geometry, use the calibrated rest knees to lift
+hanging panels over the thighs. A panel must have a qualifying skin
+sample at most 60 mm above the cushion and its root at or above the
+pelvis, inside the cushion's lateral span and less than 20 mm behind the
+pelvis or farther forward. Subtract 80% of the panel's existing flare
+(mean drop direction) from the thigh angle measured from vertical down.
+Cap lift at 61°. Leave a central gap toward the snare halfway between
+straight ahead and the knee bisector. Fade in from 10° to 18° off this
+line and out from 24° to 56° outside the knee. If this lift exceeds the
+cushion correction, steer three quarters of the way from the knee to
+the panel bearing, at least 32° to the side.
+
+Below the edge, the first joint at least 18 mm below the top counter-rotates to keep the
 remaining chain hanging down. The renderer reuses the fit for shadow
 and color draws and restores the original transforms after each draw.
 This approximation needs separate accessory bones. It does not simulate

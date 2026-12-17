@@ -214,7 +214,7 @@ function prepareNative(bytes: Uint8Array, selection: Selection, fitted = true) {
       expect(Math.abs(delta.reduce((dot, value, axis) => dot + value * geometry.surface.normal[axis], 0))).toBeLessThan(1e-9);
       expect(Math.hypot(...delta)).toBeLessThanOrEqual(geometry.surface.radius * scale * .95 + 1e-9);
       // This demo uses center heads, bow hats and edgeward crash contacts.
-      const fraction = ({ bell: .12, inner: .38, outer: .62, edge: .86, rimshotEdge: .86, sideStick: .86, crash: .88, china: .88, splash: .88 } as Record<string, number>)[hit.articulation ?? ""] ?? (['hihat', 'openHat'].includes(hit.instrument) ? .62 : 0);
+      const fraction = ({ bell: .12, inner: .38, outer: hit.instrument === 'ride' ? .64 : .62, edge: .86, rimshotEdge: .86, sideStick: .86, crash: .88, china: .88, splash: .88 } as Record<string, number>)[hit.articulation ?? ""] ?? (['hihat', 'openHat'].includes(hit.instrument) ? .62 : 0);
       expect(Math.hypot(...delta)).toBeCloseTo(headRadii.get(hit.id) ?? geometry.surface.radius * scale * fraction, 10);
     }
   }

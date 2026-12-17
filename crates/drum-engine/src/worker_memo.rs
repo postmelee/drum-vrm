@@ -54,7 +54,7 @@ impl WorkerMemo {
         let memo: Self = serde_json::from_str(content).map_err(|_| INVALID)?;
         if memo.source != checksum(source.as_bytes())
             || memo.strokes.len() > 8192
-            || memo.strokes.iter().any(|&id| id > 2)
+            || memo.strokes.iter().any(|&id| id > 4)
         {
             return Err(INVALID.into());
         }

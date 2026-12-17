@@ -120,9 +120,9 @@
     "instrument": "ride",
     "label": "Ride",
     "position": [
-      0.8,
+      0.78,
       1.15,
-      0.64
+      0.58
     ],
     "radius": 0.254
   }

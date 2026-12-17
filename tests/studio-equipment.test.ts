@@ -134,6 +134,47 @@ describe('Studio equipment contact', () => {
     disposeModel(root);
   });
 
+  it('lifts a hanging side panel with the calibrated thigh, allowing for existing flare and the snare gap', () => {
+    const native = new NativeHumanoidRigAdapter();
+    const profile = native.getProfile();
+    profile.pelvis = [0, .8, .045];
+    profile.roots[2] = [-.07, .72, .045];
+    profile.roots[3] = [.07, .72, .045];
+    const root = new THREE.Group(), hips = new THREE.Bone();
+    root.add(hips);
+    hips.position.set(0, .8, .045);
+    const panels = Array.from({length: 4}, () => new THREE.Bone());
+    hips.add(...panels);
+    for (const panel of panels) panel.position.set(.075, .055, .06);
+    panels[2].position.set(.015, .055, .105);
+    root.updateMatrixWorld(true);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([
+      .075, .68, .105, .15, .68, .18, .015, .68, .15, .075, .79, .105,
+    ], 3));
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(panels.flatMap((_, i) => [i,0,0,0]), 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(panels.flatMap(() => [1,0,0,0]), 4));
+    const mesh = new THREE.SkinnedMesh(g, new THREE.MeshStandardMaterial());
+    root.add(mesh);
+    mesh.bind(new THREE.Skeleton(panels));
+    const model = Object.assign(Object.create(NormalizedHumanoidRigAdapter.prototype), {
+      root, profile, humanoid: { getRawBoneNode: () => hips, rawHumanBones: { hips: { node: hips } } },
+    });
+    const before = panels.map(p => p.matrix.clone());
+    const fit = fitSeatDrape(model, new THREE.Vector3(0, .65, 0), .169, .066)!;
+    fit.apply();
+    root.updateMatrixWorld(true);
+    const angles = panels.map(p => p.getWorldQuaternion(new THREE.Quaternion()).angleTo(new THREE.Quaternion()));
+    expect(angles[0]).toBeGreaterThan(angles[1]);
+    expect(angles[0]).toBeLessThanOrEqual(THREE.MathUtils.degToRad(61) + 1e-7);
+    expect(angles[1]).toBeGreaterThan(.15);
+    expect(angles.slice(2)).toEqual([0,0]);
+    expect(mesh.getVertexPosition(0, new THREE.Vector3()).y).toBeGreaterThan(.72);
+    fit.restore();
+    expect(panels.map(p => p.matrix)).toEqual(before);
+    native.dispose();
+  });
+
   it('drapes only weighted accessory branches during rendering and restores them after a failed draw', () => {
     const scene = new THREE.Scene(), stage = Object.create(DrumScene.prototype) as DrumScene;
     const root = new THREE.Group(), hips = new THREE.Bone(), helper = new THREE.Bone(), thigh = new THREE.Bone();

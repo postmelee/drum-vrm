@@ -35,39 +35,60 @@ impl Transfer {
     pub(super) fn selection(&self) -> (f64, u16) {
         (self.start, self.choice)
     }
+    fn rebound_rotation(
+        &self,
+        rest: HandSolution,
+        p: &RigProfile,
+        time: f64,
+        base: HandSolution,
+    ) -> ([f64; 4], f64) {
+        let tip = base.tip;
+        let delta = (tip[1] - rest.tip[1]) / distance(rest.tip, rest.end);
+        let pitch = -self.orient * delta.clamp(-0.8, 0.8).asin();
+        let shaft = crate::rig::rotate(rest.rotation, p.tip_offsets[1]);
+        let len = shaft[0].hypot(shaft[2]).max(1e-9);
+        let (sn, cs) = (pitch / 2.).sin_cos();
+        let x = shaft[2] / len * sn;
+        let z = -shaft[0] / len * sn;
+        let [a, b, c, d] = rest.rotation;
+        let turn = [
+            cs * a + x * d - z * b,
+            cs * b + z * a - x * c,
+            cs * c + z * d + x * b,
+            cs * d - x * a - z * c,
+        ];
+        let ease = self.blend * smooth((time - self.start).min(self.end - time) / 0.08);
+        let rotation = mix(base.rotation, turn, ease);
+
+        (rotation, ease)
+    }
+    fn rebound_hand(
+        rest: HandSolution,
+        p: &RigProfile,
+        base: HandSolution,
+        rotation: [f64; 4],
+        ease: f64,
+    ) -> Option<HandSolution> {
+        let tip = base.tip;
+        let wrist = sub(tip, p.offset(1, rotation));
+        let pole = sub(lerp(base.middle, rest.middle, ease), p.roots[1]);
+        let (middle, end) = two_bone_lengths(p.roots[1], wrist, pole, p.lengths[1]);
+        (distance(end, wrist) < 1e-6).then_some(HandSolution {
+            middle,
+            end,
+            tip,
+            rotation,
+            reachable: true,
+        })
+    }
     fn sample(&self, p: &RigProfile, time: f64, base: HandSolution) -> Option<HandSolution> {
         let u = (time - self.start) / (self.end - self.start);
         if u <= 0. || u >= 1. {
             return Some(base);
         }
         if let Some(rest) = self.rebound {
-            let tip = base.tip;
-            let delta = (tip[1] - rest.tip[1]) / distance(rest.tip, rest.end);
-            let pitch = -self.orient * delta.clamp(-0.8, 0.8).asin();
-            let shaft = crate::rig::rotate(rest.rotation, p.tip_offsets[1]);
-            let len = shaft[0].hypot(shaft[2]).max(1e-9);
-            let (sn, cs) = (pitch / 2.).sin_cos();
-            let x = shaft[2] / len * sn;
-            let z = -shaft[0] / len * sn;
-            let [a, b, c, d] = rest.rotation;
-            let turn = [
-                cs * a + x * d - z * b,
-                cs * b + z * a - x * c,
-                cs * c + z * d + x * b,
-                cs * d - x * a - z * c,
-            ];
-            let ease = self.blend * smooth((time - self.start).min(self.end - time) / 0.08);
-            let rotation = mix(base.rotation, turn, ease);
-            let wrist = sub(tip, p.offset(1, rotation));
-            let pole = sub(lerp(base.middle, rest.middle, ease), p.roots[1]);
-            let (middle, end) = two_bone_lengths(p.roots[1], wrist, pole, p.lengths[1]);
-            return (distance(end, wrist) < 1e-6).then_some(HandSolution {
-                middle,
-                end,
-                tip,
-                rotation,
-                reachable: true,
-            });
+            let (rotation, ease) = self.rebound_rotation(rest, p, time, base);
+            return Self::rebound_hand(rest, p, base, rotation, ease);
         }
         let f = smooth(u);
         let [a, b] = self.hands;
@@ -132,18 +153,30 @@ impl Transfer {
             return Some(h);
         }
         let step = self.settle * smooth(u.min(1. - u) * 8.) * (excess / 0.045).min(1.);
-        let mut best = h;
-        let cost = |y: f64| (y - ceiling).abs();
-        for sign in [-1., 1.] {
-            for i in 1..=4 {
-                let moved = h.swivel_elbow(p.roots[1], sign * step * (i as f64) / 4.);
-                if cost(moved.middle[1]) < cost(best.middle[1]) {
-                    best = moved;
-                }
-            }
-        }
-        Some(best)
+        Some(lower_elbow(h, p.roots[1], excess, step))
     }
+}
+
+fn lower_elbow(h: HandSolution, root: [f64; 3], excess: f64, limit: f64) -> HandSolution {
+    // On the shoulder-to-wrist circle the vertical component is
+    // radial.y * cos(turn) + tangent.y * sin(turn). Follow the
+    // downhill branch continuously, stopping at the ceiling, the
+    // lowest point on that arc or the original swivel limit.
+    let axis = super::normalized(sub(h.end, root));
+    let offset = sub(h.middle, root);
+    let y = offset[1] - super::dot(offset, axis) * axis[1];
+    let slope = axis[2] * offset[0] - axis[0] * offset[2];
+    let amplitude = y.hypot(slope);
+    if amplitude < 1e-9 {
+        return h;
+    }
+    let start = slope.abs().atan2(y);
+    let goal = ((y - excess) / amplitude).clamp(-1., 1.).acos();
+    // At the top the two directions are equally good. Bring the
+    // correction to zero as the preferred side changes.
+    let gain = smooth(slope.abs() / 0.015);
+    let angle = -(goal - start).clamp(0., limit).copysign(slope) * gain;
+    h.swivel_elbow(root, angle)
 }
 
 fn probe_order(first: usize, count: usize) -> impl Iterator<Item = usize> {
@@ -153,6 +186,35 @@ fn probe_order(first: usize, count: usize) -> impl Iterator<Item = usize> {
 }
 
 impl Motion {
+    // The earlier roll solver can spend its whole elbow range in a
+    // single tick. The transfer may still carry some of that motion.
+    // Keep the entire smoothing window inside a settled free swing.
+    pub(super) fn sharp_transfer_turns(&self) -> Vec<f64> {
+        let mut turns = Vec::new();
+        for route in &self.grip_transfers {
+            if route.settle == 0. || route.end - route.start < 0.18 {
+                continue;
+            }
+            let i = self
+                .forearm_roll
+                .partition_point(|s| s.0 < route.start + 0.09);
+            for window in self.forearm_roll[i..].windows(2) {
+                let (a, b) = (window[0], window[1]);
+                if b.0 > route.end - 0.09 {
+                    break;
+                }
+                if b.0 - a.0 < 0.003 && (b.2 - a.2).abs() > 0.3 {
+                    turns.push((a.0 + b.0) * 0.5);
+                    if turns.len() == 2 {
+                        return turns;
+                    }
+                    break;
+                }
+            }
+        }
+        turns
+    }
+
     pub(super) fn transfer_hand(
         &self,
         time: f64,
@@ -262,13 +324,20 @@ impl Motion {
                 let mut gain = 0.;
                 cache.clear();
                 // A repeated stroke must strictly improve palm gain before it
-                // can win. Score it in time order and reuse those exact hands
-                // for the full geometry check of every potential winner.
-                if let Some(route) = candidate.filter(|route| route.rebound.is_some()) {
+                // can win. Score rotations in time order. Only solve the arm and
+                // check geometry for a potential winner. Every sample
+                // must still reach the original contact with fixed bones.
+                if let Some((route, rest)) = candidate.and_then(|r| r.rebound.map(|h| (r, h))) {
                     for (t, p, pair) in &samples {
-                        let hand = route.sample(p, *t, pair[1])?;
-                        gain += p.inward_palm_gain(1, pair[1].rotation, hand.rotation);
-                        cache.push(hand);
+                        let u = (*t - route.start) / (route.end - route.start);
+                        let (rotation, ease) = if u <= 0. || u >= 1. {
+                            (pair[1].rotation, None)
+                        } else {
+                            let (rotation, ease) = route.rebound_rotation(rest, p, *t, pair[1]);
+                            (rotation, Some(ease))
+                        };
+                        gain += p.inward_palm_gain(1, pair[1].rotation, rotation);
+                        cache.push((rotation, ease));
                     }
                     if gain <= best_gain {
                         return None;
@@ -279,8 +348,14 @@ impl Motion {
                 let mut lift = 0_f64;
                 for index in probe_order(first, samples.len()) {
                     let (t, p, pair) = &samples[index];
-                    let h = if let Some(&hand) = cache.get(index) {
-                        hand
+                    let h = if let Some((&(rotation, ease), rest)) =
+                        cache.get(index).zip(candidate.and_then(|r| r.rebound))
+                    {
+                        if let Some(ease) = ease {
+                            Transfer::rebound_hand(rest, p, pair[1], rotation, ease)?
+                        } else {
+                            pair[1]
+                        }
                     } else if let Some(route) = candidate {
                         let Some(hand) = route.sample(p, *t, pair[1]) else {
                             first = index;
@@ -485,6 +560,47 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settling_follows_the_height_continuously_on_either_side_of_the_circle() {
+        let root = [0., 0., 0.];
+        let arm = |x| HandSolution {
+            middle: [x, 0.06, 0.15],
+            end: [0., 0., 0.30],
+            tip: [0., 0., 0.60],
+            rotation: [0., 0., 0., 1.],
+            reachable: true,
+        };
+        for x in [0.18, -0.18] {
+            let base = arm(x);
+            let mut previous = base;
+            for j in 0..=600 {
+                let excess = j as f64 * 0.0001;
+                let next = lower_elbow(base, root, excess, 0.55);
+                assert!(distance(next.middle, previous.middle) < 0.00011);
+                assert!((base.middle[1] - excess - next.middle[1]).abs() < 1e-10);
+                assert_eq!(
+                    (base.end, base.tip, base.rotation),
+                    (next.end, next.tip, next.rotation)
+                );
+                for pivot in [root, base.end] {
+                    assert!(
+                        (distance(base.middle, pivot) - distance(next.middle, pivot)).abs() < 1e-10
+                    );
+                }
+                previous = next;
+            }
+            let limited = lower_elbow(base, root, 0.4, 0.15);
+            assert_eq!(
+                limited.middle,
+                base.swivel_elbow(root, -0.15_f64.copysign(x)).middle
+            );
+        }
+        for x in [-1e-8, 0., 1e-8] {
+            let base = arm(x);
+            assert!(distance(base.middle, lower_elbow(base, root, 0.04, 0.55).middle) < 1e-10);
+        }
+    }
 
     #[test]
     fn early_rejection_keeps_each_sample_once_including_both_ends() {

@@ -17,25 +17,35 @@ at `faf021d` as the public baseline. The
 [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
 remains at `6b8a70d`. Compare the deployed engine hash before reopening
 projects from the [local checks](verification/studio-0.3-candidate.md).
+Review the [final two transitions](verification/snare-swings.md#two-transitions-before-integration)
+for [#71](https://github.com/postmelee/drum-vrm/issues/71). Replan v61 buffers.
+Preserve both demo rolls at 56.5–58.81 and 67–69.5 s and the
+[12 corrected samples](verification/snare-swings.md#shared-elbow-follow-up).
+Compare the demo at 59.1 and 153.5 s and the 5/8 take at 165.858 s.
+Keep the Tunnel elbow at 53.475 and 53.550 s and the 5/8 wrist at
+124.692 and 124.742 s continuous. Integrate the v60 reach changes
+and the complete #71 series together before validating camera cuts.
+Preserve the
+[v61 hat accents](verification/connected-strokes.md) and quiet 5/8 snare.
 Follow the [current priorities](plan.md#current-order-of-work). Inspect
-the [v59 elbow, reach, seat and timing checks](verification/crossing-and-reach.md)
-against [v58](verification/arm-flight.md).
+the [v60 ride, arm, clothing and timing checks](verification/ride-reach.md)
+against [v59](verification/crossing-and-reach.md).
 Review the [performer lighting comparisons](verification/performer-lighting.md)
 and [full-song Studio shadow checks](verification/studio-shadow-performance.md)
 before changing casting surfaces, resolution or shutter timing. Check the
 linked motions in Clean without blur and compare the Studio
 appearance with the [prior private render](verification/arm-transitions.md#private-studio-render).
-First check the common ride strike radius and layout against fixed arm
-and stick reach. All nine rigs miss the same 57 ride strikes in Tunnel.
-Review the four Andromeda misses on the festival outfit as well. Keep
+Review continuous turns around 59.1 s on the demo and 116.9–117.5 s
+on Andromeda. Check the remaining Andromeda posture warnings. Preserve all 45,198 event markers
+including the ride bells in Tunnel and the bow in Andromeda. Keep
 the four right elbow transitions smooth, including count-in and tail,
 and preserve the wrist reversal at 101 s in Tunnel. Keep all nine
 profiles within 60° on all four scores. Preserve the left hat lift
 at 103.149 s and the quiet snare exchanges at 102–106 s on the 5/8 take,
 the right wrists at 59.925 s on the take and 64.508 s on the demo, and the
-eight clear sleeve windows. Check the casual FBX hem at the sides of
-the thighs while preserving seat clearance on all nine rigs. Measure
-restoration separately from the worker reply and keep the 20 s first
+eight clear sleeve windows. Check the remaining right thigh overlap on
+the casual FBX and the extra casual VRM's cushion intersections. Measure
+restoration separately from the worker reply and keep the 18 s first
 selection target. Preserve the 97.578–97.781 s
 elbow fixes and the right-hand hat return at 98.234 s on the demo,
 the left elbow entering the roll at 56.517 s and left crash recovery
@@ -44,6 +54,9 @@ Keep the smooth right wrist rebounds at 59.25, 170.71 and 175.95 s.
 Protect the first tom at 10.102 s, the right elbow at 100.701 s and
 cuff clearance at 86.918 and 181.450 s in the demo. Preserve the returns
 at 52.286 and 58.286 s in Tunnel and 38.566 s in Andromeda.
+When integrating camera work, check the camera target during seated
+reach, marker positions after seeking, and the new default kit in
+preview and export. Reconcile the handoff and shared specifications.
 
 Pages has [nine bundled presets](models.md#bundled-character-presets).
 Unity-chan · Sporty also appears in the

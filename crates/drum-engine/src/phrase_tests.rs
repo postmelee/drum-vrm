@@ -223,7 +223,7 @@ fn rapid_toms_and_mixed_fills_use_available_hands_without_retiming() {
 
 /// Original native geometry supplies measured hand/tool frames; positions come
 /// from the current shared Studio layout, not the compact sticking-only fixture.
-fn reference_native_phrase(events: &[(u32, u8, u8)]) -> (PerformancePlan, RigProfile) {
+pub(crate) fn reference_native_phrase(events: &[(u32, u8, u8)]) -> (PerformancePlan, RigProfile) {
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
     let profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();

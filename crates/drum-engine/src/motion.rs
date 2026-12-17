@@ -33,7 +33,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v59";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v62";
 pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.
@@ -803,6 +803,7 @@ pub struct Motion {
     arm_bridges: [Vec<arm_continuity::Bridge>; 2],
     strokes: [Vec<technique::Stroke>; 2],
     stroke_choices: Vec<u8>,
+    snare_swings: [Vec<technique::SnareSwing>; 2],
     side_holds: [Vec<technique::Hold>; 2],
     cross_sticks: [Vec<technique::CrossStick>; 2],
     grip_transfers: Vec<grip_transfer::Transfer>,
@@ -1115,6 +1116,7 @@ impl Motion {
             arm_bridges: Default::default(),
             strokes: Default::default(),
             stroke_choices: Vec::new(),
+            snare_swings: Default::default(),
             side_holds: Default::default(),
             cross_sticks: Default::default(),
             forearm_approach: Some([0.; 2]),
@@ -1226,7 +1228,10 @@ impl Motion {
     ) -> Result<(), String> {
         let motion = self;
         motion.prepare_tool_pair_path(&mut hints);
-        drop(hints);
+        let approaches = match hints {
+            tool_pair_path::slices::Hints::Replay(_, rows) => Some(rows),
+            _ => None,
+        };
         if let Some(profile) = &motion.profile {
             if profile.hand_frames.is_some() {
                 let make_input = |time| motion.hand_coordination_input(time);
@@ -1242,6 +1247,7 @@ impl Motion {
                     &inputs,
                     &checks,
                     &motion.hand_source_times(),
+                    approaches.as_ref(),
                 )?;
                 motion.hand_swivels = hands.swivels;
                 motion.hand_orientations = hands.orientations;
@@ -2236,6 +2242,7 @@ impl Motion {
                         self.equipment
                             .as_ref()
                             .map_or(&[], |ctx| ctx.geometry().bodies.as_slice()),
+                        &self.plan.kit,
                     ) {
                         return tip;
                     }
@@ -2282,7 +2289,7 @@ impl Motion {
                 let height = max_height
                     * (0.35 + 0.65 * next.velocity as f64 / 127.0)
                     * ((next.time - prev.time) / 0.15).min(1.0);
-                let envelope = sticking::stroke_envelope(phase, prev.velocity, next.velocity);
+                let envelope = sticking::stroke_envelope(phase, prev, next);
                 let mut tip = transfer(
                     prev.target,
                     next.target,

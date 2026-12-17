@@ -867,7 +867,7 @@ mod tests {
             unreachable!()
         };
         assert!(!values.is_empty());
-        let mut replay = Hints::Replay(values.into_iter().collect());
+        let mut replay = Hints::Replay(values.into_iter().collect(), Default::default());
         let mut routed = original.clone();
         let work = route_with_hints::<true>(&mut routed, &inputs, &locks, &mut replay);
         assert_eq!(cached, routed);

@@ -28,7 +28,8 @@ function crossingRoom(pose: Float32Array, geometry: BodyGeometry, limb: number, 
 
 /** Swivel free elbows downhill and carry crossing sleeves around the chest.
  * Solve after both wrists so this cannot steer the tool or depend on order. */
-export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quaternion, shoulders?: readonly Vector3[], rest = 0): void {
+export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quaternion, shoulders?: readonly Vector3[],
+  rest = 0, roll?: { x: number; weight: number }): void {
   const geometry = body.bodyGeometry;
   if (geometry?.source !== 'mesh-estimate') return;
   const inverse = torso.clone().invert();
@@ -118,7 +119,7 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
     // Leave a crossing to the existing forward swivel. As the wrist
     // moves outward, the elbow can start to open around its own flank.
     if (center && lateral > 0) {
-      const swing = sleeveSwing(geometry, limb, right, center, arm.clone().add(root), wrist, axis.clone().cross(arm));
+      const { swing } = sleeveSupport(geometry, limb, right, center, arm.clone().add(root), wrist, axis.clone().cross(arm));
       const sideRoom = MathUtils.smoothstep(lateral, 0, .28) * MathUtils.smoothstep(side * arm.dot(right) / upper, 0, .26);
       const ease = 1 - MathUtils.smoothstep(bend, .65, .95);
       // Share the angular allowance used to clear the other hand.
@@ -129,6 +130,27 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
       const release = swing * extension * crossing * ease * sideRoom * lowTip;
       arm.applyAxisAngle(axis, MathUtils.clamp(release, -roomLeft, roomLeft));
     }
+    if (roll && center && free && lateral > 0) {
+      // The wrist can turn much faster than the upper arm. Favor one
+      // torso-relative direction through a run, bringing the far elbow
+      // forward for a cross-body reach. Project onto the elbow circle
+      // so the grip, shaft, tip and both bone lengths stay unchanged.
+      const inward = MathUtils.smoothstep(side * (body.roots[limb][0] - roll.x) / upper, .1, .9);
+      const goal = new Vector3(side * (1.2 + .15 * inward), -1, -.65 + .50 * inward)
+        .setLength(upper).applyQuaternion(torso);
+      const direction = axis.clone().cross(arm);
+      const turn = goal.dot(direction) / (.03 * upper * upper + direction.lengthSq());
+      const overhang = rx + Math.max(...geometry.armRadii[limb]) - Math.abs(body.roots[limb][0] - geometry.torso.center[0]);
+      const current = wrist.clone().sub(root).sub(arm).angleTo(forward);
+      const weight = roll.weight * free * MathUtils.smoothstep(lateral, 0, .14)
+        * (1 - MathUtils.smoothstep(current, .60, .98))
+        * (1 - MathUtils.smoothstep(overhang / upper, .60, .70));
+      const adjustment = .4 * Math.tanh(turn / .4) * weight;
+      const gap = (angle: number) => sleeveSupport(geometry, limb, right, center,
+        arm.clone().applyAxisAngle(axis, angle).add(root), wrist).gap;
+      const clearance = Math.min(gap(0), gap(adjustment));
+      arm.applyAxisAngle(axis, adjustment * MathUtils.smoothstep(clearance, 0, .008));
+    }
     arm.add(root).toArray(pose, i + 3);
   }
 }
@@ -136,11 +158,11 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
 /** One damped step on the elbow circle. Blend the support point between
  * the elbow and the closest forearm section in the torso ellipse. Only
  * the elbow share of that section moves since the wrist is pinned. */
-function sleeveSwing(geometry: BodyGeometry, limb: number, right: Vector3, center: Vector3,
-  elbow: Vector3, wrist: Vector3, tangent: Vector3) {
+function sleeveSupport(geometry: BodyGeometry, limb: number, right: Vector3, center: Vector3,
+  elbow: Vector3, wrist: Vector3, tangent?: Vector3) {
   const { torso, armRadii } = geometry;
   const [rx, ry, rz] = torso.halfExtents, r = Math.min(rx, rz);
-  if (!(r > 0)) return 0;
+  if (!(r > 0)) return { gap: 0, swing: 0 };
   const x = (v: Vector3) => right.dot(v) / rx;
   const z = (v: Vector3) => (v.z * right.x - v.x * right.z) / rz;
   const e = elbow.clone().sub(center), d = wrist.clone().sub(elbow);
@@ -150,10 +172,15 @@ function sleeveSwing(geometry: BodyGeometry, limb: number, right: Vector3, cente
   const gap = (f: number, radius: number) => Math.max(
     (Math.hypot(ex + f * dx, ez + f * dz) - 1) * r, Math.abs(e.y + f * d.y) - ry) - radius;
   const a = gap(0, upper), b = gap(t, lower);
-  const deficit = .008 - Math.min(a, b);
-  if (deficit <= 0) return 0;
+  const clearance = Math.min(a, b);
+  const deficit = .008 - clearance;
+  if (!tangent || deficit <= 0) return { gap: clearance, swing: 0 };
   const f = t * MathUtils.smoothstep(a - b, -.01, .01);
   const nx = ex + f * dx, nz = ez + f * dz;
   const slope = (1 - f) * r * (nx * x(tangent) + nz * z(tangent)) / Math.max(.1, Math.hypot(nx, nz));
-  return MathUtils.clamp(deficit * slope / (.0012 + slope * slope), -.34, .34);
+  // The wrist is pinned. As the nearest section approaches it, a swivel
+  // loses leverage. Dampen the correction there so the elbow does not
+  // jump out and back as the closest point passes onto the hand.
+  const damping = .0012 * (1 + 2 * f * f);
+  return { gap: clearance, swing: MathUtils.clamp(deficit * slope / (damping + slope * slope), -.34, .34) };
 }

@@ -77,6 +77,7 @@ impl Motion {
             shift: [0.; 3],
             velocity: lead.velocity,
             wrist_share: 0.15,
+            snap: [0.; 2],
             pivot_rate: [0.; 3],
             clearance_rate: [[0.; 3]; 2],
             planted_tip: None,

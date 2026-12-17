@@ -852,6 +852,10 @@ fn rank_before(
 // One bounded table lives beside the current static query family.
 #[derive(Default)]
 pub(crate) struct YawFrames {
+    // A single exact query may pass the winning yaw from a route worker.
+    // The owner still builds and ranks the roll witnesses at this yaw.
+    pub(crate) replay: Option<f64>,
+    pub(crate) winner: Option<f64>,
     legacy: Option<Quat>,
     controls: Option<YawControls>,
     slots: Vec<u16>,
@@ -974,6 +978,7 @@ fn solve_approach_yaw<const PRUNE: bool>(
             }),
         }
     };
+    let replay = yaws.as_mut().and_then(|cache| cache.replay.take());
     let mut evaluate = |yaw: f64| {
         let uncached;
         let data = if let Some(cache) = yaws.as_mut() {
@@ -1045,6 +1050,9 @@ fn solve_approach_yaw<const PRUNE: bool>(
             hand: hand.expect("at least one roll candidate"),
         }
     };
+    if let Some(yaw) = replay {
+        return evaluate(yaw).hand.hand;
+    }
     let better = |a: &RankedYaw, b: &RankedYaw| better_hand(&a.hand, &b.hand, Some([a.yaw, b.yaw]));
     let mut best = evaluate(0.);
     let (mut lo, mut hi) = (-MAX_APPROACH_YAW, MAX_APPROACH_YAW);
@@ -1082,6 +1090,9 @@ fn solve_approach_yaw<const PRUNE: bool>(
         if better(candidate, &best) {
             best = candidate.clone();
         }
+    }
+    if let Some(cache) = yaws {
+        cache.winner = Some(best.yaw);
     }
     best.hand.hand
 }
@@ -1186,7 +1197,7 @@ fn crossing_weights(reach: f64, palm_y: f64, outward: f64, release: Option<f64>)
     let Some(release) = release else {
         return (original, 0.);
     };
-    let room = smooth((outward - 0.04) / 0.12);
+    let room = smooth((outward - 0.04) / 0.04);
     let carry = smooth(1. + reach / 0.35) * smooth((-0.30 - palm_y) / 0.20);
     // Even a short snare-to-tom reach can fold the arm into the socket.
     // Fade in the finer swivel search before reaching across the chest.
@@ -1352,6 +1363,13 @@ pub(crate) fn routed_grip(
     let outward = side * dot(sub(best.middle, root), across) / profile.lengths[limb][0];
     let (carry, refine) = crossing_weights(reach_across, base_palm[1], outward, release);
     if carry > 0. {
+        // A full crossing correction needs the full angular refinement,
+        // even at the socket. Keep the original coarse search in planning.
+        let refine = if recovery.is_some() {
+            refine.max(carry)
+        } else {
+            refine
+        };
         let anatomy = crate::posture::AnatomicalQuery::new(profile, limb, hand.tip);
         let torso = crate::clearance::CoreQuery::new(profile, limb);
         let cost = |offset: f64, best_cost: f64| {
@@ -1467,7 +1485,7 @@ fn elbow_offset(weight: f64, refine: f64, cost: impl Fn(f64, f64) -> f64) -> (f6
     }
     let coarse = best;
     let mut stride = weight * 0.04;
-    for _ in 0..5 {
+    for _ in 0..9 {
         for offset in [best - stride, best + stride] {
             if offset.abs() > 0.8 * weight {
                 continue;

@@ -135,6 +135,34 @@ it.each([0, 1])('keeps a raised lateral wrist turning during an airborne pass on
   expect(sample()).toEqual(mid);
 });
 
+it.each([0, 1])('shares a nearly extended reach with the wrist without moving the strike on side %i', limb => {
+  const side = limb ? 1 : -1;
+  const sample = (low: boolean, other: number, own = .10, shaft = .10, gap = .36) => {
+    const wrist = (low ? new Vector3(side * .55, -.74, .32) : new Vector3(side * .825, .075, .47))
+      .multiplyScalar(.36);
+    const lever = new Vector3(-side * .20, .13, .25);
+    const target = wrist.clone().add(lever);
+    const hits = [{ limb: 1 - limb, time: -other }, { limb, time: own }] as Hit[];
+    const tool = new Quaternion(), link = lever.clone();
+    const fold = easeWrist(target, link, tool, lever.clone().normalize(), [.18, .18], hits, limb, 0, gap, shaft);
+    const arm = target.clone().sub(link);
+    expect(fold).toBe(0);
+    expect(arm.length()).toBeLessThanOrEqual(wrist.length() + 1e-10);
+    expect(arm.add(lever.applyQuaternion(tool)).distanceTo(target)).toBeLessThan(1e-10);
+    return tool.angleTo(new Quaternion());
+  };
+  expect(sample(true, 0)).toBeCloseTo(.06, 7);
+  expect(sample(true, 0, .10, .08)).toBeCloseTo(.03, 7);
+  expect(sample(true, 0, .10, .065)).toBe(0);
+  expect(sample(true, 0, .10, .10, .24)).toBe(0);
+  expect(sample(false, .10)).toBeCloseTo(.05, 7);
+  expect(sample(false, .025)).toBe(0);
+  for (const low of [true, false]) {
+    expect(sample(low, .10, 0)).toBe(0);
+    expect(sample(low, .10, .015)).toBe(0);
+  }
+});
+
 it('reserves more turn for a low extended wrist trailing the shoulder', () => {
   const turn = (depth: number, extension: number) => {
     const y = -.33, x = Math.sqrt(extension ** 2 - depth ** 2 - y ** 2);
