@@ -8,14 +8,29 @@ const RADIUS: usize = 8 * STEP;
 const PAD: usize = 4 * STEP;
 const CENTER: usize = RADIUS + PAD;
 const MAX_CHECKS: usize = 32;
+const APPROACH_MARGIN: f64 = 0.5 / RATE;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    Elbow,
+    Wrist,
+    Approach,
+}
 
 fn change(a: Vec3, b: Vec3, c: Vec3) -> f64 {
     distance(add(a, c), mul(b, 2.))
 }
 
+fn follows_pivot(track: &[Bridge], start: f64) -> bool {
+    let i = track.partition_point(|guide| guide.end <= start);
+    track[..i].last().is_some_and(|guide| {
+        start - guide.end <= 1. / RATE && matches!(guide.guide, Guide::Arc { pivot: Some(_), .. })
+    })
+}
+
 // Rank the joint motion left over after accounting for the tip. A
 // reversing stick or a joint following it round a corner is expected.
-fn excess([a, b, c]: [HandSolution; 3]) -> Option<(f64, bool)> {
+fn excess([a, b, c]: [HandSolution; 3], approach: bool) -> Option<(f64, Turn)> {
     if dot(sub(b.tip, a.tip), sub(c.tip, b.tip)) < 0. {
         return None;
     }
@@ -23,11 +38,22 @@ fn excess([a, b, c]: [HandSolution; 3]) -> Option<(f64, bool)> {
     let wrist = change(a.end, b.end, c.end);
     let elbow = change(a.middle, b.middle, c.middle);
     let score = elbow.max(wrist) - 2. * tip;
-    (score > 0.016).then_some((score, wrist > 0.014 + tip))
+    let pivot = wrist > 0.014 + tip;
+    if approach {
+        // Redirect only an elbow doubling back independently of a
+        // descending strike. Keep the wrist and entire tool motion.
+        return (!pivot
+            && score > 0.040
+            && a.tip[1] > b.tip[1]
+            && b.tip[1] > c.tip[1]
+            && dot(sub(b.middle, a.middle), sub(c.middle, b.middle)) < 0.)
+            .then_some((score, Turn::Approach));
+    }
+    (score > 0.016).then_some((score, if pivot { Turn::Wrist } else { Turn::Elbow }))
 }
 
 impl Motion {
-    fn free_turns(&self, l: usize) -> Vec<(f64, f64, bool)> {
+    fn free_turns(&self, l: usize) -> Vec<(f64, f64, Turn)> {
         let mut candidates = vec![];
         let Some(profile) = &self.profile else {
             return candidates;
@@ -43,14 +69,21 @@ impl Motion {
             }
             let first = ((a.time + 0.025) * RATE).ceil() as i32;
             let last = ((b.time - 0.025) * RATE).floor() as i32;
+            // The last sample of the triple is one frame before the
+            // end of the shortest guide. Leave half a frame untouched.
+            let limit = if a.piece_id != b.piece_id {
+                ((b.time - APPROACH_MARGIN) * RATE).floor() as i32 - 1
+            } else {
+                last
+            };
             let mut previous = [None; 2];
-            for i in first..=last {
+            for i in first..=limit {
                 let t = f64::from(i) / RATE;
                 let p = profile.turned(crate::body_motion::at(&self.body_turns, t));
                 let current = self.scan_hands(t, &p, [l == 0, l == 1])[l];
                 if let [Some(x), Some(y), Some(z)] = [previous[0], previous[1], current] {
-                    if let Some((score, pivot)) = excess([x, y, z]) {
-                        candidates.push((score, f64::from(i - 1) / RATE, pivot));
+                    if let Some((score, kind)) = excess([x, y, z], i > last) {
+                        candidates.push((score, f64::from(i - 1) / RATE, kind));
                     }
                 }
                 previous = [previous[1], current];
@@ -59,7 +92,13 @@ impl Motion {
         candidates
     }
 
-    fn free_bridge(&self, l: usize, time: f64, pivot: bool) -> Option<Bridge> {
+    fn free_bridge(&self, l: usize, time: f64, kind: Turn) -> Option<Bridge> {
+        let pivot = kind == Turn::Wrist;
+        let margin = if kind == Turn::Approach {
+            APPROACH_MARGIN
+        } else {
+            0.016
+        };
         let samples = (0..=2 * CENTER)
             .map(|i| self.arm_sample(time + (i as f64 - CENTER as f64) / HZ))
             .collect::<Option<Vec<_>>>()?;
@@ -77,13 +116,16 @@ impl Motion {
         let mut score = baseline * 0.85;
         let mut best = None;
         for radius in [RADIUS, 6 * STEP, 4 * STEP, 3 * STEP, 2 * STEP] {
+            if kind == Turn::Approach && radius != 2 * STEP {
+                continue;
+            }
             let (a, b) = (CENTER - radius, CENTER + radius);
             let (start, end) = (samples[a].time, samples[b].time);
             let ids = &self.limbs[l];
             let i = ids.partition_point(|&id| self.plan.hits[id].time < start - 0.016);
             if ids
                 .get(i)
-                .is_some_and(|&id| self.plan.hits[id].time < end + 0.016)
+                .is_some_and(|&id| self.plan.hits[id].time < end + margin)
                 || self.arm_bridges[l]
                     .iter()
                     .any(|g| g.start < end && g.end > start)
@@ -101,7 +143,18 @@ impl Motion {
                 .collect::<Option<Vec<_>>>()?;
             let straight = [1., 0.75, 0.50, 0.25].map(|w| (w, [0.; 3], 0.));
             let raised = tucked.then_some((1., lift, side * 0.35));
-            'trial: for (weight, offset, swivel) in straight.into_iter().chain(raised) {
+            // A second pivot can be boxed in by the preceding guide
+            // and the other stick. Try a short arc outside the chord.
+            let follow = (pivot
+                && best.is_none()
+                && radius == 2 * STEP
+                && follows_pivot(&self.arm_bridges[l], start))
+            .then(|| {
+                let outside = add(mul(right, side * 0.015), mul(forward, 0.013));
+                (0.5, outside, 0.)
+            });
+            'trial: for (weight, offset, swivel) in straight.into_iter().chain(raised).chain(follow)
+            {
                 let bridge = Bridge {
                     start,
                     end,
@@ -143,20 +196,24 @@ impl Motion {
             .flat_map(|l| {
                 self.free_turns(l)
                     .into_iter()
-                    .map(move |(score, t, pivot)| (score, l, t, pivot))
+                    .map(move |(score, t, kind)| (score, l, t, kind))
             })
             .collect();
-        candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
+        candidates.sort_by(|a, b| {
+            (a.3 == Turn::Approach)
+                .cmp(&(b.3 == Turn::Approach))
+                .then_with(|| b.0.total_cmp(&a.0))
+        });
         // A string of large elbow switches can otherwise crowd out
         // smaller, independently visible wrist turns.
-        let mut used = [0; 2];
-        for (_, l, time, pivot) in candidates {
-            let slot = &mut used[usize::from(pivot)];
+        let mut used = [0; 3];
+        for (_, l, time, kind) in candidates {
+            let slot = &mut used[kind as usize];
             if *slot >= MAX_CHECKS {
                 continue;
             }
             *slot += 1;
-            if let Some(guide) = self.free_bridge(l, time, pivot) {
+            if let Some(guide) = self.free_bridge(l, time, kind) {
                 self.arm_bridges[l].push(guide);
                 self.arm_bridges[l].sort_by(|a, b| a.start.total_cmp(&b.start));
             }
@@ -280,14 +337,56 @@ mod tests {
         let base = crossed_swing(0.).arm_sample(-0.165).unwrap().hands[0];
         let mut spike = base;
         spike.middle[0] += 0.024;
-        assert!(!excess([base, spike, base]).unwrap().1);
+        assert!(matches!(
+            excess([base, spike, base], false),
+            Some((_, Turn::Elbow))
+        ));
         spike.end[0] += 0.02;
-        assert!(excess([base, spike, base]).unwrap().1);
+        assert!(matches!(
+            excess([base, spike, base], false),
+            Some((_, Turn::Wrist))
+        ));
         spike.tip[1] += 0.004;
-        assert!(excess([base, spike, base]).is_none());
+        assert!(excess([base, spike, base], false).is_none());
         let mut through = base;
         through.tip[1] += 0.04;
-        assert!(excess([base, spike, through]).is_none());
+        assert!(excess([base, spike, through], false).is_none());
+    }
+
+    #[test]
+    fn a_late_turn_requires_an_independent_elbow_reversal_during_descent() {
+        let a = crossed_swing(0.).arm_sample(-0.165).unwrap().hands[0];
+        let (mut b, mut c) = (a, a);
+        b.tip[1] -= 0.02;
+        c.tip[1] -= 0.04;
+        b.middle[0] += 0.03;
+        assert!(matches!(excess([a, b, c], true), Some((_, Turn::Approach))));
+        assert!(excess([c, b, a], true).is_none());
+        let mut snap = b;
+        snap.end[0] += 0.02;
+        assert!(excess([a, snap, c], true).is_none());
+        c.middle[0] += 0.11;
+        assert!(excess([a, b, c], true).is_none());
+    }
+
+    #[test]
+    fn only_an_immediately_preceding_pivot_can_guide_the_following_wrist() {
+        let mut previous = Bridge {
+            start: 0.1,
+            end: 0.2,
+            poles: [[0.; 3]; 2],
+            guide: Guide::Arc {
+                pivot: Some([[0.; 3]; 2]),
+                weight: 0.75,
+                swivel: 0.,
+            },
+        };
+        assert!(follows_pivot(&[previous], 0.2));
+        assert!(follows_pivot(&[previous], 0.205));
+        assert!(!follows_pivot(&[previous], 0.19));
+        assert!(!follows_pivot(&[previous], 0.21));
+        previous.guide = Guide::HoldGrip;
+        assert!(!follows_pivot(&[previous], 0.2));
     }
 
     #[test]

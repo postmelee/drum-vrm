@@ -308,3 +308,73 @@ Reviewed all ten shots, 60 decoded pairs across both speeds and the
 updated frame at 15.65 s. Maximum measured bone error in 4,800
 captured poses stayed below 0.00025 mm. Keep the edit, source frames,
 per-rig measurements and original media private.
+
+## Two transitions before integration
+
+Compare `efbe6fc` with the [two additional arm guides](../../crates/drum-engine/src/free_turn.rs).
+Build on the frozen performance sources to exclude unrelated MIDI and
+viewer work in progress. The comparison WASM SHA-256 is
+`239779e64b2b13defd73899cc876442b9273b536214c1b4c8d30a82cd18d9b33`.
+Use the same 120 Hz displacement change and timeline as above.
+
+| Source | Joint on the displayed rig | Before (mm) | After (mm) | 1× / ¼× in edit (s) |
+| --- | --- | ---: | ---: | --- |
+| Drummer 5 at 124.742 s | Preferred VRM, right wrist | 34.99 | 6.14 | 2 / 7 |
+| Tunnel at 53.550 s | Previous shot 6 rig, left elbow | 31.47 | 4.30 | 12 / 17 |
+
+In the 5/8 take the previous pivot ended at 124.725 s. A wider
+correction would overlap it. A straight route toward the next grip
+failed the stick separation check. Move the second grip along a short
+outward arc around the same moving tip. The earlier correction at
+124.692 s stayed intact. The preferred rig's elbow change at the
+second turn also fell from 25.45 to 4.75 mm.
+
+The left elbow in Tunnel doubled back while the wrist and bead were
+descending toward the snare at 53.571375 s. Preserve the wrist and tool
+in the native solve and guide only the bend plane. The earlier elbow
+correction at 53.475 s stayed intact. On another rig the left wrist
+still turns by 22.12 mm at 53.558 s and continues toward the strike.
+The separate turn at 123.025 s in the 5/8 take is outside these changes.
+
+### Checking between frames
+
+Sample 513 native poses per guide at 15,360 Hz. The 5/8 minimum physical
+stick gap rose from 1.914 to 2.003 mm. The broader wrist-to-tip segment
+proxy still overlaps, with the worst value improving from −6.319 to
+−6.137 mm. An earlier 10 mm outward and forward trial made this proxy
+up to 0.031 mm worse at some intermediate instants. The selected
+15 mm outward and 13 mm forward targets avoided those losses.
+Minimum equipment clearance stayed at 18.027 mm on the take and
+1.933 mm in Tunnel. Both tip trajectories matched across the samples.
+
+Slide the 120 Hz three-position measurement over the same dense grid
+using 128 ticks on each side. Across all phases the native peak fell
+from 25.42 to 10.21 mm at the right wrist and from 120.30 to 23.99 mm
+at the left elbow. These peaks are separate from the displayed rigs'
+values on the original grid.
+
+### Freeze for the camera integration
+
+Across the four scores only three 120 Hz samples per transition and
+rig changed, 54 shared poses in total. Of the 1,747 flags, 14 elbow
+and nine wrist samples cleared 20 mm with no new flags. The remaining
+1,724 include intentional strikes and unresolved motion. Both demo
+rolls matched all 4,842 shared poses. Maximum wrist bend stayed at
+59.535°. Tip positions and all 45,198 event poses matched exactly.
+All markers passed within 1 mm. The MIDI hit lists, contact events
+and planner diagnostics matched the parent.
+
+Worker restoration and alternating seeks matched 77,095 native poses.
+Forward and reverse evaluation matched 693,855 shared poses.
+No physical tool pair, tool against equipment or core clearance fell
+below −1 µm across 2,466,941 native poses at 3,840 Hz. The isolated
+build passed Rust formatting, 503 release tests, Clippy with warnings
+denied, type checking, the web build and 565 web tests.
+
+The local silent comparison is 20 s of H.264 at 1080p60. Verify both
+camera windows against the final pose hashes and inspect 44 decoded
+frame pairs. The 960 source times kept both tips identical. Maximum
+bone error over 1,920 captured poses was under 0.00017 mm. The fixed
+views make the sudden elbow return and wrist flick easier to compare
+at quarter speed. A full-song review with the integrated camera and
+audio still belongs to the release candidate.
