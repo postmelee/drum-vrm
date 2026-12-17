@@ -19,6 +19,7 @@ import { reviewCheckpoints } from './review-checkpoints';
 import {msg, raw, bindText, boundText, bindAttribute, bindStaticTranslations, joinMessages, getLocale, setLocale, onLocaleChange} from './i18n';
 import {diagnosticTitle, engineMessage} from './engine-messages';
 import './style.css';
+import './camera.css';
 import { NotificationStore } from './notification-store';
 import { NotificationFeedback } from './notification-feedback';
 import { mountNotifications } from './notifications';
@@ -95,7 +96,9 @@ try { scene = new DrumScene(stage); } catch { notifications.post('startup', 'err
 // Resolve the active engine at evaluation time. A project can replace it atomically.
 const camera = mountCamera(scene, time => {
   audio?.pause(); audio?.seek(time); updateFrame(time);
-}, invalidateVideo, () => { if (audio?.playing) audio.pause(); });
+}, invalidateVideo, () => { if (audio?.playing) audio.pause(); }, time => {
+  get<HTMLInputElement>('timeline-zoom').valueAsNumber = timeline.focusShot(time);
+});
 const studio = new StudioStage([
   bindTrack(t => engine.evaluate(t), (pose, t) => scene.applyPose(pose, t)),
   camera.apply,
@@ -810,7 +813,7 @@ get<HTMLInputElement>('hit-strength').oninput = updateHitResponse;
 reducedMotion.addEventListener('change', () => { controls(); if (!responseChosen) { get<HTMLInputElement>('hit-response').checked = !reducedMotion.matches; updateHitResponse(); } });
 updateHitResponse();
 get<HTMLInputElement>('timeline-zoom').oninput=e=>timeline.setZoom(Number((e.target as HTMLInputElement).value));
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&activePanel)get<HTMLButtonElement>('close-panel').click();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&activePanel&&!document.querySelector('dialog[open]'))get<HTMLButtonElement>('close-panel').click();});
 setTheme(theme);
 
 const clockText = (seconds: number) => `${Math.floor(Math.max(0, seconds) / 60).toString().padStart(2,'0')}:${Math.floor(Math.max(0,seconds) % 60).toString().padStart(2,'0')}`;
@@ -916,6 +919,7 @@ async function prepareSelection(data: Uint8Array, selection: DrumProject['select
   if (data !== bytes || !camera.replan(plan)) camera.load(plan);
   scene.setPlan(plan);audio.seek(restoreTime);updateFrame(audio.currentTime);invalidateVideo();
   syncTransport(buffer.duration);
+  camera.focusMobile();
   get<HTMLInputElement>('seek').value = String(audio.currentTime);
   bindText(get('metric-duration'), clockText(plan.duration)); bindText(get('metric-hits'), plan.hits.length.toLocaleString()); bindText(get('metric-tempos'), String(plan.tempoCount));
   bindText(get('plan-label'), 'READY'); get('stage-empty').hidden = true;

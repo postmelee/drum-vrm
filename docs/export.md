@@ -15,7 +15,10 @@ before assuming that a local change is on the public site.
 4. Select **Keep WAV ending after MIDI** if the mix continues beyond the drum part.
    Press **Apply audio settings**. Compare a clear hit near the start, another in the
    middle and the last crash. Check that the fade ends naturally.
-5. Open **Export**. Leave **Export without audio** off to include the selected WAV.
+5. In **Export**, check **Video camera**. **Follow camera track** uses your
+   sequence, including edits. **Hold current view for entire video** freezes the
+   current framing across the song. The choice also changes the preview.
+   Leave **Export without audio** off to include the selected WAV.
    To soften fast stick motion while retaining the outline, enable **Motion blur**.
    It affects only the exported video and draws five poses per frame, so allow
    more time. Leave it off to check individual contacts in a sharp frame.

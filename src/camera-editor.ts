@@ -1,12 +1,11 @@
 import { CameraHistory } from './camera-history';
 import { bindText, msg, onLocaleChange, translate } from './i18n';
 import { cameraAt, frameLenses } from './camera-framing';
-import { direct, lenses, minimumShot, newTake, regenerate, shotIndex, shutterTime, styles,
+import { boundaryStart, direct, lenses, minimumShot, newTake, regenerate, shotIndex, shutterTime, styles,
   type CameraTrack, type Lens, type Shot, type Style } from './camera-track';
 import { outputAtSong, songAtOutput, outputDuration } from './studio-time';
 import type { DrumScene } from './scene';
 import type { PerformancePlan } from './types';
-import './camera.css';
 
 const names: Record<Lens,string> = {
   wide:msg('Wide','전체'), hero:msg('Three-quarter','사선'), left:msg('Left angle','왼쪽 사선'),
@@ -17,6 +16,14 @@ const names: Record<Lens,string> = {
 const presets: Record<Style,string> = {
   live:msg('Live','라이브'), cinematic:msg('Cinematic','시네마틱'), drums:msg('Drum cam','드럼 캠'), fixed:msg('Fixed','고정'),
 };
+
+const edges = ['start','end'] as const;
+const steps = [-.05,.05] as const;
+const adjustments = edges.map((edge,i) => `
+  <div class="camera-step camera-mobile">
+    <span>${i ? msg('End','끝') : msg('Start','시작')} <output id="camera-${edge}-time"></output></span>
+    ${steps.map((step,j) => `<button id="camera-${edge}-${j}" aria-label="${msg('{0} boundary {1} ms','{0} 경계 {1}밀리초',i ? msg('End','끝') : msg('Start','시작'),step*1000)}">${j ? '+' : '−'}50 ms</button>`).join('')}
+  </div>`).join('');
 
 export const cameraMarkup = `
 <div id="camera-editor" hidden>
@@ -31,26 +38,39 @@ export const cameraMarkup = `
       <button id="camera-redo" data-glyph="redo" disabled aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
         aria-label="${msg('Redo camera edit','카메라 다시 실행')}" title="${msg('Redo camera edit (⌘/Ctrl+Shift+Z)','카메라 다시 실행 (⌘/Ctrl+Shift+Z)')}"></button>
     </span>
+    <div id="camera-style-options" class="camera-options">
     <label>${msg('Style','스타일')} <select id="camera-style">${styles.map(s=>`<option value="${s}">${presets[s]}</option>`).join('')}</select></label>
     <label>${msg('Intensity','강도')} <input id="camera-strength" type="range" min="0" max="100"></label>
+    <small class="camera-mobile">${msg('Changing style or intensity replaces all unlocked shots.','스타일이나 강도를 바꾸면 잠그지 않은 컷을 다시 만듭니다.')}</small>
+    </div>
     <button id="camera-generate" title="${msg('Try a new take for all unlocked shots, including manual edits','잠근 구간만 남기고 수동 편집을 포함한 나머지를 매번 다르게 연출합니다')}">${msg('Regenerate','자동 생성')}</button>
+    <button id="camera-edit" class="camera-mobile" aria-haspopup="dialog">${msg('Edit shot','컷 편집')}</button>
+    <button id="camera-settings" class="camera-mobile" aria-haspopup="dialog">${msg('Style…','연출 설정')}</button>
+    <div id="camera-shot-options" class="camera-options">
+    <div class="camera-nav camera-mobile">
+      <button id="camera-prev">${msg('Previous','이전 컷')}</button>
+      <output id="camera-number"></output>
+      <button id="camera-next">${msg('Next','다음 컷')}</button>
+    </div>
     <label>${msg('Shot','구도')} <select id="camera-lens">
       <option value="custom" disabled>${msg('Custom','사용자 지정')}</option>
       ${lenses.map(l=>`<option value="${l}">${names[l]}</option>`).join('')}
     </select></label>
     <button id="camera-split">${msg('Split','분할')}</button>
-    <button id="camera-delete">${msg('Delete','삭제')}</button>
     <button id="camera-lock" aria-pressed="false">${msg('Lock','잠금')}</button>
+    <button id="camera-delete">${msg('Delete','삭제')}</button>
     <button id="camera-save">${msg('Save view','시점 저장')}</button>
     <button id="camera-from">${msg('Set start','시작 지정')}</button>
     <button id="camera-to">${msg('Set end','끝 지정')}</button>
+    ${adjustments}
+    </div>
   </fieldset>
 </div>`;
 
 const get = <T extends HTMLElement = HTMLButtonElement>(name:string) =>
   document.getElementById('camera-'+name) as T;
 
-export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalidate:()=>void, pause:()=>void) {
+export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalidate:()=>void, pause:()=>void, focusShot:(time:number)=>void) {
   const editor = get('editor'), tools = get<HTMLFieldSetElement>('tools');
   const lane = get('lane'), strip = get('strip'), marker = lane.querySelector('i')!;
   const preset = get<HTMLSelectElement>('style'), strength = get<HTMLInputElement>('strength');
@@ -58,6 +78,9 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   const history = new CameraHistory();
   const context = get<HTMLDivElement>('context'), pin = get('pin'), keep = get('keep');
   const unlock = get('unlock'), revert = get('revert');
+  const directed = get<HTMLInputElement>('directed'), fixed = get<HTMLInputElement>('fixed');
+  const sheet = get<HTMLDialogElement>('sheet');
+  const mobile = matchMedia('(max-width: 880px)');
   let draft: Shot | undefined;
   let track: CameraTrack | undefined, score: PerformancePlan | undefined;
   let frame: ReturnType<typeof frameLenses>;
@@ -75,20 +98,28 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     context.hidden = !track || tools.disabled;
     const shot = track && current();
     if (draft !== shot) draft = undefined;
-    // Keep a draft in the same 16:9 frame it will occupy after pinning.
-    document.getElementById('stage')!.classList.toggle('directed',active() || !!draft);
+    // Directed and fixed video use the same frame, including during inspection.
+    document.getElementById('stage')!.classList.toggle('directed',!!track && !scene.editingKit);
+    directed.checked = active();
+    fixed.checked = !!track && !active();
+    get<HTMLFieldSetElement>('output').disabled = !track || tools.disabled;
     if (!shot) return;
     pin.hidden = !draft || shot.locked;
     unlock.hidden = !shot.locked;
     keep.hidden = !!draft || !shot.manual || shot.locked || !active();
     revert.hidden = active();
     context.toggleAttribute('data-edited',!!draft || !keep.hidden);
-    const label = shot.locked ? msg('Shot locked','컷 잠김')
-      : draft ? msg('View changed','구도 변경됨')
+    const label = draft ? msg('View changed','구도 변경됨')
+      : !active() ? msg('Fixed view','고정 시점')
+      : shot.locked ? msg('Shot locked','컷 잠김')
       : !keep.hidden ? msg('Edited shot','편집한 컷')
       : msg('Drag to frame a shot','화면을 드래그해 구도 조정');
     const state = get<HTMLSpanElement>('state');
     if (state.textContent !== translate(label)) bindText(state,label);
+    const lock = get('lock');
+    bindText(lock,shot.locked ? msg('Unlock','잠금 해제')
+      : !active() ? msg('Pin to shot','이 컷에 고정') : msg('Lock','잠금'));
+    lock.setAttribute('aria-pressed',String(shot.locked));
   }
   function mode(enabled:boolean) {
     if (enabled || !track) draft = undefined;
@@ -116,8 +147,42 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     lens.disabled = shot.locked;
     for (const name of ['save','from','to']) get(name).disabled = shot.locked;
     get('delete').disabled = shot.locked || !!(track.shots[i-1] ?? track.shots[1])?.locked || track.shots.length === 1;
-    get('lock').setAttribute('aria-pressed',String(shot.locked));
+    get('prev').disabled = i === 0;
+    get('next').disabled = i === track.shots.length-1;
+    get('number').textContent = `${i+1} / ${track.shots.length}`;
+    edges.forEach((edge,n) => {
+      const boundary = i+n, at = track!.shots[boundary]?.start ?? end;
+      get(edge+'-time').textContent = outputAtSong(at).toFixed(3)+' s';
+      steps.forEach((delta,j) => {
+        get(edge+'-'+j).disabled = boundaryStart(track!.shots,end,boundary,at+delta) === undefined;
+      });
+    });
   }
+  function moveBoundary(i:number, proposed:number, side:'start'|'end'='start') {
+    if (!track || tools.disabled) return;
+    const shots = track.shots, start = boundaryStart(shots,end,i,proposed);
+    if (start === undefined) return;
+    edit(() => {
+      shots[i].start = start;
+      shots[i-1].manual = shots[i].manual = true;
+      // Preview just inside the shot being edited, even at a right edge.
+      time = start + (side === 'start' ? .001 : -.001);
+      seek(outputAtSong(time));
+    });
+  }
+  edges.forEach((edge,n) => steps.forEach((delta,j) => {
+    get(edge+'-'+j).onclick = () => {
+      const i = index()+n, shot = track?.shots[i];
+      if (shot) moveBoundary(i,shot.start+delta,edge);
+    };
+  }));
+  function adjacent(delta:number) {
+    const next = strip.children[index()+delta] as HTMLButtonElement | undefined;
+    next?.click();
+    if (next) focusShot(outputAtSong(time));
+  }
+  get('prev').onclick = () => adjacent(-1);
+  get('next').onclick = () => adjacent(1);
   function render() {
     selected = -1;
     strip.replaceChildren();
@@ -159,29 +224,18 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
       button.append(handle);
       button.setAttribute('aria-keyshortcuts','Alt+ArrowLeft Alt+ArrowRight');
       const before = track.shots[i-1];
-      const move = (t:number) => {
-        if (tools.disabled) return;
-        const start = Math.min(until(i)-minimumShot,Math.max(before.start+minimumShot,t));
-        if (start === shot.start) return;
-        edit(() => {
-          shot.start = start;
-          before.manual = shot.manual = true;
-          time = shot.start+.001;
-          seek(outputAtSong(time));
-        });
-      };
       button.addEventListener('keydown', e => {
         if (!e.altKey || !['ArrowRight','ArrowLeft'].includes(e.key)) return;
         e.preventDefault();
-        move(shot.start+(e.key==='ArrowRight'?.05:-.05));
+        moveBoundary(i,shot.start+(e.key==='ArrowRight'?.05:-.05));
         (strip.children[i] as HTMLElement).focus({preventScroll:true});
       });
-      handle.onclick = e => e.stopPropagation();
       handle.onpointerdown = e => {
         if (tools.disabled) return;
         e.preventDefault();
         handle.setPointerCapture(e.pointerId);
         const start = e.clientX;
+        const moved = (x:number) => Math.abs(x-start) >= (e.pointerType === 'touch' ? 5 : 1);
         const prev = strip.children[i-1] as HTMLElement;
         const preview = (delta:number) => {
           const x = Math.min(until(i)-minimumShot,Math.max(before.start+minimumShot,shot.start+delta/scale));
@@ -189,11 +243,12 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
           button.style.left = outputAtSong(x)*scale+'px';
           button.style.width = (until(i)-x)*scale+'px';
         };
-        handle.onpointermove = ev => preview(ev.clientX-start);
+        handle.onpointermove = ev => preview(moved(ev.clientX) ? ev.clientX-start : 0);
         handle.onpointercancel = () => { preview(0); handle.onpointermove = null; };
         handle.onpointerup = ev => {
           handle.onpointermove = null;
-          if (ev.clientX !== start) move(shot.start+(ev.clientX-start)/scale);
+          if (moved(ev.clientX)) moveBoundary(i,shot.start+(ev.clientX-start)/scale);
+          else preview(0);
         };
       };
     }
@@ -234,7 +289,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   get('redo').onclick = () => restore('redo');
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.isComposing || event.altKey || !(event.metaKey || event.ctrlKey)
-      || tools.disabled || tools.closest('[hidden]')) return;
+      || tools.disabled || !tools.getClientRects().length) return;
     const target = event.target;
     if (target instanceof HTMLElement && (target.isContentEditable || target.closest('textarea, #inspector, [role="textbox"], input:not([type="range"])'))) return;
     const key = event.key.toLowerCase();
@@ -256,11 +311,40 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   get('toggle').onclick = () => {
     lane.hidden = tools.hidden = !tools.hidden;
     get('toggle').setAttribute('aria-expanded',String(!tools.hidden));
+    if (!tools.hidden) focusMobile();
+  };
+  function focusMobile() {
+    if (mobile.matches && track && !tools.closest('[hidden]')) focusShot(outputAtSong(time));
+  }
+  document.getElementById('roll-toggle')!.addEventListener('click',focusMobile);
+  // Use the desktop controls in the modal too, keeping one set of values and handlers.
+  for (const [button,options] of [['views','view'],['edit','shot'],['settings','style']]) {
+    const group = get<HTMLDivElement>(options+'-options');
+    const home = document.createComment(options);
+    group.before(home);
+    get(button).onclick = () => {
+      if (button === 'edit') focusMobile();
+      pause();
+      get('sheet-title').textContent = get(button).textContent;
+      sheet.append(group);
+      sheet.addEventListener('close',() => home.after(group),{once:true});
+      sheet.showModal();
+    };
+  }
+  sheet.onclick = e => {
+    const button = (e.target as Element).closest('button');
+    if (button && !button.closest('.camera-nav,.camera-step')) sheet.close();
+    if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close();
+  };
+  mobile.addEventListener('change',()=>sheet.close());
+  directed.onchange = fixed.onchange = () => {
+    pause();
+    mode(directed.checked);
+    invalidate();
   };
   auto.onclick = () => { mode(!active()); invalidate(); };
   function preview() {
     if (!track || auto.disabled) return;
-    if (draft === current()) return;
     pause();
     draft = current();
     mode(false);
@@ -268,8 +352,8 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   }
   scene.onOrbit(preview);
   revert.onclick = () => { mode(true); invalidate(); };
-  pin.onclick = () => {
-    if (!draft || draft !== current() || draft.locked || tools.disabled) return;
+  function pinView() {
+    if (!track || active() || current().locked || tools.disabled) return;
     const view = scene.getViewState();
     // Undo returns to the directed shot, before the temporary inspection.
     mode(true);
@@ -278,10 +362,14 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
       shot.from = shot.to = view;
       shot.manual = shot.locked = true;
     });
-  };
+  }
+  pin.onclick = pinView;
   keep.onclick = () => edit(() => { current().locked = true; }, false);
   unlock.onclick = () => edit(() => { current().locked = false; }, false);
-  get('lock').onclick = () => edit(() => { current().locked = !current().locked; }, false);
+  get('lock').onclick = () => {
+    if (!active() && !current().locked) pinView();
+    else edit(() => { current().locked = !current().locked; }, false);
+  };
   lens.onchange = () => edit(() => {
     const shot = current();
     shot.lens = lens.value as Lens;
@@ -318,7 +406,15 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     apply, reframe, manual:preview, snapshot:()=>track && structuredClone(track),
     shutter:(center:number,sample:number)=>shutterTime(track,center,sample),
     setTime(output:number) { time = songAtOutput(output); select(); },
-    disable(value:boolean) { auto.disabled = value || !track; tools.disabled = value; lane.inert = value; updateContext(); },
+    focusMobile,
+    disable(value:boolean) {
+      if (value) sheet.close();
+      get('views').disabled = value;
+      auto.disabled = value || !track;
+      tools.disabled = value;
+      lane.inert = value;
+      updateContext();
+    },
     viewport(label:number, pixels:number, left:number) {
       get('toggle').style.width = label+'px';
       scroll = left;

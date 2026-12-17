@@ -385,7 +385,9 @@ export class DrumScene {
     this.controls.addEventListener('start', () => { gesture = true; });
     this.controls.addEventListener('end', () => { gesture = false; });
     this.controls.addEventListener('change', () => {
-      if (gesture && !this.applyingView && !this.editorMode && !this.exportMode) change();
+      if (!gesture || this.applyingView || this.editorMode || this.exportMode) return;
+      gesture = false;
+      change();
     });
   }
   getRigProfile(): RigProfile { return this.rig.getProfile(); }

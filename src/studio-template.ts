@@ -1,11 +1,11 @@
 import { cameraMarkup } from './camera-editor';
 import { helpMarkup } from './ui-help';
 import { msg } from './i18n';
-import { createElement, AudioLines, Camera, ChartNoAxesColumn, ChevronUp, Download, Drum, FolderOpen, Upload, Piano, Repeat, RotateCcw, Undo2, Redo2, UserRound, Volume2 } from 'lucide';
+import { createElement, AudioLines, Camera, ChartNoAxesColumn, ChevronDown, ChevronUp, Download, Drum, FolderOpen, Upload, Piano, Repeat, RotateCcw, Undo2, Redo2, UserRound, Volume2 } from 'lucide';
 
 const glyphs = {
   upload: Upload, download: Download, logo: AudioLines, source: FolderOpen, character: UserRound, drums: Drum,
-  analysis: ChartNoAxesColumn, export: Download, camera: Camera, volume: Volume2,
+  analysis: ChartNoAxesColumn, export: Download, camera: Camera, volume: Volume2, dropdown: ChevronDown,
   piano: Piano, expand: ChevronUp, repeat: Repeat, clear: RotateCcw, undo: Undo2, redo: Redo2,
 };
 
@@ -52,6 +52,7 @@ export const studioTemplate = `  <header class="toolbar">
     <section class="studio" aria-label="${msg("3D drum performance", "3D 드럼 연주")}">
       <div class="stage-bar">
         <span id="status">${msg("Idle", "대기")}</span>
+        <button id="camera-views" class="camera-mobile" aria-haspopup="dialog" data-glyph="dropdown">${msg('View','시점')}</button>
         <div id="camera-context" hidden>
           <span id="camera-state" aria-live="polite"></span>
           <button id="camera-pin" hidden title="${msg('Save this view for the entire shot and lock it','현재 구도를 이 컷 전체에 저장하고 잠급니다')}">${msg('Pin to shot','이 컷에 고정')}</button>
@@ -61,12 +62,14 @@ export const studioTemplate = `  <header class="toolbar">
         </div>
         <div class="view-controls" role="group" data-glyph="camera" aria-label="${msg("Camera view", "카메라 시점")}">
           <button id="camera-auto" aria-pressed="false" disabled>${msg("Director", "자동 연출")}</button>
+          <span id="camera-view-options" class="camera-options">
           <button data-camera="stage" aria-pressed="true">${msg("Stage", "연주")}</button>
           <button data-camera="front" aria-pressed="false">${msg("Front", "정면")}</button>
           <button data-camera="top" aria-pressed="false">${msg("Top", "위")}</button>
           <button data-camera="left" aria-pressed="false" title="${msg("Player’s left side", "연주자의 왼쪽 측면")}">${msg("Left side", "왼쪽")}</button>
           <button data-camera="right" aria-pressed="false" title="${msg("Player’s right side", "연주자의 오른쪽 측면")}">${msg("Right side", "오른쪽")}</button>
           <button data-camera="player" aria-pressed="false">${msg("Player", "연주자")}</button>
+          </span>
         </div>
       </div>
       <div class="stage-view" id="stage-view"><canvas id="stage" aria-label="${msg("Drum kit and performance skeleton", "드럼 세트와 연주 스켈레톤")}"></canvas><div id="stage-empty" class="stage-empty"><button id="start-upload">${msg("Import MIDI", "MIDI 불러오기")}</button><button id="start-demo">${msg("Prepare demo", "데모 재생 준비")}</button></div></div>
@@ -182,6 +185,11 @@ export const studioTemplate = `  <header class="toolbar">
         ${helpMarkup(msg('Analysis help', '분석 도움말'), [msg('Expand a diagnostic for its full explanation and a jump to its time. Unassigned motion keeps the original sound and hit time.', '분석 항목을 펼치면 전체 설명과 해당 시각 이동 버튼이 나옵니다. 동작 미배정 타격도 원래 소리와 타격 시각은 유지합니다.'), msg('Song review compares playback and seek poses at 30 fps and near hits. Proxy and foot-marker checks do not guarantee skin, shoe or clothing clearance.', '곡 검수는 30fps와 타격 전후의 재생·탐색 자세를 비교합니다. 근사 형상과 발 기준점 검사로 피부·신발·의상 충돌까지 보장하지는 않습니다.'), msg('Review JSON includes layout, body measurements and numeric results, without original MIDI notes or uploaded assets. It is not sent to a server.', '검수 JSON에는 배치·체형·수치 결과가 포함되며 원본 MIDI 노트와 업로드 파일은 제외합니다. 서버로 전송하지 않습니다.')])}
       </section>
       <section id="panel-export" class="panel" hidden>
+        <fieldset id="camera-output" disabled>
+          <legend>${msg('Video camera','영상 시점')}</legend>
+          <label><input type="radio" name="video-view" id="camera-directed" checked/> ${msg('Follow camera track','자동 연출 적용')}</label>
+          <label><input type="radio" name="video-view" id="camera-fixed"/> ${msg('Hold current view for entire video','현재 시점으로 전곡 고정')}</label>
+        </fieldset>
         <div class="format"><strong>1280 × 720</strong><span>30 fps</span></div><label class="check"><input type="checkbox" id="mute-export"/> ${msg("Export without audio", "오디오 없이 내보내기")}</label>
         <label class="check"><input id="motion-blur" type="checkbox"/> ${msg("Motion blur", "모션 블러")}</label>
         <button id="export" disabled>${msg("Export video", "영상 추출")}</button><div id="export-progress" hidden><progress id="progress" max="1" value="0"></progress><div class="progress-label"><span id="progress-text">${msg("Checking encoders…", "인코더 확인 중…")}</span><button id="cancel-export">${msg("Cancel", "취소")}</button></div></div>
@@ -213,4 +221,7 @@ export const studioTemplate = `  <header class="toolbar">
       <div id="timeline"></div>
     </div>
   </section>
+  <dialog id="camera-sheet" aria-labelledby="camera-sheet-title">
+    <header><strong id="camera-sheet-title"></strong><button id="camera-done" autofocus>${msg('Done','완료')}</button></header>
+  </dialog>
 `;

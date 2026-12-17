@@ -26,6 +26,15 @@ export interface CameraTrack {
 }
 export const minimumShot = .1;
 
+/** A boundary belongs to both shots. The first and final edges are fixed. */
+export function boundaryStart(shots: Shot[], end: number, i: number, proposed: number) {
+  if (i <= 0 || i >= shots.length || shots[i-1].locked || shots[i].locked) return;
+  const low = shots[i-1].start + minimumShot;
+  const high = (shots[i+1]?.start ?? end) - minimumShot;
+  const start = Math.min(high, Math.max(low, proposed));
+  if (Math.abs(start - shots[i].start) > 1e-8) return start;
+}
+
 export function shotIndex(shots: Shot[], time: number) {
   let lo = 0, hi = shots.length;
   while (hi - lo > 1) {

@@ -237,12 +237,19 @@ export class DrumTimeline {
     this.drawOverview(); this.draw(); this.drawPlayhead();
   }
 
-  setZoom(scale: number): void {
-    const centerTime = (this.scroll.scrollLeft + (this.width - this.labelWidth) / 2) / this.pixelsPerSecond;
+  setZoom(scale: number, focusTime?: number): void {
+    const centerTime = focusTime ?? (this.scroll.scrollLeft + (this.width - this.labelWidth) / 2) / this.pixelsPerSecond;
     this.zoom = Math.min(16, Math.max(1, Number.isFinite(scale) ? scale : 1));
     this.resize();
     this.scroll.scrollLeft = Math.max(0, centerTime * this.pixelsPerSecond - (this.width - this.labelWidth) / 2);
-    this.draw(); this.drawPlayhead();
+    this.syncViewport(); this.draw(); this.drawPlayhead();
+  }
+
+  /** Keep a typical three-second cut tappable without reducing a user's zoom. */
+  focusShot(outputTime: number): number {
+    const available = Math.max(1, this.scroll.clientWidth - this.labelWidth - 12);
+    this.setZoom(Math.max(this.zoom, Math.ceil(this.duration * 44 / (3 * available))), outputTime);
+    return this.zoom;
   }
 
   /** Draw the full song once per plan, size or theme change. The overlaid

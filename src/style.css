@@ -54,6 +54,15 @@ input[type=range]:disabled { cursor: default; }
 input[type=color] { padding: 2px; width: 48px; }
 input[type=checkbox] { margin: 0; width: 15px; height: 15px; flex: none; }
 select, input[type=number] { width: 100%; min-width: 0; text-overflow: ellipsis; }
+@media (forced-colors: none) {
+  select:not([multiple]):not([size]) {
+    appearance: none;
+    padding-right: 32px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23687990' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 11px center;
+  }
+}
 a { color: var(--accent); text-underline-offset: 3px; }
 p { line-height: 1.5; margin: 7px 0; }
 h1, h2, h3 { font-size: 13px; margin: 0; font-weight: 600; }

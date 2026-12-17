@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cameraAt, frameLenses } from '../src/camera-framing';
-import { direct, lenses, newTake, regenerate, shotIndex, shutterTime, type CameraTrack } from '../src/camera-track';
+import { boundaryStart, direct, lenses, minimumShot, newTake, regenerate, shotIndex, shutterTime, type CameraTrack } from '../src/camera-track';
 import { DEFAULT_KIT } from '../src/kit-default';
 import { validateCameraTrack } from '../src/project';
 import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
@@ -26,6 +26,21 @@ function score(duration = 36): PerformancePlan {
 }
 
 describe('song-time director',()=>{
+  it('nudges a shared cut by 50 ms, respecting both neighbors and the song edges',()=>{
+    const shots = direct(score(),'live',.7).slice(0,3);
+    const end = shots[2].start + .25;
+    expect(boundaryStart(shots,end,1,shots[1].start-.05)).toBe(shots[1].start-.05);
+    expect(boundaryStart(shots,end,1,-10)).toBeCloseTo(shots[0].start+minimumShot);
+    expect(boundaryStart(shots,end,1,100)).toBeCloseTo(shots[2].start-minimumShot);
+    expect(boundaryStart(shots,end,2,100)).toBeCloseTo(end-minimumShot);
+    expect(boundaryStart(shots,end,0,1)).toBeUndefined();
+    expect(boundaryStart(shots,end,3,1)).toBeUndefined();
+    expect(boundaryStart(shots,end,1,shots[1].start)).toBeUndefined();
+    shots[1].locked = true;
+    expect(boundaryStart(shots,end,1,1)).toBeUndefined();
+    expect(boundaryStart(shots,end,2,1)).toBeUndefined();
+  });
+
   it('anticipates runs, holds a break and returns on changing meter without touching hits',()=>{
     const plan = score(), original = structuredClone(plan);
     const shots = direct(plan,'live',.7);

@@ -14,9 +14,10 @@ Turn a drum MIDI track into a 3D performance in your browser. Watch a drummer pl
 
 Load MIDI and play. **Director** follows the music. Drag the stage and choose
 **Pin to shot** to keep a view. **Regenerate** tries new angles for the
-unlocked shots each time. Open **Piano roll** to edit
+unlocked shots each time. On phones, open **Piano roll** → **Edit shot**
+to select adjacent shots and fine-tune their edges. Open **Piano roll** to edit
 the camera row, drag a boundary or save an orbit as a keyframe. Choose a fixed
-view to inspect the motion. Return to **Director** to export the sequence.
+view to inspect the motion. In **Export**, choose **Follow camera track** to export the sequence.
 See [editing and saving shots](docs/projects.md#edit-the-camera-track).
 The [release notes draft](docs/studio-0.4.md) covers motion, camera editing and project compatibility. This candidate is awaiting review.
 

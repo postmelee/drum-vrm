@@ -2,7 +2,8 @@
 
 ## Local v0.4.0 review
 
-Review [shot pinning, varied regeneration, undo and redo](projects.md#edit-the-camera-track)
+Review [mobile shot editing and pinning](projects.md#edit-the-camera-track)
+and [video camera selection](export.md)
 with the owner. The [initial integration results](verification/studio-0.4-candidate.md),
 private video and captures predate this change. See the updated
 [release notes draft](studio-0.4.md). The local integration

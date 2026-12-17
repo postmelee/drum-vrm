@@ -22,12 +22,8 @@
 #camera-tools select, #camera-tools button { min-height:29px; }
 #camera-strength { width:76px; }
 #camera-tools label:has(#camera-lens) { border-left:1px solid var(--border); padding-left:12px; margin-left:6px; }
-@media (max-width: 880px) and (min-height: 740px) {
-  #camera-tools { flex-wrap:wrap; justify-content:center; gap:4px 6px; padding-inline:5px; }
-  #camera-tools label:has(#camera-lens) { border:0; padding:0; margin:0; }
-  #camera-strength { width:56px; }
-  #camera-tools :is(button,select) { padding-inline:5px; min-height:32px; }
-}
+.camera-options { display:contents; }
+#app .camera-mobile { display:none; }
 .camera-history { display: flex; flex: none; gap: 3px; }
 .camera-history button { padding: 0; width: 32px; }
 #camera-context { display:flex; align-items:center; gap:5px; margin-left:auto; color:var(--muted); font-size:12px; }
@@ -42,4 +38,97 @@
   #camera-context:not([hidden]) + .view-controls { margin-left:auto; }
   #camera-context { gap:4px; }
   #camera-context button { padding-inline:6px; }
+}
+#camera-output {
+  margin:0 0 12px; padding:4px 10px 6px; min-width:0;
+  border:1px solid var(--border); border-radius:8px;
+}
+#camera-output legend { font-weight:600; padding-inline:4px; }
+#camera-output label { display:flex; align-items:center; gap:7px; min-height:34px; cursor:pointer; }
+#camera-output input { accent-color:var(--focus); margin:0; }
+#camera-output label:has(:checked) { color:var(--accent); font-weight:600; }
+
+/* One toolbar row. The same controls move into a native modal on demand. */
+@media (max-width:880px) {
+  #app .camera-mobile { display:inline-flex; justify-content:center; align-items:center; }
+  .camera-options { display:none; }
+  #camera-tools {
+    display:grid; grid-template-columns:auto 1.2fr 1fr 1fr; padding:6px 8px;
+    gap:5px; overflow:visible;
+  }
+  #camera-tools button, .stage-bar button, #camera-context button {
+    min-height:44px; padding:3px 6px; font-size:13px; border-radius:9px;
+  }
+  #camera-tools .camera-history button { width:44px; }
+  #camera-edit { color:var(--accent); font-weight:600; }
+  #camera-context #camera-pin, #app:not(:has(#camera-pin:not([hidden]))) #camera-generate {
+    color:var(--bg); background:var(--accent); border-color:transparent; font-weight:600;
+  }
+  #camera-lane { height:42px; }
+  #camera-strip button { height:40px; }
+  #camera-toggle { min-height:42px; }
+  .stage-bar { padding:5px 8px; min-height:54px; gap:5px; }
+  .stage-bar:has(#camera-context:not([hidden])) #status:not(.working,.error) {
+    position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden;
+  }
+  .stage-bar .view-controls { order:1; margin:0; width:auto; padding:0; background:none; }
+  #camera-context:not([hidden]) + .view-controls { margin:0; }
+  .stage-bar .view-controls svg, .view-controls:has(#camera-auto:is(:disabled,[aria-pressed=false])) { display:none; }
+  #camera-auto { font-size:12px; }
+  #camera-views { flex-direction:row-reverse; gap:5px; padding-right:11px; }
+  #camera-views svg { width:14px; }
+  #camera-context { order:2; gap:5px; }
+  #camera-context button { white-space:nowrap; }
+  #camera-output label { min-height:42px; }
+  #camera-sheet {
+    position:fixed; inset:auto 0 0; margin:auto auto 0; padding:8px 16px max(16px,env(safe-area-inset-bottom));
+    width:min(100%,520px); max-width:100%; max-height:94dvh; overscroll-behavior:contain;
+    background:var(--bg); color:var(--text); border:0; border-radius:18px 18px 0 0;
+    box-shadow:0 -5px 18px #1112;
+  }
+  #camera-sheet::backdrop { background:#09152555; }
+  #camera-sheet header { display:flex; align-items:center; justify-content:space-between; font-size:16px; margin-bottom:6px; }
+  #camera-sheet .camera-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+  #camera-sheet :is(button,select) { min-height:44px; border-radius:9px; font-size:14px; }
+  #camera-sheet button { padding-inline:5px; }
+  #camera-done { border:0; color:var(--accent); min-width:48px; }
+  #camera-sheet label { grid-column:1/-1; display:grid; grid-template-columns:76px 1fr; align-items:center; font-size:14px; }
+  #camera-strength { width:100%; height:44px; }
+  #camera-delete { color:#b03225; }
+  :root[data-theme=dark] #camera-delete { color:#ff958b; }
+  #camera-sheet small { grid-column:1/-1; font-size:13px; line-height:1.5; color:var(--muted); }
+  #app #camera-sheet :is(.camera-step,.camera-nav) {
+    display:grid; grid-column:1/-1; grid-template-columns:subgrid; align-items:center;
+    font-variant-numeric:tabular-nums;
+  }
+  #camera-number { text-align:center; font-weight:600; }
+  .camera-step span { font-weight:600; }
+  .camera-step output { display:block; color:var(--muted); font-size:12px; font-weight:400; }
+  .camera-step { border-top:1px solid var(--soft-border); padding-top:7px; }
+}
+@media (max-width:520px) {
+  #timeline { height:clamp(85px,calc(100dvh - 56.25vw - 351px),350px); }
+  .editor:has(#loop-range:not([hidden])) #timeline { height:clamp(78px,calc(100dvh - 56.25vw - 397px),300px); }
+}
+@media (max-width:370px), (max-height:510px) and (max-width:880px) {
+  #camera-tools, .stage-bar { padding-inline:4px; gap:3px; }
+  #camera-tools button, .stage-bar button, #camera-context button { font-size:12px; padding-inline:4px; }
+  #camera-tools .camera-history button { width:40px; }
+  #camera-context { gap:3px; font-size:11px; }
+  #camera-views { gap:2px; padding-right:8px; }
+}
+@media (max-width:880px) and (min-width:640px) and (max-height:510px) {
+  #app:has(#roll-detail:not([hidden])) { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+  .toolbar { grid-column:1/-1; }
+  #app:has(#roll-detail:not([hidden])) .editor { overflow:auto; border-left:1px solid var(--border); }
+  .editor-toolbar { padding:5px; gap:4px; flex-wrap:wrap; }
+  .roll-zoom input { width:52px; }
+  #loop-range { flex-basis:100%; justify-content:center; flex-wrap:wrap; }
+  #timeline { height:clamp(88px,calc(100dvh - 262px),210px); }
+}
+@media (max-width:880px) {
+  /* The inspector should have room for the output mode, export and cancel actions. */
+  #app:has(#panel-export:not([hidden])) .editor { display:none; }
+  #app:has(#panel-export:not([hidden])) .workspace { grid-column:1/-1; }
+  #app:has(#panel-export:not([hidden])) .inspector { width:min(390px,100%); }
 }

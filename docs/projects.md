@@ -43,7 +43,12 @@ FBX projects also preserve explicit humanoid bone paths, metre conversion, mater
 
 In the repository build, **Director** starts with a new performance. Open
 **Piano roll** and expand **Camera**. Pick Live, Cinematic, Drum cam or Fixed
-and adjust Intensity. On small screens, scroll the controls if needed.
+and adjust Intensity.
+
+- On a phone, choose a preset from **View** and change style and intensity
+  in **Style…**. **Edit shot** opens at the playhead and zooms in on long songs.
+  Use **Previous** and **Next** to select a shot. Adjust **Start** or **End**
+  with the 50 ms buttons. A locked neighbor protects the shared edge.
 
 - Zoom in to see longer labels. Choose a shot or seek, then change **Shot**.
   Drag the left edge to move a cut. With a shot focused, use Left/Right to
@@ -52,7 +57,8 @@ and adjust Intensity. On small screens, scroll the controls if needed.
   at the start, the next one. **Lock** protects both edges and the contents.
 - Drag the stage, zoom or choose a view. Playback pauses. When **View changed**
   appears, choose **Pin to shot** to hold that view for the entire shot and
-  lock it in one step. **Revert view** returns to the directed shot.
+  lock it in one step. The lock button inside the editor also becomes
+  **Pin to shot**. **Revert view** returns to the directed shot.
   To change a locked shot, choose **Unlock shot** first.
 - **Save view** holds a view without locking it. Use **Set start** and
   **Set end** for a smooth move, then **Lock shot** to preserve the move.

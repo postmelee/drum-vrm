@@ -16,10 +16,12 @@ is the earlier build at `6b8a70d`.
 - Open **Piano roll** to [edit the camera track](projects.md#edit-the-camera-track).
   Drag a cut, split a shot or save two views for a move. Drag the stage and
   select **Pin to shot** to save and lock a view. Each **Regenerate** tries
-  new framing and replaces unlocked edits. Undo or redo the
-  entire generation in one step. Use a fixed inspection view to check the hands.
-- Studio adds lighting, shadows and seated garment adjustment. Return to
-  **Director** before [exporting](export.md). Optional motion blur respects cuts.
+  new framing and replaces unlocked edits. Undo or redo the entire generation
+  in one step. On phones, use **Edit shot** to step between shots and move
+  either edge in 50 ms increments.
+- Studio adds lighting, shadows and seated garment adjustment. In
+  [Export](export.md), follow the camera track or hold the current view
+  for the whole video. Optional motion blur respects cuts.
   The final view holds if you keep a longer WAV ending.
 
 ## Reopen a project

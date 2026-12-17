@@ -73,6 +73,15 @@ pauses playback and exposes shot controls beside the view presets. Pinning
 saves identical start and end views and locks the shot in one history step.
 Locking an edited move preserves both keys.
 
+At widths up to 880 CSS pixels the editor shares controls between the
+toolbar and bottom dialogs. Opening the roll or shot editor centers the
+playhead and targets at least 44 pixels per three seconds up to 16× zoom.
+Boundary buttons step by 50 ms, clamped to 100 ms minimum duration on
+both sides. The outer edges and either edge of a locked shot stay fixed.
+While inspecting a view, the editor's lock action pins the actual view.
+Export and preview share the track's enabled flag. Selecting a fixed
+video view pauses playback and keeps the current framing for the song.
+
 [Framing](../../src/camera-framing.ts) uses display coordinates and the visible
 model's seated head and chest even in shared mode. Twelve views combine pan,
 dolly and elevation. The solver scores sight lines against body and kit spheres
