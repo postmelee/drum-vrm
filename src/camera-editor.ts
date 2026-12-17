@@ -99,7 +99,12 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     const shot = track && current();
     if (draft !== shot) draft = undefined;
     // Directed and fixed video use the same frame, including during inspection.
-    document.getElementById('stage')!.classList.toggle('directed',!!track && !scene.editingKit);
+    const stage = document.getElementById('stage')!;
+    const framed = !!track && !scene.editingKit;
+    if (stage.classList.contains('directed') !== framed) {
+      stage.classList.toggle('directed',framed);
+      scene.resize();
+    }
     directed.checked = active();
     fixed.checked = !!track && !active();
     get<HTMLFieldSetElement>('output').disabled = !track || tools.disabled;

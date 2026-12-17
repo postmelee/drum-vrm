@@ -62,7 +62,10 @@ and adjust Intensity.
   To change a locked shot, choose **Unlock shot** first.
 - **Save view** holds a view without locking it. Use **Set start** and
   **Set end** for a smooth move, then **Lock shot** to preserve the move.
-  Return to **Director** for a 16:9 preview and directed export.
+  Return to **Director** to follow the camera track during preview and export.
+- On phones, tap the title above playback to see the full filename. Open
+  **Piano roll** and expand **Camera** to see the 16:9 video frame. The
+  shaded area outside it is visible only in the editor.
 - **Lock** (◆) every shot you want to keep before choosing **Regenerate**
   or changing Style or Intensity. All unlocked shots are replaced, including
   manual edits (•). Unlock a shot to replace it on the next pass.

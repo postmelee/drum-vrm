@@ -29,6 +29,8 @@ export const studioTemplate = `  <header class="toolbar">
       <img id="studio-logo" src="${import.meta.env.BASE_URL}icons/headphones.png" alt="">
       <div class="project-names"><h1>Drum VRM</h1><span id="stage-file" dir="auto"></span></div>
     </div>
+    <button id="song-title" dir="auto" popovertarget="song-file"></button>
+    <div id="song-file" dir="auto" popover></div>
     <div class="transport" role="group" aria-label="${msg("Playback controls", "재생 제어")}">
       <button id="cancel-fit" class="cancel-task" hidden>${msg("Cancel fit", "맞춤 취소")}</button>
       <button id="cancel-analysis" class="cancel-task" hidden>${msg("Cancel preparation", "준비 취소")}</button>
@@ -75,7 +77,7 @@ export const studioTemplate = `  <header class="toolbar">
           </span>
         </div>
       </div>
-      <div class="stage-view" id="stage-view"><canvas id="stage" aria-label="${msg("Drum kit and performance skeleton", "드럼 세트와 연주 스켈레톤")}"></canvas><div id="stage-empty" class="stage-empty"><button id="start-upload">${msg("Import MIDI", "MIDI 불러오기")}</button><button id="start-demo">${msg("Prepare demo", "데모 재생 준비")}</button></div></div>
+      <div class="stage-view" id="stage-view"><canvas id="stage" aria-label="${msg("Drum kit and performance skeleton", "드럼 세트와 연주 스켈레톤")}"></canvas><div id="video-frame" aria-hidden="true"></div><div id="stage-empty" class="stage-empty"><button id="start-upload">${msg("Import MIDI", "MIDI 불러오기")}</button><button id="start-demo">${msg("Prepare demo", "데모 재생 준비")}</button></div></div>
     </section>
     <aside id="inspector" class="inspector" hidden>
       <div class="inspector-heading"><h2 id="panel-title"></h2><button id="close-panel" aria-label="${msg("Close settings", "설정 닫기")}" title="${msg("Close (Esc)", "닫기 (Esc)")}"></button></div>

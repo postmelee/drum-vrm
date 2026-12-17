@@ -70,6 +70,12 @@ setButtonIcon(get('close-panel'), 'close');
 for (const id of ['upload', 'start-upload']) setButtonIcon(get(id), 'upload', msg('Import MIDI…', 'MIDI 불러오기…'));
 setButtonIcon(get('export'), 'download', msg("Export video", "영상 추출"));
 const notifications = new NotificationStore();
+function showSongTitle(name: string) {
+  bindText(get('stage-file'), raw(name));
+  bindText(get('song-file'), raw(name));
+  bindText(get('song-title'), raw(name.replace(/\.midi?$/i, '') || name));
+}
+
 const disposeNotifications = mountNotifications(notifications, get('stage-view'), get('notifications-toggle'));
 function panelAction(panel: Panel, field?: string) {
   return { label: panel === 'source' ? (field === 'mapping-profile' ? msg('MIDI settings', 'MIDI 설정') : msg('Files / Audio', '파일 · 오디오')) : panel === 'export' ? msg('View export', '내보내기 보기') : msg('View details', '자세히 보기'), run: () => {
@@ -971,7 +977,7 @@ function clearPerformance() {
   engine.clearPerformance(); scene.clearPlan();void refreshIdlePose(); wavAlignmentInfo=undefined;showWavInfo();
   for (const id of ['metric-duration','metric-hits','metric-tempos','plan-label']) bindText(get(id), '—');
   for (const id of ['duration','current-time']) bindText(get(id), '00:00');
-  get('stage-empty').hidden=false; bindText(get('stage-file'), ''); refreshLoop(); get('diagnostics').hidden=true; bindText(get('interpretation-summary'), '');
+  get('stage-empty').hidden=false; showSongTitle(''); refreshLoop(); get('diagnostics').hidden=true; bindText(get('interpretation-summary'), '');
   bindText(get('analysis-summary'), msg("Load MIDI to see analysis results.", "MIDI를 불러오면 분석 결과를 확인할 수 있습니다."));get('analysis-badge').hidden=true;bindText(get('source-summary'), '');get('source-analysis').hidden=true;
   get<HTMLInputElement>('seek').value='0'; timeline.setPlan(null);
   setButtonIcon(get('play'), 'play'); bindAttribute(get('play'), 'aria-label', msg("Play", "재생"));
@@ -1052,7 +1058,7 @@ async function loadSelectedDemoWork(id: DemoId) {
     notifications.invalidate('review');notifications.invalidate('project');notifications.invalidate('project-save');notifications.invalidate('audio');
     pendingProject=null;get('project-relink').hidden=true;bindText(get('project-message'),'');
     bytes=demo.bytes;fileName=demo.filename;commitProjectFile(reference,file);
-    bindText(get('stage-file'), raw(fileName));
+    showSongTitle(fileName);
     bindText(get('file-name'), raw(demo.filename));
     bindText(get('file-detail'), msg("{0} KiB · demo", "{0} KiB · 데모", (demo.bytes.byteLength/1024).toFixed(1)));
     fillSelection(info);
@@ -1123,7 +1129,7 @@ get('loop-end').onclick = () => editLoop('end');
 get('loop-clear').onclick = () => editLoop('clear');
 
 function syncTransport(duration:number) {
-  bindText(get('stage-file'),raw(fileName));
+  showSongTitle(fileName);
   refreshLoop();
   get<HTMLInputElement>('seek').max=String(duration);
   bindText(get('duration'),clockText(duration));

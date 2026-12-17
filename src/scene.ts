@@ -53,6 +53,11 @@ export function cameraPresetState(view: CameraView): CameraState {
     maxPolarAngle: player || fixed ? Math.PI : Math.PI * .49, enableRotate: !player && !fixed, enablePan: !player, enableZoom: !player,
   };
 }
+// Expand the short axis around the original shot without changing its stored FOV.
+export function previewZoom(aspect: number, framed: boolean): number {
+  return Math.min(1, aspect / (framed ? 16 / 9 : 1));
+}
+
 /** Frame only on an explicit view choice; songs and seeking never move a camera. */
 export function frameCameraState(state: CameraState, bounds: THREE.Box3, aspect: number): CameraState {
   if (state.view === 'player' || bounds.isEmpty()) return state;
@@ -771,7 +776,11 @@ export class DrumScene {
     const size = (value: number) => Number.isFinite(value) ? Math.max(1, Math.round(value)) : 1;
     const w = size(width ?? rect.width), h = size(height ?? rect.height);
     this.renderer.setPixelRatio(this.exportMode ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h, false);
+    // Fractional layout pixels matter for the guide, even when the backing buffer rounds up.
+    this.camera.aspect = !this.exportMode && rect.width && rect.height ? rect.width / rect.height : w / h;
+    this.camera.zoom = this.exportMode ? 1 : previewZoom(this.camera.aspect, this.canvas.classList.contains('directed'));
+    this.camera.updateProjectionMatrix();
   }
   setCamera(preset: CameraView): void {
     if (this.editorMode) return;
@@ -780,7 +789,7 @@ export class DrumScene {
     bounds.union(new THREE.Box3().setFromObject(this.hardware.root));
     const profile = this.rig.getProfile();
     for (const point of [profile.head, profile.pelvis, ...profile.roots]) bounds.expandByPoint(new THREE.Vector3(...legacyPointToDisplay(point)));
-    const state = frameCameraState(cameraPresetState(preset), bounds, this.camera.aspect);
+    const state = frameCameraState(cameraPresetState(preset), bounds, this.canvas.classList.contains('directed') ? 16/9 : Math.max(1,this.camera.aspect));
     if (preset === 'player') state.position.set(...this.rig.getPlayerPosition());
     this.applyCameraState(state); this.rig.setFirstPerson?.(preset === 'player');
     this.controls.enabled = !this.exportMode; this.controls.update();
@@ -826,6 +835,7 @@ export class DrumScene {
       this.shadowDirty = true;
     }
     if (enabled) this.finishCameraTransition();
+    this.canvas.classList.toggle('encoding', enabled);
     this.exportMode = enabled;this.stickTrace.visible=!enabled&&!this.editorMode; this.controls.enabled = !enabled && !this.transition;
     this.pointerStart = null; this.updateSelection(); if (!enabled) this.resize();
   }

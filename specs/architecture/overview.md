@@ -91,6 +91,12 @@ guarantee clearance for moving limbs, clothing, hair or stands. Explicit keys
 use world positions, eased target and lens changes and a short spherical arc
 around the target. Free orbit and inspection views suspend the director.
 
+At widths up to 880 CSS pixels the preview fills the stage. With a camera
+track, preview zoom is the smaller of 1 and the stage aspect divided by 16:9.
+The centered 16:9 region keeps the export projection. The camera lane, fixed
+view and export panel show a guide over the canvas. Encoding uses unit zoom
+and the original lens. The guide and preview zoom stay out of saved shots.
+
 [Head and eye movement](../../src/performer-gesture.ts) reads assigned hand
 targets and dynamics in song time. Simultaneous hands share a weighted
 destination. The head leads by 70 ms and eyes by 145 ms, blending within

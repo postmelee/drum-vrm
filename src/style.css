@@ -92,7 +92,11 @@ h1, h2, h3 { font-size: 13px; margin: 0; font-weight: 600; }
 .project-names h1 { font-size: 14px; letter-spacing: -.02em; }
 #studio-logo { flex: none; width: 27px; height: 27px; border-radius: 8px; }
 #stage-file { padding-left: 14px; border-left: 1px solid var(--border); overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-#stage-file:empty { display: none; }
+#stage-file:empty, #song-title { display: none; }
+#song-file {
+  max-width: min(90vw, 460px); overflow-wrap: anywhere; padding: 14px;
+  color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+}
 .utilities { justify-self: end; }
 :is(.toolbar, .menus, .view-controls, .inspector-heading) button {
   background: transparent;
@@ -302,7 +306,15 @@ progress { width: 100%; height: 5px; margin-top: 14px; }
 }
 @media (max-width: 790px) {
   .toolbar { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
-  .transport { grid-row: 2; grid-column: 1/-1; justify-content: center; }
+  .utilities { grid-area: 1 / 2; }
+  #stage-file { display: none; }
+  .toolbar:has(#song-title:not(:empty)) { row-gap: 0; }
+  .toolbar #song-title:not(:empty) {
+    display: block; grid-column: 1/-1; width: 100%; min-width: 0; min-height: 24px;
+    padding: 2px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    font-size: 13px; font-weight: 500; text-align: center;
+  }
+  .transport { grid-column: 1/-1; justify-content: center; }
   .workspace { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
   .menus { padding: 3px 6px; flex-direction: row; border-right: 0; border-bottom: 1px solid var(--border); gap: 2px; }
   .menus button { flex: 1 0 auto; width: auto; min-height: 32px; flex-direction: row; padding: 4px; }
@@ -315,8 +327,6 @@ progress { width: 100%; height: 5px; margin-top: 14px; }
 }
 @media (max-width: 520px) {
   .transport:has(.cancel-task:not([hidden])) .volume { display: none; }
-  .project-names { flex-direction: column; align-items: flex-start; gap: 0; }
-  #stage-file { max-width: 100%; font-size: 11px; padding: 0; border: 0; }
   .utilities { gap: 1px; }
   .utilities [data-panel=export] { margin-left: 1px; padding-inline: 7px; }
   #roll-toggle { gap: 4px; font-size: 12px; padding-inline: 5px; }
