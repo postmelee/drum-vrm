@@ -56,5 +56,14 @@ and adjust Intensity. On small screens, scroll the controls if needed.
 - **Lock** (◆) every shot you want to keep before choosing **Regenerate**
   or changing Style or Intensity. All unlocked shots are replaced, including
   manual edits (•). Unlock a shot to replace it on the next pass.
+- To compare a new sequence with your edits, use **Undo camera edit** and
+  **Redo camera edit** on the left of the camera toolbar. One undo restores
+  the whole sequence before regeneration, including keys, locks, style and
+  intensity. The playhead stays in place.
+- With the camera tools open, press **⌘Z** to undo and **⇧⌘Z** to redo.
+  On Windows and Linux use **Ctrl+Z** to undo and **Ctrl+Shift+Z** or
+  **Ctrl+Y** to redo.
+  A new edit clears redo. The last 50 edits are available until you load
+  a song, reopen a project or replan the MIDI.
 - Saving and reopening a project keeps all shots and their lock states.
   Older projects without a camera track open on their saved view.

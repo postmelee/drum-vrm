@@ -1,3 +1,4 @@
+import { CameraHistory } from './camera-history';
 import { msg, onLocaleChange, translate } from './i18n';
 import { cameraAt, frameLenses } from './camera-framing';
 import { direct, lenses, minimumShot, regenerate, shotIndex, shutterTime, styles,
@@ -24,6 +25,12 @@ export const cameraMarkup = `
     <div id="camera-lane"><div id="camera-strip"></div><i></i></div>
   </div>
   <fieldset id="camera-tools" aria-label="${msg('Camera editing','카메라 편집')}">
+    <span class="camera-history">
+      <button id="camera-undo" data-glyph="undo" disabled aria-keyshortcuts="Meta+Z Control+Z"
+        aria-label="${msg('Undo camera edit','카메라 실행 취소')}" title="${msg('Undo camera edit (⌘/Ctrl+Z)','카메라 실행 취소 (⌘/Ctrl+Z)')}"></button>
+      <button id="camera-redo" data-glyph="redo" disabled aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
+        aria-label="${msg('Redo camera edit','카메라 다시 실행')}" title="${msg('Redo camera edit (⌘/Ctrl+Shift+Z)','카메라 다시 실행 (⌘/Ctrl+Shift+Z)')}"></button>
+    </span>
     <label>${msg('Style','스타일')} <select id="camera-style">${styles.map(s=>`<option value="${s}">${presets[s]}</option>`).join('')}</select></label>
     <label>${msg('Intensity','강도')} <input id="camera-strength" type="range" min="0" max="100"></label>
     <button id="camera-generate" title="${msg('Replace all unlocked shots, including manual edits','잠근 구간만 남기고 수동 편집을 포함한 나머지 구간을 다시 생성합니다')}">${msg('Regenerate','자동 생성')}</button>
@@ -48,6 +55,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   const lane = get('lane'), strip = get('strip'), marker = lane.querySelector('i')!;
   const preset = get<HTMLSelectElement>('style'), strength = get<HTMLInputElement>('strength');
   const lens = get<HTMLSelectElement>('lens'), auto = get('auto');
+  const history = new CameraHistory();
   let track: CameraTrack | undefined, score: PerformancePlan | undefined;
   let frame: ReturnType<typeof frameLenses>;
   let time = 0, end = 0, scale = 1, scroll = 0, selected = -1;
@@ -90,6 +98,8 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     selected = -1;
     strip.replaceChildren();
     editor.hidden = !track;
+    get('undo').disabled = !history.canUndo;
+    get('redo').disabled = !history.canRedo;
     if (!track) return;
     for (const [i,shot] of track.shots.entries()) {
       const button = document.createElement('button');
@@ -126,10 +136,14 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
       const before = track.shots[i-1];
       const move = (t:number) => {
         if (tools.disabled) return;
-        shot.start = Math.min(until(i)-minimumShot,Math.max(before.start+minimumShot,t));
-        before.manual = shot.manual = true;
-        time = shot.start+.001;
-        seek(outputAtSong(time)); changed();
+        const start = Math.min(until(i)-minimumShot,Math.max(before.start+minimumShot,t));
+        if (start === shot.start) return;
+        edit(() => {
+          shot.start = start;
+          before.manual = shot.manual = true;
+          time = shot.start+.001;
+          seek(outputAtSong(time));
+        });
       };
       button.addEventListener('keydown', e => {
         if (!e.altKey || !['ArrowRight','ArrowLeft'].includes(e.key)) return;
@@ -160,13 +174,56 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     }
     select();
   }
-  function changed() { mode(true); render(); invalidate(); }
+  function state() {
+    return {track:track!, inspection:active() ? undefined : scene.getViewState()};
+  }
+  function edit(change: () => void, activate = true) {
+    if (!track || tools.disabled) return;
+    history.edit(state(), () => {
+      change();
+      if (activate) mode(true);
+    });
+    render();
+    if (activate) invalidate();
+  }
+  function syncSettings() {
+    preset.value = track!.style;
+    strength.valueAsNumber = track!.strength*100;
+  }
+  function restore(direction: 'undo' | 'redo') {
+    if (!track || tools.disabled) return;
+    const saved = history.restore(state(),direction);
+    if (!saved) return;
+    track = saved.track;
+    syncSettings();
+    if (saved.inspection) {
+      scene.setViewState(saved.inspection);
+      for (const button of document.querySelectorAll<HTMLButtonElement>('[data-camera]'))
+        button.setAttribute('aria-pressed',String(button.dataset.camera === saved.inspection.view));
+    }
+    mode(track.enabled);
+    render();
+    invalidate();
+  }
+  get('undo').onclick = () => restore('undo');
+  get('redo').onclick = () => restore('redo');
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || !(event.metaKey || event.ctrlKey)
+      || tools.disabled || tools.closest('[hidden]')) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.isContentEditable || target.closest('textarea, #inspector, [role="textbox"], input:not([type="range"])'))) return;
+    const key = event.key.toLowerCase();
+    const direction = key === 'z' ? (event.shiftKey ? 'redo' : 'undo')
+      : key === 'y' && event.ctrlKey && !event.shiftKey ? 'redo' : undefined;
+    if (!direction || get(direction).disabled) return;
+    event.preventDefault();
+    restore(direction);
+  });
   function generate() {
     if (!score || !track) return;
-    track.style = preset.value as Style;
-    track.strength = strength.valueAsNumber/100;
-    track.shots = regenerate(direct(score,track.style,track.strength),track.shots);
-    changed();
+    const style = preset.value as Style, intensity = strength.valueAsNumber/100;
+    const shots = regenerate(direct(score,style,intensity),track.shots);
+    edit(() => { Object.assign(track!, {style, strength:intensity, shots}); });
   }
   get('generate').onclick = generate;
   preset.onchange = generate;
@@ -177,38 +234,34 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   };
   auto.onclick = () => { mode(!active()); invalidate(); };
   scene.onOrbit(() => { if (active() && !auto.disabled) { mode(false); invalidate(); } });
-  get('lock').onclick = () => { current().locked = !current().locked; render(); };
-  lens.onchange = () => {
+  get('lock').onclick = () => edit(() => { current().locked = !current().locked; }, false);
+  lens.onchange = () => edit(() => {
     const shot = current();
     shot.lens = lens.value as Lens;
     delete shot.from; delete shot.to;
     shot.manual = true;
-    changed();
-  };
-  for (const name of ['save','from','to']) get(name).onclick = () => {
+  });
+  for (const name of ['save','from','to']) get(name).onclick = () => edit(() => {
     const shot = current(), view = scene.getViewState(), stop = until(index());
     const first = cameraAt(shot,stop,shot.start,frame), last = cameraAt(shot,stop,stop,frame);
     shot.from = name === 'to' ? first : view;
     shot.to = name === 'from' ? last : view;
     shot.manual = true;
-    changed();
-  };
-  get('split').onclick = () => {
+  });
+  get('split').onclick = () => edit(() => {
     const i = index(), shot = current(), stop = until(i);
     const first = cameraAt(shot,stop,shot.start,frame), middle = cameraAt(shot,stop,time,frame);
     const last = cameraAt(shot,stop,stop,frame);
     shot.manual = true;
     shot.from = first; shot.to = middle;
     track!.shots.splice(i+1,0,{...shot,start:time,from:middle,to:last});
-    changed();
-  };
-  get('delete').onclick = () => {
+  });
+  get('delete').onclick = () => edit(() => {
     const i = index(), shots = track!.shots;
     const [removed] = shots.splice(i,1);
     if (!i) shots[0].start = removed.start;
     shots[Math.max(0,i-1)].manual = true;
-    changed();
-  };
+  });
   onLocaleChange(render);
   const reframe = () => {
     frame = frameLenses(scene.getCameraBody(),scene.getKitLayout());
@@ -228,6 +281,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     },
     replan(plan:PerformancePlan) {
       if (!track) return false;
+      history.clear();
       score = plan;
       end = songAtOutput(outputDuration(plan));
       const kept = track.shots.filter(shot => shot.start <= end-minimumShot);
@@ -237,13 +291,13 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
       return true;
     },
     load(plan?:PerformancePlan, saved?:CameraTrack, legacy=false) {
+      history.clear();
       score = plan;
       if (plan) {
         end = songAtOutput(outputDuration(plan));
         const style = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'fixed' : 'live';
         track = saved ?? {enabled:!legacy,style,strength:.7,shots:direct(plan,style,.7)};
-        preset.value = track.style;
-        strength.valueAsNumber = track.strength*100;
+        syncSettings();
         reframe();
       } else track = undefined;
       mode(active()); render();

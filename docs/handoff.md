@@ -2,7 +2,7 @@
 
 ## Local v0.4.0 review
 
-Review [lock-only camera regeneration](projects.md#edit-the-camera-track)
+Review [camera regeneration, undo and redo](projects.md#edit-the-camera-track)
 with the owner. The [initial integration results](verification/studio-0.4-candidate.md),
 private video and captures predate this change. See the updated
 [release notes draft](studio-0.4.md). The local integration

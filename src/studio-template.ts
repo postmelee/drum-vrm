@@ -1,12 +1,12 @@
 import { cameraMarkup } from './camera-editor';
 import { helpMarkup } from './ui-help';
 import { msg } from './i18n';
-import { createElement, AudioLines, Camera, ChartNoAxesColumn, ChevronUp, Download, Drum, FolderOpen, Upload, Piano, Repeat, RotateCcw, UserRound, Volume2 } from 'lucide';
+import { createElement, AudioLines, Camera, ChartNoAxesColumn, ChevronUp, Download, Drum, FolderOpen, Upload, Piano, Repeat, RotateCcw, Undo2, Redo2, UserRound, Volume2 } from 'lucide';
 
 const glyphs = {
   upload: Upload, download: Download, logo: AudioLines, source: FolderOpen, character: UserRound, drums: Drum,
   analysis: ChartNoAxesColumn, export: Download, camera: Camera, volume: Volume2,
-  piano: Piano, expand: ChevronUp, repeat: Repeat, clear: RotateCcw,
+  piano: Piano, expand: ChevronUp, repeat: Repeat, clear: RotateCcw, undo: Undo2, redo: Redo2,
 };
 
 /** Keep the labelled controls in place across locale switches and roll toggles. */

@@ -28,3 +28,5 @@
   #camera-strength { width:56px; }
   #camera-tools :is(button,select) { padding-inline:5px; min-height:32px; }
 }
+.camera-history { display: flex; flex: none; gap: 3px; }
+.camera-history button { padding: 0; width: 32px; }

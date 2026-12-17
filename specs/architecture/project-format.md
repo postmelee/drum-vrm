@@ -31,6 +31,15 @@ lens, motion and keys. The manual flag records an edit without protecting it.
 This rule applies to Regenerate, style and intensity changes, and camera
 regeneration after replanning the same score within its new duration.
 
+[Camera edit history](../../src/camera-history.ts) is local to the open
+performance. Only the current state is serialized. Undo and redo cover up to
+50 changes, including regeneration, style, intensity, boundary moves, splits,
+deletions, locks, lens and key edits. One committed change is one step.
+An unchanged result consumes no step. A new change clears redo. Restoring
+a step evaluates the track at the current playhead or restores the inspection
+view if direction was off. Seeking and orbiting alone add no steps. Loading,
+clearing or replanning the score resets both stacks.
+
 Optional `view` fields are `space` (`clean` or `studio`), `lighting` (0 to
 1.5) and the booleans `gestures` and `motionBlur`. Missing fields restore
 Clean, 100%, no head or eye gestures and sharp export for older projects.
