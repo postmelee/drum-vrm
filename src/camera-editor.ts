@@ -130,7 +130,18 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     bar.classList.add('revealed');
     hideTimer = window.setTimeout(hideMenu,3500);
   }
+  const hideChoice = get<HTMLSelectElement>('hide');
+  const lower = document.querySelector<HTMLElement>('.editor')!;
+  hideChoice.onchange = () => {
+    lower.classList.toggle('hide-roll',hideChoice.value === 'roll');
+    hideMenu();
+  };
   bar.addEventListener('click',showMenu);
+  // Never fade a slider while it is being dragged.
+  lower.addEventListener('pointerdown', () => clearTimeout(hideTimer));
+  for (const event of ['pointerup','pointercancel','change']) lower.addEventListener(event,() => {
+    if (bar.classList.contains('revealed')) showMenu();
+  });
   stage.addEventListener('pointerdown',e => {
     tap = watching && playing && e.isPrimary && e.button === 0 ? e : undefined;
   });
@@ -396,7 +407,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     group.before(home);
     get(button).onclick = () => {
       if (button === 'edit') focusMobile();
-      pause();
+      if (!watching || button !== 'views') pause();
       get('sheet-title').textContent = get(button).textContent;
       sheet.append(group);
       sheet.addEventListener('close',() => home.after(group),{once:true});

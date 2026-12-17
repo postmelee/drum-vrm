@@ -158,6 +158,7 @@
   .editor-toolbar { padding:5px; gap:4px; flex-wrap:wrap; }
   .roll-zoom input { width:52px; }
   #loop-range { flex-basis:100%; justify-content:center; flex-wrap:wrap; }
+  .editor:has(#roll-detail:not([hidden])) .playback-dock { position:sticky; top:0; z-index:2; }
   #timeline { height:clamp(88px,calc(100dvh - 270px),210px); }
   .editor:has(#loop-range:not([hidden])) #timeline { height:clamp(64px,calc(100dvh - 314px),166px); }
 }
@@ -166,4 +167,71 @@
   #app:has(#panel-export:not([hidden])) .editor { display:none; }
   #app:has(#panel-export:not([hidden])) .workspace { grid-column:1/-1; }
   #app:has(#panel-export:not([hidden])) .inspector { width:min(390px,100%); }
+}
+
+/* On phones the real transport sits above the timeline. In the editor it
+   occupies its own row outside the output guide. */
+.playback-option { display:none; }
+@media (max-width:880px) {
+  .toolbar { grid-template-columns:minmax(0,1fr) auto; }
+  #stage-file { display:none; }
+  #camera-sheet .playback-option {
+    display:flex; grid-column:1/-1; align-items:center; gap:12px; white-space:nowrap;
+  }
+  .playback-dock { display:block; padding:3px 8px 5px; min-width:0; background:var(--surface); }
+  .playback-dock #song-title:not(:empty) {
+    display:block; margin:auto; max-width:100%; min-height:24px; padding:1px 6px;
+    overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:center;
+    font-weight:600; background:none; border:0; text-shadow:inherit;
+  }
+  .transport { margin:auto; max-width:480px; gap:2px; }
+  .transport .volume { padding:0; border:0; }
+  .transport .volume input { width:clamp(42px,15vw,82px); min-height:36px; }
+  .transport .time-display { margin:0 auto; }
+  .transport button { width:40px; height:42px; padding:4px; background:transparent; border:0; }
+  .transport #play { width:44px; height:44px; }
+  .transport #loop[aria-pressed=true] { color:var(--accent); background:var(--active); }
+  .transport .cancel-task { width:auto; padding-inline:10px; }
+
+  /* Keep the canvas behind both rows even while they fade. Only the
+     collapsed overview moves out of the way, never an open timeline. */
+  #app:has(#stage.watching):has(#roll-detail[hidden]) > .workspace { grid-row:2/4; grid-column:1; }
+  #app:has(#stage.watching) .editor:has(#roll-detail[hidden]) {
+    grid-row:3; grid-column:1; position:relative; pointer-events:none;
+    background:transparent; border:0;
+  }
+  #app:has(#stage.watching) .editor:has(#roll-detail[hidden]) .editor-toolbar {
+    background:var(--surface); pointer-events:auto; border-top:1px solid var(--border);
+  }
+  #app:has(#stage.watching) .editor:has(#roll-detail[hidden]) .playback-dock {
+    position:absolute; inset:auto 0 100%; pointer-events:auto; padding:0 8px 8px;
+    --text:white; --muted:#edf2fc; color:white; text-shadow:0 1px 4px #000c;
+    background:linear-gradient(#060d1b55,#060d1b90);
+  }
+  #app:has(#stage.watching) .editor:has(#roll-detail[hidden]) .playback-dock::before {
+    content:''; position:absolute; inset:-38px 0 100%; pointer-events:none;
+    background:linear-gradient(transparent,#060d1b55);
+  }
+  #app:has(#stage.watching) .transport button:not(#play) { filter:drop-shadow(0 1px 2px #0007); }
+  #app:has(#stage.watching) .transport input { accent-color:#82b8ff; }
+
+  @media (prefers-reduced-motion:no-preference) {
+    .editor:has(#roll-detail[hidden]) :is(.playback-dock,.editor-toolbar) {
+      transition:opacity 160ms ease-out, bottom 240ms ease-in-out;
+    }
+  }
+  #app:has(#stage.watching):has(.stage-bar.playing:not(.revealed)):not(:has(.stage-bar :focus-visible))
+  .editor:has(#roll-detail[hidden]):not(:has(:focus-visible)) {
+    &:not(.hide-roll) .playback-dock, &.hide-roll .editor-toolbar {
+      opacity:0; pointer-events:none;
+      @media (prefers-reduced-motion:no-preference) { transition-duration:280ms; }
+    }
+    &.hide-roll .playback-dock { bottom:0; z-index:1; }
+  }
+}
+
+@media (max-width:520px) and (max-height:600px) {
+  #app:has(#roll-detail:not([hidden])) .toolbar { padding-block:2px; min-height:46px; }
+  .editor:has(#roll-detail:not([hidden])) .playback-dock { padding-block:0; }
+  .editor:has(#roll-detail:not([hidden])) .editor-toolbar { padding-block:3px; }
 }

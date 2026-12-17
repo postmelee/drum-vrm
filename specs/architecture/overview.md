@@ -105,6 +105,12 @@ the image by up to 7% of stage height where space permits. A temporary orbit
 or preset suspends camera following without pausing playback. Reset, editing
 and export restore the current directed shot or original fixed view. Temporary
 views bypass history, project serialization and the output camera.
+At widths up to 880 CSS pixels, the same controls move above the piano roll
+in volume, time and button order with play on the right. With the roll closed,
+the song title and controls sit over a gradient. Playback hides the upper view
+menu and either the transport (default) or the collapsed roll and seek bar.
+The choice lasts for the session. Opening the roll keeps both rows visible.
+
 During mobile viewing playback, a stage tap toggles an overlay that hides
 after 3.5 seconds. A second pointer or movement over 6 CSS pixels cancels
 the tap. Pausing restores the toolbar. Keyboard focus reveals its controls.

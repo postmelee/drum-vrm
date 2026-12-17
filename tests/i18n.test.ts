@@ -111,11 +111,27 @@ describe('UI locale selection and messages', () => {
   it('toggles the same piano roll and synchronizes its accessible state', () => {
     const toggle = element([], { 'aria-expanded': 'false' }) as HTMLButtonElement;
     const roll = { hidden: true };
-    const root = {
-      querySelectorAll: () => [],
-      querySelector: (selector: string) => selector === '#roll-toggle' ? toggle : roll,
+    const transport = {
+      children:['#reset','#play','#loop','.time-display','.volume'],
+      append(...ids:string[]) { this.children = ids; },
+      querySelector: (selector:string) => selector,
     };
-    mountStudioChrome(root as unknown as HTMLElement);
+    const dock = {querySelector: () => transport};
+    let parent = '', resize = () => {};
+    const media = {matches:false,addEventListener: (_:string,fn:()=>void) => {resize = fn;}};
+    const targets = new Map<string,unknown>([
+      ['#roll-toggle',toggle],['#roll-detail',roll],['.playback-dock',dock],
+      ['.utilities',{ before(node:unknown) { expect(node).toBe(dock); parent = 'header'; } }],
+      ['.editor',{ prepend(node:unknown) { expect(node).toBe(dock); parent = 'editor'; } }],
+    ]);
+    const root = {querySelectorAll: () => [], querySelector: (selector:string) => targets.get(selector)};
+    mountStudioChrome(root as unknown as HTMLElement,media as unknown as MediaQueryList);
+    media.matches = true; resize();
+    expect(parent).toBe('editor');
+    expect(transport.children).toEqual(['.volume','.time-display','#reset','#loop','#play']);
+    media.matches = false; resize();
+    expect(parent).toBe('header');
+    expect(transport.children).toEqual(['#reset','#play','#loop','.time-display','.volume']);
     for (const expanded of [true, false, true]) {
       toggle.onclick!(new Event('click') as PointerEvent);
       expect(roll.hidden).toBe(!expanded);

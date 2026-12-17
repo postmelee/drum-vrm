@@ -61,6 +61,10 @@ and adjust Intensity.
   camera. **Edit camera** opens the timeline with the 16:9 output guide.
   Each shot type has its own viewing scale. During playback, tap the stage
   to show or hide the view controls. They return when you pause.
+- With the piano roll collapsed, open **View → Hide during playback**.
+  Choose **Playback controls** to keep the seek bar or **Piano roll** to
+  keep the title and playback buttons. Tap the stage to reveal both rows.
+  The playback controls stay visible while editing the camera.
 - In the editor, drag the stage, zoom or choose a view. Playback pauses. When **View changed**
   appears, choose **Pin to shot** to hold that view for the entire shot and
   lock it in one step. The lock button inside the editor also becomes

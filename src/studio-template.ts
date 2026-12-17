@@ -10,11 +10,29 @@ const glyphs = {
 };
 
 /** Keep the labelled controls in place across locale switches and roll toggles. */
-export function mountStudioChrome(root: HTMLElement) {
+export function mountStudioChrome(root: HTMLElement, compact = matchMedia('(max-width: 880px)')) {
   for (const node of root.querySelectorAll<HTMLElement>('[data-glyph]')) {
     const icon = glyphs[node.dataset.glyph as keyof typeof glyphs];
     node.prepend(createElement(icon, { width: 17, height: 17, 'stroke-width': 1.8, 'aria-hidden': 'true', focusable: 'false' }));
   }
+  // Move the live controls, preserving audio, listeners and range values.
+  const dock = root.querySelector<HTMLElement>('.playback-dock')!;
+  const utilities = root.querySelector('.utilities')!;
+  const editor = root.querySelector('.editor')!;
+  const transport = dock.querySelector<HTMLElement>('.transport')!;
+  const original = Array.from(transport.children);
+  const mobile = ['.volume','.time-display','#reset','#loop','#play'].map(selector => transport.querySelector(selector)!);
+  const placePlayback = () => {
+    if (compact.matches) {
+      transport.append(...mobile);
+      editor.prepend(dock);
+    } else {
+      transport.append(...original);
+      utilities.before(dock);
+    }
+  };
+  placePlayback();
+  compact.addEventListener('change',placePlayback);
   const toggle = root.querySelector<HTMLButtonElement>('#roll-toggle')!;
   const roll = root.querySelector<HTMLElement>('#roll-detail')!;
   toggle.onclick = () => {
@@ -29,16 +47,18 @@ export const studioTemplate = `  <header class="toolbar">
       <img id="studio-logo" src="${import.meta.env.BASE_URL}icons/headphones.png" alt="">
       <div class="project-names"><h1>Drum VRM</h1><span id="stage-file" dir="auto"></span></div>
     </div>
-    <button id="song-title" dir="auto" popovertarget="song-file"></button>
-    <div id="song-file" dir="auto" popover></div>
-    <div class="transport" role="group" aria-label="${msg("Playback controls", "재생 제어")}">
-      <button id="cancel-fit" class="cancel-task" hidden>${msg("Cancel fit", "맞춤 취소")}</button>
-      <button id="cancel-analysis" class="cancel-task" hidden>${msg("Cancel preparation", "준비 취소")}</button>
-      <button id="reset" aria-label="${msg("Back to start", "처음으로")}" title="${msg("Back to start", "처음으로")}" disabled></button>
-      <button id="play" aria-label="${msg("Play", "재생")}" title="${msg("Play / pause (Space)", "재생 / 일시정지 (Space)")}" disabled></button>
-      <button id="loop" data-glyph="repeat" aria-label="${msg('Repeat', '반복')}" title="${msg('Repeat', '반복')}" aria-pressed="false" aria-controls="loop-range" disabled></button>
-      <output class="time-display"><span id="current-time">00:00</span> / <span id="duration">00:00</span></output>
-      <label class="volume" data-glyph="volume"><input id="volume" aria-label="${msg("Volume", "음량")}" title="${msg("Volume", "음량")}" type="range" min="0" max="1" step="0.01" value="0.6"/></label>
+    <div class="playback-dock">
+      <button id="song-title" dir="auto" popovertarget="song-file"></button>
+      <div id="song-file" dir="auto" popover></div>
+      <div class="transport" role="group" aria-label="${msg("Playback controls", "재생 제어")}">
+        <button id="cancel-fit" class="cancel-task" hidden>${msg("Cancel fit", "맞춤 취소")}</button>
+        <button id="cancel-analysis" class="cancel-task" hidden>${msg("Cancel preparation", "준비 취소")}</button>
+        <button id="reset" aria-label="${msg("Back to start", "처음으로")}" title="${msg("Back to start", "처음으로")}" disabled></button>
+        <button id="play" aria-label="${msg("Play", "재생")}" title="${msg("Play / pause (Space)", "재생 / 일시정지 (Space)")}" disabled></button>
+        <button id="loop" data-glyph="repeat" aria-label="${msg('Repeat', '반복')}" title="${msg('Repeat', '반복')}" aria-pressed="false" aria-controls="loop-range" disabled></button>
+        <output class="time-display"><span id="current-time">00:00</span> / <span id="duration">00:00</span></output>
+        <label class="volume" data-glyph="volume"><input id="volume" aria-label="${msg("Volume", "음량")}" title="${msg("Volume", "음량")}" type="range" min="0" max="1" step="0.01" value="0.6"/></label>
+      </div>
     </div>
     <div class="utilities">
       <button id="notifications-toggle"></button>
@@ -76,6 +96,12 @@ export const studioTemplate = `  <header class="toolbar">
           <button data-camera="left" aria-pressed="false" title="${msg("Player’s left side", "연주자의 왼쪽 측면")}">${msg("Left side", "왼쪽")}</button>
           <button data-camera="right" aria-pressed="false" title="${msg("Player’s right side", "연주자의 오른쪽 측면")}">${msg("Right side", "오른쪽")}</button>
           <button data-camera="player" aria-pressed="false">${msg("Player", "연주자")}</button>
+            <label class="playback-option">${msg('Hide during playback','재생 중 숨김')}
+              <select id="camera-hide">
+                <option value="controls">${msg('Playback buttons','재생 컨트롤')}</option>
+                <option value="roll">${msg('Piano roll','피아노 롤')}</option>
+              </select>
+            </label>
           </span>
         </div>
       </div>
