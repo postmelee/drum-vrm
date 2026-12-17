@@ -60,6 +60,8 @@ export const studioTemplate = `  <header class="toolbar">
         <button id="camera-views" class="camera-mobile" aria-haspopup="dialog" data-glyph="dropdown">${msg('View','시점')}</button>
         <div id="camera-context" hidden>
           <span id="camera-state" aria-live="polite"></span>
+          <button id="camera-return" hidden>${msg('Reset view','시점 복귀')}</button>
+          <button id="camera-open" hidden>${msg('Edit camera','카메라 편집')}</button>
           <button id="camera-pin" hidden title="${msg('Save this view for the entire shot and lock it','현재 구도를 이 컷 전체에 저장하고 잠급니다')}">${msg('Pin to shot','이 컷에 고정')}</button>
           <button id="camera-keep" hidden title="${msg('Protect this edit on regeneration','자동 생성해도 이 편집을 유지합니다')}">${msg('Lock shot','컷 잠금')}</button>
           <button id="camera-unlock" hidden>${msg('Unlock shot','잠금 해제')}</button>

@@ -14,6 +14,13 @@ import { kitHardwarePreset } from '../src/kit-layout-presets';
 
 beforeAll(() => initSync({ module: readFileSync(new URL('../src/wasm/drum_engine_bg.wasm', import.meta.url)) }));
 
+it('enlarges a portrait viewing preview without zooming past the video height', () => {
+  const aspect = 390 / 579;
+  expect(previewZoom(aspect,true,true)).toBeCloseTo(previewZoom(aspect,true) * 1.5);
+  expect(previewZoom(1.4,true,true)).toBe(1);
+  expect(previewZoom(16/9,true)).toBe(1);
+});
+
 it('keeps projected points inside the mobile guide aligned with the encoded frame', () => {
   for (const [width,height] of [[390,540],[390,202],[844,170],[1280,720]]) {
     const preview = new PerspectiveCamera(53,width/height,.025,40);

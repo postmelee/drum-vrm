@@ -180,6 +180,7 @@ function openPanel(next: Panel | null) {
   bindText(get('panel-title'), next ? panelTitles[next] : '');
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-panel]')) button.setAttribute('aria-expanded',String(button.dataset.panel===next));
   for (const key of Object.keys(panelTitles)) get(`panel-${key}`).hidden = key !== next;
+  if (next === 'drums') camera.returnToTrack();
   scene.setEditorMode(next === 'drums');
   if(next==='drums'){scene.selectPiece(selectedPiece());refreshPiece();}
   controls();
@@ -1357,7 +1358,7 @@ get('project-save').onclick=async()=>{
     const project:DrumProject={format:'drum-vrm-project',schemaVersion:1,engineModuleSha256:await projectEngineHash(),plan:current,profile:scene.getRigProfile(),selection,motionMode,
       calibration:scene.getCalibration(),kit:scene.getKitLayout(),rig:currentFBX?'fbx':sourceReferences.some(ref=>ref.kind==='vrm')?'vrm':'native',...(currentFBX?{fbx:structuredClone(currentFBX)}:{}),assets:structuredClone(sourceReferences),
       appearance:{preset:committedPreset as KitPresetId,pieces:current.kit.filter(piece=>!['openHat','pedalHat'].includes(piece.id)).map(piece=>({id:piece.id,settings:scene.getPieceVisual(piece.id)}))},
-      camera:scene.getViewState(),cameraTrack:camera.snapshot(),hitResponse:scene.getHitResponse(),audio:{source:wav?'wav':'synthesized',offsetSeconds:wavOffset,...(wav&&keepWavEnding?{keepEnding:true}:{}),volume:Number(get<HTMLInputElement>('volume').value)},
+      camera:camera.projectView(),cameraTrack:camera.snapshot(),hitResponse:scene.getHitResponse(),audio:{source:wav?'wav':'synthesized',offsetSeconds:wavOffset,...(wav&&keepWavEnding?{keepEnding:true}:{}),volume:Number(get<HTMLInputElement>('volume').value)},
       view:{theme,space:spacePreset.value as SpacePreset,lighting:lighting.valueAsNumber,gestures:gestures.checked,motionBlur:motionBlur.checked,
         background:get<HTMLInputElement>('background').value,skeleton:get<HTMLInputElement>('skeleton-visible').checked,model:get<HTMLInputElement>('model-visible').checked,character:get<HTMLInputElement>('character-visible').checked,timelineZoom:Number(get<HTMLInputElement>('timeline-zoom').value)},outputTime};
     downloadJson(projectDownload(project),`${fileName.replace(/\.(mid|midi)$/i,'')}.drumvrm.json`);
@@ -1497,7 +1498,7 @@ get('play').onclick=async()=>{
 get('reset').onclick=()=>{audio?.pause();audio?.seek(0);updateFrame(0);status(msg("Ready", "준비 완료"),'ready');};
 get<HTMLInputElement>('seek').oninput=()=>{audio?.seek(Number(get<HTMLInputElement>('seek').value));updateFrame(Number(get<HTMLInputElement>('seek').value));};
 get<HTMLInputElement>('volume').oninput=()=>audio?.setVolume(Number(get<HTMLInputElement>('volume').value));
-for(const button of document.querySelectorAll<HTMLButtonElement>('[data-camera]'))button.onclick=()=>{camera.manual();invalidateVideo();scene.setCamera(button.dataset.camera as CameraView);for(const other of document.querySelectorAll('[data-camera]'))other.setAttribute('aria-pressed',String(other===button));};
+for(const button of document.querySelectorAll<HTMLButtonElement>('[data-camera]'))button.onclick=()=>{camera.manual();scene.setCamera(button.dataset.camera as CameraView);for(const other of document.querySelectorAll('[data-camera]'))other.setAttribute('aria-pressed',String(other===button));};
 get<HTMLInputElement>('background').oninput=()=>scene.setBackground(get<HTMLInputElement>('background').value);
 get('cancel-export').onclick=()=>{feedback.cancel();exportController?.abort();};
 get('export').onclick=async()=>{

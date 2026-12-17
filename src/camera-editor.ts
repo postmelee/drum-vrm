@@ -4,7 +4,7 @@ import { cameraAt, frameLenses } from './camera-framing';
 import { boundaryStart, direct, lenses, minimumShot, newTake, regenerate, shotIndex, shutterTime, styles,
   type CameraTrack, type Lens, type Shot, type Style } from './camera-track';
 import { outputAtSong, songAtOutput, outputDuration } from './studio-time';
-import type { DrumScene } from './scene';
+import type { DrumScene, SceneViewState } from './scene';
 import type { PerformancePlan } from './types';
 
 const names: Record<Lens,string> = {
@@ -81,6 +81,11 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   const directed = get<HTMLInputElement>('directed'), fixed = get<HTMLInputElement>('fixed');
   const sheet = get<HTMLDialogElement>('sheet');
   const mobile = matchMedia('(max-width: 880px)');
+  const stage = document.getElementById('stage')!;
+  const roll = document.getElementById('roll-toggle')!;
+  const outputPanel = document.getElementById('panel-export')!;
+  let watching = false, exploring = false;
+  let fixedView: SceneViewState | undefined;
   let draft: Shot | undefined;
   let track: CameraTrack | undefined, score: PerformancePlan | undefined;
   let frame: ReturnType<typeof frameLenses>;
@@ -90,31 +95,52 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   const current = () => track!.shots[index()];
   const active = () => !!track?.enabled;
   const apply = (t:number) => {
-    if (!track?.enabled || scene.editingKit) return;
+    if (!track?.enabled || exploring || scene.editingKit) return;
     const i = shotIndex(track.shots,t);
     scene.setViewState(cameraAt(track.shots[i],until(i),t,frame));
   };
+  // A temporary orbit never becomes the saved fixed view or a shot edit.
+  function projectView() {
+    if (!exploring) return scene.getViewState();
+    return fixedView ?? cameraAt(current(),until(index()),time,frame);
+  }
+  function returnToTrack() {
+    if (!exploring) return;
+    const original = projectView();
+    exploring = false;
+    scene.setViewState(original);
+    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-camera]'))
+      button.setAttribute('aria-pressed',String(button.dataset.camera === fixedView?.view));
+  }
   function updateContext() {
     context.hidden = !track || tools.disabled;
     const shot = track && current();
     if (draft !== shot) draft = undefined;
     // Directed and fixed video use the same frame, including during inspection.
-    const stage = document.getElementById('stage')!;
     const framed = !!track && !scene.editingKit;
-    if (stage.classList.contains('directed') !== framed) {
+    const watch = framed && mobile.matches && !tools.disabled && outputPanel.hidden
+      && (roll.getAttribute('aria-expanded') === 'false' || !!tools.hidden);
+    if (watch !== watching || stage.classList.contains('directed') !== framed) {
+      returnToTrack();
+      watching = watch;
+      fixedView = watch && !active() ? scene.getViewState() : undefined;
+      stage.classList.toggle('watching',watch);
       stage.classList.toggle('directed',framed);
       scene.resize();
     }
     directed.checked = active();
     fixed.checked = !!track && !active();
     get<HTMLFieldSetElement>('output').disabled = !track || tools.disabled;
+    get('return').hidden = !exploring;
+    get('open').hidden = !watching || exploring;
     if (!shot) return;
-    pin.hidden = !draft || shot.locked;
-    unlock.hidden = !shot.locked;
-    keep.hidden = !!draft || !shot.manual || shot.locked || !active();
-    revert.hidden = active();
-    context.toggleAttribute('data-edited',!!draft || !keep.hidden);
-    const label = draft ? msg('View changed','구도 변경됨')
+    pin.hidden = watching || !draft || shot.locked;
+    unlock.hidden = watching || !shot.locked;
+    keep.hidden = watching || !!draft || !shot.manual || shot.locked || !active();
+    revert.hidden = watching || active();
+    context.toggleAttribute('data-edited',!watching && (!!draft || !keep.hidden));
+    const label = watching ? msg('Viewing · View not saved','감상 모드 · 시점 저장 안 함')
+      : draft ? msg('View changed','구도 변경됨')
       : !active() ? msg('Fixed view','고정 시점')
       : shot.locked ? msg('Shot locked','컷 잠김')
       : !keep.hidden ? msg('Edited shot','편집한 컷')
@@ -316,12 +342,18 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   get('toggle').onclick = () => {
     lane.hidden = tools.hidden = !tools.hidden;
     get('toggle').setAttribute('aria-expanded',String(!tools.hidden));
+    updateContext();
     if (!tools.hidden) focusMobile();
   };
   function focusMobile() {
     if (mobile.matches && track && !tools.closest('[hidden]')) focusShot(outputAtSong(time));
   }
-  document.getElementById('roll-toggle')!.addEventListener('click',focusMobile);
+  roll.addEventListener('click', () => { updateContext(); focusMobile(); });
+  get('open').onclick = () => {
+    if (roll.getAttribute('aria-expanded') === 'false') roll.click();
+    if (tools.hidden) get('toggle').click();
+  };
+  get('return').onclick = () => { returnToTrack(); updateContext(); };
   // Use the desktop controls in the modal too, keeping one set of values and handlers.
   for (const [button,options] of [['views','view'],['edit','shot'],['settings','style']]) {
     const group = get<HTMLDivElement>(options+'-options');
@@ -341,7 +373,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     if (button && !button.closest('.camera-nav,.camera-step')) sheet.close();
     if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close();
   };
-  mobile.addEventListener('change',()=>sheet.close());
+  mobile.addEventListener('change',() => { sheet.close(); updateContext(); });
   directed.onchange = fixed.onchange = () => {
     pause();
     mode(directed.checked);
@@ -350,6 +382,11 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   auto.onclick = () => { mode(!active()); invalidate(); };
   function preview() {
     if (!track || auto.disabled) return;
+    if (watching) {
+      exploring = true;
+      updateContext();
+      return;
+    }
     pause();
     draft = current();
     mode(false);
@@ -408,7 +445,9 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     apply(time);
   };
   return {
-    apply, reframe, manual:preview, snapshot:()=>track && structuredClone(track),
+    apply, reframe, projectView, returnToTrack,
+    manual:preview,
+    snapshot:()=>track && structuredClone(track),
     shutter:(center:number,sample:number)=>shutterTime(track,center,sample),
     setTime(output:number) { time = songAtOutput(output); select(); },
     focusMobile,
@@ -440,6 +479,8 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     },
     load(plan?:PerformancePlan, saved?:CameraTrack, legacy=false) {
       history.clear();
+      exploring = false;
+      fixedView = undefined;
       score = plan;
       if (plan) {
         end = songAtOutput(outputDuration(plan));

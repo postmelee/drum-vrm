@@ -55,7 +55,11 @@ and adjust Intensity.
   select its neighbor and Alt + Left/Right to move the cut by 50 ms.
 - **Split** cuts at the playhead. **Delete** extends the previous shot or,
   at the start, the next one. **Lock** protects both edges and the contents.
-- Drag the stage, zoom or choose a view. Playback pauses. When **View changed**
+- On mobile, close the piano roll or camera lane to watch a closer view.
+  Drag, pinch or pick a view while playback continues. These changes stay
+  out of shots, project files and exports. **Reset view** resumes the original
+  camera. **Edit camera** opens the timeline with the 16:9 output guide.
+- In the editor, drag the stage, zoom or choose a view. Playback pauses. When **View changed**
   appears, choose **Pin to shot** to hold that view for the entire shot and
   lock it in one step. The lock button inside the editor also becomes
   **Pin to shot**. **Revert view** returns to the directed shot.

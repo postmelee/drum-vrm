@@ -91,11 +91,18 @@ guarantee clearance for moving limbs, clothing, hair or stands. Explicit keys
 use world positions, eased target and lens changes and a short spherical arc
 around the target. Free orbit and inspection views suspend the director.
 
-At widths up to 880 CSS pixels the preview fills the stage. With a camera
-track, preview zoom is the smaller of 1 and the stage aspect divided by 16:9.
-The centered 16:9 region keeps the export projection. The camera lane, fixed
-view and export panel show a guide over the canvas. Encoding uses unit zoom
+At widths up to 880 CSS pixels the preview fills the stage. With the camera
+editor open, preview zoom is the smaller of 1 and the stage aspect divided by 16:9.
+The centered 16:9 region keeps the export projection. The camera lane
+and export panel show a guide over the canvas. Encoding uses unit zoom
 and the original lens. The guide and preview zoom stay out of saved shots.
+
+Closing the roll or camera lane on mobile switches to viewing mode. It
+magnifies the fitted preview by up to 1.5×, capped at unit zoom, and lifts
+the image by up to 7% of stage height where space permits. A temporary orbit
+or preset suspends camera following without pausing playback. Reset, editing
+and export restore the current directed shot or original fixed view. Temporary
+views bypass history, project serialization and the output camera.
 
 [Head and eye movement](../../src/performer-gesture.ts) reads assigned hand
 targets and dynamics in song time. Simultaneous hands share a weighted
