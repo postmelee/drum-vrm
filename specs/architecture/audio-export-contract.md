@@ -98,6 +98,26 @@ explicit choice. See the [export guide](../../docs/export.md) for controls.
 than recording frames at the wall-clock rate. Candidate profiles are MP4 H.264/AAC,
 WebM VP9/Opus, then WebM VP8/Opus, subject to actual support.
 
+Motion blur defaults to off. When enabled, each frame has a centered 90° shutter
+(8.33 ms at 30 fps). Evaluate the stage at the midpoints of four equal slices,
+at offsets of ±1/960 and ±3/960 seconds. Clamp samples at the start of pre-roll.
+A cut belongs to the incoming shot. When a sample crosses a directed cut,
+use the frame center for every track in that sample. The last camera pose
+holds across any retained WAV extension. WAV offset changes audio alone.
+Average the opaque sRGB draws on one reusable 2D canvas, then draw the exact
+frame pose at 40% opacity to preserve the outline. This leaves 15% for each
+surrounding sample. The first draw replaces the preceding exposure. Check for
+cancellation between draws and release the canvas on exit. Only one frame goes
+to the encoder at its original timestamp. Preview, pose planning, audio, duration
+and frame count are unchanged.
+
+For Studio shadows the first two samples share one depth map. The next
+two share another. The maximum time difference within a pair is 1/480 s.
+The final sharp pose refreshes depth. This reduces five shadow passes to
+three while retaining all five color draws. Reuse is an export-only hint.
+The first sample of a new frame, a retry and a return to preview never
+depend on a borrowed map.
+
 Before offering an audio profile, run its real configuration and a short A/V encoding,
 then demux/decode the sample. Validate decoded onset and audio duration against the
 expected time axis within one frame. Check final audio duration as well. API presence

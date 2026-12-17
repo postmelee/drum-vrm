@@ -4,7 +4,7 @@ import { executeEngineRequest, preparedResponse, sourceForPlanning } from './eng
 import type { EngineRequest } from './engine-protocol';
 import { equipmentSlices, planGrip } from './equipment-slices';
 
-export interface GripInput { plan: string; profile: string; slices?: number }
+export interface GripInput { plan: string; profile: string; slices?: number; fresh?: boolean }
 export interface GripResult { comparison: string; response: string }
 
 // Bound speculative work and peak memory. A missing CPU hint keeps serial planning.
@@ -49,14 +49,14 @@ export async function planInWorker(
   try {
     worker = makeWorker();
     const slices = equipmentSlices(plan.hits.length, hardware.hardwareConcurrency, hardware.deviceMemory);
-    const input = { plan: JSON.stringify(plan), profile, slices };
+    const input = { plan: JSON.stringify(plan), profile, slices, fresh: request.kind === 'plan' };
     const pending = runFallback(worker, input);
     if (await pending.ready) {
       open = await planGrip(input, false);
-      if (open.prefers_open_grip()) return preparedResponse(open);
+      if (open.prefers_open_grip()) return preparedResponse(open, input.fresh);
       const fallback = await pending.result;
       if (fallback) {
-        return open.prefers_open_grip(fallback.comparison) ? preparedResponse(open) : fallback.response;
+        return open.prefers_open_grip(fallback.comparison) ? preparedResponse(open, input.fresh) : fallback.response;
       }
     }
   } catch {

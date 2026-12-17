@@ -5,4 +5,4 @@ export type EngineRequest =
   | { kind: 'source'; bytes: Uint8Array; selection: Selection }
   | { kind: 'plan'; bytes: Uint8Array; selection: Selection; profile: RigProfile | null; layout: KitPiece[] | null }
   | { kind: 'prepare'; plan: PerformancePlan; profile: RigProfile | null };
-export interface PreparedResponse { plan: PerformancePlan; prepared: string }
+export interface PreparedResponse { plan: PerformancePlan; prepared: string; workerMemo?: string }

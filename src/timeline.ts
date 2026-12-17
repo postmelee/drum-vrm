@@ -112,7 +112,7 @@ export function createTimelineNotes(plan:PerformancePlan):TimelineNote[] {
   });
 }
 interface NoteRow { note: number; name: string; hits: TimelineNote[]; }
-interface TimelineOptions { overview?: HTMLCanvasElement; onSeek: (outputTime: number) => void; onInspect?: (hit: Hit | null) => void; onSourceInspect?: (sourceEventId: string | null) => void; }
+interface TimelineOptions { onViewport?: (label:number, scale:number, scroll:number) => void; overview?: HTMLCanvasElement; onSeek: (outputTime: number) => void; onInspect?: (hit: Hit | null) => void; onSourceInspect?: (sourceEventId: string | null) => void; }
 type Theme = 'light' | 'dark';
 
 const colors = {
@@ -147,7 +147,7 @@ export class DrumTimeline {
   private labelWidth = 126;
   private readonly rulerHeight = 27;
   private readonly rowHeight = 20;
-  private readonly onScroll = () => { this.draw(); this.drawPlayhead(); };
+  private readonly onScroll = () => { this.syncViewport(); this.draw(); this.drawPlayhead(); };
   private readonly onPointer = (event: PointerEvent) => this.pointer(event);
   private readonly onKey = (event: KeyboardEvent) => this.key(event);
 
@@ -192,6 +192,10 @@ export class DrumTimeline {
     this.stopLocaleUpdates = onLocaleChange(() => this.draw());
   }
 
+  private syncViewport() {
+    this.options.onViewport?.(this.labelWidth,this.pixelsPerSecond,this.scroll.scrollLeft);
+  }
+
   setPlan(plan: PerformancePlan | null, duration?: number): void {
     this.overviewDirty = true;
     this.duration = plan ? duration ?? outputDuration(plan) : 0;
@@ -233,12 +237,19 @@ export class DrumTimeline {
     this.drawOverview(); this.draw(); this.drawPlayhead();
   }
 
-  setZoom(scale: number): void {
-    const centerTime = (this.scroll.scrollLeft + (this.width - this.labelWidth) / 2) / this.pixelsPerSecond;
+  setZoom(scale: number, focusTime?: number): void {
+    const centerTime = focusTime ?? (this.scroll.scrollLeft + (this.width - this.labelWidth) / 2) / this.pixelsPerSecond;
     this.zoom = Math.min(16, Math.max(1, Number.isFinite(scale) ? scale : 1));
     this.resize();
     this.scroll.scrollLeft = Math.max(0, centerTime * this.pixelsPerSecond - (this.width - this.labelWidth) / 2);
-    this.draw(); this.drawPlayhead();
+    this.syncViewport(); this.draw(); this.drawPlayhead();
+  }
+
+  /** Keep a typical three-second cut tappable without reducing a user's zoom. */
+  focusShot(outputTime: number): number {
+    const available = Math.max(1, this.scroll.clientWidth - this.labelWidth - 12);
+    this.setZoom(Math.max(this.zoom, Math.ceil(this.duration * 44 / (3 * available))), outputTime);
+    return this.zoom;
   }
 
   /** Draw the full song once per plan, size or theme change. The overlaid
@@ -305,7 +316,7 @@ export class DrumTimeline {
     if (playhead < this.scroll.scrollLeft || playhead > this.scroll.scrollLeft + this.width - this.labelWidth) {
       this.scroll.scrollLeft = Math.max(0, playhead - (this.width - this.labelWidth) * .25);
     }
-    this.draw(); this.drawPlayhead();
+    this.syncViewport(); this.draw(); this.drawPlayhead();
   }
 
   private draw(): void {

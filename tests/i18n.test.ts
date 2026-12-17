@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { bindAttribute, bindStaticTranslations, bindText, boundText, getLocale, joinMessages, localizedUrl, msg, onLocaleChange, raw, resolveLocale, setLocale, translate } from '../src/i18n';
+import { bindAttribute, bindStaticTranslations, bindText, boundText, getLocale, joinMessages, localizedUrl, msg, onLocaleChange, raw, resolveLandingLocale, resolveLocale, setLocale, translate } from '../src/i18n';
 import { mountStudioChrome, studioTemplate } from '../src/studio-template';
 import { DEMO_CATALOG } from '../src/demo-catalog';
 
@@ -15,6 +15,16 @@ function element(children: Node[] = [], values: Record<string, string> = {}): El
 }
 
 describe('UI locale selection and messages', () => {
+  it('uses the browser language on landing unless the link specifies a supported language', () => {
+    const url = 'https://example.test/drum-vrm/?ref=test';
+    expect(resolveLandingLocale(url, 'ko-KR')).toBe('ko');
+    expect(resolveLandingLocale(url, 'ko')).toBe('ko');
+    expect(resolveLandingLocale(url, 'en-US')).toBe('en');
+    expect(resolveLandingLocale(url, 'ja-JP')).toBe('en');
+    expect(resolveLandingLocale(url + '&lang=en', 'ko-KR')).toBe('en');
+    expect(resolveLandingLocale(url + '&lang=ko', 'en-US')).toBe('ko');
+  });
+
   it('defaults to English, remembers a valid choice, and lets explicit URLs override it', () => {
     expect(resolveLocale('https://example.test/drum-vrm/')).toBe('en');
     expect(resolveLocale('https://example.test/drum-vrm/', 'ko')).toBe('ko');
@@ -111,11 +121,27 @@ describe('UI locale selection and messages', () => {
   it('toggles the same piano roll and synchronizes its accessible state', () => {
     const toggle = element([], { 'aria-expanded': 'false' }) as HTMLButtonElement;
     const roll = { hidden: true };
-    const root = {
-      querySelectorAll: () => [],
-      querySelector: (selector: string) => selector === '#roll-toggle' ? toggle : roll,
+    const transport = {
+      children:['#reset','#play','#loop','.time-display','.volume'],
+      append(...ids:string[]) { this.children = ids; },
+      querySelector: (selector:string) => selector,
     };
-    mountStudioChrome(root as unknown as HTMLElement);
+    const dock = {querySelector: () => transport};
+    let parent = '', resize = () => {};
+    const media = {matches:false,addEventListener: (_:string,fn:()=>void) => {resize = fn;}};
+    const targets = new Map<string,unknown>([
+      ['#roll-toggle',toggle],['#roll-detail',roll],['.playback-dock',dock],
+      ['.utilities',{ before(node:unknown) { expect(node).toBe(dock); parent = 'header'; } }],
+      ['.editor',{ prepend(node:unknown) { expect(node).toBe(dock); parent = 'editor'; } }],
+    ]);
+    const root = {querySelectorAll: () => [], querySelector: (selector:string) => targets.get(selector)};
+    mountStudioChrome(root as unknown as HTMLElement,media as unknown as MediaQueryList);
+    media.matches = true; resize();
+    expect(parent).toBe('editor');
+    expect(transport.children).toEqual(['.volume','.time-display','#reset','#loop','#play']);
+    media.matches = false; resize();
+    expect(parent).toBe('header');
+    expect(transport.children).toEqual(['#reset','#play','#loop','.time-display','.volume']);
     for (const expanded of [true, false, true]) {
       toggle.onclick!(new Event('click') as PointerEvent);
       expect(roll.hidden).toBe(!expanded);

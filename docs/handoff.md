@@ -1,14 +1,61 @@
 # Work entrypoint
 
-## Next version goal
+## Local v0.4.0 review
+
+Review the [home page and v62 candidate](verification/studio-0.4-candidate.md)
+with the owner, including local MIDI import, mobile viewing, camera editing
+and the new private Studio render. See the [draft notes](studio-0.4.md).
+The local branch includes the [director](verification/camera-director.md)
+at `6c636ec` and the complete performance series through `a026979`.
+Keep the YouTube, Songsterr and conversion work in its original worktree
+for a later release. Do not publish without approval of the exact candidate.
+Preserve the shared clock in playback, seeks and every shutter sample.
+Keep motion and camera measurements separate from the public baseline.
 
 Use the [Pages build](verification/character-presets.md#guided-character-library-on-pages)
 at `faf021d` as the public baseline. The
 [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
 remains at `6b8a70d`. Compare the deployed engine hash before reopening
 projects from the [local checks](verification/studio-0.3-candidate.md).
-Start with the right arm around the hi-hat release in Andromeda and
-the return in Transparent Girl 1. Preserve the Tunnel and live roll gains.
+Review the [final two transitions](verification/snare-swings.md#two-transitions-before-integration)
+for [#71](https://github.com/postmelee/drum-vrm/issues/71). Replan v61 buffers.
+Preserve both demo rolls at 56.5–58.81 and 67–69.5 s and the
+[12 corrected samples](verification/snare-swings.md#shared-elbow-follow-up).
+Compare the demo at 59.1 and 153.5 s and the 5/8 take at 165.858 s.
+Keep the Tunnel elbow at 53.475 and 53.550 s and the 5/8 wrist at
+124.692 and 124.742 s continuous. Keep the v60 reach changes and the complete #71 series together.
+Preserve the
+[v61 hat accents](verification/connected-strokes.md) and quiet 5/8 snare.
+Follow the [current priorities](plan.md#current-order-of-work). Inspect
+the [v60 ride, arm, clothing and timing checks](verification/ride-reach.md)
+against [v59](verification/crossing-and-reach.md).
+Review the [performer lighting comparisons](verification/performer-lighting.md)
+and [full-song Studio shadow checks](verification/studio-shadow-performance.md)
+before changing casting surfaces, resolution or shutter timing. Check the
+linked motions in Clean without blur and compare the Studio
+appearance with the [prior private render](verification/arm-transitions.md#private-studio-render).
+Review continuous turns around 59.1 s on the demo and 116.9–117.5 s
+on Andromeda. Check the remaining Andromeda posture warnings. Preserve all 45,198 event markers
+including the ride bells in Tunnel and the bow in Andromeda. Keep
+the four right elbow transitions smooth, including count-in and tail,
+and preserve the wrist reversal at 101 s in Tunnel. Keep all nine
+profiles within 60° on all four scores. Preserve the left hat lift
+at 103.149 s and the quiet snare exchanges at 102–106 s on the 5/8 take,
+the right wrists at 59.925 s on the take and 64.508 s on the demo, and the
+eight clear sleeve windows. Check the remaining right thigh overlap on
+the casual FBX and the extra casual VRM's cushion intersections. Measure
+restoration separately from the worker reply and keep the 18 s first
+selection target. Preserve the 97.578–97.781 s
+elbow fixes and the right-hand hat return at 98.234 s on the demo,
+the left elbow entering the roll at 56.517 s and left crash recovery
+at 60.536 s in Tunnel. The public build and release are unchanged.
+Keep the smooth right wrist rebounds at 59.25, 170.71 and 175.95 s.
+Protect the first tom at 10.102 s, the right elbow at 100.701 s and
+cuff clearance at 86.918 and 181.450 s in the demo. Preserve the returns
+at 52.286 and 58.286 s in Tunnel and 38.566 s in Andromeda.
+When integrating camera work, check the camera target during seated
+reach, marker positions after seeking, and the new default kit in
+preview and export. Reconcile the handoff and shared specifications.
 
 Pages has [nine bundled presets](models.md#bundled-character-presets).
 Unity-chan · Sporty also appears in the
@@ -23,9 +70,9 @@ Pages includes Discover and My models. Preserve the manual download workflow, st
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
 motion change against [independent songs and human takes](research/drummer-midi.md).
-Use timestamps for reproduction only. The [v49 comparison](verification/hat-release-and-roll-wrists.md)
-tracks elbow discontinuities, snare rolls, sleeves and preparation
-against [v48](verification/whole-arm-movement.md).
+Use timestamps for reproduction only. The [v54 comparison](verification/wrist-lift.md)
+tracks the elbow path, wrist bend, actual sleeve crossings and first
+preparation against [v53](verification/hat-rebound.md).
 Use the [recorded arrangement](../public/demos/transparent-girl-1-provenance.json)
 and a locally relinked mix. Keep the count-in, 1,720 arranged hits, dual crash
 plus kick ending and explicit omission of the extra snare. Check the
@@ -45,8 +92,8 @@ plus kick ending and explicit omission of the extra snare. Check the
 before changing the planner. Follow the [studio direction and development
 principles](../specs/requirements.md#studio-direction-and-development-principles).
 Keep the common song clock and stage independent of drum poses. Make frequent
-actions simple and reveal detailed controls on demand. Camera tracks, ensemble
-instruments and DAW integration follow this milestone.
+actions simple and reveal detailed controls on demand. Ensemble instruments
+and DAW integration follow camera review.
 
 1. [#13](https://github.com/postmelee/drum-vrm/issues/13) and
    [#15](https://github.com/postmelee/drum-vrm/issues/15) cover WAV playback
@@ -59,20 +106,26 @@ instruments and DAW integration follow this milestone.
    physical motion and preparation work after [PR #65](https://github.com/postmelee/drum-vrm/pull/65).
    Keep the open crash/snare chords in Tunnel and the two-handed hat pickup
    in Andromeda. Protect both elbows in Tunnel near 58.35 s and the right
-   elbow in Andromeda near 107.67 s. Check the wrist at 107.7 s and
-   the right elbow on the return around 108.1 s. Keep the
+   elbow in Andromeda near 107.67 s. Protect the wrist at 107.7 s.
+   Preserve the smoother shared elbow turn on the approach to the ride
+   around 108.175 s and both elbows in Tunnel at 52.286 s. Keep the
    receiving wrist at 58.286 s, the early release at 52.286 s and the
    left crash at 66.429 s. Keep the left elbow at 107.7, 19.2 and 69 s.
    Preserve the softer wrist changes near 33.2 s in 5/8 and the elbow
-   release at 130.809 s and return at 131.475 s. Check the right elbow at
-   31.304 s, the increased elbow turn near 36.493 s and the wrist at
-   69.298 s in the demo. Compare the 120 Hz change of direction and
+   release at 130.809 s and return at 131.475 s. Preserve the right elbow at
+   31.304 and 36.493 s. Check the right elbow and wrist at 69.298 s
+   in the demo. Compare the 120 Hz change of direction and
    the 3,840 Hz step on both the common and shared rigs.
    Keep the punk tom and ride on their original onsets and pieces.
-   Check actual cuff surfaces around 31.628 and 86.918 s and reduce
-   wrist angles above 60° on wide costumes. Preserve reach at 185.951 s.
-   Profile physical hand curve fitting and repeated clearance searches
-   during installation. Measure from demo selection to enabled playback.
+   Check actual cuff surfaces around 31.628 and 86.918 s. Preserve the
+   nine-profile wrist bend result while reducing rapid changes in wrist
+   direction. Preserve reach at 185.951 s.
+   Protect the left cuff before the rimshot at 70.042 s on Agnes Tachyon.
+   Inspect the remaining Tamamo wrist bends on the 5/8 performance.
+   Repeat the [v56 browser timing](verification/arm-transitions.md#browser-selection-to-play)
+   on lower core counts and under load. Profile the time between the worker
+   reply and Play. Aim for the low twenties in seconds and verify that
+   serial and parallel preparation produce identical bytes.
    Preserve moving upper-plate contact at 150.915 s and the crash at 92.988 s.
    Protect the 168.184 s roll, elbow release at 170.650 s, wrist recovery at
    191.804 s and sleeve clearance at 92.988 s. Preserve the 102.824 and

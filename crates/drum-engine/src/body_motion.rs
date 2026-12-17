@@ -174,9 +174,10 @@ pub fn preserve_contacts(
                 p.reachable_at_pitch(limb, target, pitch)
             }
         };
-    // Preserve a known neutral witness; baseline path failures remain explicit
-    // and do not erase useful body motion in unrelated phrases.
-    let protected: Vec<_> = contacts.iter().map(|c| valid(0., c)).collect();
+    // Repeated attenuation changes only neighboring knots. The same yaw at
+    // the same contact gives the same result throughout this solve. Probe
+    // neutral only if the interpolated pose fails to reach that contact.
+    let mut checks = vec![ContactCheck::default(); contacts.len()];
     let enforce_rate = |values: &mut [f64]| {
         for reverse in [false, true] {
             for k in 1..values.len() {
@@ -201,9 +202,9 @@ pub fn preserve_contacts(
     };
     for pass in 0..16 {
         let mut affected = vec![false; samples.len()];
-        for (contact, &protect) in contacts.iter().zip(&protected) {
+        for (contact, check) in contacts.iter().zip(&mut checks) {
             let time = contact.0;
-            if !protect || valid(at(samples, time), contact) {
+            if !check.loses_reach(at(samples, time), |yaw| valid(yaw, contact)) {
                 continue;
             }
             let frame = ((time + crate::model::PRE_ROLL) / STEP).max(0.0);
@@ -223,10 +224,32 @@ pub fn preserve_contacts(
     }
     if contacts
         .iter()
-        .zip(&protected)
-        .any(|(c, &protect)| protect && !valid(at(samples, c.0), c))
+        .zip(&mut checks)
+        .any(|(c, check)| check.loses_reach(at(samples, c.0), |yaw| valid(yaw, c)))
     {
         samples.fill(0.0);
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct ContactCheck {
+    neutral: Option<bool>,
+    valid_yaw: Option<u64>,
+}
+
+impl ContactCheck {
+    fn loses_reach(&mut self, yaw: f64, valid: impl Fn(f64) -> bool) -> bool {
+        if yaw.to_bits() == 0
+            || self.neutral == Some(false)
+            || self.valid_yaw == Some(yaw.to_bits())
+        {
+            return false;
+        }
+        if valid(yaw) {
+            self.valid_yaw = Some(yaw.to_bits());
+            return false;
+        }
+        *self.neutral.get_or_insert_with(|| valid(0.))
     }
 }
 
@@ -243,6 +266,24 @@ mod tests {
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
         serde_json::from_value(fixture["profile"].clone()).unwrap()
+    }
+
+    #[test]
+    fn contact_reach_uses_exact_yaw_and_a_lazy_neutral_witness() {
+        let mut check = ContactCheck::default();
+        let yaw = 0.15_f64;
+        assert!(!check.loses_reach(0., |_| unreachable!()));
+        assert!(!check.loses_reach(yaw, |v| v == yaw));
+        assert!(!check.loses_reach(yaw, |_| unreachable!()));
+        assert!(check.loses_reach(f64::from_bits(yaw.to_bits() + 1), |v| v == 0.));
+        assert!(check.loses_reach(-yaw, |v| {
+            assert_eq!(v, -yaw);
+            false
+        }));
+        let mut baseline_failure = ContactCheck::default();
+        assert!(!baseline_failure.loses_reach(-yaw, |_| false));
+        assert!(!baseline_failure.loses_reach(yaw, |_| unreachable!()));
+        assert!(ContactCheck::default().loses_reach(-0., |v| v.to_bits() == 0));
     }
 
     #[test]

@@ -57,11 +57,18 @@ export function resolveLocale(url: string, stored?: string | null): Locale {
   try { const query = new URL(url, 'https://drum-vrm.invalid/').searchParams.get('lang'); if (query === 'en' || query === 'ko') return query; } catch { /* An invalid URL uses the preference/default. */ }
   return stored === 'ko' ? 'ko' : 'en';
 }
+export function resolveLandingLocale(url: string, browserLanguage: string): Locale {
+  return resolveLocale(url, /^ko(?:-|$)/i.test(browserLanguage) ? 'ko' : 'en');
+}
 function initialLocale(): Locale {
   if (typeof window === 'undefined') return 'en';
   let stored: string | null = null;
   try { stored = localStorage.getItem('drum-language'); } catch { /* Storage is optional. */ }
-  return resolveLocale(window.location.href, stored);
+  const url = new URL(window.location.href, 'https://drum-vrm.invalid/');
+  if (stored === 'en' || stored === 'ko' || url.searchParams.get('studio') === '1') {
+    return resolveLocale(url.href, stored);
+  }
+  return resolveLandingLocale(url.href, navigator.language);
 }
 let locale: Locale = initialLocale();
 const listeners = new Set<() => void>();

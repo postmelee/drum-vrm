@@ -213,7 +213,6 @@ impl<'a> HandEnvironment<'a> {
         if limb >= 2 {
             return None;
         }
-        let core = clearance::CoreQuery::new(profile, limb);
         profile.solve_hand_with_swivel_where(
             limb,
             tip,
@@ -221,21 +220,25 @@ impl<'a> HandEnvironment<'a> {
             swivel,
             preserve_arm,
             yaws,
-            &|hand| {
-                let penetration = core.penetration(hand);
-                let accepted = penetration == 0.
-                    && self.equipment.is_none_or(|equipment| {
-                        tool_clearance_to_margin(
-                            profile,
-                            limb,
-                            hand,
-                            equipment,
-                            self.intended_piece,
-                        ) >= crate::posture::MARGIN
-                    });
-                (accepted, Some(penetration))
-            },
+            &self.assessor(profile, limb),
         )
+    }
+
+    pub(crate) fn assessor(
+        self,
+        profile: &'a RigProfile,
+        limb: usize,
+    ) -> impl Fn(&HandSolution) -> (bool, Option<f64>) + 'a {
+        let core = clearance::CoreQuery::new(profile, limb);
+        move |hand| {
+            let penetration = core.penetration(hand);
+            let accepted = penetration == 0.
+                && self.equipment.is_none_or(|equipment| {
+                    tool_clearance_to_margin(profile, limb, hand, equipment, self.intended_piece)
+                        >= crate::posture::MARGIN
+                });
+            (accepted, Some(penetration))
+        }
     }
 }
 fn intended_body<'a>(ctx: &'a EquipmentContext, intended_piece: Option<&str>) -> Option<&'a str> {

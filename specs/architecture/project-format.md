@@ -19,6 +19,36 @@ See the [user workflow](../../docs/projects.md).
 | `camera`, `hitResponse`, `view` | Actual camera position/target, view mode, feedback, theme/background, visibility and piano-roll zoom |
 | `audio`, `outputTime` | Synthesized/WAV choice, explicit song-time WAV offset, optional `keepEnding` boolean (default false, WAV only), volume and output-time playhead |
 
+Optional `cameraTrack` stores enabled state, style (live, cinematic, drums or
+fixed), intensity from 0 to 1 and 1–3,100 ordered shots in song seconds.
+Starts begin at −0.5 and leave at least 0.1 seconds per shot through the
+frame-rounded MIDI output end. A shot stores its lens, signed motion from
+−1.5 to 1.5, manual and lock flags, and optionally both validated camera
+keys for a manual edit. Missing tracks retain the saved inspection view
+with direction off. Reopening restores both flags and all saved keys.
+Regeneration preserves only locked intervals, including their exact boundaries,
+lens, motion, framing offset and keys. Optional shot `offset` defaults to 0.
+The sum of its absolute value and half the absolute motion must be at most
+0.75. This keeps both endpoints on the fitted lens path. The manual flag
+records an edit without protecting it.
+This rule applies to Regenerate, style and intensity changes, and camera
+regeneration after replanning the same score within its new duration.
+
+[Camera edit history](../../src/camera-history.ts) is local to the open
+performance. Only the current state is serialized. Undo and redo cover up to
+50 changes, including regeneration, style, intensity, boundary moves, splits,
+deletions, locks, lens and key edits. One committed change is one step.
+An unchanged result consumes no step. A new change clears redo. Restoring
+a step evaluates the track at the current playhead or restores the inspection
+view if direction was off. Seeking and orbiting alone add no steps. Loading,
+clearing or replanning the score resets both stacks.
+
+Optional `view` fields are `space` (`clean` or `studio`), `lighting` (0 to
+1.5) and the booleans `gestures` and `motionBlur`. Missing fields restore
+Clean, 100%, no head or eye gestures and sharp export for older projects.
+New sessions start with gestures enabled. Changing these fields leaves
+the prepared plan intact.
+
 The project preserves selected MIDI messages and derived motion data. It is **not**
 the privacy-minimized review report and should not be published as if it contained
 only settings. It excludes raw input files, audio PCM, model geometry and asset

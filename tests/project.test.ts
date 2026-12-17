@@ -52,6 +52,14 @@ beforeAll(async()=>{
 },WASM_SHORT_PLAN_MS);
 
 describe('versioned local project',()=>{
+  it('round trips independent stage and expression choices and rejects invalid presentation settings', async () => {
+    const project = structuredClone(fixture);
+    expect(parseProject(JSON.stringify(project)).view).toEqual(fixture.view);
+    Object.assign(project.view, { space: 'studio', lighting: 1.12, gestures: true, motionBlur: true });
+    expect(parseProject(await projectDownload(project).text()).view).toEqual(project.view);
+    for (const bad of [{space:'club'}, {lighting:-.01}, {lighting:1.51}, {gestures:1}, {motionBlur:'on'}])
+      expect(() => parseProject(JSON.stringify({...project, view:{...project.view, ...bad}}))).toThrow();
+  });
   it('accepts reordered geometry keys across JS and Rust but rejects a changed surface',async()=>{
     const project=structuredClone(fixture);
     const planned=project.plan.kit.find(piece=>piece.id==='ride')!;

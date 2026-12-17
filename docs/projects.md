@@ -38,3 +38,56 @@ revisions. The [project contract](../specs/architecture/project-format.md) descr
 the format and validation boundaries.
 
 FBX projects also preserve explicit humanoid bone paths, metre conversion, material-image assignments and the automatic file settings/matte/unlit appearance choice. Keep every selected PNG/JPEG companion with the FBX; renamed identical files are accepted by their hashes. See [FBX import](models.md#import-a-rigged-fbx).
+
+## Edit the camera track
+
+In the repository build, **Director** starts with a new performance. Open
+**Edit** on a phone or **Piano roll** on desktop, then expand **Camera**. Pick Live, Cinematic, Drum cam or Fixed
+and adjust Intensity.
+
+- On a phone, choose a preset from **Views** and change style and intensity
+  in **Style…**. **Edit shot** opens at the playhead and zooms in on long songs.
+  Use **Previous** and **Next** to select a shot. Adjust **Start** or **End**
+  with the 50 ms buttons. A locked neighbor protects the shared edge.
+
+- Zoom in to see longer labels. Choose a shot or seek, then change **Shot**.
+  Drag the left edge to move a cut. With a shot focused, use Left/Right to
+  select its neighbor and Alt + Left/Right to move the cut by 50 ms.
+- **Split** cuts at the playhead. **Delete** extends the previous shot or,
+  at the start, the next one. **Lock** protects both edges and the contents.
+- On a phone, choose **View** to watch with a small piano roll. Drag the
+  playback bar to seek, or tap the speaker to mute. Open the camera button
+  and choose **Player** to look across the kit from the drummer’s shoulder.
+  Choose **Director** or **Fixed view** to resume the original camera.
+  Exploring a view leaves the shots, project and export unchanged.
+- Tap the stage to show or hide controls. Full screen hides the piano roll.
+  On desktop, use the full screen button beside **Player** and move the
+  pointer to the bottom to reveal playback controls. Press Escape to exit.
+  Mobile **Edit** keeps the playback controls above the timeline.
+- In the editor, drag the stage, zoom or choose a view. Playback pauses. When **View changed**
+  appears, choose **Pin to shot** to hold that view for the entire shot and
+  lock it in one step. The lock button inside the editor also becomes
+  **Pin to shot**. **Revert view** returns to the directed shot.
+  To change a locked shot, choose **Unlock shot** first.
+- **Save view** holds a view without locking it. Use **Set start** and
+  **Set end** for a smooth move, then **Lock shot** to preserve the move.
+  Return to **Director** to follow the camera track during preview and export.
+- On phones, tap the song title to see the full filename. Open
+  **Edit** and expand **Camera** to see the 16:9 video frame. The
+  shaded area outside it is visible only in the editor.
+- **Lock** (◆) every shot you want to keep before choosing **Regenerate**
+  or changing Style or Intensity. All unlocked shots are replaced, including
+  manual edits (•). Unlock a shot to replace it on the next pass.
+- Each **Regenerate** tries new framing and angles to the same music.
+  Fixed stays still. When every shot is locked, Regenerate is disabled.
+- To compare a new sequence with your edits, use **Undo camera edit** and
+  **Redo camera edit** on the left of the camera toolbar. One undo restores
+  the whole sequence before regeneration, including keys, locks, style and
+  intensity. The playhead stays in place.
+- With the camera tools open, press **⌘Z** to undo and **⇧⌘Z** to redo.
+  On Windows and Linux use **Ctrl+Z** to undo and **Ctrl+Shift+Z** or
+  **Ctrl+Y** to redo.
+  A new edit clears redo. The last 50 edits are available until you load
+  a song, reopen a project or replan the MIDI.
+- Saving and reopening a project keeps all shots and their lock states.
+  Older projects without a camera track open on their saved view.

@@ -53,6 +53,10 @@ it('bounds speculative work by device and score size', () => {
 it('limits extra equipment workers to long scores on larger devices', () => {
   expect(equipmentSlices(1024, 8, 8)).toBe(3);
   expect(equipmentSlices(4096, 10, 8)).toBe(4);
+  expect(equipmentSlices(1720, 11, 16)).toBe(4);
+  expect(equipmentSlices(1720, 12, 8)).toBe(4);
+  expect(equipmentSlices(1720, 12, 16)).toBe(5);
+  expect(equipmentSlices(4096, 24, 32)).toBe(5);
   expect(equipmentSlices(1720, 12)).toBe(0);
   for (const [hits, cores, memory] of [[1023, 10, 8], [4097, 10, 8], [1720, 6, 8], [1720, 12, 4]]) {
     expect(equipmentSlices(hits, cores, memory)).toBe(0);
@@ -64,11 +68,13 @@ it('reassembles both hands by source index even when the last slice finishes fir
   const input = { plan: '{}', profile: '{}', slices: 3 };
   let next = 0;
   const job = planGrip(input, true, () => children[next++] as unknown as Worker);
+  expect(search.start).toHaveBeenCalledWith('{}', '{}', true);
+  expect(search.advance).not.toHaveBeenCalled();
   children[2].send(Uint8Array.of(4, 5));
   children[0].send(Uint8Array.of(0, 1, 6, 7));
   children[1].send(Uint8Array.of(2, 3));
   expect(await job).toBe(open);
-  expect(search.start).toHaveBeenCalledWith('{}', '{}', true);
+  expect(search.start).toHaveBeenCalledOnce();
   expect(search.advance).toHaveBeenCalledWith(Uint8Array.of(0, 1, 2, 3, 4, 5, 6, 7));
   expect(search.finish).toHaveBeenCalledOnce();
   expect(search.free).not.toHaveBeenCalled();
@@ -97,12 +103,76 @@ it.each([false, true])('reuses the same workers for sparse refinement, failure=%
   children.forEach(c => expect(c.terminate).toHaveBeenCalledOnce());
 });
 
+it.each(['ok', 'worker', 'replay'])('reuses equipment workers for curve fits with ordered replay and serial recovery (%s)', async failure => {
+  const children = [child(), child(), child()];
+  const owner = {
+    ...search,
+    begin_curves: vi.fn(() => 'track input'),
+    finish_curves: vi.fn(() => {
+      if (failure === 'replay') throw new Error('stale curve result');
+      return open;
+    }),
+  };
+  search.start.mockReturnValueOnce(owner);
+  let next = 0;
+  const job = planGrip({ plan: '{}', profile: '{}', slices: 3 }, false, () => children[next++] as unknown as Worker);
+  children.forEach(c => c.send(Uint8Array.of(0, 1)));
+  await vi.waitFor(() => expect(children[2].postMessage).toHaveBeenLastCalledWith('track input'));
+  children[1].send('second');
+  children[2].send(failure === 'worker' ? null : 'third');
+  children[0].send('first');
+  expect(await job).toBe(open);
+  expect(owner.begin_curves).toHaveBeenCalledOnce();
+  if (failure === 'worker') expect(owner.finish_curves).not.toHaveBeenCalled();
+  else expect(owner.finish_curves).toHaveBeenCalledWith(['first', 'second', 'third']);
+  expect(owner.free).toHaveBeenCalledTimes(failure === 'worker' ? 1 : 0);
+  expect(owner.finish).not.toHaveBeenCalled();
+  expect(wasm.from_grip_candidate).toHaveBeenCalledTimes(failure === 'ok' ? 0 : 1);
+  children.forEach(c => expect(c.terminate).toHaveBeenCalledOnce());
+});
+
+it.each(['ok', 'worker', 'stale'])('orders swivel hints before hand curves and discards invalid routes (%s)', async failure => {
+  const children = [child(), child(), child()];
+  const owner = {
+    ...search,
+    begin_curves: vi.fn(),
+    begin_route: vi.fn(() => 'route input'),
+    begin_routed_curves: vi.fn(() => {
+      if (failure === 'stale') throw new Error('stale route');
+      return 'tracks';
+    }),
+    finish_curves: vi.fn(() => open),
+  };
+  search.start.mockReturnValueOnce(owner);
+  let next = 0;
+  const job = planGrip({ plan: '{}', profile: '{}', slices: 3 }, false, () => children[next++] as unknown as Worker);
+  children.forEach(c => c.send(Uint8Array.of(0, 1)));
+  await vi.waitFor(() => expect(children[2].postMessage).toHaveBeenLastCalledWith({ route: 'route input' }));
+  children[2].send('last');
+  children[1].send(failure === 'worker' ? null : 'second');
+  children[0].send('first');
+  if (failure === 'ok') {
+    await vi.waitFor(() => expect(children[2].postMessage).toHaveBeenLastCalledWith('tracks'));
+    children.forEach(c => c.send('curve'));
+  }
+  expect(await job).toBe(open);
+  expect(owner.begin_curves).not.toHaveBeenCalled();
+  expect(owner.begin_route).toHaveBeenCalledOnce();
+  if (failure === 'worker') expect(owner.begin_routed_curves).not.toHaveBeenCalled();
+  else expect(owner.begin_routed_curves).toHaveBeenCalledWith(['first', 'second', 'last']);
+  expect(owner.finish_curves).toHaveBeenCalledTimes(failure === 'ok' ? 1 : 0);
+  expect(owner.free).toHaveBeenCalledTimes(failure === 'ok' ? 0 : 1);
+  expect(wasm.from_grip_candidate).toHaveBeenCalledTimes(failure === 'ok' ? 0 : 1);
+  children.forEach(c => expect(c.terminate).toHaveBeenCalledOnce());
+});
+
 it('releases all sample workers and solves the same grip locally when one fails', async () => {
   const children = [child(), child(), child()];
   let next = 0;
   const job = planGrip({ plan: '{}', profile: '{}', slices: 3 }, false, () => children[next++] as unknown as Worker);
   children[1].send(null);
   expect(await job).toBe(open);
+  expect(search.free).toHaveBeenCalledOnce();
   expect(wasm.from_grip_candidate).toHaveBeenCalledWith('{}', '{}', false, undefined);
   children.forEach(child => expect(child.terminate).toHaveBeenCalledOnce());
 });

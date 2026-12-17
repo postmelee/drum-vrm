@@ -1,0 +1,144 @@
+/* Keep the camera controls on the scene without putting DOM into the video. */
+.stage-view:has(#stage.watching) .notification-region { top:66px; }
+#expand-view, #edit-mute, #cinema, #modes, #mini-title { display:none; }
+@media (min-width:881px) {
+  .studio { position:relative; }
+  /* The idle stage also renders a rig before a camera track exists. */
+  .studio .stage-bar {
+    position:absolute; inset:0 0 auto; z-index:2; pointer-events:none; background:transparent;
+    --ink-shadow:0 0 1px var(--bg),0 0 3px var(--bg),0 0 4px var(--bg);
+    text-shadow:var(--ink-shadow);
+  }
+  .stage-bar button { pointer-events:auto; }
+  .stage-bar .view-controls { background:transparent; color:var(--text); }
+  .stage-bar .view-controls button:not([aria-pressed=true]) { text-shadow:var(--ink-shadow); }
+  .stage-bar .view-controls svg { filter:drop-shadow(0 0 2px var(--bg)); }
+  .stage-bar #status, .stage-bar #camera-context { color:var(--text); }
+  .stage-view .notification-region { top:58px; }
+  .view-controls #expand-view:enabled {
+    display:inline-flex; flex:none; margin-left:3px; padding:3px; width:30px;
+  }
+  #expand-view svg { display:block; margin:0; }
+}
+@media (max-width:880px) {
+  .stage-bar { background:var(--bg); }
+  #app:is(.loaded,.idle-view) .toolbar { min-height:48px; padding-block:4px; }
+  :is(.loaded,.idle-view) #studio-logo { width:25px; height:25px; }
+  :is(.loaded,.idle-view) .utilities button { font-size:12px; }
+  :is(.loaded,.idle-view) :is(.menus,.utilities) svg { width:15px; height:15px; }
+  .loaded .project-names, .loaded #roll-toggle, .compact .playback-dock,
+  .compact .stage-bar, .compact #loop-range { display:none; }
+  .loaded #modes {
+    display:flex; flex:none; gap:2px; padding:2px; border-radius:12px; background:var(--soft-border);
+  }
+  #modes button { min-width:48px; height:32px; padding:0 10px; border-radius:9px; color:var(--muted); font:600 12px system-ui; }
+  #modes button[aria-pressed=true] { background:var(--bg); color:var(--accent); box-shadow:0 1px 4px #0002; }
+  #edit-mute.icon-button { display:inline-flex; width:44px; height:44px; order:-1; }
+  #edit-mute svg { width:21px; height:21px; }
+  .compact .editor-toolbar { padding:6px 10px max(6px,env(safe-area-inset-bottom)); gap:8px; }
+  .compact #mini-title { display:flex; color:var(--muted); font-size:12px; font-weight:600; }
+}
+/* Before a song is ready, reuse the view picker and keep preparation cancellable. */
+.idle-view .stage-bar:not(:has(#status.working,#status.error)),
+.idle-view .stage-bar :is(.view-controls,#camera-views),
+.idle-view .editor:not(:has(.cancel-task:not([hidden]))),
+.idle-view .editor-toolbar, .idle-view .transport > :not(.cancel-task),
+#app.idle-view #cinema :is(#wide,#track-info,.deck) { display:none; }
+.idle-view .transport { justify-content:center; }
+#app.idle-view #cinema .upper { justify-content:flex-end; }
+.idle-view .notification-region { top:64px; }
+.idle-view .stage-empty {
+  bottom:max(24px,env(safe-area-inset-bottom)); width:min(86%,400px); gap:10px;
+}
+.idle-view .stage-empty button {
+  flex:1; min-height:44px; padding:0 8px; font-size:13px; font-weight:600;
+  border-radius:24px; box-shadow:0 2px 10px #0002;
+}
+.idle-view #start-demo { backdrop-filter:blur(20px); background:color-mix(in srgb,var(--bg) 88%,transparent); }
+@media (max-width:359px) {
+  .loaded .utilities [data-panel=export] { font-size:0; gap:0; }
+  .loaded .utilities [data-panel=export] svg { display:block; }
+}
+#app.theater { display:block; position:fixed; inset:0; width:100%; height:100dvh; background:black; }
+.theater .workspace { display:flex; width:100%; height:100%; }
+.theater :is(.toolbar,.menus,.inspector,.editor,.stage-bar) { display:none; }
+#app.theater #stage { width:100%; height:100%; max-height:none; }
+:is(.compact,.theater,.idle-view) #cinema {
+  position:absolute; inset:0; display:block; z-index:2; pointer-events:none; color:var(--ink);
+  --ink:#191b20; --rail:#19233842; --pane:linear-gradient(#ffffffe6,#f4f6f9cf);
+  --rim:#ffffffa1; --shine:#fff; --secondary:#41454c;
+}
+:root[data-theme=dark] #cinema {
+  --ink:#fafafa; --rail:#ffffff52; --pane:linear-gradient(#242425d9,#141414d6);
+  --rim:#ffffff20; --shine:#ffffff1f; --secondary:#e4e4e7;
+}
+#cinema .upper, #cinema .deck {
+  position:absolute; inset-inline:0; margin:auto; display:flex; align-items:center;
+  justify-content:space-between; max-width:680px;
+}
+#cinema .upper { top:max(12px,env(safe-area-inset-top)); width:calc(100% - 32px); gap:10px; }
+#cinema .deck {
+  bottom:max(24px,env(safe-area-inset-bottom)); width:86%; height:40px; padding:0 2px;
+  touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+}
+.compact #cinema .deck { bottom:14px; }
+#cinema button {
+  display:grid; place-items:center; padding:0; min-width:44px; height:44px;
+  color:inherit; border:none; background:transparent;
+}
+#cinema button:active { opacity:.7; }
+#cinema .glass {
+  pointer-events:auto; background:var(--pane); border:1px solid var(--rim); border-radius:32px;
+  backdrop-filter:blur(22px) saturate(130%); -webkit-backdrop-filter:blur(22px) saturate(130%);
+  box-shadow:0 2px 10px #0002,inset 0 1px 1px var(--shine),inset 0 -1px 1px #0001;
+}
+#cinema .upper button.glass { position:relative; height:40px; min-width:40px; }
+#cinema .upper button.glass::after { content:""; position:absolute; inset:-2px; }
+#cinema svg { width:20px; height:20px; pointer-events:none; }
+#cinema .deck svg { width:19px; height:19px; }
+#toggle-play svg { fill:currentColor; }
+#cinema #track-info {
+  display:flex; flex-direction:column; justify-content:center; width:clamp(144px,41vw,240px);
+  padding:0 12px; gap:0; font:600 13px/1.2 system-ui;
+}
+#track-name { max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#track-clock { font:500 10.5px/1.2 system-ui; font-variant-numeric:tabular-nums; color:var(--secondary); }
+#cinema #actions {
+  position:absolute; right:0; top:48px; display:grid; grid-template-columns:1fr 1fr;
+  gap:6px; width:min(250px,100%); border-radius:21px; padding:9px;
+  max-height:calc(100dvh - 140px); overflow:auto; overscroll-behavior:contain;
+}
+#cinema #actions button {
+  display:flex; justify-content:center; gap:8px; border-radius:12px; font-size:13px; font-weight:600;
+  border:1px solid color-mix(in srgb,var(--ink) 14%,transparent);
+  background:color-mix(in srgb,var(--bg) 70%,transparent);
+  box-shadow:0 1px 2px #0001,inset 0 1px 0 #ffffff21;
+}
+:root[data-theme=dark] #cinema #actions button:not([aria-pressed=true]) { background:#ffffff10; }
+:root[data-theme=dark] #cinema #actions button[aria-pressed=true] { background:#23436a; color:#e3efff; }
+#actions #go-auto { grid-column:1/-1; }
+#cinema #actions button[aria-pressed=true] {
+  background:var(--active); border-color:var(--accent); color:var(--accent); box-shadow:inset 0 0 0 .5px var(--accent);
+}
+#actions button[aria-pressed=true]::before { content:'✓'; }
+@media (hover:hover) {
+  #cinema #actions button:hover { border-color:var(--accent); color:var(--accent); }
+}
+#cinema #scrub {
+  flex:1; min-width:0; height:44px; border:0; padding:0; margin:0 2px;
+  appearance:none; background:transparent; touch-action:none; cursor:pointer;
+  --progress:linear-gradient(90deg,var(--ink) var(--pct,0%),var(--rail) var(--pct,0%));
+  --thickness:5.5px;
+}
+#cinema.scrubbing #scrub { --thickness:8px; }
+#scrub::-webkit-slider-runnable-track { height:var(--thickness); border-radius:9px; background:var(--progress); }
+#scrub::-webkit-slider-thumb { appearance:none; width:1px; height:7px; background:transparent; }
+#scrub::-moz-range-track { height:var(--thickness); border-radius:9px; background:var(--progress); }
+#scrub::-moz-range-thumb { opacity:0; width:1px; }
+#cinema.quiet:not(:has(:focus-visible)) .glass { pointer-events:none; }
+#cinema.quiet:not(:has(:focus-visible)) :is(.upper,.deck) { opacity:0; }
+@media (prefers-reduced-motion:no-preference) {
+  #cinema :is(.upper,.deck) { transition:opacity 160ms ease-out, transform 160ms ease-out; }
+  #cinema.quiet:not(:has(:focus-visible)) :is(.upper,.deck) { transition-duration:280ms; transform:translateY(5px); }
+  #cinema.quiet:not(:has(:focus-visible)) .upper { transform:translateY(-5px); }
+}

@@ -7,6 +7,9 @@ use crate::{
 };
 use hand_coordination::{OrientationSample, SwivelSample};
 use serde::{Deserialize, Serialize};
+#[path = "worker_memo.rs"]
+mod worker_memo;
+use worker_memo::WorkerMemo;
 const FORMAT_VERSION: u32 = 11;
 const MAX_BYTES: usize = 128 * 1024 * 1024;
 pub(super) const MAX_EQUIPMENT_SAMPLES: usize = 16_000;
@@ -236,6 +239,27 @@ impl Motion {
         json: &str,
         midi_hash: &str,
         profile_json: &str,
+    ) -> Result<Self, String> {
+        Self::read_tracks(json, midi_hash, profile_json, false)
+    }
+
+    // A slice worker receives only the tracks preceding physical curve
+    // fitting. Only the public import path may install a playable evaluator.
+    pub(super) fn read_tracks(
+        json: &str,
+        midi_hash: &str,
+        profile_json: &str,
+        curve_input: bool,
+    ) -> Result<Self, String> {
+        Self::restore_tracks(json, midi_hash, profile_json, curve_input, None)
+    }
+
+    fn restore_tracks(
+        json: &str,
+        midi_hash: &str,
+        profile_json: &str,
+        curve_input: bool,
+        memo: Option<WorkerMemo>,
     ) -> Result<Self, String> {
         if json.len() > MAX_BYTES {
             return Err("준비된 연주 전달 크기가 한계를 초과합니다.".into());
@@ -511,6 +535,15 @@ impl Motion {
         }) {
             return Err("준비된 연주의 양손 경로가 유효하지 않습니다.".into());
         }
+        if curve_input {
+            if !hand_pose_segments.is_empty()
+                || !p.grip_choices.is_empty()
+                || !p.rebound_choices.is_empty()
+            {
+                return Err("Unexpected finalized tracks in curve input".into());
+            }
+            return Ok(motion);
+        }
         if !hand_pose_segments.is_empty() {
             if motion
                 .profile
@@ -530,13 +563,25 @@ impl Motion {
             )?;
         }
         motion.hand_pose_segments = hand_pose_segments;
-        motion.prepare_forearm_roll();
+        if let Some(cache) = &memo {
+            cache.restore_roll(&mut motion)?;
+        } else {
+            motion.prepare_forearm_roll();
+        }
         motion.prepare_grip_transfers(Some(&p.grip_choices))?;
         motion.prepare_rebound_path(Some(&p.rebound_choices))?;
         motion.prepare_hat_releases();
-        motion.prepare_clearance_arcs();
+        if let Some(cache) = &memo {
+            cache.restore_arcs(&mut motion)?;
+        } else {
+            motion.prepare_clearance_arcs();
+        }
         motion.prepare_arm_continuity();
-        motion.prepare_techniques();
+        if let Some(cache) = &memo {
+            cache.restore_strokes(&mut motion);
+        } else {
+            motion.prepare_techniques();
+        }
         // Paired-tool cues are source contacts too, although they are not Hits.
         if let Some(profile) = &motion.profile {
             motion.check_hand_controls()?;
@@ -578,6 +623,9 @@ impl Motion {
             }
         }
 
+        if let Some(cache) = memo {
+            cache.verify(&motion)?;
+        }
         Ok(motion)
     }
 }
@@ -623,6 +671,48 @@ mod tests {
         m.profile
             .as_ref()
             .map_or(String::new(), |p| serde_json::to_string(p).unwrap())
+    }
+
+    #[test]
+    fn curve_workers_replay_the_serial_fit_across_band_edges() {
+        use crate::physical_hand_path::slices::{checksum, Work};
+        let fixture = sample(true);
+        let new = || {
+            Motion::initialize_grip(
+                fixture.plan.clone(),
+                fixture.profile.clone().unwrap(),
+                false,
+            )
+            .unwrap()
+        };
+        let serial = new().finish_planning(None).unwrap();
+        let mut owner = new();
+        let pitches = owner.prepare_equipment_path(None).unwrap();
+        owner.prepare_hand_controls().unwrap();
+        let tracks = owner.prepared_json();
+        let tag = checksum(tracks.as_bytes());
+        let profile = profile_json(&owner);
+        let parts = (0..3)
+            .map(|offset| {
+                let worker =
+                    Motion::read_tracks(&tracks, &owner.plan.midi_hash, &profile, true).unwrap();
+                let mut work = Work::slice(offset, 3).unwrap();
+                worker.fit_hand_curves(&mut work);
+                work.result(tag).unwrap()
+            })
+            .collect();
+        let replay = owner
+            .finish_curves(pitches, Work::replay(tag, parts).unwrap())
+            .unwrap();
+        assert_eq!(replay.prepared_json(), serial.prepared_json());
+        assert!(!replay.hand_pose_segments.is_empty());
+        assert!(Motion::read_tracks(
+            &serial.prepared_json(),
+            &serial.plan.midi_hash,
+            &profile,
+            true
+        )
+        .is_err());
     }
     #[test]
     fn transfer_rejects_changed_count_in_body_and_elbow_witnesses() {
@@ -686,6 +776,54 @@ mod tests {
         Motion::with_profile(plan, original.profile.unwrap()).unwrap()
     }
     #[test]
+    fn fresh_worker_scans_restore_identical_poses_and_reject_changed_controls() {
+        use crate::physical_hand_path::slices::checksum;
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/native-natural-grip30.json")).unwrap();
+        let mut profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+        for frame in profile.hand_frames.as_mut().unwrap() {
+            frame.palm_roll_range =
+                Some([-std::f64::consts::FRAC_PI_2, std::f64::consts::FRAC_PI_2]);
+        }
+        let request = serde_json::to_string(&profile).unwrap();
+        let motion = Motion::with_profile(sample(false).plan, profile).unwrap();
+        let prepared = motion.prepared_json();
+        let memo = motion.worker_memo().unwrap();
+        let hash = &motion.plan.midi_hash;
+        let restore = |memo: &str| Motion::from_worker_json(&prepared, hash, &request, memo);
+        let replay = restore(&memo).unwrap();
+        let ordinary = Motion::from_prepared_json(&prepared, hash, &request).unwrap();
+        for tick in (-45..=90).rev() {
+            let t = f64::from(tick) / 120.;
+            assert_eq!(replay.evaluate_rig(t), ordinary.evaluate_rig(t));
+        }
+        assert!(restore("").is_err());
+        assert!(restore(&format!("0{memo}x")).is_err());
+        assert!(Motion::from_worker_json(&prepared, "wrong", &request, &memo).is_err());
+        assert!(Motion::from_worker_json(&prepared, hash, "", &memo).is_err());
+        let (_, content) = memo.split_once(':').unwrap();
+        for i in 0..8 {
+            let mut value: serde_json::Value = serde_json::from_str(content).unwrap();
+            match i {
+                0 => value["source"] = 0.into(),
+                1 => value["contacts"] = 0.into(),
+                2 => value["approach"] = 64.into(),
+                3 => value["roll"][0][0] = (-1.).into(),
+                4 => value["roll"][0][2] = 4.into(),
+                5 => value["roll"] = serde_json::json!([]),
+                6 => value["strokes"] = serde_json::json!([5]),
+                _ => {
+                    value["arcs"][0] = serde_json::json!([{
+                        "start":0.01,"peak":0.01,"end":0.05,"turn":"Swivel","angle":1.0
+                    }])
+                }
+            }
+            let text = value.to_string();
+            assert!(restore(&format!("{}:{text}", checksum(text.as_bytes()))).is_err());
+        }
+        assert!(sample(false).worker_memo().is_none());
+    }
+    #[test]
     fn equipment_slices_preserve_prepared_bytes_and_reject_invalid_choices() {
         let original = sample_equipment();
         let start = || {
@@ -699,13 +837,14 @@ mod tests {
         let motion = start();
         assert!(motion.equipment_slice(0, 0).is_err());
         assert!(motion.equipment_slice(4, 4).is_err());
-        assert!(motion.equipment_slice(0, 5).is_err());
+        assert!(motion.equipment_slice(0, 6).is_err());
+        assert!(motion.equipment_slice(5, 5).is_err());
         let times = equipment_times(&motion.plan).unwrap();
         let mut merged = vec![u8::MAX; times.len() * 2];
-        for offset in (0..3).rev() {
-            let part = motion.equipment_slice(offset, 3).unwrap();
+        for offset in (0..5).rev() {
+            let part = motion.equipment_slice(offset, 5).unwrap();
             for (i, pair) in part.chunks_exact(2).enumerate() {
-                let index = 2 * (i * 3 + offset);
+                let index = 2 * (i * 5 + offset);
                 merged[index..index + 2].copy_from_slice(pair);
             }
         }
@@ -744,6 +883,47 @@ mod tests {
             merged[index] = invalid;
             assert!(start().finish_planning(Some(&merged)).is_err());
         }
+    }
+    #[test]
+    fn route_slices_preserve_prepared_bytes_and_reject_invalid_choices() {
+        use crate::motion::tool_pair_path::slices;
+        use crate::physical_hand_path::slices::checksum;
+        let fixture = sample_equipment();
+        let start = || {
+            Motion::initialize_grip(
+                fixture.plan.clone(),
+                fixture.profile.clone().unwrap(),
+                false,
+            )
+            .unwrap()
+        };
+        let mut owner = start();
+        let pitches = owner.prepare_equipment_path(None).unwrap();
+        owner.prepare_torso();
+        let json = owner.prepared_json();
+        let tag = checksum(json.as_bytes());
+        let mut worker = start();
+        let initial = worker.prepared_json();
+        let mut parts = (0..3)
+            .map(|offset| slices::compute(&mut worker, &json, offset, 3).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(worker.prepared_json(), initial);
+        assert!(slices::compute(&mut worker, &json, 3, 3).is_err());
+        assert!(slices::compute(&mut worker, &json, 0, 6).is_err());
+        let mut stale = start();
+        stale.plan.midi_hash.push('x');
+        assert!(slices::compute(&mut stale, &json, 0, 3).is_err());
+        let hints = slices::replay(tag, parts.clone()).unwrap();
+        assert!(slices::replay(tag ^ 1, parts.clone()).is_err());
+        parts.swap(0, 2);
+        assert!(slices::replay(tag, parts.clone()).is_err());
+        parts.swap(0, 2);
+        parts[2].push('x');
+        assert!(slices::replay(tag, parts).is_err());
+        owner.prepare_hand_graph(hints).unwrap();
+        let actual = owner.finish_curves(pitches, Default::default()).unwrap();
+        let serial = start().finish_planning(None).unwrap();
+        assert_eq!(actual.prepared_json(), serial.prepared_json());
     }
     fn sample_orientations(mixed: bool) -> Motion {
         let fixture: serde_json::Value =

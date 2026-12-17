@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { carryBeadPitch, carryRimPitch } from '../src/rig-snare';
+import { carryBeadPitch, carryRimPitch, snareRollAt, snareRolls } from '../src/rig-snare';
 import type { Hit, KitPiece } from '../src/types';
 
 const radius = .1778, tube = .007, reach = .86 * (radius - tube);
@@ -74,6 +74,29 @@ it('retains measured taper contact through a yawed shared grip without changing 
   expect(pose).toEqual(source);
 });
 
+it('eases a fast yawed approach and rebound through the head clearance limit', () => {
+  // The measured shaft moves down through the support range on both
+  // sides of the strike. Inspect only the added pitch, independent of tip motion.
+  const correction = (dt: number) => {
+    const { pose, tool, offset } = fixture(-Math.abs(dt) * (dt < 0 ? 10 : 4));
+    const before = tool.clone();
+    carryRimPitch([hit], kit, 1, hit.time + dt, pose, tool, offset);
+    return before.angleTo(tool);
+  };
+  const impact = correction(0);
+  expect(impact).toBeGreaterThan(.001);
+  for (const side of [-1, 1]) {
+    let last = impact, peakStep = 0;
+    for (let i = 1; i <= 400; i++) {
+      const next = correction(side * i / 20000);
+      peakStep = Math.max(peakStep, Math.abs(next - last));
+      last = next;
+    }
+    expect(peakStep).toBeLessThan(impact * .08);
+    expect(last).toBeLessThan(1e-6);
+  }
+});
+
 it('keeps rejected strokes, unrelated hits, missing hoops and inactive windows unchanged', () => {
   for (const mode of ['rejected', 'other', 'missing', 'expired', 'opposite']) {
     const { pose, tool, offset } = fixture(mode === 'rejected' ? .02 : 0);
@@ -84,5 +107,27 @@ it('keeps rejected strokes, unrelated hits, missing hoops and inactive windows u
     carryRimPitch([event], pieces, mode === 'opposite' ? 0 : 1, mode === 'expired' ? 1.08 : 1, pose, tool, offset);
     expect(tool.equals(before)).toBe(true);
     expect(offset.equals(vector)).toBe(true);
+  }
+});
+
+it('carries a single elbow preference between alternating centers with quiet entry and exit', () => {
+  const hits = Array.from({ length: 8 }, (_, i) => ({
+    ...hit, articulation: 'center', limb: i % 2, time: 1 + .08 * i, velocity: 100,
+  }));
+  const rolls = snareRolls(hits);
+  const at = (t: number) => snareRollAt(rolls, t);
+  expect(at(1.30)?.weight).toBe(1);
+  expect(at(hits.at(-1)!.time)?.weight).toBe(0);
+  expect(at(1.65)?.hold).toBe(1);
+  expect(at(1.90)).toBeUndefined();
+  expect(at(1.06)?.weight).toBeCloseTo(.5);
+  expect(at(1.50)?.weight).toBeCloseTo(.5);
+  expect(at(1)?.weight).toBe(0);
+  expect(at(1.30)?.weight).toBe(1);
+  expect(snareRolls(hits.map(h => ({ ...h, velocity: 48 })))).toEqual([]);
+  expect(snareRolls(hits.slice(0, 3))).toEqual([]);
+  for (const change of [{ limb: 0 }, { time: 1.01 }, { time: 1.14 }, { pieceId: 'tomHigh' as const },
+    { articulation: 'sideStick' }, { instrument: 'tomHigh' as const }]) {
+    expect(snareRolls([hits[0], { ...hits[1], ...change }, hits[2], hits[3]])).toEqual([]);
   }
 });

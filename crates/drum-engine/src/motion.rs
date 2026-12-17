@@ -33,7 +33,8 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v49";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v62";
+pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.
 pub const ARM_ROOTS: [Vec3; 2] = [[-0.22, 1.35, -0.10], [0.22, 1.35, -0.10]];
@@ -70,9 +71,52 @@ fn normalized(a: Vec3) -> Vec3 {
 fn lerp(a: Vec3, b: Vec3, t: f64) -> Vec3 {
     add(mul(a, 1.0 - t), mul(b, t))
 }
-fn smooth(t: f64) -> f64 {
+pub(crate) fn smooth(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+#[derive(Default)]
+struct PostureSummary {
+    failures: usize,
+    first: Option<f64>,
+    counts: [usize; 2],
+    worst: [f64; 2],
+}
+
+impl PostureSummary {
+    fn observe(
+        &mut self,
+        time: f64,
+        turned: &RigProfile,
+        policy: &RigProfile,
+        hands: [Option<crate::rig::HandSolution>; 2],
+    ) {
+        let mut failed = [false; 2];
+        for (limb, hand) in hands.into_iter().enumerate() {
+            let Some(hand) = hand else {
+                failed[0] = true;
+                self.worst[0] = f64::INFINITY;
+                continue;
+            };
+            let error = crate::posture::anatomical_violation(turned, limb, hand.tip, &hand);
+            if !crate::posture::anatomical_violation_valid(error) {
+                failed[0] = true;
+                self.worst[0] = self.worst[0].max(error.sqrt());
+            }
+            if !policy.hand_orientation_policy_valid(limb, hand.rotation) {
+                failed[1] = true;
+                self.worst[1] =
+                    self.worst[1].max(policy.hand_orientation_policy_deficit(limb, hand.rotation));
+            }
+        }
+        if failed[0] || failed[1] {
+            self.failures += 1;
+            self.first.get_or_insert(time);
+            self.counts[0] += usize::from(failed[0]);
+            self.counts[1] += usize::from(failed[1]);
+        }
+    }
 }
 
 fn pose_hands(pose: &[f32]) -> [crate::rig::HandSolution; 2] {
@@ -751,9 +795,15 @@ pub struct Motion {
     /// Time, per-hand grip roll weights and independent right elbow swivel in radians.
     rebound_path: Vec<rebound_path::Knot>,
     clearance_arcs: [Vec<clearance_arc::Arc>; 2],
-    hat_releases: Vec<arm_continuity::HatRelease>,
+    socket_swivels: [Vec<clearance_arc::Arc>; 2],
+    /// Absent during grip and rebound selection. Even an empty release
+    /// track enables continuous elbow fitting on the chosen route.
+    hat_releases: Option<Vec<arm_continuity::HatRelease>>,
+    crash_recoveries: Vec<arm_continuity::Recovery>,
     arm_bridges: [Vec<arm_continuity::Bridge>; 2],
     strokes: [Vec<technique::Stroke>; 2],
+    stroke_choices: Vec<u8>,
+    snare_swings: [Vec<technique::SnareSwing>; 2],
     side_holds: [Vec<technique::Hold>; 2],
     cross_sticks: [Vec<technique::CrossStick>; 2],
     grip_transfers: Vec<grip_transfer::Transfer>,
@@ -1060,9 +1110,13 @@ impl Motion {
             grip_transfers: Vec::new(),
             rebound_path: Vec::new(),
             clearance_arcs: Default::default(),
-            hat_releases: Vec::new(),
+            socket_swivels: Default::default(),
+            hat_releases: None,
+            crash_recoveries: Vec::new(),
             arm_bridges: Default::default(),
             strokes: Default::default(),
+            stroke_choices: Vec::new(),
+            snare_swings: Default::default(),
             side_holds: Default::default(),
             cross_sticks: Default::default(),
             forearm_approach: Some([0.; 2]),
@@ -1099,6 +1153,16 @@ impl Motion {
         provisional_source_pitches: [Vec<f64>; 2],
     ) -> Result<Self, String> {
         let mut motion = self;
+        motion.prepare_hand_controls()?;
+        motion.finish_curves(provisional_source_pitches, Default::default())
+    }
+
+    fn prepare_hand_controls(&mut self) -> Result<(), String> {
+        self.prepare_torso();
+        self.prepare_hand_graph(tool_pair_path::slices::Hints::Serial)
+    }
+    fn prepare_torso(&mut self) {
+        let motion = self;
         if let Some(profile) = &motion.profile {
             if profile.torso_pivot.is_some() {
                 let count = ((motion.plan.duration + PRE_ROLL + TAIL) / crate::body_motion::STEP)
@@ -1157,41 +1221,85 @@ impl Motion {
                 );
             }
         }
-        motion.prepare_tool_pair_path();
+    }
+    fn prepare_hand_graph(
+        &mut self,
+        mut hints: tool_pair_path::slices::Hints,
+    ) -> Result<(), String> {
+        let motion = self;
+        motion.prepare_tool_pair_path(&mut hints);
+        let approaches = match hints {
+            tool_pair_path::slices::Hints::Replay(_, rows) => Some(rows),
+            _ => None,
+        };
         if let Some(profile) = &motion.profile {
             if profile.hand_frames.is_some() {
                 let make_input = |time| motion.hand_coordination_input(time);
                 let control_times =
                     prepared::control_times(&motion.plan, &motion.count_in.transition_times())?;
                 let inputs: Vec<_> = control_times.into_iter().map(make_input).collect();
-                let check_count =
-                    ((motion.plan.duration + PRE_ROLL + TAIL) * 30.0).ceil() as usize + 1;
-                // Hand repair must see the same refined route interiors that
-                // final inspection will measure, not just a coarser grid.
-                let mut times = motion.inspection_times();
-                times.extend((0..check_count).map(|i| i as f64 / 30.0 - PRE_ROLL));
-                times.extend(motion.plan.hits.iter().map(|hit| hit.time));
-                times.sort_by(f64::total_cmp);
-                times.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-                let checks: Vec<_> = times.into_iter().map(make_input).collect();
+                let checks: Vec<_> = motion
+                    .hand_check_times()
+                    .into_iter()
+                    .map(make_input)
+                    .collect();
                 let hands = crate::hand_coordination::plan_with_checks(
                     &inputs,
                     &checks,
                     &motion.hand_source_times(),
+                    approaches.as_ref(),
                 )?;
-                let segments = crate::physical_hand_path::plan(
-                    &checks,
-                    &hands.swivels,
-                    &hands.orientations,
-                    &motion.hand_path_spans(),
-                    &motion.hand_source_times(),
-                    make_input,
-                );
                 motion.hand_swivels = hands.swivels;
                 motion.hand_orientations = hands.orientations;
-                motion.hand_pose_segments = segments;
             }
         }
+        Ok(())
+    }
+    fn hand_check_times(&self) -> Vec<f64> {
+        let check_count = ((self.plan.duration + PRE_ROLL + TAIL) * 30.0).ceil() as usize + 1;
+        // Hand repair must see the same refined route interiors that
+        // final inspection will measure, not just a coarser grid.
+        let mut times = self.inspection_grid(false);
+        times.extend((0..check_count).map(|i| i as f64 / 30.0 - PRE_ROLL));
+        times.extend(self.plan.hits.iter().map(|hit| hit.time));
+        times.sort_by(f64::total_cmp);
+        times.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        times
+    }
+    fn fit_hand_curves(
+        &self,
+        work: &mut crate::physical_hand_path::slices::Work,
+    ) -> Vec<crate::physical_hand_path::Segment> {
+        crate::physical_hand_path::plan(
+            self.hand_check_times(),
+            work,
+            &self.hand_swivels,
+            &self.hand_orientations,
+            &self.hand_path_spans(),
+            &self.hand_source_times(),
+            |time| self.hand_coordination_input(time),
+        )
+    }
+    fn finish_curves(
+        mut self,
+        provisional_source_pitches: [Vec<f64>; 2],
+        mut work: crate::physical_hand_path::slices::Work,
+    ) -> Result<Self, String> {
+        if !self.hand_swivels.is_empty() {
+            self.hand_pose_segments = self.fit_hand_curves(&mut work);
+            if matches!(work, crate::physical_hand_path::slices::Work::Replay(_)) {
+                crate::physical_hand_path::validate(
+                    &self.hand_pose_segments,
+                    &self.hand_swivels,
+                    &self.hand_orientations,
+                    &self.hand_path_spans(),
+                    &self.hand_source_times(),
+                    &self.inspection_times(),
+                    |time| self.hand_coordination_input(time),
+                )?;
+            }
+        }
+        let mut motion = self;
         motion.prepare_forearm_roll();
         motion.prepare_grip_transfers(None)?;
         motion.prepare_rebound_path(None)?;
@@ -1342,7 +1450,11 @@ impl Motion {
             weight,
             self.forearm_normal(time, limb, hand.tip),
             self.grip_approach(limb),
-            self.release_weight(time),
+            self.release_weight(time)
+                .map(|release| crate::rig::GripRecovery {
+                    release,
+                    settle: if limb == 1 { settle } else { 0. },
+                }),
         );
         let output = if limb == 1 {
             self.transfer_hand(time, grip, rolled.swivel_elbow(profile.roots[limb], settle))
@@ -1415,11 +1527,16 @@ impl Motion {
     /// as cue/hand controls. With no equipment track, hand controls still retain
     /// the posture checks, including every assigned hand-impact time.
     fn inspection_times(&self) -> Vec<f64> {
+        self.inspection_grid(true)
+    }
+    fn inspection_grid(&self, controls: bool) -> Vec<f64> {
         let mut times = tool_pair_path::check_times(&self.equipment_path);
         times.extend(crate::count_in::control_times_for_plan(&self.plan));
         times.extend(self.count_in.transition_times());
-        times.extend(self.hand_swivels.iter().map(|sample| sample.time));
-        times.extend(self.hand_orientations.iter().map(|sample| sample.time));
+        if controls {
+            times.extend(self.hand_swivels.iter().map(|sample| sample.time));
+            times.extend(self.hand_orientations.iter().map(|sample| sample.time));
+        }
         times.extend(
             self.plan
                 .hits
@@ -1430,55 +1547,51 @@ impl Motion {
         times.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
         times
     }
-    fn inspect_posture_path(&mut self) {
-        let Some(profile) = self.profile.as_ref().filter(|p| p.hand_frames.is_some()) else {
-            return;
-        };
-        // The conservative profile binds the underlying contact route. Playback
-        // and prepared restoration both allow the requested palm interval.
-        // Turning the torso changes the roots but not the hand-local frames.
-        let policy = self.requested_grip_profile.as_ref().unwrap_or(profile);
-        let (mut failures, mut first) = (0usize, None);
-        let mut counts = [0usize; 2];
-        let mut worst = [0_f64; 2];
-        for time in self.inspection_times() {
-            let turned = profile.turned(crate::body_motion::at(&self.body_turns, time));
-            let controls = crate::hand_coordination::at_with_orientations(
-                &self.hand_swivels,
-                &self.hand_orientations,
-                time,
-            );
-            // Inspect the exact same solve before the renderer's Float32 packing.
-            // A strict policy boundary must not turn serialization roundoff into
-            // a posture failure, nor discard the solver's actual reach result.
-            let mut failed = [false; 2];
-            for limb in 0..2 {
-                let (tip, pitch) = self.stroke_at(limb, time);
-                let Some(hand) = self.hand_solution_at(time, limb, &turned, &controls, tip, pitch)
-                else {
-                    failed[0] = true;
-                    worst[0] = f64::INFINITY;
-                    continue;
-                };
-                let hand = self.apply_technique(limb, time, &turned, hand);
-                let error = crate::posture::anatomical_violation(&turned, limb, hand.tip, &hand);
-                if !crate::posture::anatomical_violation_valid(error) {
-                    failed[0] = true;
-                    worst[0] = worst[0].max(error.sqrt());
-                }
-                if !policy.hand_orientation_policy_valid(limb, hand.rotation) {
-                    failed[1] = true;
-                    worst[1] =
-                        worst[1].max(policy.hand_orientation_policy_deficit(limb, hand.rotation));
-                }
-            }
-            if failed[0] || failed[1] {
-                failures += 1;
-                first.get_or_insert(time);
-                counts[0] += usize::from(failed[0]);
-                counts[1] += usize::from(failed[1]);
-            }
+    /// Compute the same final hands as playback without evaluating the feet and
+    /// head. Preserve missing solves for posture, even if playback can display
+    /// a fallback. Gear and core distances still use the Float32 representation.
+    fn inspection_hands(
+        &self,
+        time: f64,
+        turned: &RigProfile,
+        posture: &mut PostureSummary,
+    ) -> [crate::rig::HandSolution; 2] {
+        let controls = crate::hand_coordination::at_with_orientations(
+            &self.hand_swivels,
+            &self.hand_orientations,
+            time,
+        );
+        let hands = std::array::from_fn(|limb| {
+            let (tip, pitch) = self.stroke_at(limb, time);
+            self.hand_solution_at(time, limb, turned, &controls, tip, pitch)
+                .map(|hand| self.apply_technique(limb, time, turned, hand))
+        });
+        if turned.hand_frames.is_some() {
+            let policy = self.requested_grip_profile.as_ref().unwrap_or(turned);
+            posture.observe(time, turned, policy, hands);
         }
+        let [Some(left), Some(right)] = hands else {
+            return pose_hands(&self.evaluate_rig(time));
+        };
+        [left, right].map(|hand| {
+            let packed = |v: f64| v as f32 as f64;
+            crate::rig::HandSolution {
+                middle: hand.middle.map(packed),
+                end: hand.end.map(packed),
+                tip: hand.tip.map(packed),
+                rotation: hand.rotation.map(packed),
+                reachable: true,
+            }
+        })
+    }
+
+    fn report_posture(&mut self, posture: PostureSummary) {
+        let PostureSummary {
+            failures,
+            first,
+            counts,
+            worst,
+        } = posture;
         if failures > 0 {
             // Also keep the union of failing times. Two coincident failures
             // becoming two separate ones must not win a whole-song comparison.
@@ -1494,8 +1607,6 @@ impl Motion {
             self.plan.diagnostics.push(diagnostic);
         }
     }
-    /// Both clearance checks consume the same packed pose. Keep the separate
-    /// pre-packing posture solve and its original position in the diagnostics.
     fn inspect_final_path(&mut self) {
         if let Some(ctx) = &self.equipment {
             if !ctx.geometry().unresolved_piece_ids.is_empty() {
@@ -1509,14 +1620,14 @@ impl Motion {
             return;
         }
         let (mut torso_failures, mut torso_first, mut torso_minimum) = (0usize, None, 0_f64);
+        let mut posture = PostureSummary::default();
         let times = self.inspection_times();
         let (mut failures, mut worst, mut first) = (0, 0.0f64, None);
         let (mut tool_failures, mut tool_worst, mut tool_first) = (0, 0.0f64, None);
         let (mut pair_failures, mut pair_worst, mut pair_first) = (0, 0.0f64, None);
         for time in times {
-            let pose = self.evaluate_rig(time);
-            let hands = pose_hands(&pose);
             let turned = profile.turned(crate::body_motion::at(&self.body_turns, time));
+            let hands = self.inspection_hands(time, &turned, &mut posture);
             if profile.hand_frames.is_some() {
                 // Only negative distances contribute. The core query retains
                 // the full solver's signed depth and its numerical reserve.
@@ -1581,7 +1692,7 @@ impl Motion {
             d.time = first;
             self.plan.diagnostics.push(d);
         }
-        self.inspect_posture_path();
+        self.report_posture(posture);
         let (failures, first, minimum) = (torso_failures, torso_first, torso_minimum);
         if failures > 0 {
             self.path_failures.insert("torso", (failures, -minimum));
@@ -1632,7 +1743,7 @@ impl Motion {
         let (Some(ctx), Some(profile)) = (&self.equipment, &self.profile) else {
             return Err(error.into());
         };
-        if !(2..=4).contains(&stride) || offset >= stride {
+        if !(2..=MAX_GRIP_SLICES).contains(&stride) || offset >= stride {
             return Err(error.into());
         }
         if times.len() > prepared::MAX_EQUIPMENT_SAMPLES
@@ -1866,7 +1977,7 @@ impl Motion {
             }
         }
     }
-    fn prepare_tool_pair_path(&mut self) {
+    fn prepare_tool_pair_path(&mut self, hints: &mut tool_pair_path::slices::Hints) {
         let (Some(profile), Some(ctx)) = (&self.profile, &self.equipment) else {
             return;
         };
@@ -1876,6 +1987,7 @@ impl Motion {
         let times = tool_pair_path::check_times(&self.equipment_path);
         let inputs: Vec<_> = times
             .into_iter()
+            .filter(|&time| hints.includes(time))
             .map(|time| {
                 let samples = [self.stroke_at(0, time), self.stroke_at(1, time)];
                 let weight = self.count_in.base_weight(time);
@@ -1922,7 +2034,7 @@ impl Motion {
                 })
             })
             .collect();
-        tool_pair_path::route(&mut self.equipment_path, &inputs, &locks);
+        tool_pair_path::route_with_hints::<true>(&mut self.equipment_path, &inputs, &locks, hints);
     }
     fn stroke_at(&self, limb: usize, time: f64) -> (Vec3, f64) {
         if limb >= 2 {
@@ -2130,6 +2242,7 @@ impl Motion {
                         self.equipment
                             .as_ref()
                             .map_or(&[], |ctx| ctx.geometry().bodies.as_slice()),
+                        &self.plan.kit,
                     ) {
                         return tip;
                     }
@@ -2176,7 +2289,7 @@ impl Motion {
                 let height = max_height
                     * (0.35 + 0.65 * next.velocity as f64 / 127.0)
                     * ((next.time - prev.time) / 0.15).min(1.0);
-                let envelope = sticking::stroke_envelope(phase, prev.velocity, next.velocity);
+                let envelope = sticking::stroke_envelope(phase, prev, next);
                 let mut tip = transfer(
                     prev.target,
                     next.target,

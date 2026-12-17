@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { initSync } from '../src/wasm/drum_engine';
 import { Box3, BoxGeometry, Group, Line, Mesh, MeshStandardMaterial, PerspectiveCamera, Raycaster, Texture, Vector3 } from 'three';
-import { cameraPresetState, createLegacyDisplayRoot, legacyPointToDisplay, PrimitiveRigAdapter, DrumScene, DEFAULT_KIT } from '../src/scene';
+import { previewZoom, cameraPresetState, createLegacyDisplayRoot, legacyPointToDisplay, PrimitiveRigAdapter, DrumScene, DEFAULT_KIT } from '../src/scene';
 import { cloneModel, createPieceModel, disposeModel, disposeModelSource, resolvePieceVisual, type KitPresetId } from '../src/model-procedural';
 import { validateSelfContainedGLB } from '../src/model-import';
 import { createRestRigPose, NativeHumanoidRigAdapter } from '../src/rig-humanoid';
@@ -13,6 +13,28 @@ import { KitHardwareLayer } from '../src/kit-hardware';
 import { kitHardwarePreset } from '../src/kit-layout-presets';
 
 beforeAll(() => initSync({ module: readFileSync(new URL('../src/wasm/drum_engine_bg.wasm', import.meta.url)) }));
+
+it('enlarges a portrait viewing preview without zooming past the video height', () => {
+  const aspect = 390 / 579;
+  expect(previewZoom(aspect,true,1.5)).toBeCloseTo(previewZoom(aspect,true) * 1.5);
+  expect(previewZoom(1.4,true,1.5)).toBe(1);
+  expect(previewZoom(16/9,true)).toBe(1);
+});
+
+it('keeps projected points inside the mobile guide aligned with the encoded frame', () => {
+  for (const [width,height] of [[390,540],[390,202],[844,170],[1280,720]]) {
+    const preview = new PerspectiveCamera(53,width/height,.025,40);
+    preview.zoom = previewZoom(preview.aspect,true);
+    preview.updateProjectionMatrix();
+    const output = new PerspectiveCamera(53,16/9,.025,40);
+    const scale = Math.min(width/1280,height/720);
+    for (const point of [new Vector3(.7,-.3,-1), new Vector3(-1,.9,-2)]) {
+      const a = point.clone().project(preview), b = point.clone().project(output);
+      expect(a.x*width).toBeCloseTo(b.x*1280*scale,8);
+      expect(a.y*height).toBeCloseTo(b.y*720*scale,8);
+    }
+  }
+});
 
 const pose = () => new Float32Array([
   -.22, 1.35, -.10, -.43, 1.10, .08, -.28, 1.15, .10, -.28, 1.06, .40,

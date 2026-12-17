@@ -11,11 +11,14 @@ export function sourceForPlanning(request: PlanningRequest): PerformancePlan {
   return request.layout ? applyKitLayout(plan, request.layout) : plan;
 }
 
-export function preparedResponse(performance: Performance): string {
+export function preparedResponse(performance: Performance, fresh = false): string {
   const response: PreparedResponse = {
     plan: JSON.parse(performance.plan_json()),
     prepared: performance.prepared_json(),
   };
+  // Only the reply to a newly planned MIDI request can carry this data.
+  // Deliberately keep it out of Prepared, project files and cache entries.
+  if (fresh && response.plan.hits?.length >= 512) response.workerMemo = performance.worker_memo?.();
   return JSON.stringify(response);
 }
 
@@ -29,7 +32,7 @@ export function executeEngineRequest(request: EngineRequest): string {
     ? Performance.from_json_with_profile(plan, JSON.stringify(request.profile))
     : Performance.from_json(plan);
   try {
-    return preparedResponse(performance);
+    return preparedResponse(performance, request.kind === 'plan');
   } finally {
     performance.free();
   }

@@ -70,6 +70,205 @@ it.each([0, 1])('passes under hand %i without moving either tip or changing the 
   } finally { shared.dispose(); }
 });
 
+it.each([0, 1])('follows the high hand into a wide crossing by hand %i between attacks', limb => {
+  const { body, hits } = passage(limb), side = limb ? 1 : -1;
+  body.lengths[limb] = [.17, .18];
+  hits[0] = { ...hits[0], limb: 1 - limb, time: .7, target: [-side * .38, 1.2, .65] };
+  hits.pop();
+  const model = new NativeHumanoidRigAdapter();
+  model.getProfile = model.setCalibration = () => structuredClone(body);
+  const shared = new SharedHumanoidRigAdapter(model);
+  try {
+    const plan: PerformancePlan = { schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [], kit: [], hits };
+    const pose = createRestRigPose(shared.setCalibration(shared.getCalibration()));
+    const single = { ...plan, hits: [hits[1]] };
+    const at = (time: number, score = plan) => {
+      let attached!: Float32Array;
+      shared.applyAt(pose, score, time, p => attached = p);
+      return new Quaternion().fromArray(attached, 73);
+    };
+    const peak = at(.89);
+    expect((peak.z - at(.89, single).z) * side).toBeGreaterThan(.05);
+    expect(at(.7)).toEqual(at(.7, single));
+    expect(at(1)).toEqual(at(1, single));
+    expect(at(.89)).toEqual(peak);
+  } finally { shared.dispose(); }
+});
+
+it.each([0, 1])('opens hand %i under a descending stroke before a paired crossing', limb => {
+  const { body, hits, levers } = passage(limb), side = limb ? 1 : -1;
+  body.lengths[limb] = [.20, .20];
+  const high: Hit = { ...hits[0], limb: 1 - limb, time: .65, target: [-side * .38, 1.2, .65] };
+  const low: Hit = { ...hits[2], time: 1, target: [-side * .07, .82, .63] };
+  const chord = [high, hits[1], low];
+  const at = (time: number, notes = chord) => shoulderReach(body, levers, notes, time);
+  expect(at(.70).under[limb]).toBe(0);
+  expect(at(.90).under[limb]).toBe(1);
+  expect(at(.90).under[1 - limb]).toBe(0);
+  expect(at(1).under[limb]).toBe(0);
+  expect(at(1).arrival[limb]).toBe(1);
+  expect(at(1.08).arrival[limb]).toBe(0);
+  expect(at(.90, [high, low, hits[1]]).under).toEqual(at(.90).under);
+  expect(at(.90, [high, hits[1]]).under[limb]).toBe(0);
+  expect(at(.90, [{ ...high, time: .78 }, hits[1], low]).under[limb]).toBe(0);
+  expect(at(.90, [{ ...high, time: .25 }, hits[1], low]).under[limb]).toBe(0);
+  expect(at(.90, [{ ...high, target: [-side * .38, .98, .65] }, hits[1], low]).under[limb]).toBe(0);
+});
+
+it.each([0, 1])('shares a vertical reversal with the stick during the paired pass on side %i', limb => {
+  const { body, hits, levers } = passage(limb), side = limb ? 1 : -1;
+  body.lengths[limb] = [.20, .20];
+  const high: Hit = { ...hits[0], limb: 1 - limb, time: .65, target: [-side * .38, 1.2, .65] };
+  const low: Hit = { ...hits[2], time: 1, target: [-side * .07, .82, .63] };
+  const model = new NativeHumanoidRigAdapter();
+  model.getProfile = model.setCalibration = () => structuredClone(body);
+  Object.defineProperty(model, 'sharedClavicles', { value: levers });
+  const shared = new SharedHumanoidRigAdapter(model);
+  try {
+    const pose = createRestRigPose(shared.setCalibration(shared.getCalibration()));
+    const plan: PerformancePlan = { schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [], kit: [],
+      hits: [high, hits[1], low] };
+    const i = 12 * limb, root = new Vector3(...body.roots[limb]);
+    new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -side * 1.12).toArray(pose, 57 + limb * 4);
+    pose.set(low.target, (1 - limb) * 12 + 9);
+    const wrist = (height: number, time: number) => {
+      root.clone().add(new Vector3(-side * .32, height, .44)).toArray(pose, i + 9);
+      let attached!: Float32Array;
+      shared.applyAt(pose, plan, time, p => attached = p);
+      expect(attached.slice(i + 9, i + 12)).toEqual(pose.slice(i + 9, i + 12));
+      return attached[i + 7];
+    };
+    const pass = wrist(.03, .90) - wrist(-.03, .90);
+    const after = wrist(.03, 1.30) - wrist(-.03, 1.30);
+    expect(pass).toBeGreaterThan(0);
+    expect(pass).toBeLessThan(.8 * after);
+    expect(wrist(.03, .90) - wrist(-.03, .90)).toBe(pass);
+  } finally { shared.dispose(); }
+});
+
+it.each([0, 1])('carries hand %i across the chest after an alternating edge hit and clears the cuff on arrival', limb => {
+  const { body } = passage(limb), side = limb ? 1 : -1;
+  const edge: Hit = {
+    id: 1, limb, time: 1, tick: 480, track: 1, channel: 9, note: 38, velocity: 90,
+    instrument: 'snare', articulation: 'rimshotEdge', target: [-side * .05, .82, .49],
+  };
+  const grace: Hit = { ...edge, id: 0, time: .98, limb: 1 - limb, articulation: 'center' };
+  const hat: Hit = { ...edge, id: 2, time: 1.16, instrument: 'openHat', articulation: 'open', target: [-side * .47, .98, .45] };
+  const plan: PerformancePlan = {
+    schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [], kit: [], hits: [grace, edge, hat],
+  };
+  const model = new NativeHumanoidRigAdapter();
+  model.getProfile = model.setCalibration = () => structuredClone(body);
+  const shared = new SharedHumanoidRigAdapter(model);
+  try {
+    const pose = createRestRigPose(shared.setCalibration(shared.getCalibration()));
+    pose.set([-side * .21, .95, .46], limb * 12 + 9);
+    pose.set([-side * .08, .82, .61], (1 - limb) * 12 + 9);
+    new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -side * .9).toArray(pose, 57 + 4 * limb);
+    const sample = (time: number, score = plan) => {
+      let attached!: Float32Array;
+      shared.applyAt(pose, score, time, p => attached = p);
+      for (const i of [9, 21]) expect(attached.slice(i, i + 3)).toEqual(pose.slice(i, i + 3));
+      return new Vector3().fromArray(attached, limb * 12 + 6);
+    };
+    const plain = { ...plan, hits: [grace, { ...edge, articulation: undefined }, hat] };
+    const middle = sample(1.10);
+    expect(middle.z).toBeGreaterThan(sample(1.10, plain).z + .01);
+    expect(sample(1)).toEqual(sample(1, plain));
+    expect(sample(1.16)).toEqual(sample(1.16, plain));
+    expect(sample(1.10)).toEqual(middle);
+    const blocked = { ...plan, hits: [grace, edge, { ...hat, id: 3, time: 1.06 }, hat] };
+    expect(sample(1.10, blocked)).toEqual(sample(1.10, { ...blocked, hits: blocked.hits.map(h =>
+      h === edge ? { ...h, articulation: undefined } : h) }));
+
+    // The same crossing ends close to a deep chest. Only the flared
+    // sleeve needs the extra opening during the first rebound.
+    const geo = body.bodyGeometry!;
+    geo.torso.halfExtents[2] = .15;
+    geo.torso.center[2] = body.roots[limb][2] + .03;
+    geo.armRadii[limb] = [.07, .07];
+    shared.setCalibration(shared.getCalibration());
+    pose.set(hat.target, limb * 12 + 9);
+    pose.set([side * .05, .82, .45], (1 - limb) * 12 + 9);
+    pose[limb * 12 + 7] = pose[(1 - limb) * 12 + 7] + .05;
+    expect(sample(1.16)).toEqual(sample(1.16, plain));
+    geo.armRadii[limb][0] = .04;
+    shared.setCalibration(shared.getCalibration());
+    const rebound = sample(1.18);
+    expect(rebound.z).toBeGreaterThan(sample(1.18, plain).z + .01);
+    expect(sample(1.26)).toEqual(sample(1.26, plain));
+    expect(sample(1.18)).toEqual(rebound);
+  } finally { shared.dispose(); }
+});
+
+it.each([0, 1])('opens a flared cuff earlier on a low snare approach on side %i', limb => {
+  const { body, hits } = passage(limb), side = limb ? 1 : -1;
+  body.roots[limb] = [side * .16, 1, .20];
+  body.lengths[limb] = [.30, .30];
+  body.bodyGeometry!.torso.halfExtents = [.17, .17, .12];
+  body.gripOffsets[limb] = [0, 0, 0];
+  body.tipOffsets[limb] = [0, 0, .30];
+  delete body.handFrames![limb].palmRollRange;
+  const target: Vec3 = [side * .16, .70, .739];
+  const plan: PerformancePlan = {
+    schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [], kit: [],
+    hits: [{ ...hits[1], instrument: 'snare', articulation: 'rimshot', target }],
+  };
+  const model = new NativeHumanoidRigAdapter();
+  model.getProfile = model.setCalibration = () => structuredClone(body);
+  const shared = new SharedHumanoidRigAdapter(model);
+  try {
+    const pose = createRestRigPose(shared.getProfile()), i = 12 * limb;
+    pose.set(target, i + 9);
+    pose.set([-side * .28, .90, .75], (1 - limb) * 12 + 9);
+    new Quaternion().toArray(pose, 57 + 4 * limb);
+    const sample = (upper: number, time: number) => {
+      body.bodyGeometry!.armRadii[limb] = [upper, .07];
+      shared.setCalibration(shared.getCalibration());
+      let attached!: Float32Array;
+      shared.applyAt(pose, plan, time, p => attached = p);
+      expect(attached.slice(i + 9, i + 12)).toEqual(pose.slice(i + 9, i + 12));
+      return side * attached[i + 6];
+    };
+    // At ~80 mm beyond the expanded torso only a flared sleeve needs room.
+    const open = sample(.05, .96);
+    expect(open).toBeGreaterThan(sample(.07, .96) + .005);
+    expect(sample(.05, .80)).toBe(sample(.07, .80));
+    expect(sample(.05, .96)).toBe(open);
+  } finally { shared.dispose(); }
+});
+
+it('rounds the onset of the elbow reserve on a lateral return without moving the tip', () => {
+  const { body } = passage(1);
+  delete body.bodyGeometry;
+  delete body.handFrames![1].palmRollRange;
+  body.gripOffsets[1] = [0, 0, 0];
+  body.tipOffsets[1] = [0, 0, .32];
+  const model = new NativeHumanoidRigAdapter();
+  model.getProfile = model.setCalibration = () => structuredClone(body);
+  const shared = new SharedHumanoidRigAdapter(model);
+  try {
+    const pose = createRestRigPose(shared.setCalibration(shared.getCalibration()));
+    const root = new Vector3(...body.roots[1]), reach = body.lengths[1][0] + body.lengths[1][1];
+    new Quaternion().toArray(pose, 61);
+    new Quaternion().toArray(pose, 73);
+    const wrist = (fraction: number) => {
+      pose.set(root.clone().add(new Vector3(fraction * reach, 0, .32)).toArray(), 21);
+      let result!: Float32Array;
+      shared.applyAt(pose, null, 0, p => result = p);
+      expect(result.slice(21, 24)).toEqual(pose.slice(21, 24));
+      return new Vector3().fromArray(result, 18);
+    };
+    const a = wrist(.785), b = wrist(.805), c = wrist(.825);
+    // A level return starts rounding before the last 8% of reach.
+    const early = wrist(.745);
+    expect(early.x).toBeLessThan(root.x + .745 * reach - .002);
+    expect(a.x).toBeLessThan(b.x);
+    expect(c.x).toBeGreaterThan(b.x);
+    expect(a.add(c).addScaledVector(b, -2).length()).toBeLessThan(.005 * reach);
+  } finally { shared.dispose(); }
+});
+
 it('preserves adjacent contacts, simultaneous strokes, long waits and unsupported pairs', () => {
   for (const mode of ['near', 'same', 'paired', 'pairedEnd', 'busy', 'rest', 'fallback', 'unmapped', 'fixed']) {
     const { at, hits, levers, body } = passage(1);
@@ -100,6 +299,28 @@ it.each([0, 1])('leads a low crossing with the cuff-side clavicle on side %i', l
   expect(wide.offsets[1 - limb]).toEqual(ordinary.offsets[1 - limb]);
   expect(wide.pass).toBe(ordinary.pass);
   expect(at(hits.at(-1)!.time + .5).offsets[limb].length()).toBe(0);
+});
+
+it.each([0, 1])('finishes a low crossing over a projecting chest for a flared cuff on side %i', limb => {
+  const { at, body, hits } = passage(limb);
+  const geo = body.bodyGeometry!;
+  const root = body.roots[limb], side = limb ? 1 : -1;
+  hits.splice(0, 1);
+  hits.pop();
+  hits[0].target = [-side * .65, root[1] - .30, .45];
+  geo.torso.halfExtents = [.25, .17, .14];
+  geo.torso.center[2] = root[2] + .025;
+  geo.armRadii[limb] = [.045, .065];
+  const before = at(.90), approach = at(.92), impact = at(1);
+  // Hold total chest depth constant while removing the forward offset.
+  geo.torso.center[2] = root[2];
+  geo.torso.halfExtents[2] += .025;
+  const ordinary = at(1);
+  expect(before.offsets[limb].z).toBeCloseTo(at(.90).offsets[limb].z, 8);
+  expect(approach.offsets[limb].z).toBeGreaterThan(at(.92).offsets[limb].z);
+  expect(impact.offsets[limb].z).toBeGreaterThan(ordinary.offsets[limb].z);
+  expect(impact.lean).toBeGreaterThan(ordinary.lean);
+  expect(impact.lean).toBeLessThan(.24);
 });
 
 it.each([0, 1])('shares a deep and wide low crossing on side %i with the torso', limb => {

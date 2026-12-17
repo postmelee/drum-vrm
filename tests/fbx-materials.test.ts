@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { createFBXMaterials } from '../src/fbx-materials';
 import { loadLocalFBX, inspectFBX } from '../src/fbx-import';
+import { FBXHumanoidRigAdapter, fbxBones, suggestFBXBones } from '../src/fbx-rig';
 import { encodeFBX, fbxDocument, type FBXNode } from './fixtures/fbx';
 
 function materialDocument(factors: (number | undefined)[]): FBXNode[] {
@@ -44,6 +46,11 @@ describe('FBX source specular factors', () => {
     expect(mats).toHaveLength(3); expect(mats[0].specular.toArray()).toEqual(color.clone().multiplyScalar(.25).toArray());
     expect(mats[1].specular.toArray()).toEqual([0,0,0]); expect(mats[2].specular.toArray()).toEqual(color.toArray());
     for(const mode of ['unlit','matte','original','original'] as const) await loaded.applyTextures({bones:{},metersPerUnit:.01,textures:{},materialMode:mode});
+    const mesh=loaded.scene.getObjectByName('Other') as THREE.Mesh;
+    expect(mesh.material).toBe(mats[0]);
+    loaded.setMaterialMode('unlit');expect(mesh.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+    loaded.setMaterialMode('matte');expect((mesh.material as THREE.MeshPhongMaterial).specular.getHex()).toBe(0);
+    loaded.setMaterialMode('original');expect(mesh.material).toBe(mats[0]);
     expect(mats[0].specular.toArray()).toEqual(color.multiplyScalar(.25).toArray());loaded.dispose();
   });
   it.each([-1,1.1,NaN,Infinity])('rejects invalid factor %s before loader allocation',factor=>{
@@ -67,4 +74,58 @@ it('switches reversible shared variants while preserving textures, alpha and sid
   source.map=null;source.color.set(0xffffff);modes.apply('unlit');expect(a.material).toBe(unlit);expect(unlit.map).toBeNull();expect(unlit.color.getHex()).toBe(0xffffff);
   modes.apply('original');expect(a.material).toBe(source);expect(b.material[0]).toBe(source);expect(source.specular.getHex()).not.toBe(0);
   modes.dispose();modes.dispose();expect(disposeUnlit).toHaveBeenCalledTimes(1);expect(disposeMatte).toHaveBeenCalledTimes(1);
+});
+
+it('keeps painted Studio Matte reversible across the real first-person mesh and both built-in shaders', () => {
+  const root = new FBXLoader().parse(encodeFBX(fbxDocument()), '');
+  const nodes = fbxBones(root), bones = suggestFBXBones(nodes);
+  const skeleton = new THREE.Skeleton(['hips', 'head'].map(name => nodes.find(n => n.path === bones[name as 'hips' | 'head'])!.node));
+  const geometry = new THREE.PlaneGeometry();
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(16), 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array(4).fill([1, 0, 0, 0]).flat(), 4));
+  const map = new THREE.Texture();
+  const sources = [new THREE.MeshPhongMaterial({ map }), new THREE.MeshLambertMaterial({ map }), new THREE.MeshPhongMaterial()];
+  const mesh = new THREE.SkinnedMesh(geometry, sources as THREE.Material[]);
+  mesh.bind(skeleton);
+  root.add(mesh);
+  const modes = createFBXMaterials(root, { factors: new Map(), bindings: new Map() });
+  modes.apply('unlit');
+  const rig = new FBXHumanoidRigAdapter(root, { bones, metersPerUnit: .01, textures: {}, materialMode: 'unlit' }, 'authored', modes.dispose);
+  const masked = root.children.find(child => child instanceof THREE.SkinnedMesh && child !== mesh) as typeof mesh;
+  expect(masked).toBeDefined();
+  const unlit = mesh.material.slice();
+  rig.setVisualOptions({ studio: true });
+  expect(mesh.material[0]).toBeInstanceOf(THREE.MeshBasicMaterial);
+  expect(mesh.material[0].toneMapped).toBe(false);
+  modes.apply('matte');
+  const matte = mesh.material.slice();
+  for (const [i, library] of [THREE.ShaderLib.phong, THREE.ShaderLib.lambert].entries()) {
+    expect(masked.material[i]).toBe(matte[i]);
+    expect(matte[i].toneMapped).toBe(false);
+    expect(matte[i].customProgramCacheKey()).not.toBe(sources[i].customProgramCacheKey());
+    const shader = { fragmentShader: library.fragmentShader } as Parameters<THREE.Material['onBeforeCompile']>[0];
+    matte[i].onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    expect(shader.fragmentShader).toMatch(/lights_fragment_end>[\s\S]*hemisphereLights\[0\][\s\S]*<aomap_fragment>/);
+    expect(sources[i].toneMapped).toBe(true);
+  }
+  expect(matte[2].toneMapped).toBe(true);
+  expect(matte[2].onBeforeCompile).toBe(sources[2].onBeforeCompile);
+  const version = matte[0].version;
+  rig.setVisualOptions({ studio: true });
+  expect(matte[0].version).toBe(version);
+  rig.setVisualOptions({ studio: false });
+  expect(matte[0].toneMapped).toBe(true);
+  expect(matte[0].onBeforeCompile).toBe(sources[0].onBeforeCompile);
+  for (const [mode, expected] of [['original', sources], ['unlit', unlit]] as const) {
+    modes.apply(mode);
+    rig.setVisualOptions({ studio: true });
+    for (const [i, material] of expected.entries()) {
+      expect(mesh.material[i]).toBe(material);
+      expect(masked.material[i]).toBe(material);
+    }
+  }
+  modes.apply('matte');
+  expect(masked.material[1]).toBe(matte[1]);
+  expect(matte[1].toneMapped).toBe(false);
+  rig.dispose();
 });

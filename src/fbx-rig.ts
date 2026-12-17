@@ -3,6 +3,7 @@ import { VRMHumanoid, VRMHumanBoneParentMap, VRMFirstPerson, type VRMHumanBoneNa
 import { NormalizedHumanoidRigAdapter } from './rig-humanoid';
 import { disposeModelSource } from './model-procedural';
 import { FBX_BONES, validateFBXConfig, type FBXConfig } from './fbx-config';
+import { setFBXStudioShading } from './fbx-materials';
 import { msg } from './i18n';
 
 export interface FBXBone { path: string; name: string; node: THREE.Bone; }
@@ -87,7 +88,7 @@ export function disposeFBX(root: THREE.Object3D) {
   skeletons.forEach(skeleton => skeleton.dispose()); disposeModelSource(root);
 }
 export class FBXHumanoidRigAdapter extends NormalizedHumanoidRigAdapter {
-  constructor(model: THREE.Group, config: FBXConfig, id: string, release?: () => void) {
+  constructor(private readonly model: THREE.Group, config: FBXConfig, id: string, release?: () => void) {
     const bones = resolveFBXBones(model, config);
     model.updateMatrixWorld(true);
     const point = (name: VRMHumanBoneName) => bones[name]!.node.getWorldPosition(new THREE.Vector3());
@@ -103,5 +104,9 @@ export class FBXHumanoidRigAdapter extends NormalizedHumanoidRigAdapter {
     const annotations: { meshes: THREE.Mesh[]; type: 'auto' }[] = [];
     model.traverse(node => { if (node instanceof THREE.Mesh) annotations.push({ meshes: [node], type: 'auto' }); });
     new VRMFirstPerson(humanoid, annotations).setup(); this.refreshModelVisibility();
+  }
+  override setVisualOptions(options: { bodyColor?: string; studio?: boolean }): void {
+    super.setVisualOptions(options);
+    if (options.studio !== undefined) setFBXStudioShading(this.model, options.studio);
   }
 }

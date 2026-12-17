@@ -49,10 +49,192 @@ song time to each track's evaluator and display adapter, then draws once.
 Playback, seeking and export use the same track path. Orbiting a paused scene
 can draw without evaluating a new pose.
 
-There is one connected track today, the drums. MIDI interpretation and expensive
-motion preparation run outside the frame path. The stage interface is independent
-of the drum pose buffer and kit. The current camera transitions serve inspection.
-Authored shots and ensemble tracks are future work.
+The drum and [camera](../../src/camera-track.ts) tracks share song seconds.
+The drum adapter supplies the score, calibrated body and equipment to the director.
+StudioStage knows no kit or pose layout. Editing a shot leaves MIDI interpretation,
+motion preparation and audio intact. At each stage sample the drummer applies
+the pose and moving contact corrections before the camera sets the view.
+Studio uses that same posed performer for the seat, garment and shadow passes.
+The camera never changes the common rig profile or strike targets.
+Additional instruments are future work.
+
+The director uses tempo and meter changes, bar and four-bar starts, velocity,
+gaps and upcoming runs. It reserves lead time for fills, alternates angles and
+limits cutting by elapsed time. It starts and finishes wide. A short score under
+four seconds stays wide. Live balances rhythm and details, Cinematic holds longer,
+Drum cam favors details and Fixed uses a static wide shot. New sessions with
+reduced motion start on Fixed. Intensity changes pace and camera travel.
+
+Only explicit regeneration samples new angles from eligible cues, varies
+travel direction and shifts framing along each unlocked lens path. Fixed
+keeps zero travel. Sampling ends before playback. Seeks, redo, project
+restore and export use the stored shot values. Dragging or choosing a view
+pauses playback and exposes shot controls beside the view presets. Pinning
+saves identical start and end views and locks the shot in one history step.
+Locking an edited move preserves both keys.
+
+At widths up to 880 CSS pixels the editor shares controls between the
+toolbar and bottom dialogs. Opening the roll or shot editor centers the
+playhead and targets at least 44 pixels per three seconds up to 16× zoom.
+Boundary buttons step by 50 ms, clamped to 100 ms minimum duration on
+both sides. The outer edges and either edge of a locked shot stay fixed.
+While inspecting a view, the editor's lock action pins the actual view.
+Export and preview share the track's enabled flag. Selecting a fixed
+video view pauses playback and keeps the current framing for the song.
+
+[Framing](../../src/camera-framing.ts) uses display coordinates and the visible
+model's seated head and chest even in shared mode. Twelve views combine pan,
+dolly and elevation. The solver scores sight lines against body and kit spheres
+at three travel positions and backs up to fit the subject in 16:9. It reuses
+the correction throughout each shot. This estimates visibility and cannot
+guarantee clearance for moving limbs, clothing, hair or stands. Explicit keys
+use world positions, eased target and lens changes and a short spherical arc
+around the target. Free orbit and inspection views suspend the director.
+
+At widths up to 880 CSS pixels the preview fills the stage. With the camera
+editor open, preview zoom is the smaller of 1 and the stage aspect divided by 16:9.
+The centered 16:9 region keeps the export projection. The camera lane
+and export panel show a guide over the canvas. Encoding uses unit zoom
+and the original lens. The guide and preview zoom stay out of saved shots.
+
+On mobile, View collapses the piano roll to a seekable overview. Edit opens
+the roll and keeps a separate toolbar above the stage and playback controls
+above the timeline. Collapsing only the camera lane keeps Edit active. Above
+880 CSS pixels, the desktop transport and volume slider stay in place. The
+view selector floats on a transparent toolbar over the 3D stage, including
+while idle before a song is loaded. The toolbar reserves no canvas space.
+
+Before loading a song, the mobile stage shows a view picker and the MIDI
+and demo actions. The title, full screen, transport and roll appear once
+a performance is ready. Preparation can still be cancelled. The initial
+portrait stage uses 1.29× with a horizontal correction up to 10% of width.
+
+Mobile View and mobile full screen use a [scale per lens](../../src/camera-framing.ts)
+from 1.02× to 1.88×. Desktop full screen retains 1.12× to 1.68×.
+Fixed views and explicit keyframes use unit scale.
+The scale stays constant within a shot across seeks. Projection zoom is
+capped at one and the image lifts by up to 7% of stage height. Temporary
+orbits and presets suspend camera following without pausing playback.
+They stay out of history, project files and export. Returning to the track
+restores the directed shot or saved fixed view.
+
+The Player preset looks over the shoulder. For a head at (0, 1.46, 0.14) m,
+the camera is at (0.48, 1.745, −0.125) m and targets (0.105, 0.94, 0.66) m.
+Its vertical field of view is 66° and near plane is 0.04 m. Height adjustment
+is limited to −0.06 through +0.13 m. The temporary viewing scale is 1.26×.
+New keys use the stage layer. Legacy `player` keys retain head masking.
+
+Full screen hides the roll. Playback and full screen controls fade after
+3.2 s of inactivity. A stage tap toggles them, a second pointer or motion
+over 6 CSS pixels cancels the tap. Keyboard focus or moving a mouse to the
+top or bottom reveals controls. Transitions take 280 ms out and 160 ms in,
+or no time with reduced motion. Scrubbing captures the pointer through
+release, so crossing the roll cannot seek twice. It resumes a playing song
+after the drag unless the playhead has reached the end.
+
+[Head and eye movement](../../src/performer-gesture.ts) reads assigned hand
+targets and dynamics in song time. Simultaneous hands share a weighted
+destination. The head leads by 70 ms and eyes by 145 ms, blending within
+600 and 360 ms respectively. Strong hits and phrase entries take priority,
+with at least 360 ms between nods. A subtle breathing motion continues
+through rests. Each blink favors quieter moments 2.8 to 4.72 seconds ahead.
+These values are artistic defaults.
+
+An available neck takes 34% of the added rotation. The head takes the rest.
+Supported VRMs receive fresh gaze and blink values on every evaluation.
+Shoulders, tools, feet, camera and physical motion stay fixed for a given
+pose. The Character panel can disable this default for new sessions.
+Reduced motion and kit editing suppress the gestures. Seeking needs no
+accumulated state.
+
+The [space preset](../../src/studio-environment.ts) belongs to the renderer.
+**Clean** keeps the original neutral lights and solid background. **Studio**
+adds a warm key, a cool rim, a floor tinted by the chosen background and
+a procedural rug. The **Lighting** control scales scene lights from 0 to 150%
+(default 100%). Unlit surfaces and the background retain their own colors.
+
+At 100% Studio uses a hemisphere at 1.25, a front-side key at 1.85 and a
+rear fill at 1.15. Clean uses 2.2, 3 and 1.5. The white sky tracks the
+lighting level for both material corrections below. Neither changes pose
+evaluation, the source file or the kit's tone mapping.
+
+- [Legacy MToon](../../src/vrm-materials.ts) qualifies only when the importer
+  filled a missing shade map and the lit and shade colors and texture sources
+  match. Both spaces bypass tone mapping on those surfaces, use a linear shade
+  scale of 0.08, a shift of 0.03 and toony factor 0.2. The diffuse contribution
+  is scaled by 0.65 in Clean or 1 in Studio and capped per channel at the
+  painted color times the light level. Across linear luminance 0.30–0.85 a
+  smooth transition restores 48–76% of that paint in Clean or 10–55% in
+  Studio. Rim, MatCap and emission follow the diffuse mix. Only Studio adds
+  a subtle light-dependent rim when the material has no rim color, rim map
+  or MatCap texture. Outlines, expression bindings, explicit shade maps
+  and VRM 1 materials bypass this correction.
+- [Textured FBX Matte](../../src/fbx-materials.ts) uses 78% paint and 22%
+  diffuse lighting in Studio with up to 4% extra paint at grazing angles.
+  The same cap applies before occlusion and emission, without tone mapping.
+  **Character → Material** also offers File settings and Texture only.
+  Texture only ignores lighting. Live changes affect both camera layers,
+  update `fbx.materialMode` and invalidate exported video. Presets and
+  remembered import settings stay unchanged.
+
+Studio shares one filtered depth map between the player and the kit.
+It covers a fixed 2.36 m square around the seated player. Preview uses
+768 × 768 with a 1.725 texel filter radius. Export uses 1024 × 1024 with a
+2.3 texel radius, retaining the same footprint. The renderer refreshes
+depth on resolution, pose and caster changes and reuses it for stationary
+orbits. Only [adjacent shutter samples](audio-export-contract.md#encoding)
+may reuse depth across poses. Clean, zero light and scenes without eligible
+skins skip the pass.
+
+Opaque lit skins on the active camera layer cast and receive shadows.
+Alpha-tested cutouts qualify. A transparent, unlit or outline group excludes
+the whole skin mesh. Sticks cast onto [opaque playing surfaces](../../src/studio-equipment.ts).
+The procedural snare head and upper hi-hat also cast toward the player.
+The Studio cushion receives the same shadow. Its center sits 45 mm behind
+the calibrated upper-leg midpoint. Its top is one average thigh radius
+minus 6 mm below that midpoint, clamped to a 45–95 mm drop with a
+70 mm fallback and a minimum height of 140 mm. The two-mesh throne is
+display-only and appears with a visible imported player. It leaves the
+human pose, camera bounds, equipment calibration and picking unchanged.
+
+On the first Studio draw after calibration, the [seat drape](../../src/studio-drape.ts)
+checks branches attached at the pelvis, including through FBX helpers.
+Mapped human joints and their ancestors stay fixed. Candidate accessory
+roots start at least 20 mm from the pelvis axis and 70–320 mm above the
+cushion. A skin vertex with at least 50% influence from one branch bone
+within the 66 mm cushion depth and 180 mm radius (including 11 mm
+clearance) can swing the branch outward by up to 30°. For each branch,
+use the vertex requiring the largest turn and aim away from the cushion
+center through that vertex. This lets two branches supporting the same
+seam lift it together even if their roots face opposite sides.
+
+For profiles with body geometry, use the calibrated rest knees to lift
+hanging panels over the thighs. A panel must have a qualifying skin
+sample at most 60 mm above the cushion and its root at or above the
+pelvis, inside the cushion's lateral span and less than 20 mm behind the
+pelvis or farther forward. Subtract 80% of the panel's existing flare
+(mean drop direction) from the thigh angle measured from vertical down.
+Cap lift at 61°. Leave a central gap toward the snare halfway between
+straight ahead and the knee bisector. Fade in from 10° to 18° off this
+line and out from 24° to 56° outside the knee. If this lift exceeds the
+cushion correction, steer three quarters of the way from the knee to
+the panel bearing, at least 32° to the side.
+
+Below the edge, the first joint at least 18 mm below the top counter-rotates to keep the
+remaining chain hanging down. The renderer reuses the fit for shadow
+and color draws and restores the original transforms after each draw.
+This approximation needs separate accessory bones. It does not simulate
+cloth or guarantee clearance of all triangles, legs or nearby equipment.
+
+The first Studio selection creates two planes and one 768 × 640 texture.
+Equipment shadows on the rug are baked when the accepted kit geometry
+changes. They remain fixed during play. The floor stays outside camera
+framing, picking and calibration. Preview and export share the setting.
+Changing space or light preserves the camera, pose and prepared plan.
+
+While the app is busy before the first plan, draw the stationary preview
+at most once per 100 ms. Orbit changes and resize reset this wait. Camera
+transitions, playback, export and the plan sampling rate remain independent.
 
 The latest validated worker result can also serve a repeated demo or
 **Apply settings** request. Compare a private copy of the MIDI bytes and
@@ -74,10 +256,24 @@ synthesized sound. Intentional layout calibration changes kit contacts and the
 corresponding event targets together. The [rig contract](rig-contract.md) defines
 that boundary.
 
+## Home page and studio
+
+The [home page](../../src/landing.ts) shares the studio canvas and transport.
+Studio Groove starts muted and stays paused with reduced motion. Orbit and zoom
+on the home page leave the camera track and export framing unchanged. Entering
+the studio clears preview framing and rewinds the demo. Open `?studio=1`
+to skip the home page and demo preparation.
+
+Selecting a MIDI file cancels pending demo preparation and uses the regular MIDI
+import path. The blurred YouTube and Songsterr controls are marked in development.
+They accept no focus or input. This build performs no link lookup and uses no
+external player or local connector. Existing MIDI file mappings remain available.
+
 ## Interface language
 
-The interface defaults to English and stores the selected language as the optional
-`drum-language` browser preference. `?lang=en` and `?lang=ko` take precedence over
+Without a saved `drum-language` browser preference, the home page uses Korean
+for Korean browsers and English otherwise. Direct studio entry defaults to English.
+`?lang=en` and `?lang=ko` take precedence over
 that preference. The toolbar switch updates the interface and the URL without reloading
 the app, reimporting files, replanning motion or changing the playback position.
 Language affects interface text and accessibility labels; it does not translate

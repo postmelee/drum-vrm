@@ -1,9 +1,10 @@
 import { PRE_ROLL } from './studio-time';
+import { performerGesture } from './performer-gesture';
 import { msg, raw } from './i18n';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hitPieceId, pieceInstrument, type Hit, type Instrument, type PieceId, type KitPiece, type KitGeometry, type PerformancePlan, type RigProfile, type Vec3 } from './types';
-import { createRestRigPose, NativeHumanoidRigAdapter, type HumanoidRigAdapter, type RigContactSample } from './rig-humanoid';
+import { createRestRigPose, NativeHumanoidRigAdapter, NormalizedHumanoidRigAdapter, type HumanoidRigAdapter, type RigContactSample } from './rig-humanoid';
 import { SharedHumanoidRigAdapter } from './rig-shared';
 import { sameKitLayout, validateKitLayout } from './kit-calibration';
 import { applyKitHardwarePreset, type KitHardwarePresetId } from './kit-layout-presets';
@@ -12,6 +13,8 @@ import { loadLocalGLB } from './model-import';
 import { KitMechanismLayer } from './kit-mechanisms';
 import { createStickGeometry } from './stick-geometry';
 import { DEFAULT_KIT } from './kit-default';
+import { StudioFloor, StudioLights, type SpacePreset } from './studio-environment';
+import { bindEquipmentShadows, StudioThrone } from './studio-equipment';
 export { DEFAULT_KIT } from './kit-default';
 import { contactFeedbackEvents, latestContactEvent, measurePlannedContact, rigContactMarker, shaftElevationDegrees, resolveContactEvent, sampleHihatOpening } from './contact-events';
 import { createContactResponseTrack, placeContactMarker } from './hit-response';
@@ -50,6 +53,19 @@ export function cameraPresetState(view: CameraView): CameraState {
     maxPolarAngle: player || fixed ? Math.PI : Math.PI * .49, enableRotate: !player && !fixed, enablePan: !player, enableZoom: !player,
   };
 }
+/** A shoulder view uses the ordinary stage layer so the head remains visible.
+ * Stored 'player' views still use the legacy first-person layer and eye anchor. */
+export function playerView([x,h,z]: Vec3): SceneViewState {
+  const lift = Math.max(-.06, Math.min(.13, h - 1.46));
+  return { view:'stage', position:[-x + .48, 1.745 + lift, z - .265],
+    target:[.105,.94,.66], fov:66, near:.04 };
+}
+// Expand the short axis around the original shot without changing its stored FOV.
+export function previewZoom(aspect: number, framed: boolean, scale = 1): number {
+  const fit = Math.min(1, aspect / (framed ? 16 / 9 : 1));
+  return Math.min(1, fit * scale);
+}
+
 /** Frame only on an explicit view choice; songs and seeking never move a camera. */
 export function frameCameraState(state: CameraState, bounds: THREE.Box3, aspect: number): CameraState {
   if (state.view === 'player' || bounds.isEmpty()) return state;
@@ -80,7 +96,7 @@ export interface RigAdapter {
   describeRig(): { id: string; joints: readonly string[]; poseFloats: number };
   calibrate(kit: readonly KitPiece[]): RigCalibration;
   applyPose(pose: Float32Array): void;
-  setVisualOptions(options: { bodyColor?: string }): void;
+  setVisualOptions(options: { bodyColor?: string; studio?: boolean }): void;
   setFirstPerson?(enabled: boolean): void;
   dispose(): void;
 }
@@ -96,8 +112,6 @@ function material(color: THREE.ColorRepresentation, metalness = 0, roughness = .
 }
 function mesh(geometry: THREE.BufferGeometry, mat: THREE.Material, parent?: THREE.Object3D): THREE.Mesh {
   const result = new THREE.Mesh(geometry, mat);
-  result.castShadow = true;
-  result.receiveShadow = true;
   parent?.add(result);
   return result;
 }
@@ -234,6 +248,10 @@ export class DrumScene {
   rig: HumanoidRigAdapter;
   onPieceSelect: ((id: PieceId | null) => void) | null = null;
   private readonly scene = new THREE.Scene();
+  private readonly lights = new StudioLights(this.scene);
+  private shadowDirty = true;
+  private floor?: StudioFloor;
+  private throne?: StudioThrone;
   private readonly displayRoot = createLegacyDisplayRoot();
   private readonly camera = new THREE.PerspectiveCamera(35, 1, .05, 40);
   private readonly controls: OrbitControls;
@@ -277,6 +295,8 @@ export class DrumScene {
   private songTime = -PRE_ROLL;
   private savedCamera: CameraState | null = null;
   private transition: CameraTransition | null = null;
+  private nextPreview = 0;
+  private readonly refreshPreview = () => { this.nextPreview = 0; };
   private pointerStart: { id: number; x: number; y: number; dragged: boolean } | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -285,26 +305,24 @@ export class DrumScene {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8c929a, 2.2));
-    const key = new THREE.DirectionalLight(0xffffff, 3.0); key.position.set(-3, 5, 4); this.scene.add(key);
-    const fill = new THREE.DirectionalLight(0xffffff, 1.5); fill.position.set(4, 2, -2); this.scene.add(fill);
     const gridMaterial = this.grid.material as THREE.LineBasicMaterial;
     gridMaterial.transparent = true; gridMaterial.opacity = .17;
     this.grid.position.set(0, -.02, .4); this.grid.visible = false; this.scene.add(this.grid);
     this.scene.add(this.displayRoot,this.stickTrace); this.displayRoot.add(this.kitGroup, this.hardware.root);
     this.rig = new NativeHumanoidRigAdapter(); this.scene.add(this.rig.root);
     this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.addEventListener('change', this.refreshPreview);
     this.controls.enableDamping = false;
     this.controls.minDistance = 2; this.controls.maxDistance = 8;
     this.controls.maxPolarAngle = Math.PI * .49;
     this.controls.enablePan = true;
-    this.setCamera('stage'); this.setTheme('light'); this.rebuildKit();
+    this.applyPreset('stage'); this.setTheme('light'); this.rebuildKit();
     canvas.addEventListener('pointerdown', this.pointerDown);
     canvas.addEventListener('pointermove', this.pointerMove);
     canvas.addEventListener('pointerup', this.pointerUp);
     canvas.addEventListener('pointercancel', this.pointerCancel);
     this.resizeObserver = new ResizeObserver(() => { if (!this.exportMode) this.resize(); });
-    this.resizeObserver.observe(canvas); this.resize(); this.setCamera('stage');
+    this.resizeObserver.observe(canvas); this.resize(); this.applyPreset('stage');
     this.reducedMotion.addEventListener('change', this.motionPreferenceChanged);
   }
 
@@ -330,7 +348,8 @@ export class DrumScene {
     this.plan = null; this.songTime = -PRE_ROLL;
     this.cymbalTracks = [[], []];
     for (const visual of this.visuals) { visual.hits = []; visual.contacts = []; visual.responseTrack = createHitResponseTrack([], visual.instrument); }
-    this.lastPose = createRestRigPose(this.rig.getProfile(), this.kit); this.rig.applyPose(this.lastPose); this.mechanisms?.setHits([]); this.updateHitResponses();
+    this.lastPose = createRestRigPose(this.rig.getProfile(), this.kit); this.rig.applyPose(this.lastPose); this.shadowDirty = true;
+    this.mechanisms?.setHits([]); this.updateHitResponses();
   }
   /** Reuse an idle pose only after the caller has checked profile and kit identity. */
   getIdlePose(): Float32Array | undefined {
@@ -345,7 +364,7 @@ export class DrumScene {
     if (readyPose) this.presentPose(adapter, readyPose, songTime);
     adapter.root.visible = this.characterVisible && !this.editorMode;
     adapter.setSkeletonVisible(this.skeletonVisible); adapter.setModelVisible(this.modelVisible);
-    adapter.setVisualOptions({ bodyColor: this.theme === 'light' ? '#5c626b' : '#c3c9d1' });
+    adapter.setVisualOptions({ bodyColor: this.theme === 'light' ? '#5c626b' : '#c3c9d1', studio: !!this.floor?.visible });
     adapter.setFirstPerson?.(!this.editorMode && this.cameraView === 'player');
     const previous = this.rig;
     // Switching motion modes changes the driver of the same live model.
@@ -359,13 +378,30 @@ export class DrumScene {
     this.setStickTrace(null);
     if (previous.root !== adapter.root) previous.dispose();
     else if (previous instanceof SharedHumanoidRigAdapter) previous.detachModel();
-    if (!this.editorMode && this.cameraView === 'player') this.setCamera('player');
+    if (!this.editorMode && this.cameraView === 'player') this.applyPreset('player');
   }
   /** Common-engine idle pose; never replace a prepared performance's pose. */
   applyReadyPose(pose: Float32Array): void {
     if(this.plan)return;
     if(pose.length!==77||!pose.every(Number.isFinite))throw new Error(msg("Invalid ready-pose data.", "기본 자세 데이터가 잘못되었습니다."));
-    this.rig.applyPose(pose);this.lastPose=pose;this.songTime=-PRE_ROLL;this.updateHitResponses();
+    this.rig.applyPose(pose);this.lastPose=pose;this.songTime=-PRE_ROLL;this.shadowDirty=true;this.updateHitResponses();
+  }
+  getCameraBody(): RigProfile {
+    return (this.rig instanceof SharedHumanoidRigAdapter ? this.rig.model : this.rig).getProfile();
+  }
+  get editingKit() { return this.editorMode; }
+  private applyingView = false;
+  onOrbit(change: () => void) {
+    // A pointer down alone starts OrbitControls, even for a simple click.
+    // Ignore updates from the director while the pointer is held still.
+    let gesture = false;
+    this.controls.addEventListener('start', () => { gesture = true; });
+    this.controls.addEventListener('end', () => { gesture = false; });
+    this.controls.addEventListener('change', () => {
+      if (!gesture || this.applyingView || this.editorMode || this.exportMode) return;
+      gesture = false;
+      change();
+    });
   }
   getRigProfile(): RigProfile { return this.rig.getProfile(); }
   getKitLayout(): KitPiece[] { return structuredClone(this.kit) as KitPiece[]; }
@@ -391,6 +427,7 @@ export class DrumScene {
     this.equipmentPromise = initializeWasm().then(() => solveKitGeometry(kit)).then(geometry => {
       if (!this.disposed && generation === this.equipmentGeneration) {
         this.hardware.setGeometry(kit, geometry); this.equipmentResult = geometry;
+        this.floor?.update(geometry);
         this.bindMechanisms(geometry);
       }
       return geometry;
@@ -398,6 +435,7 @@ export class DrumScene {
       if (!this.disposed && generation === this.equipmentGeneration) {
         this.equipmentError = error instanceof Error ? error.message : String(error);
         this.equipmentResult = null; this.mechanisms = null; this.hardware.clear(); this.equipmentKey = '';
+        this.floor?.update(null);
       }
       throw error;
     });
@@ -430,8 +468,9 @@ export class DrumScene {
   }
   setCalibration(value: Parameters<HumanoidRigAdapter['setCalibration']>[0]): RigProfile {
     const profile = this.rig.setCalibration(value, this.kit);
+    this.shadowDirty = true;
     if (!this.plan) this.applyReadyPose(createRestRigPose(profile, this.kit));
-    if (!this.editorMode && this.cameraView === 'player') this.setCamera('player');
+    if (!this.editorMode && this.cameraView === 'player') this.applyPreset('player');
     return profile;
   }
   getRigContactSamples(): RigContactSample[] { return this.rig.getContactSamples(); }
@@ -483,6 +522,11 @@ export class DrumScene {
     (this.grid.material as THREE.LineBasicMaterial).color.set(theme === 'light' ? 0x8b949e : 0x7d8691);
   }
   setGridVisible(visible: boolean): void { this.grid.visible = visible; }
+  private gesturesEnabled = true;
+  setGestures(enabled: boolean): void {
+    this.gesturesEnabled = enabled;
+    this.refreshResponsePose();
+  }
   setHitResponse(settings: HitResponseSettings): void {
     this.hitResponse = validateHitResponse(settings); this.refreshResponsePose();
   }
@@ -652,8 +696,11 @@ export class DrumScene {
   private presentPose(rig: HumanoidRigAdapter, pose: Float32Array, time: number): void {
     const strength = this.plan && this.hitResponse.enabled && !this.reducedMotion.matches && !this.editorMode ? this.hitResponse.strength : 0;
     const present = (p: Float32Array) => followCymbal(p, this.cymbalTracks, time, strength);
-    if (rig instanceof SharedHumanoidRigAdapter) rig.applyAt(pose, this.plan, time, present);
-    else rig.applyPose(present(pose));
+    const gesture = this.plan && this.gesturesEnabled && !this.reducedMotion.matches && !this.editorMode
+      ? performerGesture(this.plan, time) : undefined;
+    if (rig instanceof SharedHumanoidRigAdapter) rig.applyAt(pose, this.plan, time, present, gesture);
+    else rig.applyPose(present(pose), false, gesture);
+    this.shadowDirty = true;
   }
   private refreshResponsePose(): void {
     if (this.plan && this.lastPose) this.presentPose(this.rig, this.lastPose, this.songTime);
@@ -672,6 +719,30 @@ export class DrumScene {
       visual.ring.visible = !!resolved && envelope > .002;
     }
   }
+  private updateStudioSeat(shadows: boolean) {
+    const model = this.rig instanceof SharedHumanoidRigAdapter ? this.rig.model : this.rig;
+    if (!this.floor?.visible || !this.modelVisible || !model.root.visible ||
+        !(model instanceof NormalizedHumanoidRigAdapter) || model instanceof NativeHumanoidRigAdapter) {
+      if (this.throne) this.throne.visible = false;
+      return;
+    }
+    if (!this.throne) {
+      this.throne = new StudioThrone();
+      this.scene.add(this.throne);
+    }
+    this.throne.visible = true;
+    return this.throne.fit(model, shadows);
+  }
+  private draw(camera: THREE.Camera, reuseDepth = false): void {
+    // Only adjacent subframes of the same exposure may borrow depth. The
+    // center, normal playback and the first draw after cancellation refresh it.
+    this.lights.prepareShadows(this.renderer.shadowMap, this.rig.root, camera, this.shadowDirty && !reuseDepth);
+    const drape = this.updateStudioSeat(this.renderer.shadowMap.enabled);
+    drape?.apply();
+    try { this.renderer.render(this.scene, camera); }
+    finally { drape?.restore(); }
+    if (!reuseDepth) this.shadowDirty = false;
+  }
   // A separate render target keeps the user's camera and canvas untouched.
   portrait(head: THREE.Object3D): Uint8ClampedArray<ArrayBuffer> {
     const size = 88;
@@ -684,7 +755,7 @@ export class DrumScene {
     const previous = this.renderer.getRenderTarget();
     try {
       this.renderer.setRenderTarget(target);
-      this.renderer.render(this.scene,camera);
+      this.draw(camera);
       const bytes = new Uint8Array(size*size*4);
       this.renderer.readRenderTargetPixels(target,0,0,size,size,bytes);
       const pixels = new Uint8ClampedArray(bytes.length);
@@ -695,25 +766,72 @@ export class DrumScene {
       target.dispose();
     }
   }
-  render(): void {
+  render(preparing = false, reuseDepth = false): void {
+    const moving = !!this.transition;
     if (!this.exportMode) { this.updateCameraTransition(); this.controls.update(); }
-    this.renderer.render(this.scene, this.camera);
+    // The idle model can cost more to redraw than to pose. Leave the GPU
+    // and CPU room for planning while keeping camera changes immediate.
+    if (preparing && !moving && !this.exportMode) {
+      const now = performance.now();
+      if (now < this.nextPreview) return;
+      this.nextPreview = now + 100;
+    } else this.nextPreview = 0;
+    this.draw(this.camera, this.exportMode && reuseDepth);
   }
   resize(width?: number, height?: number): void {
+    this.nextPreview = 0;
     const rect = this.canvas.getBoundingClientRect();
     const size = (value: number) => Number.isFinite(value) ? Math.max(1, Math.round(value)) : 1;
     const w = size(width ?? rect.width), h = size(height ?? rect.height);
     this.renderer.setPixelRatio(this.exportMode ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h, false);
+    // Fractional layout pixels matter for the guide, even when the backing buffer rounds up.
+    this.camera.aspect = width == null && !this.exportMode && rect.width && rect.height ? rect.width / rect.height : w / h;
+    this.updateProjection();
+  }
+  private viewingScale = 1;
+  private idlePreset: CameraView | 'initial' = 'initial';
+  setViewingScale(scale: number) {
+    if (scale === this.viewingScale) return;
+    this.viewingScale = scale;
+    this.updateProjection();
+  }
+  private updateProjection() {
+    if (this.previewFrame) return this.setPreviewFraming(this.previewFrame);
+    const watching = !this.exportMode && this.canvas.classList.contains('watching');
+    const framed = this.canvas.classList.contains('directed');
+    // The empty stage has no camera track. Center the angled kit in the
+    // spare portrait space without changing the camera saved in a project.
+    const idle = !framed && !this.exportMode && !this.editorMode
+      && (this.idlePreset === 'initial' || this.idlePreset === 'stage')
+      && this.camera.aspect < 1 && this.canvas.closest('.idle-view');
+    const scale = watching ? this.viewingScale : idle ? 1.29 : 1;
+    this.camera.zoom = this.exportMode ? 1 : previewZoom(this.camera.aspect, framed, scale);
+    // Shift upward only into spare portrait space. Reset before editing or encoding.
+    const lift = watching ? Math.min(.07, (1 - this.camera.zoom) / 2) : 0;
+    const shift = idle && this.idlePreset === 'initial' ? Math.min(.1, (1 - this.camera.zoom) / 2) : 0;
+    if (lift || shift) this.camera.setViewOffset(this.camera.aspect,1,-shift*this.camera.aspect,lift,this.camera.aspect,1);
+    else this.camera.clearViewOffset();
   }
   setCamera(preset: CameraView): void {
+    if (this.editorMode) return;
+    this.idlePreset = preset;
+    if (!this.plan) this.updateProjection();
+    if (this.canvas.classList.contains('watching')) this.setViewingScale(preset === 'player' ? 1.26 : 1);
+    if (preset === 'player') {
+      this.setViewState(playerView(this.rig.getProfile().head));
+      return;
+    }
+    this.applyPreset(preset);
+  }
+  private applyPreset(preset: CameraView): void {
     if (this.editorMode) return;
     this.transition = null; this.savedCamera = null;
     const bounds = new THREE.Box3().setFromObject(this.kitGroup);
     bounds.union(new THREE.Box3().setFromObject(this.hardware.root));
     const profile = this.rig.getProfile();
     for (const point of [profile.head, profile.pelvis, ...profile.roots]) bounds.expandByPoint(new THREE.Vector3(...legacyPointToDisplay(point)));
-    const state = frameCameraState(cameraPresetState(preset), bounds, this.camera.aspect);
+    const state = frameCameraState(cameraPresetState(preset), bounds, this.canvas.classList.contains('directed') ? 16/9 : Math.max(1,this.camera.aspect));
     if (preset === 'player') state.position.set(...this.rig.getPlayerPosition());
     this.applyCameraState(state); this.rig.setFirstPerson?.(preset === 'player');
     this.controls.enabled = !this.exportMode; this.controls.update();
@@ -722,20 +840,75 @@ export class DrumScene {
     const state=this.editorMode&&this.savedCamera?this.savedCamera:this.cameraState();
     return {view:state.view,position:state.position.toArray(),target:state.target.toArray(),fov:state.fov,near:state.near};
   }
-  setViewState(state:SceneViewState):void {
+  // With a fixed orbit radius, camera height is target.y + radius * cos(polar).
+  // Leave one near-plane distance above the floor, even at the lowest angle.
+  private floorAngle(): number {
+    const radius = this.camera.position.distanceTo(this.controls.target);
+    return Math.acos(THREE.MathUtils.clamp((this.camera.near - this.controls.target.y) / radius, -1, 1));
+  }
+  private previewFrame: { centerX: number; centerY: number; zoom: number } | null = null;
+  setPreviewFraming(frame: DrumScene['previewFrame']): void {
+    this.previewFrame = frame;
+    const preset = cameraPresetState(this.cameraView);
+    this.controls.enableRotate = !!frame || preset.enableRotate;
+    this.controls.enablePan = !frame && preset.enablePan;
+    this.controls.enableZoom = !frame && preset.enableZoom;
+    this.controls.minDistance = frame ? 0 : preset.minDistance;
+    this.controls.maxDistance = frame ? Infinity : preset.maxDistance;
+    this.controls.minPolarAngle = 0;
+    this.controls.maxPolarAngle = frame ? this.floorAngle() : preset.maxPolarAngle;
+    this.camera.zoom = frame?.zoom ?? 1;
+    if (frame) {
+      // Use fractional viewport units so a resize preserves the optical center.
+      const w = this.camera.aspect;
+      this.camera.setViewOffset(w, 1, (.5 - frame.centerX) * w, .5 - frame.centerY, w, 1);
+    } else this.camera.clearViewOffset();
+    this.nextPreview = 0;
+  }
+  setViewState(state:SceneViewState, landingOrbit = false):void {
     if(!['front','stage','top','left','right','player'].includes(state.view)||state.position.length!==3||state.target.length!==3||![...state.position,...state.target,state.fov,state.near].every(Number.isFinite)||state.fov<15||state.fov>100||state.near<.005||state.near>.5)throw new Error(msg("Invalid camera settings.", "카메라 설정이 잘못되었습니다."));
     this.transition=null;this.savedCamera=null;
+    const previous=this.cameraView;
     const preset=cameraPresetState(state.view),position=new THREE.Vector3(...state.position),target=new THREE.Vector3(...state.target),distance=position.distanceTo(target);
     this.applyCameraState({...preset,position,target,fov:state.fov,near:state.near,minDistance:Math.min(preset.minDistance,distance*.5),maxDistance:Math.max(preset.maxDistance,distance*1.5)});
-    this.rig.setFirstPerson?.(state.view==='player');this.controls.enabled=!this.exportMode;this.controls.update();
+    if (landingOrbit) this.controls.maxPolarAngle = this.floorAngle();
+    if (previous !== state.view) this.rig.setFirstPerson?.(state.view==='player');
+    this.controls.enabled=!this.exportMode;
+    this.applyingView = true;
+    try { this.controls.update(); } finally { this.applyingView = false; }
   }
-  setBackground(color: string): void { this.scene.background = new THREE.Color(color); }
+  setBackground(color: string): void {
+    this.scene.background = new THREE.Color(color);
+    this.floor?.setBackground(this.scene.background);
+  }
+  setSpace(space: SpacePreset): void {
+    this.lights.setSpace(space);
+    const studio = space === 'studio';
+    this.rig?.setVisualOptions({ studio });
+    if (studio && !this.floor) {
+      this.floor = new StudioFloor();
+      if (this.scene.background instanceof THREE.Color) this.floor.setBackground(this.scene.background);
+      this.scene.add(this.floor);
+    }
+    if (this.floor) {
+      this.floor.visible = studio;
+      this.floor.update(this.equipmentResult);
+    }
+    this.grid.position.y = studio ? -.001 : -.02;
+  }
+  setLighting(level: number): void { this.lights.setLighting(level); }
   setExportMode(enabled: boolean): void {
+    if (this.exportMode !== enabled) {
+      this.lights.setExportMode(enabled);
+      this.shadowDirty = true;
+    }
     if (enabled) this.finishCameraTransition();
+    this.canvas.classList.toggle('encoding', enabled);
     this.exportMode = enabled;this.stickTrace.visible=!enabled&&!this.editorMode; this.controls.enabled = !enabled && !this.transition;
     this.pointerStart = null; this.updateSelection(); if (!enabled) this.resize();
   }
   dispose(): void {
+    this.controls.removeEventListener('change', this.refreshPreview);
     this.disposed = true; ++this.loadGeneration; this.resizeObserver.disconnect(); this.controls.dispose();
     this.reducedMotion.removeEventListener('change', this.motionPreferenceChanged);
     this.canvas.removeEventListener('pointerdown', this.pointerDown); this.canvas.removeEventListener('pointermove', this.pointerMove);
@@ -743,6 +916,7 @@ export class DrumScene {
     this.clearSelection(); this.rig.dispose(); disposeModel(this.scene);
     this.imported.forEach(model => disposeModelSource(model.root)); this.imported.clear();
     this.libraries.forEach(library => this.disposeLibrary(library)); this.libraries.clear();
+    this.lights.dispose();
     this.renderer.dispose();
   }
 
@@ -831,6 +1005,7 @@ export class DrumScene {
       // Different physical cymbals may share a library body and sound voice, but
       // their selection, hardware, contact and feedback are always independent.
       const instrument = pieceInstrument(piece);
+      bindEquipmentShadows(built.root, instrument, !source);
       const hits = this.plan?.hits.filter(hit => canonicalPieceId(hitPieceId(hit)) === piece.id).sort((a, b) => a.time - b.time) ?? [];
       const contacts = this.plan ? contactFeedbackEvents(this.plan, piece.id) : [];
       visuals.push({ ...built, id: piece.id, instrument, hits, contacts, response, responseTrack: createContactResponseTrack(contacts, instrument, piece, this.plan?.hihatMotion) });
@@ -838,7 +1013,7 @@ export class DrumScene {
     const hihat = nextKit.find(piece => piece.id === 'hihat'), openHat = nextKit.find(piece => piece.id === 'openHat');
     if (hihat?.geometry && openHat) openHat.geometry = structuredClone(hihat.geometry);
     this.clearSelection(); disposeModel(this.kitGroup); this.kitGroup.add(...[...nextGroup.children]);
-    this.kit = nextKit; this.visuals = visuals;
+    this.kit = nextKit; this.visuals = visuals; this.shadowDirty = true;
     this.cymbalTracks = this.plan ? cymbalContacts(this.plan, visuals) : [[], []];
     if (this.equipmentResult && this.equipmentKey === JSON.stringify(nextKit)) this.bindMechanisms(this.equipmentResult);
     // Rejections remain observable through whenEquipmentReady/diagnostics even

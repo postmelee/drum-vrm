@@ -2,6 +2,53 @@ import { MathUtils, Quaternion, Vector3 } from 'three';
 import { STICK_PROFILE } from './stick-geometry';
 import type { Hit, KitPiece, Vec3 } from './types';
 
+interface Roll { start: number; end: number; x: number; strength: number }
+
+/** Keep the upper arm steady across a phrase. Index alternating centers
+ * once on the sorted hand lane, ignoring foot strikes. */
+export function snareRolls(hands: readonly Hit[]) {
+  const rolls: Roll[] = [];
+  for (let i = 0; i < hands.length;) {
+    const first = hands[i++];
+    if (first.instrument !== 'snare' || first.articulation !== 'center') continue;
+    let last = first, count = 1, sum = first.velocity;
+    while (i < hands.length) {
+      const next = hands[i], dt = next.time - last.time;
+      if (next.instrument !== 'snare' || next.pieceId !== first.pieceId || next.articulation !== 'center'
+        || next.limb === last.limb || dt < .04 || dt > .1125) break;
+      sum += next.velocity;
+      last = next;
+      count++;
+      i++;
+    }
+    if (count < 4) continue;
+    const strength = MathUtils.smoothstep(sum / count, 48, 88);
+    if (strength) rolls.push({ start: first.time, end: last.time, x: first.target[0], strength });
+  }
+  return rolls;
+}
+
+export function snareRollAt(rolls: readonly Roll[], time: number) {
+  let lo = 0, hi = rolls.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rolls[mid].end <= time - .32) lo = mid + 1;
+    else hi = mid;
+  }
+  // Keep the original grip through the pickup and last release. Adjacent
+  // runs can share this protection even though their elbow arcs are disjoint.
+  let hold = 0, weight = 0, x = 0;
+  for (; lo < rolls.length && rolls[lo].start < time + .32; lo++) {
+    const roll = rolls[lo], inside = Math.min(time - roll.start, roll.end - time);
+    hold = Math.max(hold, roll.strength * (1 - MathUtils.smoothstep(-inside, .20, .32)));
+    if (inside > 0) {
+      weight = roll.strength * MathUtils.smoothstep(inside, 0, .12);
+      x = roll.x;
+    }
+  }
+  if (hold) return { x, weight, hold };
+}
+
 const WINDOW = .065;
 const [s0, r0] = STICK_PROFILE.terminal.at(-2)!;
 const [s1, r1] = STICK_PROFILE.terminal.at(-1)!;
@@ -104,8 +151,15 @@ export function carryRimPitch(hits: readonly Hit[], kit: readonly KitPiece[], li
   const correction = desired - Math.asin(MathUtils.clamp(shaft.dot(up), -1, 1));
   if (desired < minimumPitch || Math.abs(correction) > .065) return;
   const elapsed = Math.abs(time - hit.time);
-  const valid = 1 - MathUtils.smoothstep(Math.abs(residual), .000016 + elapsed * 5, .00003 + elapsed * 9);
-  const angle = correction * valid * (1 - MathUtils.smoothstep(elapsed, 0, WINDOW));
+  // A fast approach can rotate through 10 rad/s. Keep the strict impact
+  // tolerance but let the transfer build before the last fraction of a frame.
+  const tolerance = .00003;
+  const valid = 1 - MathUtils.smoothstep(Math.abs(residual), .000016 + elapsed * 12, tolerance + elapsed * 18);
+  // Ease out as the taper runs out of head clearance on either side of
+  // impact. Keep full support throughout the accepted contact tolerance.
+  const room = after - minimumPitch - tolerance;
+  const support = room > 0 ? MathUtils.smoothstep(desired - minimumPitch, 0, room) : 1;
+  const angle = correction * valid * support * (1 - MathUtils.smoothstep(elapsed, 0, WINDOW));
   if (!angle) return;
   const swing = new Quaternion().setFromAxisAngle(shaft.cross(up).normalize(), angle);
   tool.premultiply(swing);

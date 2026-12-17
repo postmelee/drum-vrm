@@ -53,6 +53,50 @@ fn reference_equipment() -> std::sync::Arc<equipment_motion::EquipmentContext> {
 }
 
 #[test]
+fn curve_workers_require_identical_neighbors_on_both_sides() {
+    use slices::Work;
+    let key = (0, 1, 2);
+    let scope = [0., 1.];
+    let mut selected = [segment(0, 1., 2., false), segment(1, -1., 0., true)];
+    let mut first = Work::slice(0, 2).unwrap();
+    first.record(key, scope, &selected, true, Some(&selected[1]));
+    let parts = vec![
+        first.result(7).unwrap(),
+        Work::slice(1, 2).unwrap().result(7).unwrap(),
+    ];
+    let work = Work::replay(7, parts).unwrap();
+    assert_eq!(
+        work.replay_fit(key, scope, &selected),
+        Some((true, Some(selected[1].parameters)))
+    );
+    for i in 0..2 {
+        let value = selected[i].parameters[0];
+        selected[i].parameters[0] = f64::from_bits(value.to_bits() + 1);
+        assert!(work.replay_fit(key, scope, &selected).is_none());
+        selected[i].parameters[0] = value;
+    }
+    assert!(work.replay_fit((1, 1, 2), scope, &selected).is_none());
+}
+
+#[test]
+fn curve_workers_reject_mixed_reordered_and_damaged_parts() {
+    use slices::Work;
+    for (offset, stride) in [(0, 1), (1, 0), (2, 2), (5, 5), (0, 6)] {
+        assert!(Work::slice(offset, stride).is_err());
+    }
+    let mut parts: Vec<_> = (0..5)
+        .map(|i| Work::slice(i, 5).unwrap().result(9).unwrap())
+        .collect();
+    assert!(Work::replay(9, parts.clone()).is_ok());
+    assert!(Work::replay(8, parts.clone()).is_err());
+    parts.swap(1, 3);
+    assert!(Work::replay(9, parts.clone()).is_err());
+    parts.swap(1, 3);
+    parts[0].push(' ');
+    assert!(Work::replay(9, parts).is_err());
+}
+
+#[test]
 fn short_circuit_acceptance_matches_all_measured_residuals() {
     let equipment = reference_equipment();
     let controls = controls();
@@ -103,7 +147,7 @@ fn collocation_reuses_only_fixed_terms_and_preserves_the_other_hand() {
                 s.input.equipment = Some(equipment.clone());
                 s.input.intended_pieces[0] = Some("snare".to_owned());
             }
-            let basis = phase.basis(&s.input.profile, time).unwrap();
+            let basis = phase.basis(&s.input.profile, time, s.targets[0]).unwrap();
             let fixed = selected_hands(&s, &selected).unwrap();
             let core = clearance::CoreQuery::new(&s.input.profile, 0);
             let hint = std::cell::Cell::new(0);
@@ -111,15 +155,21 @@ fn collocation_reuses_only_fixed_terms_and_preserves_the_other_hand() {
                 phase.parameters[k] += 1e-5;
                 let expected = candidate_hands(&s, &phase, &selected).unwrap();
                 let mut probed = fixed;
-                probed[0] = basis.solve(&s.input.profile, &phase, s.targets[0]).unwrap();
+                probed[0] = basis.solve(&s.input.profile, &phase).unwrap();
                 let rows = constraints(&s, &expected, 0);
+                let trial = probe_constraints(&s, &probed, 0, [true; 5], &core, None, true);
+                assert_eq!(
+                    rows.map(|v| v.max(0.).to_bits()),
+                    trial.map(|v| v.max(0.).to_bits())
+                );
                 assert_eq!(
                     rows.map(f64::to_bits),
                     constraints(&s, &probed, 0).map(f64::to_bits)
                 );
                 for bits in 0..32 {
                     let active = std::array::from_fn(|i| bits & (1 << i) != 0);
-                    let masked = probe_constraints(&s, &probed, 0, active, &core, Some(&hint));
+                    let masked =
+                        probe_constraints(&s, &probed, 0, active, &core, Some(&hint), false);
                     for i in 0..5 {
                         let expected = if active[i] { rows[i] } else { 0. };
                         assert_eq!(masked[i].to_bits(), expected.to_bits());

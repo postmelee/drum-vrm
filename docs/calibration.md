@@ -2,7 +2,7 @@
 
 **English** · [한국어](calibration.ko.md) · [Documentation](README.md) · [Character models](models.md) · [Open the app](https://postmelee.github.io/drum-vrm/?lang=en)
 
-Fit the performer and kit by adjusting the seat and instrument contacts, then customize the visible drum bodies. This guide describes the repository build; see [version availability](../README.md#which-version-am-i-using) for the public app. The [calibration design](../specs/architecture/calibration.md) explains the shared measurements and solver.
+Fit the performer and kit by adjusting the seat and instrument contacts, then customize the visible drum bodies. The [calibration design](../specs/architecture/calibration.md) explains the shared measurements and solver.
 
 ## Fit a character to the kit
 

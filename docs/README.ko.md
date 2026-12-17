@@ -2,7 +2,7 @@
 
 [English](README.md) · **한국어** · [Drum VRM](../README.ko.md)
 
-[앱 사용 흐름과 로컬 실행](../README.ko.md#사용-방법)부터 시작하세요. 안내는 저장소 빌드를 설명하며, 공개 앱과의 차이는 [버전 표](../README.ko.md#어떤-버전을-사용하고-있나요)에서 확인할 수 있습니다.
+[앱 사용 방법](../README.ko.md#사용-방법)에서 데모 재생과 MIDI 불러오기부터 시작하세요.
 
 [한국어 앱 열기](https://postmelee.github.io/drum-vrm/?lang=ko). 세션 중에도 도구 모음의 **EN / 한국어**로 화면 언어를 바꿀 수 있습니다.
 
@@ -29,6 +29,7 @@
 | 범위 | 근거 |
 | --- | --- |
 | 캐릭터 프리셋 9종과 VRoid Hub 모델의 브라우저 저장 | [현재 Pages 배포 기록](verification/character-presets.md#guided-character-library-on-pages) |
+| 로컬 v0.4.0 연주와 카메라 편집 | [릴리스 노트 초안](studio-0.4.ko.md) · [통합 검증](verification/studio-0.4-candidate.md) |
 | v0.3.0 프리셋 3종, 프로젝트 복원과 스튜디오 비교 | [릴리스 파일과 검증값](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) · [로컬 검증](verification/studio-0.3-candidate.md) |
 | 하이햇 전환, 스네어 롤 손목과 공통 동작 | [v49 동작 검증](verification/hat-release-and-roll-wrists.md) |
 | 공통 시간축·간소화한 스튜디오·스틱 복귀 | [스튜디오와 동작 검증](verification/studio-motion.md) |

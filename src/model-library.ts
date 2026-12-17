@@ -231,7 +231,7 @@ export function buildLibraryKit(scene: THREE.Object3D, preset: LibraryPreset = '
       if (!group.userData.contact) throw new Error(`Drum library contact is absent: ${instrument}`);
       for (const [role, byMaterial] of byRole) for (const [material, geometries] of byMaterial) {
         const merged = mergeGeometries(geometries, false); if (!merged) throw new Error(`Cannot merge drum library: ${preset}/${instrument}/${role}`);
-        const mesh = new THREE.Mesh(merged, material.clone()); mesh.castShadow = mesh.receiveShadow = true;
+        const mesh = new THREE.Mesh(merged, material.clone());
         mesh.name = `${instrument}/${role}/${material.name}`; mesh.userData.hitResponseRole = role === 'upperSurface' ? 'surface' : role;
         if (role === 'upperSurface') mesh.userData.mechanismRole = 'hihatTop';
         group.add(mesh);

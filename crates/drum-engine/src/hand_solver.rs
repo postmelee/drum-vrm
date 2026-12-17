@@ -149,6 +149,7 @@ const YAW_REFINEMENTS: usize = 12;
 const MAX_APPROACH_YAW: f64 = std::f64::consts::FRAC_PI_4;
 
 /// All yaw witnesses and wrist refinements share these two endpoint directions.
+#[derive(Clone, Copy)]
 struct RollArc {
     angles: [f64; 2],
     directions: [[f64; 2]; 2],
@@ -340,8 +341,15 @@ pub(crate) fn solve_with_swivel_where(
         return solve_legacy(profile, limb, target, pitch, reference, swivel);
     }
     let accept = &|hand: &HandSolution| assess(hand).0;
-    let old_reference = legacy_reference(reference);
-    let old = solve_legacy(profile, limb, target, pitch, &old_reference, swivel);
+    // The shaft approach precedes the elbow choice. Only the subsequent
+    // forearm feedback depends on the swivel being tested.
+    let initial = || approach_rotation(profile, limb, target, pitch, &legacy_reference(reference));
+    let mut yaws = yaws;
+    let rotation = match yaws.as_mut() {
+        Some(cache) => *cache.legacy.get_or_insert_with(initial),
+        None => initial(),
+    };
+    let old = legacy_from_rotation(profile, limb, target, rotation, reference, swivel);
     if let Some(hand) =
         twist_preserving_arm_where::<true>(profile, limb, target, reference, old, false, accept)
     {
@@ -482,8 +490,19 @@ fn solve_legacy(
     reference: &HandControlFrame,
     swivel: f64,
 ) -> HandSolution {
+    let rotation = approach_rotation(profile, limb, target, pitch, reference);
+    legacy_from_rotation(profile, limb, target, rotation, reference, swivel)
+}
+
+fn legacy_from_rotation(
+    profile: &RigProfile,
+    limb: usize,
+    target: Vec3,
+    mut rotation: Quat,
+    reference: &HandControlFrame,
+    swivel: f64,
+) -> HandSolution {
     let wrist = WristContext::new(profile, limb, swivel);
-    let mut rotation = approach_rotation(profile, limb, target, pitch, reference);
     let shaft = rotate(rotation, unit(profile.tip_offsets[limb]));
     for _ in 0..ROLL_REFINEMENTS {
         let hand = wrist.solve(target, rotation);
@@ -495,7 +514,11 @@ fn solve_legacy(
         let a = projected(neutral, shaft);
         let b = projected(actual, shaft);
         let roll = dot(shaft, cross(a, b)).atan2(dot(a, b));
-        rotation = normalize(multiply(axis_rotation(shaft, roll), rotation));
+        let next = normalize(multiply(axis_rotation(shaft, roll), rotation));
+        if next.map(f64::to_bits) == rotation.map(f64::to_bits) {
+            return hand;
+        }
+        rotation = next;
     }
     wrist.solve(target, rotation)
 }
@@ -829,8 +852,21 @@ fn rank_before(
 // One bounded table lives beside the current static query family.
 #[derive(Default)]
 pub(crate) struct YawFrames {
+    // A single exact query may pass the winning yaw from a route worker.
+    // The owner still builds and ranks the roll witnesses at this yaw.
+    pub(crate) replay: Option<f64>,
+    pub(crate) winner: Option<f64>,
+    legacy: Option<Quat>,
+    controls: Option<YawControls>,
     slots: Vec<u16>,
     frames: Vec<(u64, YawFrame)>,
+}
+
+#[derive(Clone, Copy)]
+struct YawControls {
+    rolls: RollArc,
+    limits: [(f64, f64); 2],
+    incline: (f64, f64),
 }
 
 struct YawFrame {
@@ -841,6 +877,8 @@ struct YawFrame {
 }
 impl YawFrames {
     pub(crate) fn clear(&mut self) {
+        self.legacy = None;
+        self.controls = None;
         self.frames.clear();
     }
     fn get_or_insert(&mut self, yaw: f64, frame: impl FnOnce() -> YawFrame) -> &YawFrame {
@@ -880,7 +918,20 @@ fn solve_approach_yaw<const PRUNE: bool>(
     mut yaws: Option<&mut YawFrames>,
 ) -> HandSolution {
     let [minimum, maximum] = reference.palm_roll_range.unwrap();
-    let rolls = RollArc::new([minimum, maximum]);
+    // The pitch and roll bounds stay fixed for the entire swivel family.
+    let setup = || YawControls {
+        rolls: RollArc::new([minimum, maximum]),
+        limits: [minimum, maximum].map(|angle| (angle * 0.5).sin_cos()),
+        incline: incline(pitch),
+    };
+    let YawControls {
+        rolls,
+        limits,
+        incline,
+    } = match yaws.as_mut() {
+        Some(cache) => *cache.controls.get_or_insert_with(setup),
+        None => setup(),
+    };
     let wrist = WristContext::new(profile, limb, swivel);
     let core = crate::clearance::CoreQuery::new(profile, limb);
     let query = crate::posture::AnatomicalQuery::new(profile, limb, target);
@@ -899,8 +950,6 @@ fn solve_approach_yaw<const PRUNE: bool>(
             },
         )
     };
-    let incline = incline(pitch);
-    let limits = [minimum, maximum].map(|angle| (angle * 0.5).sin_cos());
     let frame = |yaw: f64| {
         let heading = add(
             profile.roots[limb],
@@ -929,6 +978,7 @@ fn solve_approach_yaw<const PRUNE: bool>(
             }),
         }
     };
+    let replay = yaws.as_mut().and_then(|cache| cache.replay.take());
     let mut evaluate = |yaw: f64| {
         let uncached;
         let data = if let Some(cache) = yaws.as_mut() {
@@ -1000,6 +1050,9 @@ fn solve_approach_yaw<const PRUNE: bool>(
             hand: hand.expect("at least one roll candidate"),
         }
     };
+    if let Some(yaw) = replay {
+        return evaluate(yaw).hand.hand;
+    }
     let better = |a: &RankedYaw, b: &RankedYaw| better_hand(&a.hand, &b.hand, Some([a.yaw, b.yaw]));
     let mut best = evaluate(0.);
     let (mut lo, mut hi) = (-MAX_APPROACH_YAW, MAX_APPROACH_YAW);
@@ -1014,26 +1067,32 @@ fn solve_approach_yaw<const PRUNE: bool>(
         evaluate(hi - ratio * (hi - lo)),
         evaluate(lo + ratio * (hi - lo)),
     );
-    for _ in 0..YAW_REFINEMENTS {
-        for candidate in [&left, &right] {
-            if better(candidate, &best) {
-                best = candidate.clone();
-            }
-        }
-        if better(&left, &right) {
-            hi = right.yaw;
-            right = left;
-            left = evaluate(hi - ratio * (hi - lo));
-        } else {
-            lo = left.yaw;
-            left = right;
-            right = evaluate(lo + ratio * (hi - lo));
-        }
-    }
     for candidate in [&left, &right] {
         if better(candidate, &best) {
             best = candidate.clone();
         }
+    }
+    // Each refinement retains one exact witness from the preceding pair.
+    // Only the new witness can beat the running minimum. Ranking the
+    // retained winner against itself also forces the lazy core/style costs.
+    for _ in 0..YAW_REFINEMENTS {
+        let candidate = if better(&left, &right) {
+            hi = right.yaw;
+            right = left;
+            left = evaluate(hi - ratio * (hi - lo));
+            &left
+        } else {
+            lo = left.yaw;
+            left = right;
+            right = evaluate(lo + ratio * (hi - lo));
+            &right
+        };
+        if better(candidate, &best) {
+            best = candidate.clone();
+        }
+    }
+    if let Some(cache) = yaws {
+        cache.winner = Some(best.yaw);
     }
     best.hand.hand
 }
@@ -1059,7 +1118,15 @@ pub(super) fn inward_forearm(
     weight: f64,
     normal: Vec3,
 ) -> HandSolution {
-    routed_grip(profile, limb, hand, weight, normal, GripApproach::Free, 0.)
+    routed_grip(
+        profile,
+        limb,
+        hand,
+        weight,
+        normal,
+        GripApproach::Free,
+        None,
+    )
 }
 
 /// The two wrist-flex solutions exchange which is nearer at the ±π wrap.
@@ -1120,6 +1187,60 @@ fn grip_tangent_has_bounded_slope_through_saturation() {
     }
 }
 
+// Positive reach means that the tip has crossed inward of this shoulder.
+// Carry the pivot outward until the stick clears the shoulder. On a deep
+// crossing the elbow can stay at the socket while the palm rolls back and
+// forth through -0.5. Fade the swivel there as well as on an open elbow.
+fn crossing_weights(reach: f64, palm_y: f64, outward: f64, release: Option<f64>) -> (f64, f64) {
+    use crate::motion::smooth;
+    let original = f64::from(palm_y < -0.5 && reach > 0.);
+    let Some(release) = release else {
+        return (original, 0.);
+    };
+    let room = smooth((outward - 0.04) / 0.04);
+    let carry = smooth(1. + reach / 0.35) * smooth((-0.30 - palm_y) / 0.20);
+    // Even a short snare-to-tom reach can fold the arm into the socket.
+    // Fade in the finer swivel search before reaching across the chest.
+    // Short reaches at the socket retain the original clearance search.
+    let across = smooth((reach - 0.12) / 0.12);
+    let blend = room.max(across);
+    (original + (carry - original) * blend, release.max(blend))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct GripRecovery {
+    pub release: f64,
+    pub settle: f64,
+}
+
+// On this circle, projected forearm length along the grip direction
+// equals axial - lever * cos(angle - phase). The closest neutral wrist
+// is opposite phase. Project onto its legal arc before the independent
+// elbow swivel is applied. Keep the original search radius at the ends.
+fn wrist_arc_offset(
+    offset: f64,
+    bound: f64,
+    phase_delta: f64,
+    axial: f64,
+    lever: f64,
+    lower: f64,
+) -> f64 {
+    use std::f64::consts::{PI, TAU};
+    if lever <= 1e-12 {
+        return offset;
+    }
+    let required = lower * (crate::posture::MAX_WRIST_SWING - 0.005).cos() - axial;
+    if -lever * (offset - phase_delta).cos() >= required {
+        return offset;
+    }
+    let center = (phase_delta + PI).rem_euclid(TAU);
+    let center = if center > PI { center - TAU } else { center };
+    let radius = (required / lever).clamp(-1., 1.).acos();
+    offset
+        .clamp(center - radius, center + radius)
+        .clamp(-bound, bound)
+}
+
 pub(crate) fn routed_grip(
     profile: &RigProfile,
     limb: usize,
@@ -1127,7 +1248,7 @@ pub(crate) fn routed_grip(
     weight: f64,
     normal: Vec3,
     approach: GripApproach,
-    release: f64,
+    recovery: Option<GripRecovery>,
 ) -> HandSolution {
     let Some(reference) = profile.hand_frames.as_ref().and_then(|f| f.get(limb)) else {
         return hand;
@@ -1143,9 +1264,9 @@ pub(crate) fn routed_grip(
     let root = profile.roots[limb];
     let side = if limb == 0 { -1. } else { 1. };
     let across = unit(sub(profile.roots[1], profile.roots[0]));
-    let crossing = (-side * dot(sub(hand.tip, root), across)
-        / profile.lengths[limb].iter().sum::<f64>())
-    .clamp(0., 1.);
+    let reach_across =
+        -side * dot(sub(hand.tip, root), across) / profile.lengths[limb].iter().sum::<f64>();
+    let crossing = reach_across.clamp(0., 1.);
     // Preserve attack slope in the tangent plane of the actual struck surface.
     let tangent = projected(shaft, normal);
     let toward = projected(reach, normal);
@@ -1206,9 +1327,12 @@ pub(crate) fn routed_grip(
     let phase = b.atan2(a);
     let lever = a.hypot(b);
     let cosine = required / lever.max(1e-12);
+    let release = recovery.map(|r| r.release);
     let half = match approach {
         GripApproach::Free => grip_half_angle(cosine),
-        GripApproach::Constrained(_) if release > 0. => softened_half_angle(cosine, release / 64.),
+        // A moving wrist can cross this tangent on any stroke. Keep the
+        // exact cone for planning, then soften the final elbow throughout.
+        GripApproach::Constrained(_) if release.is_some() => softened_half_angle(cosine, 1. / 64.),
         GripApproach::Constrained(_) => cosine.clamp(-1., 1.).acos(),
     };
     // Across the torso, let the elbow carry part of the pronation. Limit
@@ -1236,17 +1360,84 @@ pub(crate) fn routed_grip(
         multiply(hand.rotation, inverse(profile.contact_rotations[limb])),
         reference.palm,
     );
-    if base_palm[1] < -0.5 && crossing > 0. {
-        let penalty = |h: &HandSolution| {
-            let core = crate::clearance::core_penetration(profile, limb, h);
-            let outer = crate::clearance::hand_clearance_to_limit(profile, limb, h, 0.);
-            let violation = crate::posture::anatomical_violation(profile, limb, h.tip, h);
-            let lift = (h.middle[1] - hand.middle[1]).max(0.);
-            100. * (core * core + outer * outer + violation) + lift * lift
+    let outward = side * dot(sub(best.middle, root), across) / profile.lengths[limb][0];
+    let (carry, refine) = crossing_weights(reach_across, base_palm[1], outward, release);
+    if carry > 0. {
+        // A full crossing correction needs the full angular refinement,
+        // even at the socket. Keep the original coarse search in planning.
+        let refine = if recovery.is_some() {
+            refine.max(carry)
+        } else {
+            refine
         };
-        let offset = elbow_offset(weight, release, |offset| {
-            penalty(&pose(swivel + offset)) + 0.0005 * offset * offset
-        });
+        let anatomy = crate::posture::AnatomicalQuery::new(profile, limb, hand.tip);
+        let torso = crate::clearance::CoreQuery::new(profile, limb);
+        let cost = |offset: f64, best_cost: f64| {
+            // The search accepts only strict improvements. Skip distance
+            // queries when the remaining nonnegative terms cannot help.
+            let twist = 0.0005 * offset * offset;
+            if twist >= best_cost {
+                return best_cost;
+            }
+            let h = pose(swivel + offset);
+            let lift = (h.middle[1] - hand.middle[1]).max(0.);
+            let violation = anatomy.violation(&h);
+            if 100. * violation + lift * lift + twist >= best_cost {
+                return best_cost;
+            }
+            let core = torso.penetration(&h);
+            if 100. * (core * core + violation) + lift * lift + twist >= best_cost {
+                return best_cost;
+            }
+            let outer = crate::clearance::hand_clearance_to_limit(profile, limb, &h, 0.);
+            100. * (core * core + outer * outer + violation) + lift * lift + twist
+        };
+        let (coarse, refined) = elbow_offset(weight, refine, cost);
+        let mut offset = carry * refined;
+        if let Some(r) = recovery {
+            let angle = swivel + r.settle;
+            // At roll onset the available arc can be entirely behind the
+            // shoulder limit. Its two ends then trade places as the cheapest
+            // infeasible pose. Let the elbow pass through neutral at that tie.
+            let valid = |x| anatomy.arm_valid(&pose(angle + x));
+            if weight < 0.10 && offset.abs() > 0.6 * weight && !valid(offset) && !valid(-offset) {
+                let candidate =
+                    offset * onset_gain(weight, offset, |x| cost(x + r.settle, f64::INFINITY));
+                let elbow = pose(angle + candidate);
+                if torso.penetration(&elbow) == 0.
+                    && crate::clearance::hand_clearance_to_limit(profile, limb, &elbow, 0.) >= 0.
+                {
+                    offset = candidate;
+                }
+            }
+            offset = wrist_arc_offset(
+                offset,
+                0.8 * weight * carry,
+                phase - angle,
+                dot(sub(end, center), direction),
+                lever,
+                profile.lengths[limb][1],
+            );
+            // The wrist arc can meet an arm elevation or rearward limit.
+            // Approach it from the original feasible swivel on this side.
+            let anchor = if base_palm[1] < -0.5 && crossing > 0. {
+                coarse
+            } else {
+                0.
+            };
+            if !valid(offset) && valid(anchor) {
+                let mut bad = offset;
+                offset = anchor;
+                for _ in 0..6 {
+                    let mid = 0.5 * (offset + bad);
+                    if valid(mid) {
+                        offset = mid;
+                    } else {
+                        bad = mid;
+                    }
+                }
+            }
+        }
         if offset != 0. {
             best = pose(swivel + offset);
         }
@@ -1254,34 +1445,52 @@ pub(crate) fn routed_grip(
     best
 }
 
+// Compare full, unpruned scores. Keep decisive corrections and avoid
+// interpolating across a more costly obstacle in the middle of the arc.
+fn onset_gain(weight: f64, offset: f64, cost: impl Fn(f64) -> f64) -> f64 {
+    use crate::motion::smooth;
+    let best = cost(offset);
+    if !best.is_finite() || best <= 0. {
+        return 1.;
+    }
+    let contrast = (cost(-offset) / best - 1.).abs();
+    let penalty = cost(0.) / best - 1.;
+    let onset = smooth((0.10 - weight) / 0.05) * smooth((offset.abs() / weight - 0.6) / 0.2);
+    1. - onset * (1. - smooth(contrast / 0.4)) * (1. - smooth((penalty - 0.05) / 0.20))
+}
+
 // At a palm-down crossover a single 0.08 radian bin can move the elbow
 // more than a centimetre. Subdivide around the winning bin, retaining the
 // same costs and search limits and changing only the elbow DOF.
-fn elbow_offset(weight: f64, release: f64, cost: impl Fn(f64) -> f64) -> f64 {
+fn elbow_offset(weight: f64, refine: f64, cost: impl Fn(f64, f64) -> f64) -> (f64, f64) {
     let mut best = 0.;
-    let mut score = cost(best);
+    let mut score = cost(best, f64::INFINITY);
+    // Every term is nonnegative. A zero at rest already wins every tie.
+    if score == 0. {
+        return (best, best);
+    }
     for step in -10..=10 {
         if step == 0 {
             continue;
         }
         let offset = f64::from(step) * 0.08 * weight;
-        let trial = cost(offset);
+        let trial = cost(offset, score);
         if trial < score {
             best = offset;
             score = trial;
         }
     }
-    if release == 0. || score == 0. {
-        return best;
+    if refine == 0. || score == 0. {
+        return (best, best);
     }
     let coarse = best;
     let mut stride = weight * 0.04;
-    for _ in 0..5 {
+    for _ in 0..9 {
         for offset in [best - stride, best + stride] {
             if offset.abs() > 0.8 * weight {
                 continue;
             }
-            let trial = cost(offset);
+            let trial = cost(offset, score);
             if trial < score {
                 best = offset;
                 score = trial;
@@ -1289,11 +1498,29 @@ fn elbow_offset(weight: f64, release: f64, cost: impl Fn(f64) -> f64) -> f64 {
         }
         stride *= 0.5;
     }
-    coarse + (best - coarse) * release
+    (coarse, coarse + (best - coarse) * refine)
 }
 
 #[test]
-fn constrained_release_crosses_the_tangent_without_a_jump() {
+fn opposed_roll_candidates_release_through_neutral_only_for_a_shallow_tie() {
+    let gain = |slope: f64, penalty: f64, weight: f64| {
+        let edge = 0.8 * weight;
+        let offset = if slope < 0. { edge } else { -edge };
+        onset_gain(weight, offset, |x| {
+            let u = x / edge;
+            1. + slope * u + penalty * (1. - u * u)
+        })
+    };
+    for sign in [-1., 1.] {
+        assert!(gain(sign * 1e-6, 0.02, 0.025) < 1e-8);
+        assert_eq!(gain(sign * 0.25, 0.02, 0.025), 1.);
+    }
+    assert_eq!(gain(0., 0.3, 0.025), 1.);
+    assert_eq!(gain(0., 0.02, 0.1), 1.);
+}
+
+#[test]
+fn constrained_replay_crosses_the_tangent_without_a_jump() {
     let width = 1. / 64.;
     let mut last = std::f64::consts::PI;
     for i in -160..=160 {
@@ -1308,11 +1535,101 @@ fn constrained_release_crosses_the_tangent_without_a_jump() {
 }
 
 #[test]
+fn wrist_arc_preserves_valid_offsets_and_limits_settled_crossings() {
+    use std::f64::consts::{PI, TAU};
+    let limit = crate::posture::MAX_WRIST_SWING - 0.005;
+    // Make the legal half-width 0.2 rad around the neutral elbow.
+    let axial = 0.25 * limit.cos() - 0.08 * 0.2_f64.cos();
+    for sign in [-1., 1.] {
+        for turn in [-TAU, 0., TAU] {
+            let phase = PI + sign * 0.3 + turn;
+            let project = |x, bound| wrist_arc_offset(x, bound, phase, axial, 0.08, 0.25);
+            assert_eq!(project(sign * 0.25, 0.5), sign * 0.25);
+            assert!((project(0., 0.5) - sign * 0.1).abs() < 1e-12);
+            assert_eq!(project(0., 0.05), sign * 0.05);
+        }
+    }
+    assert_eq!(wrist_arc_offset(0.1, 0.2, 1., axial, 0., 0.25), 0.1);
+}
+
+#[test]
+fn crossing_releases_continuously_at_the_shoulder_and_palm_thresholds() {
+    let swing = |x, y| {
+        let (carry, refine) = crossing_weights(x, y, 0.3, Some(0.));
+        carry * elbow_offset(1., refine, |v, _| (v + 0.24).powi(2)).1
+    };
+    assert!((swing(0., -0.8) + 0.24).abs() < 1e-10);
+    assert_eq!(swing(-0.35, -0.8), 0.);
+    assert_eq!(swing(0.1, -0.30), 0.);
+    for x in [0., -0.35] {
+        assert!((swing(x - 1e-6, -0.9) - swing(x + 1e-6, -0.9)).abs() < 1e-9);
+    }
+    for y in [-0.5, -0.3] {
+        assert!((swing(0.2, y - 1e-6) - swing(0.2, y + 1e-6)).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn short_and_deep_crossings_refine_at_the_socket_without_losing_clearance() {
+    for distance in [-0.02, 0., 0.04] {
+        assert_eq!(crossing_weights(0.8, -0.8, distance, None), (1., 0.));
+        assert_eq!(crossing_weights(0.8, -0.8, distance, Some(0.)), (1., 1.));
+        assert_eq!(crossing_weights(0.24, -0.8, distance, Some(0.)), (1., 1.));
+        assert_eq!(crossing_weights(0.12, -0.8, distance, Some(0.)), (1., 0.));
+        assert!((crossing_weights(0.18, -0.8, distance, Some(0.)).1 - 0.5).abs() < 1e-12);
+    }
+    for reach in [0.27, 0.8] {
+        let (_, refine) = crossing_weights(reach, -0.8, 0., Some(0.));
+        let choose = |target: f64| elbow_offset(1., refine, |a, _| (a - target).powi(2)).1;
+        assert!((choose(0.03999) - choose(0.04001)).abs() < 0.003);
+    }
+}
+
+#[test]
+fn deep_crossing_at_the_socket_eases_through_palm_down_after_routing() {
+    // A palm turn can otherwise add a whole swivel step while the elbow
+    // is too close to the shoulder plane for the lateral fade to activate.
+    for outward in [-0.02, 0.01, 0.04, 0.12] {
+        let weight = |y| crossing_weights(0.8, y, outward, Some(0.)).0;
+        assert_eq!(weight(-0.51), 1.);
+        assert!((weight(-0.40) - 0.5).abs() < 1e-12);
+        assert_eq!(weight(-0.30), 0.);
+        for y in [-0.50, -0.30] {
+            assert!((weight(y + 1e-6) - weight(y - 1e-6)).abs() < 1e-9);
+        }
+        // The original binary clearance search still owns grip planning.
+        assert_eq!(crossing_weights(0.8, -0.49, outward, None), (0., 0.));
+        assert_eq!(crossing_weights(0.8, -0.51, outward, None), (1., 0.));
+    }
+    for reach in [0.12, 0.24] {
+        let carry = |d| crossing_weights(d, -0.4, 0.01, Some(0.)).0;
+        assert!((carry(reach - 1e-6) - carry(reach + 1e-6)).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn crossing_preserves_shoulder_clearance_and_the_original_grip_search() {
+    for reach in [-0.1, 0.1] {
+        let coarse = (f64::from(reach > 0.), 0.);
+        assert_eq!(crossing_weights(reach, -0.9, 0.5, None), coarse);
+        assert_eq!(crossing_weights(reach, -0.9, 0.04, Some(0.)), coarse);
+        assert_eq!(crossing_weights(reach, -0.9, 0.04, Some(1.)).1, 1.);
+    }
+    assert_eq!(
+        elbow_offset(1., 1., |x, _| {
+            assert_eq!(x, 0.);
+            0.
+        }),
+        (0., 0.)
+    );
+}
+
+#[test]
 fn release_refines_both_sides_of_a_clearance_bin_within_the_original_range() {
     for weight in [0.35, 1.] {
         for sign in [-1., 1.] {
             let select = |target: f64, release| {
-                elbow_offset(weight, release, |x| (x - sign * target * weight).powi(2))
+                elbow_offset(weight, release, |x, _| (x - sign * target * weight).powi(2)).1
             };
             let coarse = select(0.5999, 0.);
             assert!((select(0.6001, 0.) - coarse).abs() > 0.079 * weight);
@@ -1564,20 +1881,19 @@ pub fn solve_with_roll(
     )
 }
 
-struct WristContext<'a> {
-    profile: &'a RigProfile,
-    limb: usize,
+struct WristContext {
+    wrist_to_tip: Vec3,
     root: Vec3,
     upper: f64,
-    lower: f64,
+    squared_length_difference: f64,
     inner: f64,
     outer: f64,
     forward: Vec3,
     transverse: Vec3,
     swivel: (f64, f64),
 }
-impl<'a> WristContext<'a> {
-    fn new(profile: &'a RigProfile, limb: usize, swivel: f64) -> Self {
+impl WristContext {
+    fn new(profile: &RigProfile, limb: usize, swivel: f64) -> Self {
         let [upper, lower] = profile.lengths[limb];
         let outward = if limb == 0 { -1. } else { 1. };
         let shoulders = sub(profile.roots[1], profile.roots[0]);
@@ -1588,11 +1904,10 @@ impl<'a> WristContext<'a> {
             unit(horizontal)
         };
         Self {
-            profile,
-            limb,
+            wrist_to_tip: add(profile.grip_offsets[limb], profile.tip_offsets[limb]),
             root: profile.roots[limb],
             upper,
-            lower,
+            squared_length_difference: upper * upper - lower * lower,
             inner: (upper - lower).abs(),
             outer: upper + lower,
             forward: unit([-right[2], 0., right[0]]),
@@ -1608,18 +1923,17 @@ impl<'a> WristContext<'a> {
     #[inline(always)]
     fn frame(&self, target: Vec3, rotation: Quat) -> WristFrame {
         let Self {
-            profile,
-            limb,
+            wrist_to_tip,
             root,
             upper,
-            lower,
+            squared_length_difference,
             inner,
             outer,
             forward,
             transverse,
             swivel: _,
         } = *self;
-        let offset = profile.offset(limb, rotation);
+        let offset = rotate(rotation, wrist_to_tip);
         let wrist = sub(target, offset);
         let desired_distance = distance(root, wrist);
         let axis = unit_with_norm(sub(wrist, root), desired_distance);
@@ -1631,7 +1945,7 @@ impl<'a> WristContext<'a> {
             shortest_arc_from_unit(forward, axis, transverse),
             transverse,
         );
-        let along = (upper * upper - lower * lower + length * length) / (2. * length);
+        let along = (squared_length_difference + length * length) / (2. * length);
         let radius = (upper * upper - along * along).max(0.).sqrt();
         WristFrame {
             axis,

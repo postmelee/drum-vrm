@@ -5,6 +5,7 @@
 use super::{add, distance, mul, segment_distance, sub, Vec3};
 const MAX_DEPTH: usize = 8;
 const RADIUS_RESOLUTION: f64 = 0.000_05;
+pub(super) const AXIS_RESERVE: f64 = 1e-7;
 #[derive(Clone, Copy)]
 struct Band {
     start: Vec3,
@@ -79,7 +80,7 @@ fn axis_distance(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> f64 {
     // In normalized coordinates the shared query's 1e-14 degeneracy/parallel
     // cutoff permits at most sqrt(1e-14) perpendicular displacement. Subtract
     // that bound instead of treating its endpoint approximation as exact.
-    ((segment_distance([0.; 3], local(b), local(c), local(d)) - 1e-7) * scale).max(0.)
+    ((segment_distance([0.; 3], local(b), local(c), local(d)) - AXIS_RESERVE) * scale).max(0.)
 }
 fn bound(a: Band, b: Band, depth: usize, best: f64, tolerance: f64) -> f64 {
     let lower = axis_distance(a.start, a.end, b.start, b.end) - a.radius() - b.radius();
@@ -140,7 +141,7 @@ pub(super) fn clearance(a: (Vec3, Vec3), b: (Vec3, Vec3), trim: [f64; 2]) -> f64
     // points in these bands, including every subdivision. Allow the full
     // axis_distance subtraction at the longest possible scale plus 1 nm for
     // roundoff before excluding a band from this signed minimum.
-    let tolerance = distance(a.0, a.1).max(distance(b.0, b.1)) * 1e-7 + 1e-9;
+    let tolerance = distance(a.0, a.1).max(distance(b.0, b.1)) * AXIS_RESERVE + 1e-9;
     let mut best = f64::INFINITY;
     for l in left.iter().rev() {
         for r in right.iter().rev() {

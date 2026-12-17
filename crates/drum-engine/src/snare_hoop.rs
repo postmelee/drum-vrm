@@ -339,6 +339,7 @@ impl Motion {
                             velocity: hit.velocity,
                             shift,
                             wrist_share,
+                            snap: [0.; 2],
                             pivot_rate: [0.; 3],
                             clearance_rate: [[0., lift, 0.], [0.; 3]],
                             planted_tip: planted.then_some(hit.target),
@@ -349,7 +350,7 @@ impl Motion {
                         let stroke = motion.checked_stroke(limb, stroke, times)?;
                         let safe = |t: f64| {
                             let p = profile.turned(crate::body_motion::at(&motion.body_turns, t));
-                            let mut hands = pose_hands(&motion.evaluate_rig(t));
+                            let mut hands = motion.performing_hands(t, &p);
                             let h = stroke.apply(t, &p, limb, hands[limb]);
                             hands[limb] = h;
                             if !h.reachable
@@ -529,6 +530,7 @@ mod tests {
             shift: [0.; 3],
             velocity: 90,
             wrist_share: 0.28,
+            snap: [0.; 2],
             pivot_rate: [0.; 3],
             shoulder: false,
             planted_tip: Some(tip),

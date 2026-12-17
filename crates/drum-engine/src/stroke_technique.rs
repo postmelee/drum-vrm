@@ -4,6 +4,10 @@ use super::*;
 use crate::contact_events::{ContactRole, ToolPart};
 use crate::rig::{rotate, HandSolution, Quat};
 
+#[path = "snare_swing.rs"]
+mod snare_swing;
+pub(super) use snare_swing::SnareSwing;
+
 #[path = "snare_hoop.rs"]
 mod snare_hoop;
 pub(super) use snare_hoop::cross_stick::CrossStick;
@@ -19,6 +23,7 @@ pub(super) struct Stroke {
     shift: Vec3,
     velocity: u8,
     wrist_share: f64,
+    snap: [f64; 2],
     pivot_rate: Vec3,
     clearance_rate: [Vec3; 2],
     planted_tip: Option<Vec3>,
@@ -69,14 +74,24 @@ fn preserve_exit(
     profile: &RigProfile,
     limb: usize,
     before: Vec3,
+    hand: HandSolution,
+) -> HandSolution {
+    preserve_outward_margin(profile, limb, before, hand, 0.002)
+}
+
+pub(super) fn preserve_outward_margin(
+    profile: &RigProfile,
+    limb: usize,
+    before: Vec3,
     mut hand: HandSolution,
+    limit: f64,
 ) -> HandSolution {
     let root = profile.roots[limb];
     let outward = mul(
         crate::clearance::body_axes(profile)[0],
         if limb == 0 { -1. } else { 1. },
     );
-    let margin = dot(sub(before, root), outward).min(0.002);
+    let margin = dot(sub(before, root), outward).min(limit);
     if margin <= 0. {
         return hand;
     }
@@ -113,7 +128,41 @@ fn preserve_exit(
     hand
 }
 
+// Each side of a hit owns at most 49% of the same-hand gap. Use the
+// adjacent hit for preparation/release, even when another limb intervenes.
+fn snap_gain(hit: &Hit, neighbor: &Hit, incoming: bool) -> f64 {
+    if !sticking::repeated_surface(hit, neighbor) {
+        return 0.;
+    }
+    let gap = (hit.time - neighbor.time).abs();
+    let room = smooth((gap - 0.075) / 0.05) * smooth((0.35 - gap) / 0.10);
+    let accent = |v: u8| smooth((f64::from(v) - 35.) / 75.);
+    let current = accent(hit.velocity);
+    let adjacent = accent(neighbor.velocity);
+    room * if incoming {
+        current * (1. + 0.25 * (1. - adjacent))
+    } else {
+        0.25 * current + 0.65 * adjacent
+    }
+}
+
 impl Stroke {
+    // IDs are internal to one fresh worker reply. Reconstruct the same
+    // bounded choices from the plan without accepting arbitrary angles.
+    fn variant(mut self, id: u8) -> Option<Self> {
+        match id {
+            1 => self.snap = [0.; 2],
+            2 if self.pivot_rate != [0.; 3] => {
+                self.snap = [0.; 2];
+                self.pivot_rate = [0.; 3];
+            }
+            3 if self.snap != [0.; 2] => {}
+            4 if self.snap != [0.; 2] => self.snap = self.snap.map(|x| x * 0.5),
+            _ => return None,
+        }
+        Some(self)
+    }
+
     fn apply(
         &self,
         time: f64,
@@ -164,6 +213,19 @@ impl Stroke {
             let angle = 0.5 * rate * delta.abs() * (1. - phase).powi(3);
             h.rotation = turn(h.rotation, mul(self.pivot_rate, 1. / rate), angle);
             wrist = sub(fixed, profile.offset(limb, h.rotation));
+        }
+        // Shape the same impact pulse about the solved wrist. Leave the
+        // pivot correction and arm travel alone. The angle is zero at impact
+        // and decays with zero slope where the routed preparation takes over.
+        let gain = self.snap[usize::from(delta >= 0.)];
+        if gain > 0. && lift > 0. {
+            let axis = cross(profile.offset(limb, h.rotation), [0., 1., 0.]);
+            let radius = dot(axis, axis).sqrt();
+            if radius > 1e-8 {
+                let angle =
+                    gain * lift * (1. + 2. * phase) * radius / (radius * radius + 0.12_f64.powi(2));
+                h.rotation = turn(h.rotation, mul(axis, 1. / radius), angle);
+            }
         }
         // The elbow starts to recover before the wrist. The signed envelope
         // crosses zero with matching speed even for unequal windows. Project
@@ -301,7 +363,8 @@ impl Motion {
                 Some(s) if s.start < time => s.apply(time, p, limb, h),
                 _ => h,
             });
-        preserve_exit(p, limb, h.middle, self.cross_stick_at(limb, time, p, base))
+        let hand = preserve_exit(p, limb, h.middle, self.cross_stick_at(limb, time, p, base));
+        self.snare_swing_at(limb, time, p, hand)
     }
 
     fn accepts_stroke(&self, limb: usize, stroke: &Stroke) -> bool {
@@ -316,7 +379,7 @@ impl Motion {
                 return false;
             }
             let p = profile.turned(crate::body_motion::at(&self.body_turns, time));
-            let mut hands = pose_hands(&self.evaluate_rig(time));
+            let mut hands = self.performing_hands(time, &p);
             let h = preserve_exit(
                 &p,
                 limb,
@@ -388,17 +451,19 @@ impl Motion {
                         )
                 })
         };
-        if accepted(&stroke) {
-            return Some(stroke);
-        }
-        let original = Stroke {
-            pivot_rate: [0.; 3],
-            ..stroke
-        };
-        (stroke.pivot_rate != [0.; 3] && accepted(&original)).then_some(original)
+        let limit = if stroke.snap == [0.; 2] { 2 } else { 4 };
+        [3, 4, 1, 2]
+            .into_iter()
+            .filter(|&id| id <= limit)
+            .filter_map(|id| stroke.variant(id))
+            .find(accepted)
     }
 
     pub(super) fn prepare_techniques(&mut self) {
+        self.prepare_strokes(None);
+    }
+
+    pub(super) fn prepare_strokes(&mut self, saved: Option<&[u8]>) {
         if self
             .profile
             .as_ref()
@@ -408,6 +473,22 @@ impl Motion {
             return;
         }
         let times = self.inspection_times();
+        let mut choices = Vec::new();
+        let mut select = |motion: &Motion, limb, stroke: Stroke| {
+            let chosen = match saved.and_then(|ids| ids.get(choices.len())) {
+                Some(0) => None,
+                Some(&id) => stroke.variant(id),
+                None => motion.checked_stroke(limb, stroke, &times),
+            };
+            choices.push(match chosen {
+                None => 0,
+                Some(s) if s.snap != [0.; 2] && s.snap == stroke.snap => 3,
+                Some(s) if s.snap != [0.; 2] => 4,
+                Some(s) if s.pivot_rate == stroke.pivot_rate => 1,
+                Some(_) => 2,
+            });
+            chosen
+        };
         for idx in 0..self.plan.contact_events.len() {
             let ev = &self.plan.contact_events[idx];
             let (Some(limb @ 0..=1), Some(id)) = (ev.limb, ev.hit_id) else {
@@ -472,6 +553,10 @@ impl Motion {
                 shift: [0.; 3],
                 velocity: hit.velocity,
                 wrist_share: share,
+                snap: [at.wrapping_sub(1), at + 1].map(|i| {
+                    lane.get(i)
+                        .map_or(0., |&j| snap_gain(hit, &self.plan.hits[j], i < at))
+                }),
                 pivot_rate: corner_pivot(sub(hand.tip, hand.end), jump),
                 clearance_rate: [[0.; 3]; 2],
                 planted_tip: None,
@@ -492,10 +577,23 @@ impl Motion {
                         shift: add(sub(e.tip, hand.tip), mul(e.normal, 4e-7)),
                         ..base
                     };
-                    self.checked_stroke(limb, s, &times).map(|s| (e, s))
+                    select(self, limb, s).map(|s| (e, s))
                 });
             let Some((edge, s)) = edge else {
-                if let Some(s) = self.checked_stroke(limb, base, &times) {
+                // A tip-only crash retains the routed pitch. Its lift,
+                // pivot and carry all vanish at the impact envelope's end.
+                // A later elbow constraint belongs to the return stroke
+                // and must not cancel a safe rebound at this contact.
+                let mut base = base;
+                if hit.instrument == Instrument::Crash
+                    && limb == 1
+                    && base.radians == 0.
+                    && self.recovery_at(hit.time).is_some()
+                {
+                    base.start = base.start.max(hit.time - sticking::IMPACT_WINDOW);
+                    base.end = base.end.min(hit.time + sticking::IMPACT_WINDOW);
+                }
+                if let Some(s) = select(self, limb, base) {
                     self.strokes[limb].push(s);
                 }
                 continue;
@@ -509,9 +607,11 @@ impl Motion {
             event.local_point = mul(sub(edge.point, piece.position), 1. / scale);
             event.local_normal = Some(edge.normal);
         }
+        self.stroke_choices = choices;
         self.prepare_snare_hoops(&times);
         self.prepare_side_holds(&times);
         self.prepare_cross_sticks(&times);
+        self.prepare_snare_swings(&times);
     }
 }
 

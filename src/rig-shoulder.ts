@@ -22,10 +22,26 @@ function crossingPass(hits: readonly Hit[], i: number, dt: number, side: number)
   return space * travel * (1 - MathUtils.smoothstep(Math.abs(dt + .03), .03, .13));
 }
 
+/** One hand descends from a high stroke while the other reaches under it
+ * to play a chord. Give the lower sleeve room before the shafts meet.
+ * Either hand can appear first in the simultaneous pair. */
+function pairedReturn(hits: readonly Hit[], i: number, side: number, root: Vec3, arm: number) {
+  const hit = hits[i], second = hits[i - 1]?.time === hit.time;
+  const other = hits[second ? i - 1 : i + 1], previous = hits[second ? i - 2 : i - 1];
+  if (!previous || other?.time !== hit.time || other.limb === hit.limb || previous.limb !== other.limb) return 0;
+  const interval = hit.time - previous.time;
+  // Reserve the full 300 ms approach so an earlier contact cannot turn.
+  const space = MathUtils.smoothstep(interval, .30, .32) * (1 - MathUtils.smoothstep(interval, .38, .68));
+  const width = (h: Hit) => side * (root[0] - h.target[0]) / arm;
+  return space * MathUtils.smoothstep(width(hit), .80, 1.10) * MathUtils.smoothstep(width(previous), .70, 1)
+    * MathUtils.smoothstep((previous.target[1] - hit.target[1]) / arm, .10, .32);
+}
+
 /** Start the shoulder before the wrist, let it follow through the rebound.
  * Use only the score around this instant so seeks need no pose history. */
 export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[], hits: readonly Hit[], time: number, release = 0) {
   const advance = [0, 0], lift = [0, 0];
+  const under = [0, 0], arrival = [0, 0];
   let yaw = 0, pass = 0, lean = 0;
   let lo = 0, hi = hits.length;
   while (lo < hi) {
@@ -53,16 +69,21 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
       // Lead a low crossing with the clavicle when a deep chest or
       // wide cuff leaves little room for the forearm.
       const geo = body.bodyGeometry;
-      const depth = geo.torso.halfExtents[2] + geo.armRadii[limb][1]
-        + Math.max(0, geo.torso.center[2] - root[2]);
+      const front = Math.max(0, geo.torso.center[2] - root[2]);
+      const depth = geo.torso.halfExtents[2] + geo.armRadii[limb][1] + front;
       // A narrow body can clear the crossing with the clavicle alone.
       // As the cuff overhang grows, share the reach with the torso.
       const flank = geo.torso.halfExtents[0] + geo.armRadii[limb][1] - side * (root[0] - geo.torso.center[0]);
       const cuff = MathUtils.smoothstep(geo.armRadii[limb][1] - geo.armRadii[limb][0], 0, .015);
       const deep = MathUtils.smoothstep(depth, .19 - .01 * cuff, .24);
-      const sleeve = deep * wide * weight * (1 - high);
-      advance[limb] += .45 * sleeve * MathUtils.smoothstep(flank, .03, .075);
-      lean += sleeve * deep * MathUtils.smoothstep(flank, .06, .115);
+      const crossing = wide * weight * (1 - high);
+      const sleeve = deep * crossing, overhang = MathUtils.smoothstep(flank, .03, .075);
+      // Lead a flared cuff with the clavicle before the stick comes
+      // down. Finish after the shafts pass without a deeper torso dip.
+      const flare = crossing * cuff * overhang * MathUtils.smoothstep(front, .010, .025)
+        * MathUtils.smoothstep(dt, -.10, 0);
+      advance[limb] += .45 * sleeve * overhang + .85 * flare;
+      lean += sleeve * deep * MathUtils.smoothstep(flank, .06, .115) + 1.50 * flare;
       // Give the elbow room before a close head strike on a broad torso.
       // Use the shoulder envelope so the rebound cannot reverse the lean.
       if (hit.articulation === 'center' || hit.articulation === 'rimshot') {
@@ -70,6 +91,12 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
           * (1 - MathUtils.smoothstep(across, .65, .95)) * (1 - MathUtils.smoothstep(high, .60, .85));
       }
       const amount = crossingPass(hits, i, dt, side);
+      const paired = pairedReturn(hits, i, side, root, arm);
+      if (paired) {
+        const lead = MathUtils.smoothstep(-dt, 0, .055) * (1 - MathUtils.smoothstep(-dt, .145, .30));
+        under[limb] = Math.max(under[limb], paired * lead);
+        arrival[limb] = Math.max(arrival[limb], paired * (1 - MathUtils.smoothstep(Math.abs(dt), .015, .08)));
+      }
       advance[other] += .07 * amount;
       lift[other] -= .04 * amount;
       pass += side * amount;
@@ -84,5 +111,6 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
     return rest.clone().applyAxisAngle(axis.normalize(), angle).sub(rest);
   });
   const limit = .16 + .08 * MathUtils.smoothstep(body.bodyGeometry?.torso.halfExtents[2] ?? 0, .12, .14);
-  return { offsets, lean: limit * Math.tanh(lean), yaw: .30 * Math.tanh(yaw / .30), pass: MathUtils.clamp(pass, -1, 1) };
+  return { offsets, lean: limit * Math.tanh(lean), yaw: .30 * Math.tanh(yaw / .30), pass: MathUtils.clamp(pass, -1, 1),
+    under, arrival };
 }

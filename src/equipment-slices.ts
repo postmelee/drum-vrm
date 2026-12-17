@@ -2,6 +2,7 @@ import { startWorkerJob } from './wasm-runtime';
 import { EquipmentSearch, Performance } from './wasm/drum_engine';
 import type { GripInput } from './parallel-grip';
 
+export interface RouteInput { route: string }
 export interface SliceInput extends GripInput {
   conservative: boolean;
   offset: number;
@@ -12,18 +13,24 @@ export interface SliceInput extends GripInput {
 // reserve two logical processors and require a positive memory hint.
 export function equipmentSlices(hits: number, cores: number, memory?: number) {
   if (hits < 1024 || hits > 4096 || !(cores >= 8 && memory !== undefined && memory >= 8)) return 0;
+  if (cores >= 12 && memory >= 16) return 5;
   return cores >= 10 ? 4 : 3;
 }
 
-function sample(worker: Worker, input: SliceInput | Float64Array) {
-  return new Promise<Uint8Array>((resolve, reject) => {
-    worker.onmessage = ({ data }: MessageEvent<Uint8Array | null>) => {
-      if (data instanceof Uint8Array && data.length % 2 === 0) resolve(data);
+function sample(worker: Worker, input: SliceInput | Float64Array): Promise<Uint8Array>;
+function sample(worker: Worker, input: string | RouteInput): Promise<string>;
+function sample(worker: Worker, input: SliceInput | Float64Array | string | RouteInput) {
+  return new Promise<Uint8Array | string>((resolve, reject) => {
+    worker.onmessage = ({ data }: MessageEvent<Uint8Array | string | null>) => {
+      if (typeof input === 'string' || 'route' in input) {
+        if (typeof data === 'string') resolve(data);
+        else reject();
+      } else if (data instanceof Uint8Array && data.length % 2 === 0) resolve(data);
       else reject();
     };
     worker.onerror = event => { event.preventDefault(); reject(); };
     worker.onmessageerror = () => reject();
-    if (input instanceof Float64Array) worker.postMessage(input);
+    if (typeof input === 'string' || input instanceof Float64Array || 'route' in input) worker.postMessage(input);
     else startWorkerJob(worker, input);
   });
 }
@@ -54,14 +61,33 @@ export async function planGrip(
   let owner: EquipmentSearch | undefined;
   try {
     for (let i = 0; i < slices; i++) workers.push(makeWorker());
+    // Both grids depend only on the immutable job. Start the owner's
+    // grid while the children sample theirs. Observe child failures even
+    // if initialization itself throws before we can await the replies.
     const first = Promise.all(workers.map((worker, offset) =>
-      sample(worker, { plan, profile, conservative, offset, stride: slices })));
-    const parts = await first;
+      sample(worker, { plan, profile, conservative, offset, stride: slices }))).catch(() => null);
     owner = EquipmentSearch.start(plan, profile, conservative);
+    const parts = await first;
+    if (!parts) throw new Error('Equipment worker unavailable');
     let times = owner.advance(join(parts));
     while (times.length) {
       const next = await Promise.all(workers.map(worker => sample(worker, times)));
       times = owner.advance(join(next));
+    }
+    // Reuse the existing workers, then release their WASM memories before
+    // replaying the results. Historical local modules only split equipment.
+    if (typeof owner.begin_curves === 'function') {
+      let tracks: string;
+      if (typeof owner.begin_route === 'function') {
+        const route = owner.begin_route();
+        const hints = await Promise.all(workers.map(worker => sample(worker, { route })));
+        tracks = owner.begin_routed_curves(hints);
+      } else tracks = owner.begin_curves();
+      const curves = await Promise.all(workers.map(worker => sample(worker, tracks)));
+      workers.splice(0).forEach(worker => worker.terminate());
+      const solver = owner;
+      owner = undefined; // finish_curves consumes the handle even on failure.
+      return solver.finish_curves(curves);
     }
   } catch {
     owner?.free();

@@ -9,6 +9,18 @@ use crate::{
     rig::{HandSolution, RigProfile},
 };
 use std::{collections::HashMap, sync::Arc};
+#[path = "tool_pair_slices.rs"]
+pub(super) mod slices;
+use slices::Hints;
+const MAX_REPAIR_EVALUATIONS: usize = 250_000;
+
+fn swivel_angles() -> impl Iterator<Item = f64> {
+    posture::SWIVELS.into_iter().chain(
+        (-15_i32..=15)
+            .filter(|i| i % 8 != 0)
+            .map(|i| i as f64 * 0.05),
+    )
+}
 
 /// The route and its final inspection share the same bounded observation grid.
 /// Clear control knots alone do not certify the interpolated whole shafts.
@@ -52,32 +64,62 @@ struct Repair {
     metrics: Vec<(usize, Metrics)>,
 }
 fn measure_hand(input: &Input, path: &[PathSample], limb: usize) -> HandMeasurement {
+    measure_with_hints(input, path, limb, &mut Hints::Serial)
+}
+fn measure_with_hints(
+    input: &Input,
+    path: &[PathSample],
+    limb: usize,
+    hints: &mut Hints,
+) -> HandMeasurement {
     let (lift, pitch) = equipment_motion::sample(path, input.time, limb);
     let mut target = input.tips[limb];
     target[1] += lift * input.weight;
     let angle = input.pitches[limb] + pitch * input.weight;
-    let angles = posture::SWIVELS.into_iter().chain(
-        (-15_i32..=15)
-            .filter(|i| i % 8 != 0)
-            .map(|i| i as f64 * 0.05),
+    // Only the swivel ordinal is reusable. Reconstruct the actual hand and
+    // check the current cue, posture, shaft and source contact as usual.
+    let key = (
+        input.time.to_bits(),
+        limb,
+        target[1].to_bits(),
+        angle.to_bits(),
     );
+    let chosen = hints.get(&key);
+    let mut winner = None;
+    let mut visits = 0;
     let mut best = None;
     let mut violation = f64::INFINITY;
     let mut equipment = -1.;
     let mut score = f64::INFINITY;
-    let solve = equipment_motion::HandEnvironment {
+    // Each angle occurs once. HandMemo already caches the entire family for
+    // a repeated height and pitch, so keep individual yaw frames local.
+    let assess = equipment_motion::HandEnvironment {
         equipment: Some(&input.equipment),
         intended_piece: input.intended[limb].as_deref(),
     }
-    .solver(&input.profile, limb, target, angle, false);
-    for swivel in angles {
-        let Some(hand) = solve(swivel) else {
+    .assessor(&input.profile, limb);
+    let query = posture::AnatomicalQuery::new(&input.profile, limb, target);
+    let mut yaws = crate::rig::YawFrames::default();
+    for (id, swivel) in swivel_angles().enumerate() {
+        if chosen.is_some_and(|x| id != x as usize) {
+            continue;
+        }
+        visits += 1;
+        let Some(hand) = input.profile.solve_hand_with_swivel_where(
+            limb,
+            target,
+            angle,
+            swivel,
+            false,
+            Some(&mut yaws),
+            &assess,
+        ) else {
             continue;
         };
         let hand = input.cue_orientation.map_or(hand, |cue| {
             cue.apply(&input.profile, limb, target, swivel, hand)
         });
-        let error = posture::anatomical_violation(&input.profile, limb, target, &hand);
+        let error = query.violation(&hand);
         let body_cost = anatomy_penalty(error);
         if body_cost >= score {
             continue;
@@ -95,12 +137,21 @@ fn measure_hand(input: &Input, path: &[PathSample], limb: usize) -> HandMeasurem
         let cost = body_cost + penalty(clear);
         if cost < score {
             best = Some(hand);
+            winner = Some(id as u8);
             violation = error;
             equipment = clear;
             score = cost;
         }
         if score == 0. {
             break;
+        }
+    }
+    if chosen.is_some() && best.is_none() {
+        return measure_hand(input, path, limb);
+    }
+    if let Some(id) = winner {
+        if visits >= 4 {
+            hints.record(key, id)
         }
     }
     // Body/pitch planning has already certified real source contacts. A later
@@ -131,8 +182,14 @@ fn pair(input: &Input, hands: [Option<HandSolution>; 2]) -> f64 {
         _ => -1.,
     }
 }
+
+#[cfg(test)]
 fn measure(input: &Input, path: &[PathSample]) -> Metrics {
-    let values = std::array::from_fn::<_, 2, _>(|limb| measure_hand(input, path, limb));
+    measured(input, path, &mut Hints::Serial)
+}
+fn measured(input: &Input, path: &[PathSample], hints: &mut Hints) -> Metrics {
+    let values =
+        std::array::from_fn::<_, 2, _>(|limb| measure_with_hints(input, path, limb, hints));
     let hands = values.map(|v| v.0);
     Metrics {
         pair: pair(input, hands),
@@ -164,12 +221,24 @@ impl HandMemo {
             hits: 0,
         }
     }
+    #[cfg(test)]
     fn measure(
         &mut self,
         index: usize,
         input: &Input,
         path: &[PathSample],
         limb: usize,
+    ) -> HandMeasurement {
+        self.lookup(index, input, path, limb, &mut Hints::Serial)
+    }
+
+    fn lookup(
+        &mut self,
+        index: usize,
+        input: &Input,
+        path: &[PathSample],
+        limb: usize,
+        hints: &mut Hints,
     ) -> HandMeasurement {
         let (lift, pitch) = equipment_motion::sample(path, input.time, limb);
         let height = input.tips[limb][1] + lift * input.weight;
@@ -182,7 +251,7 @@ impl HandMemo {
             }
             return value;
         }
-        let value = measure_hand(input, path, limb);
+        let value = measure_with_hints(input, path, limb, hints);
         // Deterministic bounded storage. Eviction only repeats the same query;
         // candidate order, work-budget accounting and selection do not change.
         if self.entries.len() == self.capacity {
@@ -235,6 +304,25 @@ fn penalty(clearance: f64) -> f64 {
     (posture::MARGIN - clearance).max(0.).powi(2)
 }
 
+const PITCH_LIMIT: f64 = 0.60 + 1e-9;
+
+// A pitch cone cannot reach farther than the complete legal pitch
+// range divided by the rate. Include both possible lift anchors, the
+// neighboring knots used to select inspection times and every control
+// bracketing a sample inside the inspection tolerance.
+fn repair_window(path: &[PathSample], center: usize) -> std::ops::Range<usize> {
+    let reach = (2. * PITCH_LIMIT / equipment_motion::PITCH_RATE)
+        .max(equipment_motion::MAX_LIFT / equipment_motion::LIFT_RATE)
+        + 1e-8;
+    let lo = path[center.saturating_sub(1)].time - reach;
+    let hi = path[(center + 1).min(path.len() - 1)].time + reach;
+    let first = path.partition_point(|s| s.time < lo).saturating_sub(1);
+    let last = path.partition_point(|s| s.time <= hi).min(path.len() - 1);
+    let begin = path.partition_point(|s| s.time < path[first].time - 1e-9);
+    let end = path.partition_point(|s| s.time <= path[last].time + 1e-9);
+    begin.saturating_sub(1)..(end + 1).min(path.len())
+}
+
 /// Raising/lowering one control value extends its minimal rate-limited cone
 /// through its neighbours. Max/min of Lipschitz curves preserves the bound.
 fn envelope(
@@ -254,7 +342,7 @@ fn envelope(
     } else {
         path[center].lift[limb]
     } + delta;
-    if (pitch && value.abs() > 0.60 + 1e-9)
+    if (pitch && value.abs() > PITCH_LIMIT)
         || (!pitch && !(0.0..=crate::equipment_motion::MAX_LIFT).contains(&value))
     {
         return None;
@@ -316,14 +404,25 @@ fn lift_envelope(
 
 /// The bounded repair chooses pitch/lift routes from complete static hand/tool
 /// witnesses. The later elbow planner still owns the continuous hand controls.
-pub(super) fn route(path: &mut Vec<PathSample>, inputs: &[Input], locks: &[[bool; 2]]) {
+#[cfg(test)]
+fn route(path: &mut [PathSample], inputs: &[Input], locks: &[[bool; 2]]) {
     route_with_reuse::<true>(path, inputs, locks);
 }
 
+#[cfg(test)]
 fn route_with_reuse<const REUSE: bool>(
-    path: &mut Vec<PathSample>,
+    path: &mut [PathSample],
     inputs: &[Input],
     locks: &[[bool; 2]],
+) -> usize {
+    route_with_hints::<REUSE>(path, inputs, locks, &mut Hints::Serial)
+}
+
+pub(super) fn route_with_hints<const REUSE: bool>(
+    path: &mut [PathSample],
+    inputs: &[Input],
+    locks: &[[bool; 2]],
+    hints: &mut Hints,
 ) -> usize {
     if path.is_empty() {
         return 0;
@@ -345,12 +444,15 @@ fn route_with_reuse<const REUSE: bool>(
             })
         })
         .collect();
-    let mut metrics: Vec<_> = inputs.iter().map(|input| measure(input, path)).collect();
+    let mut metrics: Vec<_> = inputs
+        .iter()
+        .map(|input| measured(input, path, hints))
+        .collect();
     // Deterministic work bound for long songs. Remaining failures stay explicit
     // in final inspection rather than turning an unbounded search into startup.
     let mut memo = HandMemo::new(MAX_HAND_CACHE_ENTRIES);
     let mut evaluations = 0usize;
-    const MAX_REPAIR_EVALUATIONS: usize = 250_000;
+    let limit = hints.budget();
     for _ in 0..4 {
         let mut changed = false;
         let failing: Vec<_> = metrics
@@ -374,6 +476,14 @@ fn route_with_reuse<const REUSE: bool>(
             } else {
                 at
             };
+            let window = if REUSE {
+                repair_window(path, center)
+            } else {
+                0..path.len()
+            };
+            let center = center - window.start;
+            let path = &mut path[window.clone()];
+            let locks = &locks[window];
             let mut best: Option<Repair> = None;
             for limb in [1, 0] {
                 for (pitch_delta, lift_delta) in [
@@ -426,7 +536,7 @@ fn route_with_reuse<const REUSE: bool>(
                     let mut improvement = 0.;
                     let mut accepted = true;
                     for i in first..last {
-                        if evaluations == MAX_REPAIR_EVALUATIONS {
+                        if evaluations == limit {
                             return evaluations;
                         }
                         evaluations += 1;
@@ -446,7 +556,7 @@ fn route_with_reuse<const REUSE: bool>(
                             if inputs[i].weight == 0. || controls == original_controls {
                                 old
                             } else {
-                                let value = memo.measure(i, &inputs[i], &next, limb);
+                                let value = memo.lookup(i, &inputs[i], &next, limb, hints);
                                 measure_changed(&inputs[i], old, limb, value)
                             }
                         } else {
@@ -483,7 +593,7 @@ fn route_with_reuse<const REUSE: bool>(
                 }
             }
             if let Some(repair) = best {
-                *path = repair.path;
+                path.copy_from_slice(&repair.path);
                 for (i, m) in repair.metrics {
                     metrics[i] = m;
                 }
@@ -659,6 +769,48 @@ mod tests {
         }
     }
     #[test]
+    fn local_cones_preserve_the_full_route_and_adjacent_lift_anchor() {
+        let mut times: Vec<_> = (0..=400).map(|i| i as f64 * 0.01).collect();
+        times.extend([1.3899999999, 1.9999999999, 2.6100000001]);
+        times.sort_by(f64::total_cmp);
+        let original: Vec<_> = times
+            .into_iter()
+            .map(|time| PathSample {
+                time,
+                lift: [0.; 2],
+                pitch: [-0.6, 0.6],
+            })
+            .collect();
+        let mut locks = vec![[false; 2]; original.len()];
+        for center in [0, 60, 200, original.len() - 1] {
+            let range = repair_window(&original, center);
+            assert!(range.len() < original.len() / 2);
+            locks[center] = [true; 2];
+            let time = original[center].time + 0.001;
+            for (limb, delta) in [(0, 1.2), (1, -1.2)] {
+                let change = |k, track: &[PathSample], anchors: &[[bool; 2]]| {
+                    let pitched = envelope(track, k, limb, true, delta, anchors).unwrap();
+                    lift_envelope(&pitched, anchors, time, k, limb, 0.005)
+                };
+                let full = change(center, &original, &locks);
+                let local = change(
+                    center - range.start,
+                    &original[range.clone()],
+                    &locks[range.clone()],
+                );
+                assert_eq!(
+                    full,
+                    local.map(|new| {
+                        let mut merged = original.clone();
+                        merged[range.clone()].copy_from_slice(&new);
+                        merged
+                    })
+                );
+            }
+            locks[center] = [false; 2];
+        }
+    }
+    #[test]
     fn route_memo_matches_sequential_repairs_of_both_limbs_and_work_budget() {
         let profile = profile();
         let mut geometry = crate::equipment::kit_geometry(&[]);
@@ -672,7 +824,7 @@ mod tests {
             });
         }
         let equipment = Arc::new(EquipmentContext::new(vec![], geometry));
-        let original: Vec<_> = (0..=20)
+        let original: Vec<_> = (-80..=100)
             .map(|i| PathSample {
                 time: i as f64 * 0.025,
                 lift: [0.1; 2],
@@ -681,6 +833,7 @@ mod tests {
             .collect();
         let inputs: Vec<_> = original
             .iter()
+            .filter(|s| (0.0..=0.5).contains(&s.time))
             .map(|s| Input {
                 cue_orientation: None,
                 time: s.time,
@@ -703,6 +856,22 @@ mod tests {
         assert_eq!(cached, direct);
         assert_eq!(cached_work, direct_work);
         assert!(cached_work > 0);
+        let mut slice = Hints::Slice {
+            offset: 0,
+            stride: 2,
+            values: Vec::new(),
+        };
+        let mut trial = original.clone();
+        route_with_hints::<true>(&mut trial, &inputs, &locks, &mut slice);
+        let Hints::Slice { values, .. } = slice else {
+            unreachable!()
+        };
+        assert!(!values.is_empty());
+        let mut replay = Hints::Replay(values.into_iter().collect(), Default::default());
+        let mut routed = original.clone();
+        let work = route_with_hints::<true>(&mut routed, &inputs, &locks, &mut replay);
+        assert_eq!(cached, routed);
+        assert_eq!(cached_work, work);
         for limb in 0..2 {
             assert!(cached
                 .iter()

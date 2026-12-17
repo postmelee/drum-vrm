@@ -32,6 +32,28 @@ function fixture(){
   return {requests,engine,...inputs()};
 }
 
+it('discards a rejected live worker memo without caching it or relaxing prepared validation',async()=>{
+  const {rig,profile,kit,bytes,selection}=inputs();
+  const send=(request:EngineRequest)=>JSON.stringify({...JSON.parse(execute(request)),workerMemo:'damaged'});
+  const engine=new EngineClient(()=>new LocalWorker(send) as unknown as Worker);
+  const live=vi.spyOn(Performance,'from_worker_json');
+  const ordinary=vi.spyOn(Performance,'from_prepared_json');
+  try {
+    await engine.setSetup(profile,kit);
+    const first=await engine.plan(bytes,selection);
+    expect(live).toHaveBeenCalledOnce();
+    expect(ordinary).toHaveBeenCalledOnce();
+    expect(await engine.plan(bytes,selection)).toEqual(first);
+    const fork=engine.forkForProject();
+    try {
+      await fork.setSetup(profile,kit);
+      expect(await fork.plan(bytes,selection)).toEqual(first);
+      expect(live).toHaveBeenCalledOnce();
+      expect(ordinary).toHaveBeenCalledTimes(2);
+    }finally{fork.dispose();}
+  }finally{ordinary.mockRestore();live.mockRestore();engine.dispose();rig.dispose();}
+});
+
 it('reuses a byte-identical planning request and snapshots mutable inputs before yielding', async () => {
   const {requests,rig,profile,bytes,selection,kit,engine}=fixture();
   try {

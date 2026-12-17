@@ -208,6 +208,26 @@ impl Performance {
     pub fn prepared_json(&self) -> String {
         self.motion.prepared_json()
     }
+    /// Private optimization for a live MIDI planning response only.
+    pub fn worker_memo(&self) -> Option<String> {
+        self.motion.worker_memo()
+    }
+
+    pub fn from_worker_json(
+        prepared_json: &str,
+        expected_midi_hash: &str,
+        expected_profile_json: &str,
+        memo: &str,
+    ) -> Result<Performance, JsValue> {
+        Motion::from_worker_json(
+            prepared_json,
+            expected_midi_hash,
+            expected_profile_json,
+            memo,
+        )
+        .map(|motion| Self { motion })
+        .map_err(|e| JsValue::from_str(&e))
+    }
 
     pub fn from_prepared_json(
         prepared_json: &str,

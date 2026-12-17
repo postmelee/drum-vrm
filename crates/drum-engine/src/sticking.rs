@@ -483,18 +483,45 @@ impl History {
     }
 }
 
+pub(super) fn repeated_surface(a: &Hit, b: &Hit) -> bool {
+    a.piece_id == b.piece_id
+        && a.instrument == b.instrument
+        && matches!(
+            (a.instrument, a.articulation.as_str()),
+            (Instrument::Snare, "center")
+                | (Instrument::Hihat, "closed" | "bow")
+                | (Instrument::OpenHat, "open" | "bow")
+                | (Instrument::Ride, "bow")
+        )
+        && a.articulation == b.articulation
+        && (b.time - a.time).abs() <= 0.35
+        && crate::motion::distance(a.target, b.target) < 0.02
+}
+
 /// Accent-aware transfer envelope: a low following tap stays low after an
 /// accent, while a following accent receives later preparation. The endpoints
 /// remain zero and its apex stays bounded by the normal velocity lift.
-pub(super) fn stroke_envelope(phase: f64, previous: u8, next: u8) -> f64 {
+pub(super) fn stroke_envelope(phase: f64, a: &Hit, b: &Hit) -> f64 {
     let phase = phase.clamp(0.0, 1.0);
-    let peak = if next > previous.saturating_add(20) {
+    let delta = f64::from(b.velocity) - f64::from(a.velocity);
+    let mut peak = if delta > 20. {
         0.67
-    } else if previous > next.saturating_add(20) {
+    } else if delta < -20. {
         0.33
     } else {
         0.5
     };
+    if delta.abs() > 18. && delta.abs() < 24. && repeated_surface(a, b) {
+        // A small peak shift can change the entire crossing route in a
+        // quiet snare exchange. Retain that timing and fade in for accents.
+        let weight = if a.instrument == Instrument::Snare {
+            super::smooth((f64::from(a.velocity.max(b.velocity)) - 80.) / 16.)
+        } else {
+            1.
+        };
+        let blended = 0.5 + 0.17 * delta.signum() * super::smooth((delta.abs() - 18.) / 6.);
+        peak += weight * (blended - peak);
+    }
     let local = if phase <= peak {
         phase / peak
     } else {
@@ -504,9 +531,11 @@ pub(super) fn stroke_envelope(phase: f64, previous: u8, next: u8) -> f64 {
     (local * std::f64::consts::FRAC_PI_2).sin().powi(2)
 }
 
+pub(super) const IMPACT_WINDOW: f64 = 0.080;
+
 /// Fraction of the available approach or rebound, capped at 80 ms.
 pub(super) fn impact_phase(delta: f64, window: f64) -> f64 {
-    let span = window.min(0.080);
+    let span = window.min(IMPACT_WINDOW);
     if delta.abs() >= span {
         1.
     } else {

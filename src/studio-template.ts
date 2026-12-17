@@ -1,19 +1,39 @@
+import { playerMarkup } from './viewing-player';
+import { cameraMarkup } from './camera-editor';
 import { helpMarkup } from './ui-help';
 import { msg } from './i18n';
-import { createElement, AudioLines, Camera, ChartNoAxesColumn, ChevronUp, Download, Drum, FolderOpen, Upload, Piano, Repeat, RotateCcw, UserRound, Volume2 } from 'lucide';
+import { createElement, Camera, ChartNoAxesColumn, ChevronDown, ChevronUp, Download, Drum, FolderOpen, Upload, Piano, Repeat, RotateCcw, Undo2, Redo2, UserRound, Volume2, Maximize } from 'lucide';
 
 const glyphs = {
-  upload: Upload, download: Download, logo: AudioLines, source: FolderOpen, character: UserRound, drums: Drum,
-  analysis: ChartNoAxesColumn, export: Download, camera: Camera, volume: Volume2,
-  piano: Piano, expand: ChevronUp, repeat: Repeat, clear: RotateCcw,
+  fullscreen: Maximize, upload: Upload, download: Download, source: FolderOpen, character: UserRound, drums: Drum,
+  analysis: ChartNoAxesColumn, export: Download, camera: Camera, volume: Volume2, dropdown: ChevronDown,
+  piano: Piano, expand: ChevronUp, repeat: Repeat, clear: RotateCcw, undo: Undo2, redo: Redo2,
 };
 
 /** Keep the labelled controls in place across locale switches and roll toggles. */
-export function mountStudioChrome(root: HTMLElement) {
+export function mountStudioChrome(root: HTMLElement, compact = matchMedia('(max-width: 880px)')) {
   for (const node of root.querySelectorAll<HTMLElement>('[data-glyph]')) {
     const icon = glyphs[node.dataset.glyph as keyof typeof glyphs];
     node.prepend(createElement(icon, { width: 17, height: 17, 'stroke-width': 1.8, 'aria-hidden': 'true', focusable: 'false' }));
   }
+  // Move the live controls, preserving audio, listeners and range values.
+  const dock = root.querySelector<HTMLElement>('.playback-dock')!;
+  const utilities = root.querySelector('.utilities')!;
+  const editor = root.querySelector('.editor')!;
+  const transport = dock.querySelector<HTMLElement>('.transport')!;
+  const original = Array.from(transport.children);
+  const mobile = ['.volume','.time-display','#reset','#loop','#play'].map(selector => transport.querySelector(selector)!);
+  const placePlayback = () => {
+    if (compact.matches) {
+      transport.append(...mobile);
+      editor.prepend(dock);
+    } else {
+      transport.append(...original);
+      utilities.before(dock);
+    }
+  };
+  placePlayback();
+  compact.addEventListener('change',placePlayback);
   const toggle = root.querySelector<HTMLButtonElement>('#roll-toggle')!;
   const roll = root.querySelector<HTMLElement>('#roll-detail')!;
   toggle.onclick = () => {
@@ -24,15 +44,26 @@ export function mountStudioChrome(root: HTMLElement) {
 
 /** Action-first workspace. Detailed diagnostics live in Analysis. */
 export const studioTemplate = `  <header class="toolbar">
-    <div class="project-title"><h1 data-glyph="logo">Drum VRM</h1><span id="stage-file" dir="auto"></span></div>
-    <div class="transport" role="group" aria-label="${msg("Playback controls", "재생 제어")}">
-      <button id="cancel-fit" class="cancel-task" hidden>${msg("Cancel fit", "맞춤 취소")}</button>
-      <button id="cancel-analysis" class="cancel-task" hidden>${msg("Cancel preparation", "준비 취소")}</button>
-      <button id="reset" aria-label="${msg("Back to start", "처음으로")}" title="${msg("Back to start", "처음으로")}" disabled></button>
-      <button id="play" aria-label="${msg("Play", "재생")}" title="${msg("Play / pause (Space)", "재생 / 일시정지 (Space)")}" disabled></button>
-      <button id="loop" data-glyph="repeat" aria-label="${msg('Repeat', '반복')}" title="${msg('Repeat', '반복')}" aria-pressed="false" aria-controls="loop-range" disabled></button>
-      <output class="time-display"><span id="current-time">00:00</span> / <span id="duration">00:00</span></output>
-      <label class="volume" data-glyph="volume"><input id="volume" aria-label="${msg("Volume", "음량")}" title="${msg("Volume", "음량")}" type="range" min="0" max="1" step="0.01" value="0.6"/></label>
+    <div class="project-title">
+      <img id="studio-logo" src="${import.meta.env.BASE_URL}icons/headphones.png" alt="">
+      <div id="modes" role="group" aria-label="${msg('Workspace','작업 모드')}">
+        <button id="view-mode" aria-pressed="true">${msg('View','보기')}</button>
+        <button id="edit-mode" aria-pressed="false" aria-controls="roll-detail">${msg('Edit','편집')}</button>
+      </div>
+      <div class="project-names"><h1>Drum VRM</h1><span id="stage-file" dir="auto"></span></div>
+    </div>
+    <div class="playback-dock">
+      <button id="song-title" dir="auto" popovertarget="song-file"></button>
+      <div class="transport" role="group" aria-label="${msg("Playback controls", "재생 제어")}">
+        <button id="cancel-fit" class="cancel-task" hidden>${msg("Cancel fit", "맞춤 취소")}</button>
+        <button id="cancel-analysis" class="cancel-task" hidden>${msg("Cancel preparation", "준비 취소")}</button>
+        <button id="reset" aria-label="${msg("Back to start", "처음으로")}" title="${msg("Back to start", "처음으로")}" disabled></button>
+        <button id="play" aria-label="${msg("Play", "재생")}" title="${msg("Play / pause (Space)", "재생 / 일시정지 (Space)")}" disabled></button>
+        <button id="loop" data-glyph="repeat" aria-label="${msg('Repeat', '반복')}" title="${msg('Repeat', '반복')}" aria-pressed="false" aria-controls="loop-range" disabled></button>
+        <output class="time-display"><span id="current-time">00:00</span> / <span id="duration">00:00</span></output>
+        <button id="edit-mute"></button>
+        <label class="volume" data-glyph="volume"><input id="volume" aria-label="${msg("Volume", "음량")}" title="${msg("Volume", "음량")}" type="range" min="0" max="1" step="0.01" value="0.6"/></label>
+      </div>
     </div>
     <div class="utilities">
       <button id="notifications-toggle"></button>
@@ -41,6 +72,7 @@ export const studioTemplate = `  <header class="toolbar">
       <button data-panel="export" data-glyph="export" aria-expanded="false" aria-controls="panel-export">${msg("Export", "내보내기")}</button>
     </div>
   </header>
+  <div id="song-file" dir="auto" popover></div>
   <main class="workspace">
     <nav class="menus" aria-label="${msg("Settings menus", "설정 메뉴")}">
       <button data-panel="source" data-glyph="source" aria-expanded="false" aria-controls="panel-source">${msg("Files / Audio", "파일 · 오디오")}</button>
@@ -51,16 +83,30 @@ export const studioTemplate = `  <header class="toolbar">
     <section class="studio" aria-label="${msg("3D drum performance", "3D 드럼 연주")}">
       <div class="stage-bar">
         <span id="status">${msg("Idle", "대기")}</span>
+        <button id="camera-views" class="camera-mobile" aria-haspopup="dialog" data-glyph="dropdown">${msg('Views','시점')}</button>
+        <div id="camera-context" hidden>
+          <span id="camera-state" aria-live="polite"></span>
+          <button id="camera-pin" hidden title="${msg('Save this view for the entire shot and lock it','현재 구도를 이 컷 전체에 저장하고 잠급니다')}">${msg('Pin to shot','이 컷에 고정')}</button>
+          <button id="camera-keep" hidden title="${msg('Protect this edit on regeneration','자동 생성해도 이 편집을 유지합니다')}">${msg('Lock shot','컷 잠금')}</button>
+          <button id="camera-unlock" hidden>${msg('Unlock shot','잠금 해제')}</button>
+          <button id="camera-revert" hidden title="${msg('Return to the directed view','자동 연출 시점으로 돌아갑니다')}">${msg('Revert view','시점 복귀')}</button>
+        </div>
         <div class="view-controls" role="group" data-glyph="camera" aria-label="${msg("Camera view", "카메라 시점")}">
+          <button id="camera-auto" aria-pressed="false" disabled>${msg("Director", "자동 연출")}</button>
+          <span id="camera-view-options" class="camera-options">
           <button data-camera="stage" aria-pressed="true">${msg("Stage", "연주")}</button>
           <button data-camera="front" aria-pressed="false">${msg("Front", "정면")}</button>
           <button data-camera="top" aria-pressed="false">${msg("Top", "위")}</button>
           <button data-camera="left" aria-pressed="false" title="${msg("Player’s left side", "연주자의 왼쪽 측면")}">${msg("Left side", "왼쪽")}</button>
           <button data-camera="right" aria-pressed="false" title="${msg("Player’s right side", "연주자의 오른쪽 측면")}">${msg("Right side", "오른쪽")}</button>
           <button data-camera="player" aria-pressed="false">${msg("Player", "연주자")}</button>
+          </span>
+          <button id="expand-view" data-glyph="fullscreen" aria-label="${msg('Full screen','전체화면')}" title="${msg('Full screen','전체화면')}" disabled></button>
         </div>
       </div>
-      <div class="stage-view" id="stage-view"><canvas id="stage" aria-label="${msg("Drum kit and performance skeleton", "드럼 세트와 연주 스켈레톤")}"></canvas><div id="stage-empty" class="stage-empty"><button id="start-upload">${msg("Import MIDI", "MIDI 불러오기")}</button><button id="start-demo">${msg("Prepare demo", "데모 재생 준비")}</button></div></div>
+      <div class="stage-view" id="stage-view"><canvas id="stage" aria-label="${msg("Drum kit and performance skeleton", "드럼 세트와 연주 스켈레톤")}"></canvas><div id="video-frame" aria-hidden="true"></div>
+        ${playerMarkup}
+        <div id="stage-empty" class="stage-empty"><button id="start-upload">${msg("Import MIDI", "MIDI 불러오기")}</button><button id="start-demo">${msg("Prepare demo", "데모 재생 준비")}</button></div></div>
     </section>
     <aside id="inspector" class="inspector" hidden>
       <div class="inspector-heading"><h2 id="panel-title"></h2><button id="close-panel" aria-label="${msg("Close settings", "설정 닫기")}" title="${msg("Close (Esc)", "닫기 (Esc)")}"></button></div>
@@ -103,6 +149,7 @@ export const studioTemplate = `  <header class="toolbar">
         <div id="character-info"></div>
         <label class="field">${msg('Motion', '동작 적용')}<select id="motion-mode"><option value="shared">${msg('Shared skeleton', '공통 스켈레톤')}</option><option value="fitted">${msg('Fit to character', '캐릭터별 맞춤')}</option></select></label>
         <label class="field">${msg("Display", "표시")}<select id="character-display"><option value="model">${msg("Model", "모델")}</option><option value="skeleton" selected>${msg("Skeleton", "뼈대")}</option><option value="both">${msg("Model + skeleton", "모델 + 뼈대")}</option><option value="hidden">${msg("Hidden", "숨김")}</option></select></label>
+        <label class="check"><input id="performer-gesture" type="checkbox" checked/> ${msg('Head and eye movement', '고개와 시선 움직임')}</label>
         <div hidden><input id="character-visible" type="checkbox" checked/><input id="skeleton-visible" type="checkbox" checked/><input id="model-visible" type="checkbox"/></div>
         <details class="help-section"><summary>${msg('Which motion mode?', '동작 적용 방식 안내')}</summary><p class="hint">${msg('Shared skeleton keeps the performance and kit when you change models. If hands, shoes or clothing overlap too much, Fit to character recalculates the layout and motion.', '공통 스켈레톤은 캐릭터를 바꿔도 연주와 배치를 유지합니다. 손·신발·의상이 많이 겹치면 캐릭터별 맞춤으로 배치와 동작을 다시 계산하세요.')}</p></details>
         <h3>${msg("Layout", "배치")}</h3>
@@ -172,11 +219,19 @@ export const studioTemplate = `  <header class="toolbar">
         ${helpMarkup(msg('Analysis help', '분석 도움말'), [msg('Expand a diagnostic for its full explanation and a jump to its time. Unassigned motion keeps the original sound and hit time.', '분석 항목을 펼치면 전체 설명과 해당 시각 이동 버튼이 나옵니다. 동작 미배정 타격도 원래 소리와 타격 시각은 유지합니다.'), msg('Song review compares playback and seek poses at 30 fps and near hits. Proxy and foot-marker checks do not guarantee skin, shoe or clothing clearance.', '곡 검수는 30fps와 타격 전후의 재생·탐색 자세를 비교합니다. 근사 형상과 발 기준점 검사로 피부·신발·의상 충돌까지 보장하지는 않습니다.'), msg('Review JSON includes layout, body measurements and numeric results, without original MIDI notes or uploaded assets. It is not sent to a server.', '검수 JSON에는 배치·체형·수치 결과가 포함되며 원본 MIDI 노트와 업로드 파일은 제외합니다. 서버로 전송하지 않습니다.')])}
       </section>
       <section id="panel-export" class="panel" hidden>
+        <fieldset id="camera-output" disabled>
+          <legend>${msg('Video camera','영상 시점')}</legend>
+          <label><input type="radio" name="video-view" id="camera-directed" checked/> ${msg('Follow camera track','자동 연출 적용')}</label>
+          <label><input type="radio" name="video-view" id="camera-fixed"/> ${msg('Hold current view for entire video','현재 시점으로 전곡 고정')}</label>
+        </fieldset>
         <div class="format"><strong>1280 × 720</strong><span>30 fps</span></div><label class="check"><input type="checkbox" id="mute-export"/> ${msg("Export without audio", "오디오 없이 내보내기")}</label>
+        <label class="check"><input id="motion-blur" type="checkbox"/> ${msg("Motion blur", "모션 블러")}</label>
         <button id="export" disabled>${msg("Export video", "영상 추출")}</button><div id="export-progress" hidden><progress id="progress" max="1" value="0"></progress><div class="progress-label"><span id="progress-text">${msg("Checking encoders…", "인코더 확인 중…")}</span><button id="cancel-export">${msg("Cancel", "취소")}</button></div></div>
         <a id="download" class="download-link" hidden>${msg("Download video", "완성된 영상 다운로드")}</a><p id="export-note" class="hint"></p>
+        <label class="field">${msg("Space", "공간")}<select id="space-preset"><option value="clean">${msg("Clean", "기본")}</option><option value="studio">${msg("Studio", "스튜디오")}</option></select></label>
+        <label class="field">${msg("Lighting", "조명")} <output id="lighting-value" for="lighting">100%</output><input id="lighting" type="range" min="0" max="1.5" step="0.01" value="1"/></label>
         <label class="field horizontal">${msg("Video background", "영상 배경")}<input id="background" type="color" value="#ffffff"/></label>
-        ${helpMarkup(msg('Export help', '내보내기 도움말'), [msg('Saves MP4 or WebM depending on codec support. Includes 0.5 seconds of preparation and a 0.25-second tail.', '지원 코덱에 따라 MP4 또는 WebM으로 저장합니다. 시작 준비 0.5초와 끝 여운 0.25초를 포함합니다.')])}
+        ${helpMarkup(msg('Export help', '내보내기 도움말'), [msg('Motion blur keeps the center pose sharp. Export takes longer. Space and lighting also apply to the preview.', '모션 블러는 중심 자세의 윤곽을 남기며 추출 시간이 늘어납니다. 공간과 조명은 미리보기에도 적용됩니다.'), msg('Saves MP4 or WebM depending on codec support. Includes 0.5 seconds of preparation and a 0.25-second tail.', '지원 코덱에 따라 MP4 또는 WebM으로 저장합니다. 시작 준비 0.5초와 끝 여운 0.25초를 포함합니다.')])}
         <a class="license-link" href="./licenses.txt" target="_blank">${msg("Open-source and asset licenses", "오픈소스 · 에셋 라이선스")}</a>
       </section>
     </aside>
@@ -184,6 +239,7 @@ export const studioTemplate = `  <header class="toolbar">
   <section class="editor" aria-label="${msg("MIDI preview", "MIDI 미리보기")}">
     <div class="editor-toolbar">
       <button id="roll-toggle" data-glyph="piano" aria-expanded="false" aria-controls="roll-detail">${msg('Piano roll', '피아노 롤')}<span data-glyph="expand"></span></button>
+      <span id="mini-title" data-glyph="piano">${msg("Piano roll", "피아노 롤")}</span>
       <div class="overview">
         <canvas id="timeline-overview" aria-hidden="true"></canvas>
         <input id="seek" aria-label="${msg("Playback position", "재생 위치")}" type="range" min="0" max="1" step="0.001" value="0" disabled/>
@@ -196,7 +252,11 @@ export const studioTemplate = `  <header class="toolbar">
       </div>
     </div>
     <div id="roll-detail" hidden>
+      ${cameraMarkup}
       <div id="timeline"></div>
     </div>
   </section>
+  <dialog id="camera-sheet" aria-labelledby="camera-sheet-title">
+    <header><strong id="camera-sheet-title"></strong><button id="camera-done" autofocus>${msg('Done','완료')}</button></header>
+  </dialog>
 `;

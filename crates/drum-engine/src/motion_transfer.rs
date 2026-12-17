@@ -102,8 +102,30 @@ fn box_interval_bounds(a: Vec3, b: Vec3, center: Vec3, half_extents: Vec3) -> Op
     (enter < leave).then_some((enter, leave))
 }
 
-fn crosses_box(a: Vec3, b: Vec3, body: &EquipmentBox) -> bool {
-    box_interval(a, b, body).is_some()
+fn crosses_body(a: Vec3, b: Vec3, body: &EquipmentBox, kit: &[crate::model::KitPiece]) -> bool {
+    if box_interval(a, b, body).is_none() {
+        return false;
+    }
+    // A vertical tom rebound can pass the empty corner of a cymbal's
+    // enclosing box. Every rotated ring lies inside a sphere about the
+    // spindle. Use its horizontal footprint only to reject false positives.
+    // The shaft, hardware and swept instrument checks still run as usual.
+    let Some((profile, origin, scale)) = kit
+        .iter()
+        .find(|piece| piece.id == body.piece_id)
+        .and_then(crate::contact::radial_frame)
+    else {
+        return true;
+    };
+    let radius = profile
+        .points
+        .iter()
+        .map(|p| p[0].hypot(p[1]))
+        .fold(0., f64::max);
+    let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+    let (x, z) = (origin[0] - a[0], origin[2] - a[2]);
+    let t = ((x * dx + z * dz) / (dx * dx + dz * dz).max(1e-18)).clamp(0., 1.);
+    (x - dx * t).hypot(z - dz * t) <= radius * scale + CORRIDOR_MARGIN
 }
 
 /// Optional complete tip route around the edge of a higher contact surface.
@@ -119,6 +141,7 @@ pub(super) fn clearance_waypoint(
     duration: f64,
     same_target: bool,
     bodies: &[EquipmentBox],
+    kit: &[crate::model::KitPiece],
 ) -> Option<Vec3> {
     if same_target || (a[1] - b[1]).abs() < TOP_MARGIN {
         return None;
@@ -181,7 +204,7 @@ pub(super) fn clearance_waypoint(
                             || [(a, corner), (corner, b)].into_iter().any(|(from, to)| {
                                 !in_box(from, obstacle)
                                     && !in_box(to, obstacle)
-                                    && crosses_box(from, to, obstacle)
+                                    && crosses_body(from, to, obstacle, kit)
                             })
                     })
                 {
@@ -349,6 +372,37 @@ mod tests {
         p
     }
     #[test]
+    fn a_radial_surface_releases_empty_box_corners_but_blocks_a_chord() {
+        let mut ride = crate::model::default_kit()
+            .into_iter()
+            .find(|p| p.instrument == crate::model::Instrument::Ride)
+            .unwrap();
+        ride.geometry = Some(crate::equipment::local_geometry(&ride));
+        let bounds = crate::equipment::body(&ride).unwrap();
+        let [x, y, z] = bounds.center;
+        let edge = ride.radius * 0.85;
+        let from = [x - edge, y - 0.3, z - edge];
+        let to = [x - edge, y + 0.3, z - edge];
+        assert!(crosses_body(from, to, &bounds, &[]));
+        let kit = [ride];
+        assert!(!crosses_body(from, to, &bounds, &kit));
+        assert!(!crosses_body(to, from, &bounds, &kit));
+        // Both ends are outside the disk but the chord crosses its centre.
+        assert!(crosses_body(
+            from,
+            [x + edge, y + 0.3, z + edge],
+            &bounds,
+            &kit
+        ));
+        let rim = x + kit[0].radius + 0.5 * CORRIDOR_MARGIN;
+        assert!(crosses_body(
+            [rim, y - 0.3, z],
+            [rim, y + 0.3, z],
+            &bounds,
+            &kit
+        ));
+    }
+    #[test]
     fn oriented_bodies_keep_conservative_world_space_transfer_guides() {
         let q = [(0.4_f64).sin(), 0., 0., (0.4_f64).cos()];
         let mut oriented = body([0.1, 1.2, 0.3], [0.12, 0.04, 0.25]);
@@ -374,8 +428,8 @@ mod tests {
                 lift(a, b, u, 0.04, 0.5, false, std::slice::from_ref(&bounds)),
             );
             assert_eq!(
-                clearance_waypoint(a, b, u, 0.5, false, &[oriented.clone()]),
-                clearance_waypoint(a, b, u, 0.5, false, std::slice::from_ref(&bounds)),
+                clearance_waypoint(a, b, u, 0.5, false, &[oriented.clone()], &[]),
+                clearance_waypoint(a, b, u, 0.5, false, std::slice::from_ref(&bounds), &[]),
             );
         }
     }
@@ -388,8 +442,8 @@ mod tests {
         let mut previous = a;
         for step in 0..=1000 {
             let u = step as f64 / 1000.;
-            let point = clearance_waypoint(a, b, u, duration, false, &bodies).unwrap();
-            let reverse = clearance_waypoint(b, a, 1. - u, duration, false, &bodies).unwrap();
+            let point = clearance_waypoint(a, b, u, duration, false, &bodies, &[]).unwrap();
+            let reverse = clearance_waypoint(b, a, 1. - u, duration, false, &bodies, &[]).unwrap();
             assert!(distance(point, reverse) < 1e-12);
             // The rendered flat upper surface is an intended contact only at
             // the endpoint. Interior travel must stay outside the solid plate.
@@ -406,15 +460,15 @@ mod tests {
             previous = point;
         }
         assert_eq!(
-            clearance_waypoint(a, b, 0., duration, false, &bodies),
+            clearance_waypoint(a, b, 0., duration, false, &bodies, &[]),
             Some(a)
         );
         assert_eq!(
-            clearance_waypoint(a, b, 1., duration, false, &bodies),
+            clearance_waypoint(a, b, 1., duration, false, &bodies, &[]),
             Some(b)
         );
-        assert!(clearance_waypoint(a, b, 0.5, 0.01, false, &bodies).is_none());
-        assert!(clearance_waypoint(a, b, 0.5, duration, true, &bodies).is_none());
+        assert!(clearance_waypoint(a, b, 0.5, 0.01, false, &bodies, &[]).is_none());
+        assert!(clearance_waypoint(a, b, 0.5, duration, true, &bodies, &[]).is_none());
     }
     #[test]
     fn long_approach_travels_toward_rim_during_the_ascent() {
@@ -424,15 +478,15 @@ mod tests {
             body([0.4, 0.98, 0.4], [0.16, 0.02, 0.16]),
             body([-0.6, 0.7, 0.4], [0.16, 0.1, 0.16]),
         ];
-        let point = clearance_waypoint(a, b, 0.2, 0.5, false, &bodies).unwrap();
+        let point = clearance_waypoint(a, b, 0.2, 0.5, false, &bodies, &[]).unwrap();
         assert!(point[0] - a[0] > point[1] - a[1]);
         for step in 0..=120 {
             let u = step as f64 / 120.;
-            let p = clearance_waypoint(a, b, u, 0.5, false, &bodies).unwrap();
+            let p = clearance_waypoint(a, b, u, 0.5, false, &bodies, &[]).unwrap();
             if p[0] >= 0.24 {
                 assert!(p[1] >= 1.0 - 1e-12);
             }
-            let reverse = clearance_waypoint(b, a, 1. - u, 0.5, false, &bodies).unwrap();
+            let reverse = clearance_waypoint(b, a, 1. - u, 0.5, false, &bodies, &[]).unwrap();
             assert!(distance(p, reverse) < 1e-12);
         }
     }
