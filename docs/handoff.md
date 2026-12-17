@@ -2,13 +2,13 @@
 
 ## Local v0.4.0 review
 
-Review [mobile View and Edit](projects.md#edit-the-camera-track), the
-shoulder preset, desktop toolbar and full screen with the owner. Check
-[video camera selection](export.md) separately. The original video predates
-the [player checks](verification/studio-0.4-candidate.md). See the updated
-[release notes draft](studio-0.4.md). The local integration
-combines v59 at `e1e9f53` with the [director](verification/camera-director.md)
-at `6c636ec`. Keep both source worktrees. No publication is approved.
+Review the [home page and v62 candidate](verification/studio-0.4-candidate.md)
+with the owner, including local MIDI import, mobile viewing, camera editing
+and the new private Studio render. See the [draft notes](studio-0.4.md).
+The local branch includes the [director](verification/camera-director.md)
+at `6c636ec` and the complete performance series through `a026979`.
+Keep the YouTube, Songsterr and conversion work in its original worktree
+for a later release. Do not publish without approval of the exact candidate.
 Preserve the shared clock in playback, seeks and every shutter sample.
 Keep motion and camera measurements separate from the public baseline.
 
@@ -23,8 +23,7 @@ Preserve both demo rolls at 56.5–58.81 and 67–69.5 s and the
 [12 corrected samples](verification/snare-swings.md#shared-elbow-follow-up).
 Compare the demo at 59.1 and 153.5 s and the 5/8 take at 165.858 s.
 Keep the Tunnel elbow at 53.475 and 53.550 s and the 5/8 wrist at
-124.692 and 124.742 s continuous. Integrate the v60 reach changes
-and the complete #71 series together before validating camera cuts.
+124.692 and 124.742 s continuous. Keep the v60 reach changes and the complete #71 series together.
 Preserve the
 [v61 hat accents](verification/connected-strokes.md) and quiet 5/8 snare.
 Follow the [current priorities](plan.md#current-order-of-work). Inspect

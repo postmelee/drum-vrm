@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { bindAttribute, bindStaticTranslations, bindText, boundText, getLocale, joinMessages, localizedUrl, msg, onLocaleChange, raw, resolveLocale, setLocale, translate } from '../src/i18n';
+import { bindAttribute, bindStaticTranslations, bindText, boundText, getLocale, joinMessages, localizedUrl, msg, onLocaleChange, raw, resolveLandingLocale, resolveLocale, setLocale, translate } from '../src/i18n';
 import { mountStudioChrome, studioTemplate } from '../src/studio-template';
 import { DEMO_CATALOG } from '../src/demo-catalog';
 
@@ -15,6 +15,16 @@ function element(children: Node[] = [], values: Record<string, string> = {}): El
 }
 
 describe('UI locale selection and messages', () => {
+  it('uses the browser language on landing unless the link specifies a supported language', () => {
+    const url = 'https://example.test/drum-vrm/?ref=test';
+    expect(resolveLandingLocale(url, 'ko-KR')).toBe('ko');
+    expect(resolveLandingLocale(url, 'ko')).toBe('ko');
+    expect(resolveLandingLocale(url, 'en-US')).toBe('en');
+    expect(resolveLandingLocale(url, 'ja-JP')).toBe('en');
+    expect(resolveLandingLocale(url + '&lang=en', 'ko-KR')).toBe('en');
+    expect(resolveLandingLocale(url + '&lang=ko', 'en-US')).toBe('ko');
+  });
+
   it('defaults to English, remembers a valid choice, and lets explicit URLs override it', () => {
     expect(resolveLocale('https://example.test/drum-vrm/')).toBe('en');
     expect(resolveLocale('https://example.test/drum-vrm/', 'ko')).toBe('ko');

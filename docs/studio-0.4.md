@@ -8,7 +8,13 @@ is the earlier build at `6b8a70d`.
 
 ## Play and direct a song
 
-- Planner v59 smooths the return from cymbals, the transition into rolls and
+- Preview the 3D demo on the home page or choose **Import → Open MIDI**.
+  **Open studio** loads Studio Groove. Load a WAV to sync a recording with the performance.
+  The YouTube and Songsterr link controls are marked in development and are disabled in this build.
+- [Planner v62](verification/snare-swings.md) refines wrist motion in snare rolls and
+  changes of arm direction. The [default kit](verification/ride-reach.md) brings
+  the ride closer and adjusts bell and bow targets.
+- The planner smooths the return from cymbals, the transition into rolls and
   the elbow path across the kit. Shared motion reduces wrist bend on long
   reaches. The drummer looks ahead to the next phrase. MIDI hit times stay fixed.
 - **Director** follows accents, rests and fills. Choose Live, Cinematic,
@@ -38,8 +44,8 @@ to start a new performance if the engine differs.
 
 ## Known limits
 
-Long scores can take time to prepare. Some ride hits remain out of reach
-on the test kit. Sleeves, hair and cymbals can hide the hands. Skirts can
+Long scores can take time to prepare. Reach depends on the kit layout
+and body proportions. Sleeves, hair and cymbals can hide the hands. Skirts can
 overlap the thighs. Check close shots before exporting. Private review
 models and recordings are excluded. [Asset terms](../README.md#research-and-licenses)
 still apply.

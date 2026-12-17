@@ -12,7 +12,9 @@ Drum VRM is a free, open-source 3D drum studio. Open a drum MIDI file in your br
 
 ## Direct a performance in the local v0.4.0 candidate
 
-Load MIDI and play. **Director** follows the music. On phones, **View** lets
+Choose **Import → Open MIDI** on the home page to load a file. **Open studio** starts with the 30-second Studio Groove demo. In **Files / Audio**, load a WAV to use a recording in place of the synthesized drums.
+
+**Director** follows the music. On phones, **View** lets
 you try camera angles without changing shots. Switch to **Edit** → **Edit shot**
 to select shots and fine-tune their edges. On desktop, open **Piano roll**.
 In the editor, drag the stage and choose **Pin to shot** to keep a view.
@@ -23,23 +25,23 @@ The [release notes draft](docs/studio-0.4.md) covers motion, camera editing and 
 
 ## Use the app
 
-**Try a short performance.** Select **Prepare demo** and then **Play** to watch the 12-second Posture study. Open **Character** to [compare the same performance](docs/models.md#compare-the-same-performance-across-models) on AvatarSample_B, Seed-san and Twist.
+**Short demo.** In **Files / Audio → Demo**, select **Posture study · 12 s**, then **Load** and **Play**. Open **Character** to [compare the same performance](docs/models.md#compare-the-same-performance-across-models) on AvatarSample_B, Seed-san and Twist.
 
 In the public app, **Character** offers **nine presets**, including Unity-chan · Sporty. Only the selected model downloads. You can also [save VRoid Hub downloads in this browser](docs/models.md#save-models-from-vroid-hub).
 
 Use **Character → Discover** to download and connect original VRMs. Choose **My models** to reopen or manage saved characters.
 
-**Try a whole song.** In **Files / Audio → Demo**, choose **Transparent Girl 1 · 3 min 13 s** and press **Load**. The [arrangement](docs/calibration.md#try-a-demo-score) has 1,720 strikes and ends on both crashes and the kick. The demo uses synthesized drums. Supply your own WAV for a recorded soundtrack.
+**Full song.** In **Files / Audio → Demo**, choose **Transparent Girl 1 · 3 min 13 s** and press **Load**. The [arrangement](docs/calibration.md#try-a-demo-score) has 1,720 strikes and ends on both crashes and the kick. The demo uses synthesized drums. Supply your own WAV for a recorded soundtrack.
 
 ### Use your own music
 
 1. **Import MIDI.** Choose a `.mid` or `.midi` file. Check the drum tracks, channels and mapping in **MIDI settings**. Press **Apply settings** after changes.
 2. **Review the part.** Press **Play** and seek on the timeline. Expand **Piano roll** to see bars, beats and notes. To loop a passage, turn on **Repeat**, move to each boundary and press **Set start** and **Set end**. The loop applies only to preview.
 3. **Choose a drummer.** Keep the reference skeleton, select a sample or use **Character → My models → Import VRM / FBX…**. The default **Shared skeleton** reuses the performance and kit when you change characters. Switch to **Motion → Fit to character** to recalculate the seat, kit and motion for one body.
-4. **Align your mix.** Under **Files / Audio → Performance audio**, choose **Load WAV…**. A WAV replaces the synthesized drums. Adjust the start position, select **Keep WAV ending after MIDI** for a longer fade, then press **Apply audio settings**. [Check the timing](docs/export.md) at the beginning and end.
+4. **Sync a recording.** Under **Files / Audio → Performance audio**, choose **Load WAV…**. A WAV replaces the synthesized drums. Adjust the start position, select **Keep WAV ending after MIDI** for a longer fade, then press **Apply audio settings**. [Check the timing](docs/export.md) at the beginning and end.
 5. **Save or export.** [Save project](docs/projects.md) writes a local `.drumvrm.json` with note data, edits and settings. Keep the original files and matching engine build to reopen it. **Export → Export video** renders 1280 × 720 at 30 fps with your selected audio. Choose **Export without audio** for a silent video.
 
-The app starts in English. **EN / 한국어** changes languages without disturbing files or playback position. The browser remembers the choice when storage is available.
+The home page uses Korean for Korean browsers and English otherwise, unless a link or saved preference specifies a language. **EN / 한국어** changes languages without disturbing files or playback position. The browser remembers the choice when storage is available.
 
 ## Playing and inspecting the drums
 
@@ -105,7 +107,7 @@ npm run build:wasm
 npm run dev
 ```
 
-Open `/drum-vrm/` on the local URL printed by the server. Use `/drum-vrm/?lang=ko` for Korean. `src/wasm/` is generated. Rebuild it after Rust changes with `npm run build:wasm`.
+Open `/drum-vrm/` on the local URL printed by the server. Use `/drum-vrm/?lang=ko` for Korean or `/drum-vrm/?studio=1` to start with an empty studio. `src/wasm/` is generated. Rebuild it after Rust changes with `npm run build:wasm`.
 
 ```sh
 cargo fmt --check

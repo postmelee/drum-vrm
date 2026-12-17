@@ -256,10 +256,24 @@ synthesized sound. Intentional layout calibration changes kit contacts and the
 corresponding event targets together. The [rig contract](rig-contract.md) defines
 that boundary.
 
+## Home page and studio
+
+The [home page](../../src/landing.ts) shares the studio canvas and transport.
+Studio Groove starts muted and stays paused with reduced motion. Orbit and zoom
+on the home page leave the camera track and export framing unchanged. Entering
+the studio clears preview framing and rewinds the demo. Open `?studio=1`
+to skip the home page and demo preparation.
+
+Selecting a MIDI file cancels pending demo preparation and uses the regular MIDI
+import path. The blurred YouTube and Songsterr controls are marked in development.
+They accept no focus or input. This build performs no link lookup and uses no
+external player or local connector. Existing MIDI file mappings remain available.
+
 ## Interface language
 
-The interface defaults to English and stores the selected language as the optional
-`drum-language` browser preference. `?lang=en` and `?lang=ko` take precedence over
+Without a saved `drum-language` browser preference, the home page uses Korean
+for Korean browsers and English otherwise. Direct studio entry defaults to English.
+`?lang=en` and `?lang=ko` take precedence over
 that preference. The toolbar switch updates the interface and the URL without reloading
 the app, reimporting files, replanning motion or changing the playback position.
 Language affects interface text and accessibility labels; it does not translate

@@ -96,7 +96,9 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   const active = () => !!track?.enabled;
   const watchScale = (shot:Shot) => active() && !shot.from
     ? (mobile.matches ? mobileViewingScale : viewingScale)[shot.lens] : 1;
+  const inStudio = () => !stage.closest('#landing');
   const apply = (t:number) => {
+    if (!inStudio()) return;
     if (!track?.enabled || exploring || scene.editingKit) return;
     const i = shotIndex(track.shots,t);
     if (watching) scene.setViewingScale(watchScale(track.shots[i]));
@@ -122,7 +124,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     const shot = track && current();
     if (draft !== shot) draft = undefined;
     // Directed and fixed video use the same frame, including during inspection.
-    const framed = !!track && !scene.editingKit;
+    const framed = !!track && !scene.editingKit && inStudio();
     const watch = framed && !tools.disabled && outputPanel.hidden
       && (fullscreen || (mobile.matches && roll.getAttribute('aria-expanded') === 'false'));
     if (watch !== watching || stage.classList.contains('directed') !== framed) {
@@ -388,6 +390,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   };
   auto.onclick = () => { mode(!active()); invalidate(); };
   function preview() {
+    if (!inStudio()) return;
     if (!track || auto.disabled) return;
     if (watching) {
       exploring = true;

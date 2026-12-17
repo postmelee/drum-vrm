@@ -786,7 +786,7 @@ export class DrumScene {
     this.renderer.setPixelRatio(this.exportMode ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h, false);
     // Fractional layout pixels matter for the guide, even when the backing buffer rounds up.
-    this.camera.aspect = !this.exportMode && rect.width && rect.height ? rect.width / rect.height : w / h;
+    this.camera.aspect = width == null && !this.exportMode && rect.width && rect.height ? rect.width / rect.height : w / h;
     this.updateProjection();
   }
   private viewingScale = 1;
@@ -797,6 +797,7 @@ export class DrumScene {
     this.updateProjection();
   }
   private updateProjection() {
+    if (this.previewFrame) return this.setPreviewFraming(this.previewFrame);
     const watching = !this.exportMode && this.canvas.classList.contains('watching');
     const framed = this.canvas.classList.contains('directed');
     // The empty stage has no camera track. Center the angled kit in the
@@ -839,12 +840,38 @@ export class DrumScene {
     const state=this.editorMode&&this.savedCamera?this.savedCamera:this.cameraState();
     return {view:state.view,position:state.position.toArray(),target:state.target.toArray(),fov:state.fov,near:state.near};
   }
-  setViewState(state:SceneViewState):void {
+  // With a fixed orbit radius, camera height is target.y + radius * cos(polar).
+  // Leave one near-plane distance above the floor, even at the lowest angle.
+  private floorAngle(): number {
+    const radius = this.camera.position.distanceTo(this.controls.target);
+    return Math.acos(THREE.MathUtils.clamp((this.camera.near - this.controls.target.y) / radius, -1, 1));
+  }
+  private previewFrame: { centerX: number; centerY: number; zoom: number } | null = null;
+  setPreviewFraming(frame: DrumScene['previewFrame']): void {
+    this.previewFrame = frame;
+    const preset = cameraPresetState(this.cameraView);
+    this.controls.enableRotate = !!frame || preset.enableRotate;
+    this.controls.enablePan = !frame && preset.enablePan;
+    this.controls.enableZoom = !frame && preset.enableZoom;
+    this.controls.minDistance = frame ? 0 : preset.minDistance;
+    this.controls.maxDistance = frame ? Infinity : preset.maxDistance;
+    this.controls.minPolarAngle = 0;
+    this.controls.maxPolarAngle = frame ? this.floorAngle() : preset.maxPolarAngle;
+    this.camera.zoom = frame?.zoom ?? 1;
+    if (frame) {
+      // Use fractional viewport units so a resize preserves the optical center.
+      const w = this.camera.aspect;
+      this.camera.setViewOffset(w, 1, (.5 - frame.centerX) * w, .5 - frame.centerY, w, 1);
+    } else this.camera.clearViewOffset();
+    this.nextPreview = 0;
+  }
+  setViewState(state:SceneViewState, landingOrbit = false):void {
     if(!['front','stage','top','left','right','player'].includes(state.view)||state.position.length!==3||state.target.length!==3||![...state.position,...state.target,state.fov,state.near].every(Number.isFinite)||state.fov<15||state.fov>100||state.near<.005||state.near>.5)throw new Error(msg("Invalid camera settings.", "카메라 설정이 잘못되었습니다."));
     this.transition=null;this.savedCamera=null;
     const previous=this.cameraView;
     const preset=cameraPresetState(state.view),position=new THREE.Vector3(...state.position),target=new THREE.Vector3(...state.target),distance=position.distanceTo(target);
     this.applyCameraState({...preset,position,target,fov:state.fov,near:state.near,minDistance:Math.min(preset.minDistance,distance*.5),maxDistance:Math.max(preset.maxDistance,distance*1.5)});
+    if (landingOrbit) this.controls.maxPolarAngle = this.floorAngle();
     if (previous !== state.view) this.rig.setFirstPerson?.(state.view==='player');
     this.controls.enabled=!this.exportMode;
     this.applyingView = true;

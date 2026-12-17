@@ -1492,7 +1492,16 @@ const dropzone=get('dropzone');
 dropzone.ondragover=e=>{e.preventDefault();if(!busy&&!exporting)dropzone.classList.add('dragging');};
 dropzone.ondragleave=()=>dropzone.classList.remove('dragging');
 dropzone.ondrop=async(e)=>{e.preventDefault();dropzone.classList.remove('dragging');if(busy||exporting||modelBusy)return;const file=e.dataTransfer?.files[0];if(file){if(file.size>MAX_FILE_BYTES){message(msg("Choose a MIDI file no larger than 10 MiB.", "10 MiB 이하의 MIDI 파일을 선택해 주세요."),true);return;}await loadFile(new Uint8Array(await file.arrayBuffer()),file.name);}};
-get('cancel-analysis').onclick=()=>{feedback.cancel();const wasReview=reviewRunning;++loadGeneration;++reviewGeneration;reviewRunning=false;demoController?.abort();demoController=null;engine.cancel();synthesis.cancel();busy=false;showWavInfo();message(wasReview?msg("Song review cancelled.", "곡 검수를 취소했습니다."):msg("Preparation cancelled. Any previous performance is still available.", "준비를 취소했습니다. 기존 연주가 있다면 다시 재생할 수 있습니다."));if(wasReview)bindText(get('review-status'),msg("Review cancelled.", "검수를 취소했습니다."));status(plan?msg("Paused", "일시정지"):msg("Idle", "대기"));controls();};
+function cancelPreparation() {
+  feedback.cancel();
+  const wasReview=reviewRunning;++loadGeneration;++reviewGeneration;reviewRunning=false;
+  demoController?.abort();demoController=null;engine.cancel();synthesis.cancel();busy=false;showWavInfo();
+  message(wasReview?msg("Song review cancelled.", "곡 검수를 취소했습니다."):msg("Preparation cancelled. Any previous performance is still available.", "준비를 취소했습니다. 기존 연주가 있다면 다시 재생할 수 있습니다."));
+  if(wasReview)bindText(get('review-status'),msg("Review cancelled.", "검수를 취소했습니다."));
+  status(plan?msg("Paused", "일시정지"):msg("Idle", "대기"));
+  controls();
+}
+get('cancel-analysis').onclick=cancelPreparation;
 get('replan').onclick=async()=>{if(!bytes||busy||exporting||modelBusy)return;const generation=++loadGeneration,time=audio?.pause()??0;busy=true;controls();status(msg("Preparing", "준비 중"),'working');try{if(await prepare(generation,time))get('mapping-provisional').hidden=true;}catch(e){if(generation===loadGeneration){message(msg("{0} The previous performance is preserved. Check that note edits remain compatible with the changed mapping and track selection.", "{0} 기존 연주는 유지됩니다. 음표 편집과 변경한 매핑·트랙 선택의 호환성을 확인하세요.", uiError(e)),true);status(msg("Needs attention", "확인 필요"),'error');}}finally{if(generation===loadGeneration){busy=false;controls();}}};
 get('play').onclick=async()=>{
   if(!audio||!plan)return;
@@ -1525,16 +1534,18 @@ get('export').onclick=async()=>{
   } catch(e){const cancelled=e instanceof DOMException&&e.name==='AbortError';if(!cancelled)message(cancelled?msg("Video export cancelled. You can play or export again.", "영상 추출을 취소했습니다. 다시 재생하거나 내보낼 수 있습니다."):msg("Video export failed: {0}", "영상 추출 실패: {0}", uiError(e)),!cancelled);status(cancelled?msg("Ready", "준비 완료"):msg("Export needs attention", "출력 확인 필요"),cancelled?'ready':'error');}
   finally {exporting=false;exportController=null;scene.setExportMode(false);scene.resize();updateFrame(restoreTime);controls();}
 };
-document.addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|SELECT|BUTTON|TEXTAREA/.test((e.target as HTMLElement).tagName)){e.preventDefault();get<HTMLButtonElement>('play').click();}});
+document.addEventListener('keydown',e=>{if(!app.hidden&&e.code==='Space'&&!/INPUT|SELECT|BUTTON|TEXTAREA/.test((e.target as HTMLElement).tagName)){e.preventDefault();get<HTMLButtonElement>('play').click();}});
 const resizeObserver=new ResizeObserver(()=>{if(!exporting){scene.resize();timeline.resize();}});resizeObserver.observe(get('stage-view'));
 const player = mountViewingPlayer(app, camera, () => audio);
 let disposed=false;
 // Orbit and resize still render while paused. Avoid evaluating an identical
 // performance and walking a potentially large imported skeleton each frame.
 let lastTickTime=NaN, lastTickPanel: Panel|null=null;
+let advanceLanding: ((now:number) => void) | undefined;
 function tick() {
   if(disposed)return;
   if(!exporting) {
+    advanceLanding?.(performance.now());
     const time=audio?.currentTime??0;
     if(plan) {
       if(time!==lastTickTime||activePanel!==lastTickPanel)updateFrame(time);
@@ -1558,7 +1569,7 @@ function tick() {
 }
 tick();
 controls();timeline.resize();setCharacterDisplay('skeleton');
-async function initializeStudio() {
+async function initializeStudio(landing = false) {
   modelBusy=true;controls();
   const local=import.meta.env.DEV?import('./local-character-presets').then(library=>library.listLocalCharacterPresets(AbortSignal.timeout(5000))):Promise.resolve([]);
   const defaults=Promise.allSettled([local,readCharacterDefault(),readHubPresets()] as const);
@@ -1574,7 +1585,8 @@ async function initializeStudio() {
     else unreadableDefault=choice.reason instanceof InvalidCharacterDefault;
     try {
       if(unreadableDefault)throw new InvalidCharacterDefault();
-      const source=startupCharacter(savedCharacter,localPresets,CHARACTER_PRESETS,hubPresets);
+      const source=startupCharacter(savedCharacter,localPresets,CHARACTER_PRESETS,hubPresets)
+        ?? (landing && !savedCharacter ? CHARACTER_PRESETS[0] : undefined);
       if(source)await loadCharacterSource(source,[],AbortSignal.timeout(20000));
       if(catalog.status==='rejected')notifications.post('character','warning',{title:msg('Could not read local presets','이 컴퓨터의 프리셋을 읽지 못했습니다'),action:panelAction('character')});
     } catch {
@@ -1607,5 +1619,39 @@ notifyHandler('project-assets','onchange','project',msg('Checking source files�
 notifyHandler('review-scan','onclick','review',msg('Reviewing song…','곡 검수 중…'),msg('Song review complete','곡 검수를 완료했습니다'),'analysis');
 notifyHandler('export','onclick','export',msg('Creating video…','영상 만드는 중…'),msg('Video ready to download','다운로드할 영상이 준비됐습니다'),'export');
 
-void initializeStudio();
+if (new URLSearchParams(location.search).get('studio') === '1') {
+  void initializeStudio();
+} else {
+  app.hidden = true;
+  const { mountLanding } = await import('./landing').catch(() => ({ mountLanding: null }));
+  if (!mountLanding) {
+    app.hidden = false;
+    void initializeStudio();
+  } else {
+    advanceLanding = mountLanding({
+      app, stage, scene, notifications,
+      initialize: () => initializeStudio(true),
+      cancelDemo() {
+        if (demoController) cancelPreparation();
+      },
+      async loadStudioDemo() {
+        await loadSelectedDemo('studio');
+        return audio;
+      },
+      async importMidi(file) {
+        await loadFile(new Uint8Array(await file.arrayBuffer()), file.name);
+      },
+      restore() {
+        advanceLanding = undefined;
+        scene.setTheme(theme);
+        scene.resize();
+        scene.setCamera('stage');
+        controls();
+        camera.reframe();
+        timeline.resize();
+        camera.focusMobile();
+      },
+    });
+  }
+}
 window.addEventListener('beforeunload',()=>{disposed=true;demoController?.abort();engine.dispose();synthesis.cancel();audio?.dispose();scene.dispose();timeline.dispose();resizeObserver.disconnect();disposeNotifications();if(downloadUrl)URL.revokeObjectURL(downloadUrl);});
