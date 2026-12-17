@@ -108,6 +108,9 @@ views bypass history, project serialization and the output camera.
 During mobile viewing playback, a stage tap toggles an overlay that hides
 after 3.5 seconds. A second pointer or movement over 6 CSS pixels cancels
 the tap. Pausing restores the toolbar. Keyboard focus reveals its controls.
+The toolbar stays above the canvas even when paused, so toggling playback
+does not resize the render buffer. It fades out over 280 ms and in over
+160 ms. Reduced motion skips both transitions.
 
 [Head and eye movement](../../src/performer-gesture.ts) reads assigned hand
 targets and dynamics in song time. Simultaneous hands share a weighted

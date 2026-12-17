@@ -58,12 +58,22 @@
   .stage-bar:has(+ .stage-view #stage.watching) #camera-state { font-weight:500; color:var(--muted); }
   #camera-open { color:var(--accent); }
   .studio:has(#stage.watching) { position:relative; }
-  .stage-bar.playing:has(+ .stage-view #stage.watching) {
+  /* Keep the WebGL buffer the same size across play, pause and menu taps. */
+  .stage-bar:has(+ .stage-view #stage.watching) {
     position:absolute; z-index:2; inset:0 0 auto;
-    background:var(--bg); opacity:0; pointer-events:none;
+    background:var(--bg);
   }
-  .stage-bar.playing:is(.revealed,:has(:focus-visible)):has(+ .stage-view #stage.watching) {
-    opacity:1; pointer-events:auto;
+  .stage-bar.playing:not(.revealed,:has(:focus-visible)):has(+ .stage-view #stage.watching) {
+    opacity:0; pointer-events:none;
+  }
+  .stage-view:has(#stage.watching) .notification-region { top:66px; }
+  @media (prefers-reduced-motion:no-preference) {
+    .stage-bar:has(+ .stage-view #stage.watching) {
+      transition:opacity 160ms ease-out;
+    }
+    .stage-bar.playing:not(.revealed,:has(:focus-visible)):has(+ .stage-view #stage.watching) {
+      transition:opacity 280ms ease-in-out;
+    }
   }
   #stage:not(.encoding) { width:100%; height:100%; max-height:none; }
   /* A DOM overlay leaves the encoder and pointer gestures untouched. */
