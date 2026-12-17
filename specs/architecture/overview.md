@@ -264,6 +264,9 @@ on the home page leave the camera track and export framing unchanged. Entering
 the studio clears preview framing and rewinds the demo. Open `?studio=1`
 to skip the home page and demo preparation.
 
+The landing fallback is Jungle Pocket. Saved defaults and preferred local presets take precedence.
+The [30-second export example](../../public/demos/transparent-girl-1-excerpt-provenance.json) loops muted when at least 30% visible. Reduced motion disables autoplay. Leaving the area or entering the studio pauses playback.
+
 Selecting a MIDI file cancels pending demo preparation and uses the regular MIDI
 import path. The blurred YouTube and Songsterr controls are marked in development.
 They accept no focus or input. This build performs no link lookup and uses no

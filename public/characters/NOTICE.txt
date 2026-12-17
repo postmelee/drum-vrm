@@ -137,6 +137,26 @@ Exact provenance and embedded rights: characters/godette-provenance.json
 
 
 CHARACTER SAMPLE
+Jungle Pocket — felix catux
+Credit: Jungle Pocket (Uma Musume) · VRM conversion by felix catux
+Credit required: false
+License: VRoid Hub license v1 and project-specific distribution permission
+License URL: https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=disallow&credit=unnecessary&modification=allow&personal_commercial_use=disallow&redistribution=allow&sexual_expression=disallow&version=1&violent_expression=disallow
+Additional terms: https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=disallow&credit=unnecessary&modification=allow&personal_commercial_use=disallow&redistribution=allow&sexual_expression=disallow&version=1&violent_expression=disallow
+Source: https://hub.vroid.com/en/characters/8662418909988554552/models/6065850769869039752
+VRoid Hub model ID: 6065850769869039752
+File: characters/jungle-pocket.vrm
+Bytes: 6429752
+SHA-256: 28162af48f7464513f1d6a7a0d16f73bd5753e799353bc9910445a6bee54c18e
+Bundled binary unmodified: true
+Application adaptation: The shared humanoid adapter applies the pose without changing the distributed VRM.
+Conditions: The VRoid Hub terms allow avatar use, modification and redistribution, with optional attribution. Personal and corporate commercial use, violent expression and sexual expression are disallowed. The app MIT license does not cover this model.
+Embedded terms and distribution notice: characters/jungle-pocket-NOTICE.txt
+Model notice: characters/jungle-pocket-NOTICE.txt
+Exact provenance and embedded rights: characters/jungle-pocket-provenance.json
+
+
+CHARACTER SAMPLE
 Seed-san — VirtualCast, Inc.
 Credit: Seed-san model by VirtualCast, Inc.
 Credit required: true

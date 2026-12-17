@@ -1,0 +1,58 @@
+{
+  "id": "jungle-pocket",
+  "title": "Jungle Pocket",
+  "creator": "felix catux",
+  "file": "jungle-pocket.vrm",
+  "bytes": 6429752,
+  "sha256": "28162af48f7464513f1d6a7a0d16f73bd5753e799353bc9910445a6bee54c18e",
+  "source": "https://hub.vroid.com/en/characters/8662418909988554552/models/6065850769869039752",
+  "sourceModelId": "6065850769869039752",
+  "license": "VRoid Hub license v1 and project-specific distribution permission",
+  "licenseUrl": "https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=disallow&credit=unnecessary&modification=allow&personal_commercial_use=disallow&redistribution=allow&sexual_expression=disallow&version=1&violent_expression=disallow",
+  "creditRequired": false,
+  "credit": "Jungle Pocket (Uma Musume) · VRM conversion by felix catux",
+  "rightsReviewed": "2026-12-18",
+  "licenseFile": "jungle-pocket-NOTICE.txt",
+  "noticeFile": "jungle-pocket-NOTICE.txt",
+  "termsSummary": "The VRoid Hub terms allow avatar use, modification and redistribution, with optional attribution. Personal and corporate commercial use, violent expression and sexual expression are disallowed. The app MIT license does not cover this model.",
+  "additionalTermsUrl": "https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=disallow&credit=unnecessary&modification=allow&personal_commercial_use=disallow&redistribution=allow&sexual_expression=disallow&version=1&violent_expression=disallow",
+  "additionalTermsFile": "jungle-pocket-NOTICE.txt",
+  "unmodifiedBinary": true,
+  "embeddedMetadata": {
+    "allowedUserName": "Everyone",
+    "author": "",
+    "commercialUssageName": "Disallow",
+    "contactInformation": "",
+    "licenseName": "Other",
+    "otherLicenseUrl": "https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=disallow&credit=unnecessary&modification=allow&personal_commercial_use=disallow&redistribution=allow&sexual_expression=disallow&version=1&violent_expression=disallow",
+    "otherPermissionUrl": "https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=disallow&credit=unnecessary&modification=allow&personal_commercial_use=disallow&redistribution=allow&sexual_expression=disallow&version=1&violent_expression=disallow",
+    "reference": "",
+    "sexualUssageName": "Disallow",
+    "title": "",
+    "version": "",
+    "violentUssageName": "Disallow"
+  },
+  "files": [
+    {
+      "file": "jungle-pocket.vrm",
+      "bytes": 6429752,
+      "sha256": "28162af48f7464513f1d6a7a0d16f73bd5753e799353bc9910445a6bee54c18e",
+      "source": "https://hub.vroid.com/en/characters/8662418909988554552/models/6065850769869039752"
+    },
+    {
+      "file": "jungle-pocket-NOTICE.txt",
+      "bytes": 1018,
+      "sha256": "04728b6b72c7a5900dc773eb5296b2b4cfba5498da8cfbc685688d35e7389c32",
+      "source": "https://hub.vroid.com/en/characters/8662418909988554552/models/6065850769869039752"
+    }
+  ],
+  "sourceEvidence": {
+    "modelPage": "https://hub.vroid.com/en/characters/8662418909988554552/models/6065850769869039752",
+    "identity": "The source listing identifies the VRM converter. The original file has empty author and title fields."
+  },
+  "ownerPermission": {
+    "recorded": "2026-12-18",
+    "scope": "On 2026-12-18 KST the project owner confirmed permission from the original creator and authorized redistribution of this exact Jungle Pocket VRM in the Drum VRM repository, Pages site and release archive."
+  },
+  "runtimeAdaptation": "The shared humanoid adapter applies the pose without changing the distributed VRM."
+}

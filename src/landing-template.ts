@@ -149,7 +149,8 @@ export const landingTemplate = `
         ${msg('Watch more performances on Instagram', 'Instagram에서 더 많은 연주 보기')} ${icon(ArrowUpRight,16)}
       </a>
     </div>
-    <canvas width="900" height="560" data-shot="side" aria-hidden="true"></canvas>
+    <video class="concert" aria-label="${msg('Almond Eye playing Transparent Girl 1', '아몬드 아이의 투명소녀1 연주')}"
+      controls muted loop playsinline preload="metadata" src="${import.meta.env.BASE_URL}demos/transparent-girl-1-excerpt.mp4"></video>
   </section>
   <section id="faq">
     <h2>${msg('Common questions.', '자주 묻는 질문.')}</h2>

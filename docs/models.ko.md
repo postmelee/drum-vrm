@@ -2,12 +2,12 @@
 
 [English](models.md) · **한국어** · [문서 안내](README.ko.md) · [앱 열기](https://postmelee.github.io/drum-vrm/?lang=ko)
 
-공개 앱에서는 프리셋 9종 중 하나를 선택하거나, [VRoid Hub 모델을 브라우저에 저장](#vroid-hub-모델을-브라우저에-저장하기)하거나, 자신의 캐릭터를 불러올 수 있습니다. 이전 [v0.3.0 다운로드](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)에는 AvatarSample_B, Seed-san, Twist 3종이 포함됩니다. [Pages 배포 기록](verification/character-presets.md#guided-character-library-on-pages)을 참고하세요.
+프리셋 10종을 선택하거나 [VRoid Hub 모델을 브라우저에 저장](#vroid-hub-모델을-브라우저에-저장하기)하거나 직접 준비한 캐릭터를 불러올 수 있습니다.
 
 ## 포함된 캐릭터 프리셋
 
-**캐릭터**를 열고 드롭다운에서 샘플을 고릅니다. 선택할 때만 파일을 내려받으며,
-처음 표시되는 스켈레톤에는 모델 다운로드가 필요 없습니다. 로컬 VRM과 같은
+첫 화면은 정글 포켓을 사용합니다. 브라우저에 기본 캐릭터를 지정했다면 그 설정이 우선합니다.
+**캐릭터**에서 프리셋을 고르면 해당 모델만 내려받습니다. 로컬 VRM과 같은
 불러오기 검사와 선택한 동작 적용 방식을 사용합니다. **다운로드 취소**로 현재
 모델을 유지하면서 프리셋 다운로드를 중단할 수 있습니다.
 
@@ -22,6 +22,7 @@
 | [Twist 샘플](../public/characters/twist-provenance.json) | pixiv Inc., VRM Public License | 본 제약과 보조 리그가 있습니다. |
 | [Low-Poly Godette](../public/characters/godette-provenance.json) | SirRichard94 & Lyuma, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), **크레딧 필수** | [원본 모델](https://github.com/SirRichard94/low-poly-godette) 제작 SirRichard94, VRM 변환 © 2021 Lyuma. |
 | [Unity-chan · Sporty](../public/characters/unity-chan-sporty-provenance.json) | 氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL, **크레딧 필수** | [VRoid Hub](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270)의 VRM 0.0 파일로 [Unity-Chan 라이선스](https://unity3d.jp/unity-chan_contents/license.php?lang=ja)가 적용됩니다. |
+| [정글 포켓](../public/characters/jungle-pocket-provenance.json) | felix catux 변환, 비상업적 이용만 허용 | 첫 화면에 사용하는 VRM 0.0 원본 |
 
 프리셋 이름을 누르면 원본 출처·파일 해시·변경 사항·이용 조건을 확인할 수 있습니다.
 Seed-san, Low-Poly Godette, Unity-chan · Sporty 영상을 공개할 때는 해당 기록에 있는 크레딧을 넣으세요.
@@ -42,10 +43,10 @@ Seed-san, Low-Poly Godette, Unity-chan · Sporty 영상을 공개할 때는 해�
 
 앱은 파일 크기, VRM 버전과 내장된 재배포·크레딧·상업 이용 조건을 대조합니다. 원본과 다른 파일은 **내 모델 → VRM / FBX 불러오기…**로 여세요. 내장 미리보기가 없는 파일은 처음 적용하면 얼굴 이미지가 생깁니다. 처음 받은 원본은 별도로 보관하세요.
 
-앱에서 안내하는 출처 18곳 중 Unity-chan · Sporty만 기본 프리셋으로도 제공됩니다.
+앱에서 안내하는 출처 18곳 중 Unity-chan · Sporty와 정글 포켓은 기본 프리셋으로도 제공됩니다.
 
 - [Unity-chan · Sporty](#unity-chan--sporty)를 이미 내려받았다면 같은 방법으로 동일한 원본을 연결할 수 있습니다. 검증된 브라우저 사본을 재사용하며 사본이 없거나 손상되면 기본 제공 파일을 내려받습니다. 저장한 모델을 다른 파일로 교체하려면 먼저 기존 사본을 삭제하세요.
-- [felix catux](https://hub.vroid.com/en/users/53092188)가 올린 변환본은 정글 포켓 두 의상을 포함해 17개입니다. 직접 내려받은 파일을 브라우저에 저장해 사용하세요. Hub에는 재배포 허용, 크레딧 선택, 상업적 이용 금지로 표시됩니다. 게시자는 다른 제작자의 모델을 MateEngine용으로 변환했다고 밝혔습니다. 원본 메시 제작자가 앱에 파일을 포함해 재배포하도록 허락했는지는 확인되지 않았습니다.
+- [felix catux](https://hub.vroid.com/en/users/53092188)의 변환본 17개 중 첫 화면의 [정글 포켓](../public/characters/jungle-pocket-provenance.json)만 원본 재배포 허가를 확인해 포함했습니다. 다른 의상을 포함한 나머지 16개는 직접 내려받아 연결하세요. 상업적 이용은 허용되지 않습니다.
 
 영상 공개나 모델 공유 전에는 출처에서 조건을 다시 확인하세요. 파일 검사에 통과해도 사용 목적에 맞는 권한은 별도로 확인해야 합니다.
 

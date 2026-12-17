@@ -55,7 +55,7 @@ describe('Hub source catalog', () => {
     expect(put.mock.calls).toEqual([[entry.file,'vrm:' + id],[{ id,sha256 },'hub:' + id]]);
   });
 
-  it('offers the reviewed Hub preset for immediate use and keeps all 17 other entries source-only', () => {
+  it('offers two reviewed Hub presets and keeps the other 16 entries source-only', () => {
     expect(felix).toHaveLength(17);
     expect(HUB_MODELS).toHaveLength(18);
     expect(new Set(HUB_MODELS.map(m => m.id)).size).toBe(HUB_MODELS.length);
@@ -68,7 +68,9 @@ describe('Hub source catalog', () => {
       expect(m.bytes).toBeLessThanOrEqual(MAX_VRM_BYTES);
       expect(m.downloadable).toBe(true);
       const bundled = CHARACTER_PRESETS.filter(p => p.source === m.source);
-      expect(bundled).toHaveLength(m === unity ? 1 : 0);
+      const included = m === unity || m.id === '6065850769869039752';
+      expect(bundled).toHaveLength(included ? 1 : 0);
+      if (included) expect(bundled[0]).toMatchObject({ sourceModelId: m.id, bytes: m.bytes });
       if (m === unity) expect(bundled[0]).toMatchObject({ sourceModelId: m.id, bytes: m.bytes, credit: hubCredit(m) });
       expect(hubCredit(m)).toContain(m.creator);
     }

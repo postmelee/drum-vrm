@@ -24,7 +24,7 @@ Drum VRM은 브라우저에서 사용하는 무료 오픈 소스 3D 드럼 스�
 
 ### 캐릭터와 드럼 설정
 
-- **캐릭터**에서 기본 모델 9종 중 하나를 선택하거나 **내 모델 → VRM / FBX 불러오기**로 직접 준비한 모델을 엽니다. **추천**에서 [VRoid Hub 모델을 추가](docs/models.ko.md#vroid-hub-모델을-브라우저에-저장하기)할 수도 있습니다.
+- **캐릭터**에서 기본 모델 10종 중 하나를 선택하거나 **내 모델 → VRM / FBX 불러오기**로 직접 준비한 모델을 엽니다. **추천**에서 [VRoid Hub 모델을 추가](docs/models.ko.md#vroid-hub-모델을-브라우저에-저장하기)할 수도 있습니다.
 - **공통 스켈레톤**을 사용하면 캐릭터를 바꿔도 연주와 드럼 배치가 유지됩니다. 체형에 맞춰 좌석과 드럼 배치, 연주 동작을 조정하려면 **동작 적용 → 캐릭터별 맞춤**을 선택합니다.
 - **캐릭터**에서 좌석을 조절하고 **드럼**에서 [타격 위치](docs/calibration.ko.md)와 드럼 외형을 바꿀 수 있습니다.
 - **분석**에서는 [연주하기 어려운 구간](docs/calibration.ko.md#문제-구간-검수하기)을 확인합니다. 원본 MIDI를 수정하지 않고도 특정 음표를 연주할 손을 바꾸거나 해당 음표를 제외할 수 있습니다.
@@ -104,6 +104,7 @@ Rust가 MIDI를 해석해 `PerformancePlan`을 만듭니다. WebAssembly(WASM)�
 - 프로젝트 자체 코드는 [MIT](LICENSE)입니다. [배포 고지](public/licenses.txt)에는 의존성, 버전, 출처, 라이선스와 Mediabunny MPL-2.0의 해당 소스 링크가 있습니다.
 - [드럼 에셋](public/models/README.ko.md)은 Innerscene CC0와 Batoski·smoj CC BY 3.0의 출처·저자·변형 정보를 유지합니다.
 - [`투명소녀1.mid`](public/demos/transparent-girl-1-provenance.json)는 이 프로젝트와 함께 배포하도록 별도 허락을 받았습니다. 곡에 MIT가 적용되지는 않습니다.
+- 첫 화면의 [정글 포켓 모델](public/characters/jungle-pocket-provenance.json)은 비상업적 용도로만 사용할 수 있습니다. [아몬드 아이의 투명소녀1 연주 영상](public/demos/transparent-girl-1-excerpt-provenance.json)과 음원에는 MIT 라이선스가 적용되지 않습니다.
 - [포함된 VRM 샘플](docs/models.ko.md#포함된-캐릭터-프리셋)마다 이용 조건이 다릅니다. Seed-san, Low-Poly Godette, Unity-chan · Sporty 영상을 공개할 때는 크레딧을 직접 표기하세요.
 - [Unity-chan · Sporty](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270) 제작 氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL · [Unity-Chan 라이선스](https://unity3d.jp/unity-chan_contents/license.php?lang=ja).
 - 외부 사운드 샘플·모션 데이터셋·ML 가중치는 포함하지 않습니다. 데이터와 가중치의 이용 조건은 논문 라이선스와 별도로 확인하세요.

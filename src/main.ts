@@ -36,7 +36,7 @@ import { moveKitTarget } from './kit-calibration';
 import { applyKitHardwarePreset, kitHardwarePreset, type KitHardwarePresetId } from './kit-layout-presets';
 import { VRMHumanoidRigAdapter } from './rig-vrm';
 import { loadLocalVRM, type VRMInspection } from './vrm-import';
-import { CHARACTER_PRESETS, characterAssetUrl, type CharacterPreset } from './character-presets';
+import { CHARACTER_PRESETS, LANDING_CHARACTER, characterAssetUrl, type CharacterPreset } from './character-presets';
 import { VRMUtils } from '@pixiv/three-vrm';
 import type { KitPresetId } from './model-procedural';
 import { EngineClient } from './engine';
@@ -1586,7 +1586,7 @@ async function initializeStudio(landing = false) {
     try {
       if(unreadableDefault)throw new InvalidCharacterDefault();
       const source=startupCharacter(savedCharacter,localPresets,CHARACTER_PRESETS,hubPresets)
-        ?? (landing && !savedCharacter ? CHARACTER_PRESETS[0] : undefined);
+        ?? (landing && !savedCharacter ? LANDING_CHARACTER : undefined);
       if(source)await loadCharacterSource(source,[],AbortSignal.timeout(20000));
       if(catalog.status==='rejected')notifications.post('character','warning',{title:msg('Could not read local presets','이 컴퓨터의 프리셋을 읽지 못했습니다'),action:panelAction('character')});
     } catch {

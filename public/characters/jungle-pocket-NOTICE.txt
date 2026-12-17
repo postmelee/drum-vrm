@@ -1,0 +1,13 @@
+Jungle Pocket (Uma Musume)
+VRM conversion by felix catux
+https://hub.vroid.com/en/characters/8662418909988554552/models/6065850769869039752
+
+On 2026-12-18 KST the project owner confirmed permission from the original creator and authorized redistribution of this exact Jungle Pocket VRM in the Drum VRM repository, Pages site and release archive.
+
+The VRoid Hub terms allow avatar use, modification and redistribution, with optional attribution. Personal and corporate commercial use, violent expression and sexual expression are disallowed. The app MIT license does not cover this model.
+
+Embedded VRoid Hub license and use conditions
+https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=disallow&credit=unnecessary&modification=allow&personal_commercial_use=disallow&redistribution=allow&sexual_expression=disallow&version=1&violent_expression=disallow
+
+SHA-256 (jungle-pocket.vrm)
+28162af48f7464513f1d6a7a0d16f73bd5753e799353bc9910445a6bee54c18e

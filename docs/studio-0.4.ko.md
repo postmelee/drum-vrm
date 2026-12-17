@@ -1,10 +1,8 @@
-# Drum VRM v0.4.0 릴리스 노트 초안
+# Drum VRM v0.4.0 릴리스 노트
 
 [English](studio-0.4.md) · **한국어**
 
-검토를 기다리는 로컬 후보입니다. [공개 앱](https://postmelee.github.io/drum-vrm/?lang=ko)의
-배포 기록은 `faf021d`이며 [v0.3.0 다운로드](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)는
-그보다 앞선 `6b8a70d` 빌드입니다.
+첫 화면에서는 정글 포켓이 Studio Groove를 연주합니다. **영상으로 남기세요**에서 아몬드 아이의 투명소녀1 연주 중 2분부터 2분 30초까지를 볼 수 있습니다.
 
 ## 곡 연주와 연출
 

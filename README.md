@@ -24,7 +24,7 @@ To play along with a recording, choose **Files / Audio → Performance audio →
 
 ### Choose a character and set up the drums
 
-- In **Character**, select one of nine presets or choose **My models → Import VRM / FBX** to open your own model. Use **Discover** to [add models from VRoid Hub](docs/models.md#save-models-from-vroid-hub).
+- In **Character**, select one of ten presets or choose **My models → Import VRM / FBX** to open your own model. Use **Discover** to [add models from VRoid Hub](docs/models.md#save-models-from-vroid-hub).
 - **Shared skeleton** keeps the performance and kit layout when you switch characters. Choose **Motion → Fit to character** to adjust the seat, drums and movement to the character’s proportions.
 - Adjust the seat in **Character**. In **Drums**, [move the contact points](docs/calibration.md) or change the look of the kit.
 - In **Analysis**, [review difficult passages](docs/calibration.md#inspect-a-problem-passage), change which hand plays a note or skip a hit without editing the original MIDI.
@@ -104,6 +104,7 @@ The project develops its own motion rules using **Keiichi Nagata’s [Yamaha DTX
 - Original code is [MIT](LICENSE). [Distribution notices](public/licenses.txt) list dependencies, versions, sources, licenses and the Mediabunny MPL-2.0 corresponding-source link.
 - [Drum assets](public/models/README.md) retain Innerscene’s CC0 and Batoski and smoj’s CC BY 3.0 provenance, credits and adaptations.
 - [`투명소녀1.mid`](public/demos/transparent-girl-1-provenance.json) has separate permission for distribution with this project. MIT does not cover the song.
+- The [Jungle Pocket model](public/characters/jungle-pocket-provenance.json) on the home page is for noncommercial use only. The [Almond Eye performance excerpt](public/demos/transparent-girl-1-excerpt-provenance.json) and its soundtrack are outside the MIT license.
 - [Bundled VRM samples](docs/models.md#bundled-character-presets) have individual terms. Add credits yourself when publishing videos with Seed-san, Low-Poly Godette or Unity-chan · Sporty.
 - [Unity-chan · Sporty](https://hub.vroid.com/en/characters/4802476145633298032/models/6509103605779193270) by 氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL · [Unity-Chan License](https://unity3d.jp/unity-chan_contents/license.php?lang=ja).
 - External sound samples, motion datasets and ML weights are excluded. Check data and weight licenses separately from paper licenses.
