@@ -1,4 +1,4 @@
-# Drum VRM
+# <img src="public/icons/headphones.png" width="40" height="40" alt="" align="middle"> Drum VRM
 
 [English](README.md) · **한국어**
 

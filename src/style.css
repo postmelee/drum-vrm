@@ -87,9 +87,10 @@ h1, h2, h3 { font-size: 13px; margin: 0; font-weight: 600; }
   border-bottom: 1px solid var(--border);
 }
 .project-title, .transport, .utilities { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.project-title { min-width: 0; gap: 14px; }
-.project-title h1 { font-size: 14px; letter-spacing: -.02em; gap: 8px; }
-.project-title svg { width: 27px; height: 27px; background: var(--focus); color: white; border-radius: 8px; padding: 4px; stroke-width: 2.15; }
+.project-title { min-width: 0; gap: 8px; }
+.project-names { display: flex; align-items: center; min-width: 0; gap: 14px; }
+.project-names h1 { font-size: 14px; letter-spacing: -.02em; }
+#studio-logo { flex: none; width: 27px; height: 27px; border-radius: 8px; }
 #stage-file { padding-left: 14px; border-left: 1px solid var(--border); overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 #stage-file:empty { display: none; }
 .utilities { justify-self: end; }
@@ -296,7 +297,7 @@ progress { width: 100%; height: 5px; margin-top: 14px; }
 @media (max-width: 950px) {
   .toolbar { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; padding: 6px 8px; }
   .volume input { width: 58px; }
-  .project-title { gap: 7px; }
+  .project-names { gap: 7px; }
   #stage-file { padding-left: 7px; }
 }
 @media (max-width: 790px) {
@@ -314,8 +315,7 @@ progress { width: 100%; height: 5px; margin-top: 14px; }
 }
 @media (max-width: 520px) {
   .transport:has(.cancel-task:not([hidden])) .volume { display: none; }
-  .project-title { flex-direction: column; align-items: flex-start; gap: 0; }
-  .project-title svg { width: 22px; height: 22px; border-radius: 6px; padding: 3px; }
+  .project-names { flex-direction: column; align-items: flex-start; gap: 0; }
   #stage-file { max-width: 100%; font-size: 11px; padding: 0; border: 0; }
   .utilities { gap: 1px; }
   .utilities [data-panel=export] { margin-left: 1px; padding-inline: 7px; }
@@ -328,7 +328,7 @@ progress { width: 100%; height: 5px; margin-top: 14px; }
   .time-display { margin: 0 2px; }
   .volume { padding-left: 7px; }
   .volume input { width: 42px; }
-  .utilities [data-panel=export] svg, .project-title svg { display: none; }
+  .utilities [data-panel=export] svg, #studio-logo { display: none; }
   .utilities button { padding-inline: 4px; }
 }
 @media (pointer:coarse) {

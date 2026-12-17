@@ -1,10 +1,10 @@
 import { cameraMarkup } from './camera-editor';
 import { helpMarkup } from './ui-help';
 import { msg } from './i18n';
-import { createElement, AudioLines, Camera, ChartNoAxesColumn, ChevronDown, ChevronUp, Download, Drum, FolderOpen, Upload, Piano, Repeat, RotateCcw, Undo2, Redo2, UserRound, Volume2 } from 'lucide';
+import { createElement, Camera, ChartNoAxesColumn, ChevronDown, ChevronUp, Download, Drum, FolderOpen, Upload, Piano, Repeat, RotateCcw, Undo2, Redo2, UserRound, Volume2 } from 'lucide';
 
 const glyphs = {
-  upload: Upload, download: Download, logo: AudioLines, source: FolderOpen, character: UserRound, drums: Drum,
+  upload: Upload, download: Download, source: FolderOpen, character: UserRound, drums: Drum,
   analysis: ChartNoAxesColumn, export: Download, camera: Camera, volume: Volume2, dropdown: ChevronDown,
   piano: Piano, expand: ChevronUp, repeat: Repeat, clear: RotateCcw, undo: Undo2, redo: Redo2,
 };
@@ -25,7 +25,10 @@ export function mountStudioChrome(root: HTMLElement) {
 
 /** Action-first workspace. Detailed diagnostics live in Analysis. */
 export const studioTemplate = `  <header class="toolbar">
-    <div class="project-title"><h1 data-glyph="logo">Drum VRM</h1><span id="stage-file" dir="auto"></span></div>
+    <div class="project-title">
+      <img id="studio-logo" src="${import.meta.env.BASE_URL}icons/headphones.png" alt="">
+      <div class="project-names"><h1>Drum VRM</h1><span id="stage-file" dir="auto"></span></div>
+    </div>
     <div class="transport" role="group" aria-label="${msg("Playback controls", "재생 제어")}">
       <button id="cancel-fit" class="cancel-task" hidden>${msg("Cancel fit", "맞춤 취소")}</button>
       <button id="cancel-analysis" class="cancel-task" hidden>${msg("Cancel preparation", "준비 취소")}</button>
