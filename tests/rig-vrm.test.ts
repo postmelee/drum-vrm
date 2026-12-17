@@ -225,14 +225,16 @@ describe('shared performance on an imported visual model', () => {
       const opening = sample(-.12, .36);
       expect(opening.depth).toBeGreaterThan(lower.depth + .05);
       expect(opening.depth).toBeLessThan(upper.depth - .005);
-      // With a 280 mm tip gap, the upper hand has room for half its turn.
+      // With a 275 mm tip gap, the upper hand has room for half its turn.
       // Check the heading rather than the wrist's curved path around the tip.
-      const halfway = sample(-.12, Math.sqrt(.28 ** 2 - .12 ** 2));
+      const heading = (gap: number) => new Vector3(...sample(-.12, Math.sqrt(gap ** 2 - .12 ** 2)).shaft);
       const initial = new Vector3(...lower.shaft);
-      expect(initial.angleTo(new Vector3(...halfway.shaft)))
-        .toBeCloseTo(initial.angleTo(new Vector3(...upper.shaft)) / 2, 3);
+      const turn = initial.angleTo(new Vector3(...upper.shaft));
+      expect(initial.angleTo(heading(.275))).toBeCloseTo(turn / 2, 3);
+      // Even at the steepest point a 40 mm step completes under a fifth of the turn.
+      expect(heading(.255).angleTo(heading(.295))).toBeLessThan(.2 * turn);
       expect(lower.shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
-      expect(sample(-.12, .06).shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
+      expect(sample(-.08, .06, 0, -.12).shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
       expect(sample(-.12, .4, .34).shaft[2]).toBeCloseTo(Math.cos(1.08), 6);
       // The lower hand can advance once the other stick is high AND ahead.
       expect(sample(.36).depth).toBeCloseTo(lower.depth, 6);
@@ -570,6 +572,16 @@ describe('shared performance on an imported visual model', () => {
       shared.applyPose(pose);
       expect(shared.getContactSamples()[0]).toEqual(actual);
       expect(pose).toEqual(original);
+      // A uniform lateral sweep through weak roll alignment should keep
+      // consecutive wrist steps within 0.7 mm of one another.
+      const [before, middle, after] = [-.42, -.40, -.38].map(x => {
+        const sweep = pose.slice();
+        sweep.set([x, .8, .5], 9);
+        shared.applyPose(sweep);
+        expect(shared.getContactSamples()[0].errorMeters).toBeLessThan(1e-6);
+        return bones.leftHand!.getWorldPosition(new Vector3());
+      });
+      expect(after.sub(middle).distanceTo(middle.sub(before))).toBeLessThan(.0007);
     } finally { shared.dispose(); }
   });
 

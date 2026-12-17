@@ -575,10 +575,15 @@ function relaxGrip(body: RigProfile, limb: number, root: Vector3, middle: Vector
   const current = Math.atan2(shaft.dot(side.clone().cross(palm)), side.dot(palm));
   const [low, high] = frame.palmRollRange;
   const slope = shaft.dot(forward.clone().cross(forearm));
-  // Fade out at a vertical shaft, an ambiguous roll or a saturated reach.
+  // Ease into roll across the full slope range in mid-stroke. A folded
+  // arm amplifies small rolls at the elbow, and an extended arm has
+  // little room left for the wrist to turn around the shaft.
+  const extension = distance / reach;
+  const onset = .08 * (1 - MathUtils.smoothstep(extension, .56, .66))
+    + .05 * MathUtils.smoothstep(extension, .70, .92);
   const confidence = MathUtils.smoothstep(side.length(), .06, .24)
-    * MathUtils.smoothstep(Math.abs(slope), .08, .18)
-    * (1 - MathUtils.smoothstep(distance / reach, .985, .99));
+    * MathUtils.smoothstep(Math.abs(slope), onset, .18)
+    * (1 - MathUtils.smoothstep(extension, .985, .99));
   const step = MathUtils.clamp(2 * slope, -.68, .68) * weight * confidence;
   let roll = MathUtils.clamp(step, Math.min(0, low - current), Math.max(0, high - current));
   // Avoid folding an already short arm. A conservative bound on the increase
@@ -714,7 +719,9 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   // briefly converge at impact. Hold the wrist open through that dip.
   // A shaft contact still suppresses the correction completely.
   const clearance = MathUtils.lerp(.08, .04, MathUtils.smoothstep(gap, .24, .35));
-  const opening = MathUtils.smoothstep(gap, .14, .42) * MathUtils.smoothstep(shaftGap, diameter, clearance);
+  // Spread yaw over more of the approach and rebound to soften elbow
+  // reversals while the tips are moving quickly past one another.
+  const opening = MathUtils.smoothstep(gap, .11, .44) * MathUtils.smoothstep(shaftGap, diameter, clearance);
   const diverging = (1 - opening) * MathUtils.smoothstep(shaftGap, .14, .24);
   let sliding = 0;
   for (let limb = 0; limb < 4; limb++) {

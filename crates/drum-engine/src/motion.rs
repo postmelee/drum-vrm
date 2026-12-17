@@ -33,7 +33,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v61";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v62";
 pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.
@@ -803,6 +803,7 @@ pub struct Motion {
     arm_bridges: [Vec<arm_continuity::Bridge>; 2],
     strokes: [Vec<technique::Stroke>; 2],
     stroke_choices: Vec<u8>,
+    snare_swings: [Vec<technique::SnareSwing>; 2],
     side_holds: [Vec<technique::Hold>; 2],
     cross_sticks: [Vec<technique::CrossStick>; 2],
     grip_transfers: Vec<grip_transfer::Transfer>,
@@ -1115,6 +1116,7 @@ impl Motion {
             arm_bridges: Default::default(),
             strokes: Default::default(),
             stroke_choices: Vec::new(),
+            snare_swings: Default::default(),
             side_holds: Default::default(),
             cross_sticks: Default::default(),
             forearm_approach: Some([0.; 2]),

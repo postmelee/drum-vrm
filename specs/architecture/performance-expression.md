@@ -108,8 +108,8 @@ choice of contact. The thresholds and angles below are engineering choices.
   The review angle is the displayed
   grip-to-tip elevation from the **instrument plane**, positive toward its
   upper normal. It differs from the direction of travel and the bow tangent.
-* Allow 49% of each adjacent same-hand gap up to 110 ms. Leave gaps with
-  less than 22 ms available and tightly spaced two-hand rolls alone. A
+* Allow 49% of each adjacent same-hand gap up to 110 ms. Skip this adjustment
+  for gaps below 22 ms and tightly spaced two-hand rolls. A
   shoulder needs at least 45 ms per side. Check arm reach, palm, posture,
   upper body, both sticks and equipment at impact and at up to 5 ms spacing.
   Check shoulder contacts every 0.25 ms within that first interval and
@@ -199,6 +199,9 @@ choice of contact. The thresholds and angles below are engineering choices.
 * After the pivot, [turn the stick](../../crates/drum-engine/src/stroke_technique.rs) about the wrist by `gain × lift × (1 + 2p) × r / (r² + 0.12²)` radians with horizontal wrist-to-tip radius `r` in metres. Keep the wrist and impact fixed.
   For current and adjacent velocities mapped through smoothstep(35,110) to `c` and `a`, use `c (1 + 0.25 (1 − a))` on approach and `0.25c + 0.65a` on release.
   Multiply by `smoothstep(75,125,g) × smoothstep(0,100,350 − g)` for gap `g` in ms. Try full and half gain under the same posture and clearance checks before the original stroke and its no-pivot fallback. Retain existing exclusions for close crossings and special techniques.
+* After individual techniques, [snare returns](../../crates/drum-engine/src/snare_swing.rs) add one wrist arc between connected centers with 75 < g < 225 ms. Inspect opposite hits within 180 mm of the first target, extending the interval by 40 ms at each end. Allow just one center on the same snare at least 40 ms from both ends. With none, allow only doubles with g ≤ 150 ms.
+  Map both velocities through smoothstep(48,120) to a and b. For phase u and k = 0.30(b − a), add `(0.14a + 0.34b) sin(πu) (1 − k cos(πu))` rad. Fade in over 75–140 ms and out over 170–225 ms. Fade in over 0–120 mm of horizontal wrist-to-tip radius. Scale the whole arc down as wrist drop divided by forearm length at u = 0.5 + 0.25k rises from 0.38 to 0.50. All fades use smoothstep.
+  Preserve impact times, endpoint poses and native elbow and wrist positions. Work left then right. Try 100, 75, 50 and 25% gain on the final pair at the opposite hit, inspection times and at most 2.5 ms apart. Exclude count-in and require palm, posture, core (1 mm), tool pair (3 mm) and equipment checks. Keep the existing route if all fail.
 * Use the same 4 ms samples to estimate the change in wrist velocity
   `Δv` after accounting for the vertical lift share `c`. With the routed
   wrist-to-tip vector `r` in metres, cap the magnitude of

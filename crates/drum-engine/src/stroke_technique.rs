@@ -4,6 +4,10 @@ use super::*;
 use crate::contact_events::{ContactRole, ToolPart};
 use crate::rig::{rotate, HandSolution, Quat};
 
+#[path = "snare_swing.rs"]
+mod snare_swing;
+pub(super) use snare_swing::SnareSwing;
+
 #[path = "snare_hoop.rs"]
 mod snare_hoop;
 pub(super) use snare_hoop::cross_stick::CrossStick;
@@ -359,7 +363,8 @@ impl Motion {
                 Some(s) if s.start < time => s.apply(time, p, limb, h),
                 _ => h,
             });
-        preserve_exit(p, limb, h.middle, self.cross_stick_at(limb, time, p, base))
+        let hand = preserve_exit(p, limb, h.middle, self.cross_stick_at(limb, time, p, base));
+        self.snare_swing_at(limb, time, p, hand)
     }
 
     fn accepts_stroke(&self, limb: usize, stroke: &Stroke) -> bool {
@@ -606,6 +611,7 @@ impl Motion {
         self.prepare_snare_hoops(&times);
         self.prepare_side_holds(&times);
         self.prepare_cross_sticks(&times);
+        self.prepare_snare_swings(&times);
     }
 }
 
