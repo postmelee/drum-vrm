@@ -172,3 +172,14 @@ retains a chunk size warning. The production preview also passed a View,
 Player, Edit and desktop full screen round trip with the bundled demo and
 default model. These checks used Chromium, without a physical iPhone or
 Safari. The original export evidence above predates this UI revision.
+
+## Desktop idle toolbar correction after 8cc3e6f
+
+The previous check covered a prepared camera track. In Chromium at a
+1512 × 845 review viewport, the idle toolbar still reserved 52 CSS pixels
+above the canvas even though its background was transparent. After the
+fix the toolbar and stage both start at y = 57 inside the app. At the
+same zoom, the cymbal and performer extend behind the toolbar. Empty
+toolbar space passes pointer input to the canvas and the view buttons
+remain clickable. Checked both themes and English and Korean labels.
+The 390-pixel idle layout still reserves a 54-pixel row on mobile.

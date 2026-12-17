@@ -3,7 +3,8 @@
 #expand-view, #edit-mute, #cinema, #modes, #mini-title { display:none; }
 @media (min-width:881px) {
   .studio { position:relative; }
-  .studio:has(#stage.directed) .stage-bar {
+  /* The idle stage also renders a rig before a camera track exists. */
+  .studio .stage-bar {
     position:absolute; inset:0 0 auto; z-index:2; pointer-events:none; background:transparent;
     --ink-shadow:0 0 1px var(--bg),0 0 3px var(--bg),0 0 4px var(--bg);
     text-shadow:var(--ink-shadow);
@@ -13,7 +14,7 @@
   .stage-bar .view-controls button:not([aria-pressed=true]) { text-shadow:var(--ink-shadow); }
   .stage-bar .view-controls svg { filter:drop-shadow(0 0 2px var(--bg)); }
   .stage-bar #status, .stage-bar #camera-context { color:var(--text); }
-  .stage-view:has(#stage.directed) .notification-region { top:58px; }
+  .stage-view .notification-region { top:58px; }
   .view-controls #expand-view:enabled {
     display:inline-flex; flex:none; margin-left:3px; padding:3px; width:30px;
   }

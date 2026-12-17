@@ -101,7 +101,8 @@ On mobile, View collapses the piano roll to a seekable overview. Edit opens
 the roll and keeps a separate toolbar above the stage and playback controls
 above the timeline. Collapsing only the camera lane keeps Edit active. Above
 880 CSS pixels, the desktop transport and volume slider stay in place. The
-view selector floats on a transparent toolbar over the loaded scene.
+view selector floats on a transparent toolbar over the 3D stage, including
+while idle before a song is loaded. The toolbar reserves no canvas space.
 
 Mobile View and full screen use a [scale per lens](../../src/camera-framing.ts)
 from 1.12× to 1.68×. Fixed views and explicit keyframes use unit scale.
