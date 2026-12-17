@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { exportVideo, type ExportOptions } from '../src/export';
+import { StudioStage } from '../src/studio-stage';
 import { frameTiming, PRE_ROLL } from '../src/studio-time';
 
 // One moving pixel lets us inspect the exact frames passed to the codec.
@@ -76,6 +77,40 @@ describe('export shutter', () => {
     });
     expect(createElement).toHaveBeenCalledOnce();
     expect(output.width).toBe(0);
+  });
+
+  it('pairs only adjacent shutter draws and refreshes depth on every exact center', async () => {
+    const { options } = fixture();
+    const samples: number[] = [], reuse: boolean[] = [];
+    const stage = new StudioStage([time => samples.push(time)], shared => reuse.push(!!shared));
+    await exportVideo({ ...options, motionBlur: true, renderFrame: stage.renderAt });
+    expect(reuse).toHaveLength(150);
+    for (let i = 0; i < 30; i++) {
+      const start = i * 5;
+      expect(reuse.slice(start, start + 5)).toEqual([false, true, false, true, false]);
+      for (const j of [start + 1, start + 3]) {
+        expect(samples[j] - samples[j - 1]).toBeLessThanOrEqual(1 / 480 + 1e-12);
+      }
+      expect(samples[start + 4]).toBe(frameTiming(i).songTime);
+    }
+    stage.renderAt(1.5);
+    expect(reuse.at(-1)).toBe(false);
+  });
+
+  it('starts fresh if canceled after a paired sample and immediately retried', async () => {
+    const { options, output } = fixture();
+    const controller = new AbortController();
+    const draws: boolean[] = [];
+    const renderFrame: ExportOptions['renderFrame'] = (_time, shared) => {
+      draws.push(!!shared);
+      if (draws.length === 2) controller.abort();
+    };
+    await expect(exportVideo({ ...options, motionBlur: true, renderFrame, signal: controller.signal }))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(output.width).toBe(0);
+    expect(frames).toHaveLength(0);
+    await exportVideo({ ...options, motionBlur: true, renderFrame });
+    expect(draws.slice(0, 7)).toEqual([false, true, false, true, false, true, false]);
   });
 
   it('discards and releases an interrupted exposure before encoding', async () => {

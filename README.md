@@ -40,7 +40,9 @@ The app starts in English. **EN / 한국어** changes languages without disturbi
 
 In this checkout, **Character → Head and eye movement** anticipates the next
 stroke and follows strong beats. Choose **Export → Space → Studio** for a
-rug, soft self-shadows and a subtle rim on supported surfaces. For FBX,
+rug, soft self-shadows and a subtle rim on supported surfaces. With a lit
+imported character, watch the sticks cast shadows on the drumheads and
+the player cast a shadow on the seat. For FBX,
 choose **Character → Material → Matte lighting** for gentle shading or
 **Texture only** to keep painted colors independent of the light.
 **[Motion blur](docs/export.md)**

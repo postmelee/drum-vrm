@@ -4,7 +4,7 @@ import { msg, raw } from './i18n';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hitPieceId, pieceInstrument, type Hit, type Instrument, type PieceId, type KitPiece, type KitGeometry, type PerformancePlan, type RigProfile, type Vec3 } from './types';
-import { createRestRigPose, NativeHumanoidRigAdapter, type HumanoidRigAdapter, type RigContactSample } from './rig-humanoid';
+import { createRestRigPose, NativeHumanoidRigAdapter, NormalizedHumanoidRigAdapter, type HumanoidRigAdapter, type RigContactSample } from './rig-humanoid';
 import { SharedHumanoidRigAdapter } from './rig-shared';
 import { sameKitLayout, validateKitLayout } from './kit-calibration';
 import { applyKitHardwarePreset, type KitHardwarePresetId } from './kit-layout-presets';
@@ -14,6 +14,7 @@ import { KitMechanismLayer } from './kit-mechanisms';
 import { createStickGeometry } from './stick-geometry';
 import { DEFAULT_KIT } from './kit-default';
 import { StudioFloor, StudioLights, type SpacePreset } from './studio-environment';
+import { bindEquipmentShadows, StudioThrone } from './studio-equipment';
 export { DEFAULT_KIT } from './kit-default';
 import { contactFeedbackEvents, latestContactEvent, measurePlannedContact, rigContactMarker, shaftElevationDegrees, resolveContactEvent, sampleHihatOpening } from './contact-events';
 import { createContactResponseTrack, placeContactMarker } from './hit-response';
@@ -237,6 +238,7 @@ export class DrumScene {
   private readonly lights = new StudioLights(this.scene);
   private shadowDirty = true;
   private floor?: StudioFloor;
+  private throne?: StudioThrone;
   private readonly displayRoot = createLegacyDisplayRoot();
   private readonly camera = new THREE.PerspectiveCamera(35, 1, .05, 40);
   private readonly controls: OrbitControls;
@@ -687,10 +689,27 @@ export class DrumScene {
       visual.ring.visible = !!resolved && envelope > .002;
     }
   }
-  private draw(camera: THREE.Camera): void {
-    this.lights.prepareShadows(this.renderer.shadowMap, this.rig.root, camera, this.shadowDirty);
+  private updateStudioSeat(shadows: boolean): void {
+    const model = this.rig instanceof SharedHumanoidRigAdapter ? this.rig.model : this.rig;
+    if (!this.floor?.visible || !this.modelVisible || !model.root.visible ||
+        !(model instanceof NormalizedHumanoidRigAdapter) || model instanceof NativeHumanoidRigAdapter) {
+      if (this.throne) this.throne.visible = false;
+      return;
+    }
+    if (!this.throne) {
+      this.throne = new StudioThrone();
+      this.scene.add(this.throne);
+    }
+    this.throne.visible = true;
+    this.throne.fit(model.profile, shadows);
+  }
+  private draw(camera: THREE.Camera, reuseDepth = false): void {
+    // Only adjacent subframes of the same exposure may borrow depth. The
+    // center, normal playback and the first draw after cancellation refresh it.
+    this.lights.prepareShadows(this.renderer.shadowMap, this.rig.root, camera, this.shadowDirty && !reuseDepth);
+    this.updateStudioSeat(this.renderer.shadowMap.enabled);
     this.renderer.render(this.scene, camera);
-    this.shadowDirty = false;
+    if (!reuseDepth) this.shadowDirty = false;
   }
   // A separate render target keeps the user's camera and canvas untouched.
   portrait(head: THREE.Object3D): Uint8ClampedArray<ArrayBuffer> {
@@ -715,7 +734,7 @@ export class DrumScene {
       target.dispose();
     }
   }
-  render(preparing = false): void {
+  render(preparing = false, reuseDepth = false): void {
     const moving = !!this.transition;
     if (!this.exportMode) { this.updateCameraTransition(); this.controls.update(); }
     // The idle model can cost more to redraw than to pose. Leave the GPU
@@ -725,7 +744,7 @@ export class DrumScene {
       if (now < this.nextPreview) return;
       this.nextPreview = now + 100;
     } else this.nextPreview = 0;
-    this.draw(this.camera);
+    this.draw(this.camera, this.exportMode && reuseDepth);
   }
   resize(width?: number, height?: number): void {
     this.nextPreview = 0;
@@ -779,6 +798,10 @@ export class DrumScene {
   }
   setLighting(level: number): void { this.lights.setLighting(level); }
   setExportMode(enabled: boolean): void {
+    if (this.exportMode !== enabled) {
+      this.lights.setExportMode(enabled);
+      this.shadowDirty = true;
+    }
     if (enabled) this.finishCameraTransition();
     this.exportMode = enabled;this.stickTrace.visible=!enabled&&!this.editorMode; this.controls.enabled = !enabled && !this.transition;
     this.pointerStart = null; this.updateSelection(); if (!enabled) this.resize();
@@ -881,6 +904,7 @@ export class DrumScene {
       // Different physical cymbals may share a library body and sound voice, but
       // their selection, hardware, contact and feedback are always independent.
       const instrument = pieceInstrument(piece);
+      bindEquipmentShadows(built.root, instrument, !source);
       const hits = this.plan?.hits.filter(hit => canonicalPieceId(hitPieceId(hit)) === piece.id).sort((a, b) => a.time - b.time) ?? [];
       const contacts = this.plan ? contactFeedbackEvents(this.plan, piece.id) : [];
       visuals.push({ ...built, id: piece.id, instrument, hits, contacts, response, responseTrack: createContactResponseTrack(contacts, instrument, piece, this.plan?.hihatMotion) });
@@ -888,7 +912,7 @@ export class DrumScene {
     const hihat = nextKit.find(piece => piece.id === 'hihat'), openHat = nextKit.find(piece => piece.id === 'openHat');
     if (hihat?.geometry && openHat) openHat.geometry = structuredClone(hihat.geometry);
     this.clearSelection(); disposeModel(this.kitGroup); this.kitGroup.add(...[...nextGroup.children]);
-    this.kit = nextKit; this.visuals = visuals;
+    this.kit = nextKit; this.visuals = visuals; this.shadowDirty = true;
     this.cymbalTracks = this.plan ? cymbalContacts(this.plan, visuals) : [[], []];
     if (this.equipmentResult && this.equipmentKey === JSON.stringify(nextKit)) this.bindMechanisms(this.equipmentResult);
     // Rejections remain observable through whenEquipmentReady/diagnostics even

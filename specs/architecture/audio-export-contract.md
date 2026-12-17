@@ -108,6 +108,13 @@ cancellation between draws and release the canvas on exit. Only one frame goes
 to the encoder at its original timestamp. Preview, pose planning, audio, duration
 and frame count are unchanged.
 
+For Studio shadows the first two samples share one depth map. The next
+two share another. The maximum time difference within a pair is 1/480 s.
+The final sharp pose refreshes depth. This reduces five shadow passes to
+three while retaining all five color draws. Reuse is an export-only hint.
+The first sample of a new frame, a retry and a return to preview never
+depend on a borrowed map.
+
 Before offering an audio profile, run its real configuration and a short A/V encoding,
 then demux/decode the sample. Validate decoded onset and audio duration against the
 expected time axis within one frame. Check final audio duration as well. API presence

@@ -94,7 +94,7 @@ try { scene = new DrumScene(stage); } catch { notifications.post('startup', 'err
 // Resolve the active engine at evaluation time. A project can replace it atomically.
 const studio = new StudioStage([
   bindTrack(t => engine.evaluate(t), (pose, t) => scene.applyPose(pose, t)),
-], () => scene.render(busy && !plan));
+], reuseDepth => scene.render(busy && !plan, reuseDepth));
 const defaultKit = scene.getKitLayout();
 let plan: PerformancePlan | null = null;
 let bytes: Uint8Array | null = null;

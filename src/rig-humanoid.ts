@@ -307,6 +307,8 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
       let stick: THREE.Mesh | undefined;
       if (limb < 2) {
         stick = new THREE.Mesh(createStickGeometry(tip.length()), new THREE.MeshStandardMaterial({ color: 0xb98d53, roughness: .6 }));
+        // The Studio key projects each tip onto the playing surface.
+        stick.castShadow = true;
         stick.userData.rigTool = true; stick.name = limb === 0 ? 'leftStick' : 'rightStick';
         stick.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tip.clone().normalize()); stick.position.copy(grip); socket.add(stick);
       }

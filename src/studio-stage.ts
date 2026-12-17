@@ -13,15 +13,15 @@ export function bindTrack<State>(
 }
 
 export class StudioStage {
-  constructor(private readonly tracks: readonly StageTrack[], readonly draw: () => void) {}
+  constructor(private readonly tracks: readonly StageTrack[], readonly draw: (reuseDepth?: boolean) => void) {}
 
   // A paused inspector can read the new pose or orbit before the next draw.
   applyAt(songTime: number) {
     for (const track of this.tracks) track(songTime);
   }
 
-  readonly renderAt = (songTime: number) => {
+  readonly renderAt = (songTime: number, reuseDepth = false) => {
     this.applyAt(songTime);
-    this.draw();
+    this.draw(reuseDepth);
   };
 }

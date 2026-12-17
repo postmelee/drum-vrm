@@ -190,7 +190,8 @@ export async function probeExport(muted = false, signal?: AbortSignal): Promise<
 
 export interface ExportOptions {
   canvas: HTMLCanvasElement;
-  renderFrame: (songTime: number) => void | Promise<void>;
+  /** Only paired shutter draws may reuse the previous sample's shadow depth. */
+  renderFrame: (songTime: number, reuseDepth?: boolean) => void | Promise<void>;
   motionBlur?: boolean;
   plan: { duration: number };
   audio: AudioBuffer;
@@ -226,9 +227,9 @@ function createExposure({ canvas, renderFrame, signal }: ExportOptions) {
   ));
   if (!context) throw unavailable();
 
-  const sample = async (time: number, opacity: number) => {
+  const sample = async (time: number, opacity: number, reuseDepth = false) => {
     throwIfAborted(signal);
-    await renderFrame(time);
+    await renderFrame(time, reuseDepth);
     throwIfAborted(signal);
     if (context.isContextLost?.()) throw unavailable();
     context.globalAlpha = opacity;
@@ -240,8 +241,10 @@ function createExposure({ canvas, renderFrame, signal }: ExportOptions) {
     async render(songTime: number) {
       // The stage is opaque. The first draw replaces the previous exposure,
       // then source-over with 1/n forms a running average in display space.
+      // Pair the draws on either side of center. Depth is at most 1/480 s old
+      // within a pair. No frame, center pose or retry inherits another's depth.
       for (const [i, offset] of shutterOffsets.entries()) {
-        await sample(Math.max(-PRE_ROLL, songTime + offset), 1 / (i + 1));
+        await sample(Math.max(-PRE_ROLL, songTime + offset), 1 / (i + 1), i % 2 === 1);
       }
       // Leave the stage at the exact pose, with sharp stick and hand contours.
       await sample(songTime, .4);

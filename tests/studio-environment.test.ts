@@ -72,7 +72,13 @@ describe('studio space', () => {
     lights.setSpace('studio'); draw();
     expect(map.enabled && key.castShadow && actor.castShadow && actor.receiveShadow).toBe(true);
     expect(excluded.every(mesh => !mesh.castShadow && !mesh.receiveShadow)).toBe(true);
+    expect(key.shadow.mapSize.toArray()).toEqual([768, 768]);
+    const softness = key.shadow.radius / key.shadow.mapSize.x;
+    lights.setExportMode(true);
     expect(key.shadow.mapSize.toArray()).toEqual([1024, 1024]);
+    expect(key.shadow.radius / key.shadow.mapSize.x).toBeCloseTo(softness);
+    lights.setExportMode(false);
+    expect(key.shadow.mapSize.toArray()).toEqual([768, 768]);
     actor.material = unlit;
     draw();
     expect(map.enabled || key.castShadow || actor.castShadow || actor.receiveShadow).toBe(false);
@@ -202,4 +208,34 @@ describe('studio space', () => {
     expect(sample(-.55, .9)).toBe(left);
     disposeModel(floor);
   });
+});
+
+it('limits depth reuse to export and refreshes the next exact pose after a partial exposure', () => {
+  const scene = new THREE.Scene(), lights = new StudioLights(scene);
+  lights.setSpace('studio');
+  const key = scene.children.find(node => node instanceof THREE.DirectionalLight)!;
+  key.shadow.map = new THREE.WebGLRenderTarget(1, 1);
+  const root = new THREE.Group();
+  root.add(new THREE.SkinnedMesh(new THREE.BufferGeometry(), new MToonMaterial()));
+  const stage = Object.create(DrumScene.prototype) as DrumScene;
+  const depths: boolean[] = [];
+  Object.assign(stage, {
+    lights, rig: { root }, camera: new THREE.Camera(), exportMode: true,
+    controls: { update: vi.fn() },
+    renderer: { shadowMap: { enabled: false }, render: () => depths.push(key.shadow.needsUpdate) },
+  });
+  for (const reuse of [false, true, false, true, false, false, true]) {
+    Object.assign(stage, { shadowDirty: true });
+    stage.render(false, reuse);
+  }
+  // Cancel after the second draw. Even without a new pose a normal draw
+  // must not keep the borrowed shadow. Preview also ignores reuse hints.
+  Object.assign(stage, { exportMode: false });
+  stage.render();
+  Object.assign(stage, { shadowDirty: true });
+  stage.render(false, true);
+  stage.render();
+  expect(depths).toEqual([true, false, true, false, true, true, false, true, true, false]);
+  lights.dispose();
+  disposeModel(root);
 });

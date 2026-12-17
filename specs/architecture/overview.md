@@ -99,12 +99,25 @@ evaluation, the source file or the kit's tone mapping.
   update `fbx.materialMode` and invalidate exported video. Presets and
   remembered import settings stay unchanged.
 
-Studio uses one 1024 × 1024 filtered depth map on the key for self-shadowing
-within a fixed 2.36 m square around the seated player. It covers lit,
-opaque skinned meshes on the active camera layer, including cutouts.
-A transparent, unlit or outline group excludes the whole mesh. Poses and
-changes to the casting set refresh depth. A stationary orbit reuses it.
-Clean, zero light and scenes without eligible skins skip the pass.
+Studio shares one filtered depth map between the player and the kit.
+It covers a fixed 2.36 m square around the seated player. Preview uses
+768 × 768 with a 1.725 texel filter radius. Export uses 1024 × 1024 with a
+2.3 texel radius, retaining the same footprint. The renderer refreshes
+depth on resolution, pose and caster changes and reuses it for stationary
+orbits. Only [adjacent shutter samples](audio-export-contract.md#encoding)
+may reuse depth across poses. Clean, zero light and scenes without eligible
+skins skip the pass.
+
+Opaque lit skins on the active camera layer cast and receive shadows.
+Alpha-tested cutouts qualify. A transparent, unlit or outline group excludes
+the whole skin mesh. Sticks cast onto [opaque playing surfaces](../../src/studio-equipment.ts).
+The procedural snare head and upper hi-hat also cast toward the player.
+The Studio cushion receives the same shadow. Its center sits 45 mm behind
+the calibrated upper-leg midpoint. Its top is one average thigh radius
+minus 6 mm below that midpoint, clamped to a 45–95 mm drop with a
+70 mm fallback and a minimum height of 140 mm. The two-mesh throne is
+display-only and appears with a visible imported player. It does not
+change the rig, camera bounds, equipment calibration or picking.
 
 The first Studio selection creates two planes and one 768 × 640 texture.
 Equipment shadows on the rug are baked when the accepted kit geometry

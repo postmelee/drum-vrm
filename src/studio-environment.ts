@@ -33,13 +33,21 @@ export class StudioLights {
     const shadow = this.key.shadow;
     Object.assign(shadow.camera, { left: -1.18, right: 1.18, bottom: -.46, top: 1.90, near: 2, far: 7 });
     shadow.camera.updateProjectionMatrix();
-    shadow.mapSize.set(1024, 1024);
+    this.setExportMode(false);
     shadow.intensity = .42;
-    shadow.radius = 2.3;
     shadow.normalBias = .0025;
     shadow.bias = -.00015;
     shadow.autoUpdate = false;
     this.setSpace('clean');
+  }
+
+  // Reserve full resolution for encoding. Keep the filter footprint in
+  // world units unchanged across the two texel densities.
+  setExportMode(enabled: boolean): void {
+    const size = enabled ? 1024 : 768;
+    const shadow = this.key.shadow;
+    shadow.mapSize.set(size, size);
+    shadow.radius = 2.3 * size / 1024;
   }
 
   setSpace(space: SpacePreset): void {
