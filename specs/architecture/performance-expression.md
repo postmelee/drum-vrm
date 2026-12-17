@@ -191,18 +191,14 @@ choice of contact. The thresholds and angles below are engineering choices.
   clearance. Keep the tip fixed and rotate the wrist offset with the shaft.
   Check the resulting attachment independently because reach and grip
   adjustments still follow. A native contact alone cannot certify it.
-* Planner v42 uses the available time on each side of impact, capped at
-  80 ms per side. For signed time `t` in seconds relative to impact, window
-  `w` and phase `p = min(1, |t|/w)`, the lift envelope is
-  `speed × |t| × (1 − p)³` metres. With `v = velocity/127`, speeds are
-  `0.44 + 1.50v` before and `0.25 + 0.90v` after impact in m/s.
-  Sample routed wrist height at impact (`y`) and 4 ms before and after
-  (`a`, `b`). Divide `2y − a − b` by the sum of both available lifts at
-  those samples. Clamp this fraction `c` to 0–0.42 and use zero for no lift.
-  The wrist takes `c + (0.28 − c) × smoothstep(0, 0.42, p)` of the lift.
-  This softens a sudden downward exit. On a constant-speed route the stick
-  reverses without adding wrist speed at impact. The remaining lift drives
-  stick rotation, damped with a 40 mm lever scale for near-vertical grips.
+* Use the available time on each side of impact, capped at 80 ms per side. For signed time `t` in seconds relative to impact, window `w` and phase `p = min(1, |t|/w)`, the lift is `speed × |t| × (1 − p)³` metres. With `v = velocity/127`, speeds are `0.44 + 1.50v` before and `0.25 + 0.90v` after impact in m/s.
+  Sample routed wrist height at impact (`y`) and 4 ms before and after (`a`, `b`). Divide `2y − a − b` by the sum of both available lifts at those samples. Clamp this fraction `c` to 0–0.42 and use zero for no lift.
+  The wrist takes `c + (0.28 − c) × smoothstep(0, 0.42, p)` of the lift. This softens a sudden downward exit. On a constant-speed route the stick reverses without adding wrist speed at impact. The remaining lift drives stick rotation, damped with a 40 mm lever scale for near-vertical grips.
+* [Connected strokes](../../crates/drum-engine/src/sticking.rs) use neighbors on the same hand within 350 ms on the same piece, instrument and articulation, with targets less than 20 mm apart. Include center snare, closed/open hats (including bow) and ride bow.
+  For next minus current velocity `d`, peak at `0.5 + 0.17 sign(d) smoothstep(18,24,|d|)` of the transfer. Strong/strong, strong/quiet, quiet/quiet and quiet/strong correspond to full, down, tap and up. For snare centers blend from the old peak to this peak with smoothstep(80,96,max velocity). The old peak, also used for other transfers, is 0.33 for d < −20, 0.67 for d > 20 and 0.5 otherwise.
+* After the pivot, [turn the stick](../../crates/drum-engine/src/stroke_technique.rs) about the wrist by `gain × lift × (1 + 2p) × r / (r² + 0.12²)` radians with horizontal wrist-to-tip radius `r` in metres. Keep the wrist and impact fixed.
+  For current and adjacent velocities mapped through smoothstep(35,110) to `c` and `a`, use `c (1 + 0.25 (1 − a))` on approach and `0.25c + 0.65a` on release.
+  Multiply by `smoothstep(75,125,g) × smoothstep(0,100,350 − g)` for gap `g` in ms. Try full and half gain under the same posture and clearance checks before the original stroke and its no-pivot fallback. Retain existing exclusions for close crossings and special techniques.
 * Use the same 4 ms samples to estimate the change in wrist velocity
   `Δv` after accounting for the vertical lift share `c`. With the routed
   wrist-to-tip vector `r` in metres, cap the magnitude of

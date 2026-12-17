@@ -212,6 +212,7 @@ fn isolated_stroke() -> (RigProfile, HandSolution, Stroke) {
         shift: [0.; 3],
         velocity: 120,
         wrist_share: 0.,
+        snap: [0.; 2],
         pivot_rate: [0.; 3],
         clearance_rate: [[0.; 3]; 2],
         planted_tip: None,
@@ -257,6 +258,7 @@ fn tip_crash_without_pitch_bias_has_no_motion_outside_the_impact_window() {
         start: stroke.time - 0.110,
         end: stroke.time + 0.110,
         wrist_share: 0.3,
+        snap: [0.; 2],
         pivot_rate: [0.4, -1.2, 0.],
         ..stroke
     };
@@ -389,5 +391,99 @@ fn elbow_carries_through_contact_and_wrist_recovery_scales_with_available_time()
         let late = at(span * 0.375);
         assert!(late.end[1] > early.end[1] && late.tip[1] < early.tip[1]);
         assert_eq!(at(span).tip, hand.tip);
+    }
+}
+
+#[test]
+fn repeated_strokes_follow_the_next_hit_on_the_same_hand() {
+    for limb in [0, 1] {
+        for gap in [0.125, 0.25] {
+            let mut template = two_strokes().plan.hits.remove(0);
+            template.instrument = Instrument::Snare;
+            template.articulation = "center".into();
+            template.limb = Some(limb);
+            let hits = [110, 35, 35, 110, 110]
+                .into_iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    let mut hit = template.clone();
+                    hit.time = gap * i as f64;
+                    hit.velocity = v;
+                    hit
+                })
+                .collect::<Vec<_>>();
+            let gains = hits
+                .windows(2)
+                .map(|pair| {
+                    (
+                        snap_gain(&pair[0], &pair[1], false),
+                        snap_gain(&pair[1], &pair[0], true),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let [down, tap, up, full] = gains[..] else {
+                unreachable!()
+            };
+            assert!(down.0 < full.0 && tap.0 < up.0);
+            assert!(up.1 > full.1 && full.1 > tap.1);
+            assert_eq!(tap, (0., 0.));
+            let mut next = hits[1].clone();
+            for time in [0.065, 0.65] {
+                next.time = time;
+                assert_eq!(snap_gain(&hits[0], &next, false), 0.);
+            }
+            next.time = gap;
+            next.articulation = "sideStick".into();
+            assert_eq!(snap_gain(&hits[0], &next, false), 0.);
+            next.instrument = Instrument::Crash;
+            assert_eq!(snap_gain(&hits[0], &next, false), 0.);
+        }
+    }
+}
+
+#[test]
+fn snap_turns_the_stick_without_dragging_the_elbow_or_changing_contact() {
+    let (p, hand, base) = isolated_stroke();
+    let stroke = Stroke {
+        snap: [1.25, 0.9],
+        ..base
+    };
+    for j in -80_i32..=80 {
+        let t = stroke.time + f64::from(j) * 0.001;
+        let a = base.apply(t, &p, 0, hand);
+        let b = stroke.apply(t, &p, 0, hand);
+        assert_eq!(a.middle, b.middle);
+        assert_eq!(a.end, b.end);
+        if j == 0 || j.abs() == 80 {
+            assert_eq!(a.tip, b.tip);
+        } else {
+            assert!(b.tip[1] > a.tip[1]);
+        }
+    }
+    assert_eq!(stroke.variant(1).unwrap().snap, [0.; 2]);
+    assert_eq!(stroke.variant(4).unwrap().snap, [0.625, 0.45]);
+    assert!(base.variant(3).is_none());
+}
+
+#[test]
+fn connected_velocity_sweep_has_no_twenty_step_switch() {
+    let mut first = two_strokes().plan.hits.remove(0);
+    first.instrument = Instrument::Snare;
+    first.articulation = "center".into();
+    let mut second = first.clone();
+    second.time = first.time + 0.125;
+    for t in [0.25, 0.75] {
+        first.velocity = 80;
+        let a = [19, 20, 21].map(|d| {
+            second.velocity = first.velocity + d;
+            sticking::stroke_envelope(t, &first, &second)
+        });
+        assert!(a[0] != a[1] && a[1] != a[2]);
+        assert!((a[0] - a[2]).abs() < 0.2);
+        first.velocity = 38;
+        second.velocity = 59;
+        let quiet = sticking::stroke_envelope(t, &first, &second);
+        second.velocity = 65;
+        assert_eq!(quiet, sticking::stroke_envelope(t, &first, &second));
     }
 }

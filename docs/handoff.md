@@ -7,6 +7,9 @@ at `faf021d` as the public baseline. The
 [v0.3.0 download](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0)
 remains at `6b8a70d`. Compare the deployed engine hash before reopening
 projects from the [local checks](verification/studio-0.3-candidate.md).
+Review the [v61 wrist snap comparison](verification/connected-strokes.md)
+for [#71](https://github.com/postmelee/drum-vrm/issues/71). Replan v60 buffers
+and check the right hat accents at 122–127.75 s against the quiet 5/8 snare.
 Follow the [current priorities](plan.md#current-order-of-work). Inspect
 the [v60 ride, arm, clothing and timing checks](verification/ride-reach.md)
 against [v59](verification/crossing-and-reach.md).

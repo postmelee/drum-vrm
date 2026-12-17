@@ -811,7 +811,7 @@ mod tests {
                 3 => value["roll"][0][0] = (-1.).into(),
                 4 => value["roll"][0][2] = 4.into(),
                 5 => value["roll"] = serde_json::json!([]),
-                6 => value["strokes"] = serde_json::json!([3]),
+                6 => value["strokes"] = serde_json::json!([5]),
                 _ => {
                     value["arcs"][0] = serde_json::json!([{
                         "start":0.01,"peak":0.01,"end":0.05,"turn":"Swivel","angle":1.0

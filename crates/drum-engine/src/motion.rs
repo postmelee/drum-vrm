@@ -33,7 +33,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v60";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v61";
 pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.
@@ -2287,7 +2287,7 @@ impl Motion {
                 let height = max_height
                     * (0.35 + 0.65 * next.velocity as f64 / 127.0)
                     * ((next.time - prev.time) / 0.15).min(1.0);
-                let envelope = sticking::stroke_envelope(phase, prev.velocity, next.velocity);
+                let envelope = sticking::stroke_envelope(phase, prev, next);
                 let mut tip = transfer(
                     prev.target,
                     next.target,
