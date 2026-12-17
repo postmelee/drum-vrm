@@ -2,7 +2,8 @@
 
 ## Local v0.4.0 review
 
-Review the [release notes draft](studio-0.4.md), full private Studio video,
+Review the [integration results](verification/studio-0.4-candidate.md),
+[release notes draft](studio-0.4.md), full private Studio video,
 camera editor and mobile captures with the owner. The local integration
 combines v59 at `e1e9f53` with the [director](verification/camera-director.md)
 at `6c636ec`. Keep both source worktrees. No publication is approved.
