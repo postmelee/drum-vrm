@@ -13,7 +13,9 @@ is the earlier build at `6b8a70d`.
   reaches. The drummer looks ahead to the next phrase. MIDI hit times stay fixed.
 - **Director** follows accents, rests and fills. Choose Live, Cinematic,
   Drum cam or Fixed. With reduced motion, new songs start on Fixed.
-- On phones, **View** keeps a miniature piano roll under the player.
+- On phones, choose a view, import MIDI or prepare a demo from the initial stage.
+  Once ready, **View** keeps a miniature piano roll under the player.
+  Wide shots fill more of the screen while close shots leave room for the sticks.
   Try **Player** for a view over the drummer’s shoulder. Full screen
   hides the roll on phones and desktops.
 - Open **Edit** on phones or **Piano roll** on desktop to [edit the camera track](projects.md#edit-the-camera-track).

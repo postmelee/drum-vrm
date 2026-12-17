@@ -104,8 +104,14 @@ above the timeline. Collapsing only the camera lane keeps Edit active. Above
 view selector floats on a transparent toolbar over the 3D stage, including
 while idle before a song is loaded. The toolbar reserves no canvas space.
 
-Mobile View and full screen use a [scale per lens](../../src/camera-framing.ts)
-from 1.12× to 1.68×. Fixed views and explicit keyframes use unit scale.
+Before loading a song, the mobile stage shows a view picker and the MIDI
+and demo actions. The title, full screen, transport and roll appear once
+a performance is ready. Preparation can still be cancelled. The initial
+portrait stage uses 1.29× with a horizontal correction up to 10% of width.
+
+Mobile View and mobile full screen use a [scale per lens](../../src/camera-framing.ts)
+from 1.02× to 1.88×. Desktop full screen retains 1.12× to 1.68×.
+Fixed views and explicit keyframes use unit scale.
 The scale stays constant within a shot across seeks. Projection zoom is
 capped at one and the image lifts by up to 7% of stage height. Temporary
 orbits and presets suspend camera following without pausing playback.

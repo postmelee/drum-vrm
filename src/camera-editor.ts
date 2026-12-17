@@ -1,6 +1,6 @@
 import { CameraHistory } from './camera-history';
 import { bindText, msg, onLocaleChange, translate } from './i18n';
-import { cameraAt, frameLenses, viewingScale } from './camera-framing';
+import { cameraAt, frameLenses, mobileViewingScale, viewingScale } from './camera-framing';
 import { boundaryStart, direct, lenses, minimumShot, newTake, regenerate, shotIndex, shutterTime, styles,
   type CameraTrack, type Lens, type Shot, type Style } from './camera-track';
 import { outputAtSong, songAtOutput, outputDuration } from './studio-time';
@@ -94,7 +94,8 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   const index = () => shotIndex(track!.shots,time);
   const current = () => track!.shots[index()];
   const active = () => !!track?.enabled;
-  const watchScale = (shot:Shot) => active() && !shot.from ? viewingScale[shot.lens] : 1;
+  const watchScale = (shot:Shot) => active() && !shot.from
+    ? (mobile.matches ? mobileViewingScale : viewingScale)[shot.lens] : 1;
   const apply = (t:number) => {
     if (!track?.enabled || exploring || scene.editingKit) return;
     const i = shotIndex(track.shots,t);
@@ -375,7 +376,11 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     if (button && !button.closest('.camera-nav,.camera-step')) sheet.close();
     if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close();
   };
-  mobile.addEventListener('change',() => { sheet.close(); updateContext(); });
+  mobile.addEventListener('change',() => {
+    sheet.close();
+    updateContext();
+    if (watching && !exploring && track) scene.setViewingScale(watchScale(current()));
+  });
   directed.onchange = fixed.onchange = () => {
     pause();
     mode(directed.checked);

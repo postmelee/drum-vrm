@@ -183,3 +183,19 @@ same zoom, the cymbal and performer extend behind the toolbar. Empty
 toolbar space passes pointer input to the canvas and the view buttons
 remain clickable. Checked both themes and English and Korean labels.
 The 390-pixel idle layout still reserves a 54-pixel row on mobile.
+
+## Mobile opening screen and viewing scale after 3108128
+
+Chromium checked the view picker, MIDI chooser and demo launch on the empty
+stage and the transition to playback. Reviewed Korean at 390 CSS pixels
+and English at 320 pixels. No new notification channel was added.
+
+Transparent Girl 1 with the shared Jungle Pocket rig and original WAV
+used the expected scale at all 48 shot entries after the 0.5 s pre-roll.
+At 390 × 844, sampled 48 times per shot (2,304 poses). Projected both
+stick tips and 24 points around each of four nominal horizontal cymbal
+circles. Wide shots at 1.88× (up from 1.68×) kept every sampled point in
+frame. Only the pedal shot lost stick tips. Face, snare and pedal close-ups
+still crop parts of cymbals. The samples approximate framing and cannot
+establish mesh visibility, complete stroke coverage or occlusion.
+The edit guide retained unit scale. Physical phone testing remains open.

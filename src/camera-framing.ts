@@ -10,6 +10,13 @@ export const viewingScale: Readonly<Record<Lens,number>> = {
   snare:1.12, fill:1.34, pedal:1.2, down:1.44, rear:1.36, front:1.22,
 };
 
+// Mobile wide shots can fill more of the portrait stage. Leave extra
+// space around the sticks and outer cymbals on tighter angles.
+export const mobileViewingScale: Readonly<Record<Lens,number>> = {
+  wide:1.88, hero:1.21, left:1.49, right:1.37, face:1.18, high:1.16,
+  snare:1.02, fill:1.39, pedal:1.08, down:1.42, rear:1.43, front:1.17,
+};
+
 // Display space. Reference positions and focus points define directions,
 // independent of any score, clock, or character.
 const poses: Record<Lens, [number,number,number,number,number,number,number]> = {

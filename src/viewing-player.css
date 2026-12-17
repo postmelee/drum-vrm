@@ -22,10 +22,10 @@
 }
 @media (max-width:880px) {
   .stage-bar { background:var(--bg); }
-  #app.loaded .toolbar { min-height:48px; padding-block:4px; }
-  .loaded #studio-logo { width:25px; height:25px; }
-  .loaded .utilities button { font-size:12px; }
-  .loaded :is(.menus,.utilities) svg { width:15px; height:15px; }
+  #app:is(.loaded,.idle-view) .toolbar { min-height:48px; padding-block:4px; }
+  :is(.loaded,.idle-view) #studio-logo { width:25px; height:25px; }
+  :is(.loaded,.idle-view) .utilities button { font-size:12px; }
+  :is(.loaded,.idle-view) :is(.menus,.utilities) svg { width:15px; height:15px; }
   .loaded .project-names, .loaded #roll-toggle, .compact .playback-dock,
   .compact .stage-bar, .compact #loop-range { display:none; }
   .loaded #modes {
@@ -38,6 +38,23 @@
   .compact .editor-toolbar { padding:6px 10px max(6px,env(safe-area-inset-bottom)); gap:8px; }
   .compact #mini-title { display:flex; color:var(--muted); font-size:12px; font-weight:600; }
 }
+/* Before a song is ready, reuse the view picker and keep preparation cancellable. */
+.idle-view .stage-bar:not(:has(#status.working,#status.error)),
+.idle-view .stage-bar :is(.view-controls,#camera-views),
+.idle-view .editor:not(:has(.cancel-task:not([hidden]))),
+.idle-view .editor-toolbar, .idle-view .transport > :not(.cancel-task),
+#app.idle-view #cinema :is(#wide,#track-info,.deck) { display:none; }
+.idle-view .transport { justify-content:center; }
+#app.idle-view #cinema .upper { justify-content:flex-end; }
+.idle-view .notification-region { top:64px; }
+.idle-view .stage-empty {
+  bottom:max(24px,env(safe-area-inset-bottom)); width:min(86%,400px); gap:10px;
+}
+.idle-view .stage-empty button {
+  flex:1; min-height:44px; padding:0 8px; font-size:13px; font-weight:600;
+  border-radius:24px; box-shadow:0 2px 10px #0002;
+}
+.idle-view #start-demo { backdrop-filter:blur(20px); background:color-mix(in srgb,var(--bg) 88%,transparent); }
 @media (max-width:359px) {
   .loaded .utilities [data-panel=export] { font-size:0; gap:0; }
   .loaded .utilities [data-panel=export] svg { display:block; }
@@ -46,7 +63,7 @@
 .theater .workspace { display:flex; width:100%; height:100%; }
 .theater :is(.toolbar,.menus,.inspector,.editor,.stage-bar) { display:none; }
 #app.theater #stage { width:100%; height:100%; max-height:none; }
-:is(.compact,.theater) #cinema {
+:is(.compact,.theater,.idle-view) #cinema {
   position:absolute; inset:0; display:block; z-index:2; pointer-events:none; color:var(--ink);
   --ink:#191b20; --rail:#19233842; --pane:linear-gradient(#ffffffe6,#f4f6f9cf);
   --rim:#ffffffa1; --shine:#fff; --secondary:#41454c;

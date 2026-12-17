@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraAt, frameLenses, viewingScale } from '../src/camera-framing';
+import { cameraAt, frameLenses, mobileViewingScale, viewingScale } from '../src/camera-framing';
 import { boundaryStart, direct, lenses, minimumShot, newTake, regenerate, shotIndex, shutterTime, type CameraTrack } from '../src/camera-track';
 import { DEFAULT_KIT } from '../src/kit-default';
 import { validateCameraTrack } from '../src/project';
@@ -14,6 +14,15 @@ it('keeps more side room in the mobile hand and overhead views than in wide shot
   }
   expect(viewingScale.snare).toBeLessThan(viewingScale.high);
   expect(viewingScale.high).toBeLessThan(viewingScale.wide);
+});
+
+it('enlarges the mobile wide shot by 10–15% while protecting close and high views', () => {
+  const gain = mobileViewingScale.wide / viewingScale.wide;
+  expect(gain).toBeGreaterThanOrEqual(1.10);
+  expect(gain).toBeLessThanOrEqual(1.15);
+  for (const lens of ['face','pedal','snare','high','front'] as const)
+    expect(mobileViewingScale[lens]).toBeLessThanOrEqual(viewingScale[lens]);
+  for (const lens of lenses) expect(mobileViewingScale[lens]).toBeLessThanOrEqual(1.9);
 });
 
 function score(duration = 36): PerformancePlan {

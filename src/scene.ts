@@ -316,13 +316,13 @@ export class DrumScene {
     this.controls.minDistance = 2; this.controls.maxDistance = 8;
     this.controls.maxPolarAngle = Math.PI * .49;
     this.controls.enablePan = true;
-    this.setCamera('stage'); this.setTheme('light'); this.rebuildKit();
+    this.applyPreset('stage'); this.setTheme('light'); this.rebuildKit();
     canvas.addEventListener('pointerdown', this.pointerDown);
     canvas.addEventListener('pointermove', this.pointerMove);
     canvas.addEventListener('pointerup', this.pointerUp);
     canvas.addEventListener('pointercancel', this.pointerCancel);
     this.resizeObserver = new ResizeObserver(() => { if (!this.exportMode) this.resize(); });
-    this.resizeObserver.observe(canvas); this.resize(); this.setCamera('stage');
+    this.resizeObserver.observe(canvas); this.resize(); this.applyPreset('stage');
     this.reducedMotion.addEventListener('change', this.motionPreferenceChanged);
   }
 
@@ -790,6 +790,7 @@ export class DrumScene {
     this.updateProjection();
   }
   private viewingScale = 1;
+  private idlePreset: CameraView | 'initial' = 'initial';
   setViewingScale(scale: number) {
     if (scale === this.viewingScale) return;
     this.viewingScale = scale;
@@ -797,14 +798,24 @@ export class DrumScene {
   }
   private updateProjection() {
     const watching = !this.exportMode && this.canvas.classList.contains('watching');
-    this.camera.zoom = this.exportMode ? 1 : previewZoom(this.camera.aspect, this.canvas.classList.contains('directed'), watching ? this.viewingScale : 1);
+    const framed = this.canvas.classList.contains('directed');
+    // The empty stage has no camera track. Center the angled kit in the
+    // spare portrait space without changing the camera saved in a project.
+    const idle = !framed && !this.exportMode && !this.editorMode
+      && (this.idlePreset === 'initial' || this.idlePreset === 'stage')
+      && this.camera.aspect < 1 && this.canvas.closest('.idle-view');
+    const scale = watching ? this.viewingScale : idle ? 1.29 : 1;
+    this.camera.zoom = this.exportMode ? 1 : previewZoom(this.camera.aspect, framed, scale);
     // Shift upward only into spare portrait space. Reset before editing or encoding.
     const lift = watching ? Math.min(.07, (1 - this.camera.zoom) / 2) : 0;
-    if (lift > 0) this.camera.setViewOffset(this.camera.aspect,1,0,lift,this.camera.aspect,1);
+    const shift = idle && this.idlePreset === 'initial' ? Math.min(.1, (1 - this.camera.zoom) / 2) : 0;
+    if (lift || shift) this.camera.setViewOffset(this.camera.aspect,1,-shift*this.camera.aspect,lift,this.camera.aspect,1);
     else this.camera.clearViewOffset();
   }
   setCamera(preset: CameraView): void {
     if (this.editorMode) return;
+    this.idlePreset = preset;
+    if (!this.plan) this.updateProjection();
     if (this.canvas.classList.contains('watching')) this.setViewingScale(preset === 'player' ? 1.26 : 1);
     if (preset === 'player') {
       this.setViewState(playerView(this.rig.getProfile().head));

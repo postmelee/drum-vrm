@@ -36,7 +36,7 @@ export function mountViewingPlayer(app: HTMLElement, camera: ReturnType<typeof m
   const expand = get('expand-view'), wide = get('wide'), roll = get('roll-toggle');
   const volume = get<HTMLInputElement>('volume'), range = get<HTMLInputElement>('scrub');
   const seek = get<HTMLInputElement>('seek'), clock = get<HTMLElement>('track-clock');
-  let full = false, active = false, playing = false, hover = false;
+  let idle = false, full = false, active = false, playing = false, hover = false;
   let editing: boolean | undefined;
   let previousVolume = Number(volume.value) || .6;
   let timer: number | undefined, held: number | undefined, tap: PointerEvent | undefined;
@@ -84,7 +84,7 @@ export function mountViewingPlayer(app: HTMLElement, camera: ReturnType<typeof m
     if (full && !document.fullscreenElement) fullscreen(false);
   });
   document.addEventListener('keydown',e => {
-    if (!active || document.querySelector('dialog[open]')) return;
+    if ((!active && !idle) || document.querySelector('dialog[open]')) return;
     if (e.key === 'Tab') show();
     if (e.key !== 'Escape' || (CSS.supports('selector(:popover-open)') && get('song-file').matches(':popover-open'))) return;
     if (!menu.hidden) { closeMenu(); angles.focus(); show(); }
@@ -106,11 +106,13 @@ export function mountViewingPlayer(app: HTMLElement, camera: ReturnType<typeof m
     if (!menu.hidden) closeMenu();
     else {
       const original = get('go-auto');
+      original.hidden = idle;
       bindText(original,camera.directed ? msg('Director','자동 연출') : msg('Fixed view','고정 시점'));
       original.setAttribute('aria-pressed',String(!camera.exploring));
       for (const {source,option} of presets) {
+        option.disabled = source.disabled;
         option.textContent = source.textContent;
-        option.setAttribute('aria-pressed',String(camera.exploring && source.getAttribute('aria-pressed') === 'true'));
+        option.setAttribute('aria-pressed',String((idle || camera.exploring) && source.getAttribute('aria-pressed') === 'true'));
       }
       menu.hidden = false;
       angles.setAttribute('aria-expanded','true');
@@ -184,6 +186,7 @@ export function mountViewingPlayer(app: HTMLElement, camera: ReturnType<typeof m
   });
   stage.addEventListener('pointercancel',() => { tap = undefined; });
   stage.addEventListener('pointerup',e => {
+    if (idle && !menu.hidden) closeMenu();
     if (active && tap?.pointerId === e.pointerId) {
       hover = false;
       if (!menu.hidden) { closeMenu(); show(); }
@@ -202,6 +205,15 @@ export function mountViewingPlayer(app: HTMLElement, camera: ReturnType<typeof m
 
   let muted: boolean | undefined, lastTime = '';
   function sync() {
+    const empty = mobile.matches && !get('stage-empty').hidden;
+    if (idle !== empty) {
+      idle = empty;
+      app.classList.toggle('idle-view',idle);
+      closeMenu();
+      show();
+    }
+    const unavailable = idle && presets.every(({source}) => source.disabled);
+    if (angles.disabled !== unavailable) angles.disabled = unavailable;
     const ready = !play.disabled && stage.classList.contains('directed') && get('panel-export').hidden;
     const compact = ready && mobile.matches && camera.watching && !full;
     if (expand.disabled === ready) expand.disabled = !ready;
