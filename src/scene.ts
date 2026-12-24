@@ -1,10 +1,12 @@
+import { frameLenses } from './camera-framing';
+import { strokePose, type StrokeMotion } from './stroke-motion';
 import { PRE_ROLL } from './studio-time';
 import { performerGesture } from './performer-gesture';
 import { msg, raw } from './i18n';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hitPieceId, pieceInstrument, type Hit, type Instrument, type PieceId, type KitPiece, type KitGeometry, type PerformancePlan, type RigProfile, type Vec3 } from './types';
-import { createRestRigPose, NativeHumanoidRigAdapter, NormalizedHumanoidRigAdapter, type HumanoidRigAdapter, type RigContactSample } from './rig-humanoid';
+import { activeGrab, createRestRigPose, NativeHumanoidRigAdapter, NormalizedHumanoidRigAdapter, type HumanoidRigAdapter, type RigContactSample } from './rig-humanoid';
 import { SharedHumanoidRigAdapter } from './rig-shared';
 import { sameKitLayout, validateKitLayout } from './kit-calibration';
 import { applyKitHardwarePreset, type KitHardwarePresetId } from './kit-layout-presets';
@@ -243,6 +245,7 @@ type CameraTransition = { from: CameraState; to: CameraState; started: number };
 type ImportedModel = { root: THREE.Group; name: string; approximate: boolean };
 
 export class DrumScene {
+  strokeMotions:StrokeMotion[]=[];
   readonly canvas: HTMLCanvasElement;
   readonly renderer: THREE.WebGLRenderer;
   rig: HumanoidRigAdapter;
@@ -338,7 +341,7 @@ export class DrumScene {
     for (const visual of this.visuals) {
       visual.hits = plan.hits.filter(hit => canonicalPieceId(hitPieceId(hit)) === visual.id).sort((a, b) => a.time - b.time);
       visual.contacts = contactFeedbackEvents(plan, visual.id);
-      visual.responseTrack = createContactResponseTrack(visual.contacts, visual.instrument, this.kit.find(piece => piece.id === visual.id), plan.hihatMotion);
+      visual.responseTrack = createContactResponseTrack(visual.contacts, visual.instrument, this.kit.find(piece => piece.id === visual.id), plan.hihatMotion, plan.hits);
     }
     this.cymbalTracks = cymbalContacts(plan, this.visuals);
     this.mechanisms?.setHits(plan.hits); this.refreshResponsePose();
@@ -426,7 +429,8 @@ export class DrumScene {
     this.equipmentKey = key; this.equipmentError = null;
     this.equipmentPromise = initializeWasm().then(() => solveKitGeometry(kit)).then(geometry => {
       if (!this.disposed && generation === this.equipmentGeneration) {
-        this.hardware.setGeometry(kit, geometry); this.equipmentResult = geometry;
+        if (this.hardware.setGeometry(kit, geometry)) this.refreshFinishes();
+        this.equipmentResult = geometry;
         this.floor?.update(geometry);
         this.bindMechanisms(geometry);
       }
@@ -434,7 +438,8 @@ export class DrumScene {
     }).catch(error => {
       if (!this.disposed && generation === this.equipmentGeneration) {
         this.equipmentError = error instanceof Error ? error.message : String(error);
-        this.equipmentResult = null; this.mechanisms = null; this.hardware.clear(); this.equipmentKey = '';
+        this.equipmentResult = null; this.mechanisms = null; this.equipmentKey = '';
+        this.hardware.clear(); this.refreshFinishes();
         this.floor?.update(null);
       }
       throw error;
@@ -695,11 +700,11 @@ export class DrumScene {
   }
   private presentPose(rig: HumanoidRigAdapter, pose: Float32Array, time: number): void {
     const strength = this.plan && this.hitResponse.enabled && !this.reducedMotion.matches && !this.editorMode ? this.hitResponse.strength : 0;
-    const present = (p: Float32Array) => followCymbal(p, this.cymbalTracks, time, strength);
+    const present = (p: Float32Array) => strokePose(followCymbal(p, this.cymbalTracks, time, strength), this.strokeMotions, time);
     const gesture = this.plan && this.gesturesEnabled && !this.reducedMotion.matches && !this.editorMode
       ? performerGesture(this.plan, time) : undefined;
     if (rig instanceof SharedHumanoidRigAdapter) rig.applyAt(pose, this.plan, time, present, gesture);
-    else rig.applyPose(present(pose), false, gesture);
+    else rig.applyPose(present(pose), false, gesture, activeGrab(this.plan, time));
     this.shadowDirty = true;
   }
   private refreshResponsePose(): void {
@@ -766,7 +771,28 @@ export class DrumScene {
       target.dispose();
     }
   }
+  // Review is a display-only cut. Leave the editor camera, orbit target,
+  // motion track, and the camera used by the encoder completely independent.
+  private reviewCamera?:THREE.PerspectiveCamera;
+  setStrokeReview(active:boolean){
+    this.reviewCamera=undefined;
+    if(!active)return;
+    const view=frameLenses(this.getCameraBody(),this.getKitLayout())('snare',0);
+    const camera=new THREE.PerspectiveCamera(view.fov,1,view.near,this.camera.far);
+    camera.position.fromArray(view.position);
+    camera.lookAt(...view.target);
+    camera.layers.enable(10);
+    this.reviewCamera=camera;
+  }
   render(preparing = false, reuseDepth = false): void {
+    if(this.reviewCamera&&!this.exportMode&&!this.editorMode){
+      const camera=this.reviewCamera;
+      camera.aspect=this.camera.aspect;
+      camera.zoom=previewZoom(camera.aspect,true,1.32);
+      camera.updateProjectionMatrix();
+      this.draw(camera);
+      return;
+    }
     const moving = !!this.transition;
     if (!this.exportMode) { this.updateCameraTransition(); this.controls.update(); }
     // The idle model can cost more to redraw than to pose. Leave the GPU
@@ -881,9 +907,16 @@ export class DrumScene {
     this.scene.background = new THREE.Color(color);
     this.floor?.setBackground(this.scene.background);
   }
+  private refreshFinishes(): void {
+    if (!this.floor?.visible || !this.displayRoot) return;
+    this.lights.finishes.detach();
+    this.lights.finishes.bind(this.renderer, this.displayRoot);
+  }
   setSpace(space: SpacePreset): void {
+    const wasStudio = !!this.floor?.visible;
     this.lights.setSpace(space);
-    const studio = space === 'studio';
+    const studio = space !== 'clean';
+    this.shadowDirty = true;
     this.rig?.setVisualOptions({ studio });
     if (studio && !this.floor) {
       this.floor = new StudioFloor();
@@ -894,6 +927,8 @@ export class DrumScene {
       this.floor.visible = studio;
       this.floor.update(this.equipmentResult);
     }
+    if (studio && !wasStudio) this.refreshFinishes();
+    if (!studio) this.lights.finishes.detach();
     this.grid.position.y = studio ? -.001 : -.02;
   }
   setLighting(level: number): void { this.lights.setLighting(level); }
@@ -913,6 +948,7 @@ export class DrumScene {
     this.reducedMotion.removeEventListener('change', this.motionPreferenceChanged);
     this.canvas.removeEventListener('pointerdown', this.pointerDown); this.canvas.removeEventListener('pointermove', this.pointerMove);
     this.canvas.removeEventListener('pointerup', this.pointerUp); this.canvas.removeEventListener('pointercancel', this.pointerCancel);
+    this.lights.finishes.detach();
     this.clearSelection(); this.rig.dispose(); disposeModel(this.scene);
     this.imported.forEach(model => disposeModelSource(model.root)); this.imported.clear();
     this.libraries.forEach(library => this.disposeLibrary(library)); this.libraries.clear();
@@ -1008,11 +1044,13 @@ export class DrumScene {
       bindEquipmentShadows(built.root, instrument, !source);
       const hits = this.plan?.hits.filter(hit => canonicalPieceId(hitPieceId(hit)) === piece.id).sort((a, b) => a.time - b.time) ?? [];
       const contacts = this.plan ? contactFeedbackEvents(this.plan, piece.id) : [];
-      visuals.push({ ...built, id: piece.id, instrument, hits, contacts, response, responseTrack: createContactResponseTrack(contacts, instrument, piece, this.plan?.hihatMotion) });
+      visuals.push({ ...built, id: piece.id, instrument, hits, contacts, response, responseTrack: createContactResponseTrack(contacts, instrument, piece, this.plan?.hihatMotion, this.plan?.hits) });
     }} catch (error) { disposeModel(nextGroup); throw error; }
     const hihat = nextKit.find(piece => piece.id === 'hihat'), openHat = nextKit.find(piece => piece.id === 'openHat');
     if (hihat?.geometry && openHat) openHat.geometry = structuredClone(hihat.geometry);
+    if (this.floor?.visible) this.lights.finishes.detach();
     this.clearSelection(); disposeModel(this.kitGroup); this.kitGroup.add(...[...nextGroup.children]);
+    this.refreshFinishes();
     this.kit = nextKit; this.visuals = visuals; this.shadowDirty = true;
     this.cymbalTracks = this.plan ? cymbalContacts(this.plan, visuals) : [[], []];
     if (this.equipmentResult && this.equipmentKey === JSON.stringify(nextKit)) this.bindMechanisms(this.equipmentResult);

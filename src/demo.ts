@@ -1,10 +1,10 @@
 // Original, generated fixture. No recorded song, MIDI performance or samples.
-function variable(value: number): number[] {
+export function variable(value: number): number[] {
   const out = [value & 127];
   while ((value >>= 7)) out.unshift((value & 127) | 128);
   return out;
 }
-function chunk(name: string, data: number[]): number[] {
+export function chunk(name: string, data: number[]): number[] {
   return [...name].map(c => c.charCodeAt(0)).concat([data.length >>> 24, data.length >>> 16 & 255, data.length >>> 8 & 255, data.length & 255], data);
 }
 export function makeDemo(seconds = 30): Uint8Array {

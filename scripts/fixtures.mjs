@@ -57,7 +57,7 @@ await writeFile(join(output, 'simultaneous.mid'), midi([track(simultaneous, 960)
 await writeFile(join(output, 'invalid.mid'), new Uint8Array([
   ...chunk('MThd', [0, 0, 0, 1, 1, 224]), ...Buffer.from('MTrk'), 0, 0, 0, 16, 0, 0xff, 0x2f, 0,
 ]));
-for (const [file, endTick] of [['duration-300s.mid', 288_000], ['duration-over-300s.mid', 288_001]]) {
+for (const [file, endTick] of [['duration-420s.mid', 403_200], ['duration-over-420s.mid', 403_201]]) {
   const events = [nameEvent(file), tempo(0, 500_000)];
   notes(events, 0, 9, 36);
   await writeFile(join(output, file), midi([track(events, endTick)]));
@@ -80,8 +80,8 @@ const expected = {
     note: 'Five mapped source hits stay audible; only four can be shown by four limbs. Which hand hit remains unresolved follows stable planner cost.',
   },
   'invalid.mid': { errorIncludes: 'MIDI 트랙 데이터가 잘렸습니다.' },
-  'duration-300s.mid': { duration: 300, hits: 1, outputFrames: 9023, note: 'Must be accepted at exact duration boundary.' },
-  'duration-over-300s.mid': { errorIncludes: '300초 이하', note: '288001 ticks rounds to 300.001042 seconds and must be rejected.' },
+  'duration-420s.mid': { duration: 420, hits: 1, outputFrames: 12623, note: 'Must be accepted at exact duration boundary.' },
+  'duration-over-420s.mid': { errorIncludes: '420초 이하', note: '403201 ticks rounds to 420.001042 seconds and must be rejected.' },
   'dense-cancel-300s.mid': { duration: 300, hits: 5000, note: 'Cancellation exercise: cancel during synthesis, then load the 30-second file. No completion-speed guarantee for pathological cymbal density.' },
 };
 await writeFile(join(output, 'expected.json'), JSON.stringify(expected, null, 2) + '\n');

@@ -307,8 +307,8 @@ export const ENGINE_MESSAGE_TEMPLATES: readonly (readonly [string, string])[] = 
     "선택한 타격이 {0}개를 초과합니다. 트랙이나 구간을 줄여주세요."
   ],
   [
-    "The selected tracks are {0} seconds long. Use MIDI no longer than 300 seconds.",
-    "선택한 트랙 길이가 {0}초입니다. 300초 이하의 MIDI를 사용하세요."
+    "The selected tracks are {0} seconds long. Use MIDI no longer than {1} seconds.",
+    "선택한 트랙 길이가 {0}초입니다. {1}초 이하의 MIDI를 사용하세요."
   ],
   [
     "The selected tracks/channels contain no supported drum strikes. Check the track selection and GM drum notes.",

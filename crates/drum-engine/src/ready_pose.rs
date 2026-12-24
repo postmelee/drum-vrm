@@ -12,6 +12,7 @@ type Targets = BTreeMap<String, BTreeMap<[u64; 3], Option<Vec3>>>;
 #[derive(Default, Debug, PartialEq)]
 pub(super) struct ReadyPoses {
     home: [Option<Vec3>; 2],
+    opening: [Option<Vec3>; 2],
     nearby: [BTreeMap<usize, Vec3>; 2],
     repeated: [Targets; 2],
 }
@@ -43,6 +44,18 @@ impl ReadyPoses {
                     let target = crate::contact::target(piece, articulation, center);
                     solve(profile, equipment, limb, target, home)
                 });
+            // A hand whose first stroke is on the far side of the kit
+            // need not wait over its normal home and sweep across the body.
+            if let Some(&index) = indices.first() {
+                let hit = &plan.hits[index];
+                let home = cache.home[limb].unwrap_or(profile.rest_tips[limb]);
+                if hit.instrument == crate::model::Instrument::TomLow
+                    && super::distance(home, hit.target) > profile.lengths[limb].iter().sum()
+                {
+                    cache.opening[limb] =
+                        solve(profile, equipment, limb, hit.target, &hit.piece_id);
+                }
+            }
             for pair in indices.windows(2) {
                 let hit = &plan.hits[pair[0]];
                 let next = &plan.hits[pair[1]];
@@ -50,6 +63,17 @@ impl ReadyPoses {
                     // A floor tom followed by a nearby crash should not send
                     // the hand across the entire kit and back between hits.
                     let home = cache.home[limb].unwrap_or(profile.rest_tips[limb]);
+                    // A hand returning from the snare can cross the rising
+                    // opposite stick on its way to a cymbal. If the next
+                    // destination is on our own side, wait there instead.
+                    if let Some(ready) =
+                        uncrossed_rest(plan, &limbs[1 - limb], profile, limb, hit, next, home)
+                    {
+                        if valid(profile, equipment, limb, ready, &hit.piece_id) {
+                            cache.nearby[limb].insert(hit.id, ready);
+                            continue;
+                        }
+                    }
                     if nearby_pair(hit, next, home) {
                         // Rise out of the shell and draw back toward the
                         // player instead of hovering at the next attack.
@@ -101,6 +125,9 @@ impl ReadyPoses {
     pub(super) fn home(&self, limb: usize) -> Option<Vec3> {
         self.home[limb]
     }
+    pub(super) fn opening(&self, limb: usize) -> Option<Vec3> {
+        self.opening[limb]
+    }
     pub(super) fn nearby(&self, limb: usize, hit: &Hit) -> Option<Vec3> {
         self.nearby[limb].get(&hit.id).copied()
     }
@@ -111,6 +138,42 @@ impl ReadyPoses {
             .copied()
             .flatten()
     }
+}
+
+fn uncrossed_rest(
+    plan: &PerformancePlan,
+    other: &[usize],
+    profile: &RigProfile,
+    limb: usize,
+    hit: &Hit,
+    next: &Hit,
+    home: Vec3,
+) -> Option<Vec3> {
+    use super::{distance, dot, lerp, sub, transfer::hand_transition_duration};
+    use crate::model::Instrument::{Crash, Ride, Snare};
+    let gap = next.time - hit.time;
+    if hit.instrument != Snare
+        || gap > 2.
+        || gap
+            <= hand_transition_duration(distance(hit.target, home), 0.18)
+                + hand_transition_duration(distance(home, next.target), 0.22)
+                + 0.02
+    {
+        return None;
+    }
+    let root = profile.roots[limb];
+    let opposite = profile.roots[1 - limb];
+    let side = sub(root, opposite);
+    if dot(sub(home, opposite), side) >= 0. || dot(sub(next.target, root), side) <= 0. {
+        return None;
+    }
+    let start = other.partition_point(|&i| plan.hits[i].time <= hit.time);
+    let blocked = other[start..]
+        .iter()
+        .map(|&i| &plan.hits[i])
+        .take_while(|h| h.time < next.time)
+        .any(|h| matches!(h.instrument, Crash | Ride) && dot(sub(h.target, opposite), side) < 0.);
+    blocked.then(|| lerp(profile.rest_tips[limb], next.target, 0.25))
 }
 
 fn other_hand_quiet(plan: &PerformancePlan, indices: &[usize], start: f64, end: f64) -> bool {
@@ -290,6 +353,58 @@ mod tests {
             ReadyPoses::for_plan(&plan, &limbs, None, None),
             ReadyPoses::default()
         );
+    }
+
+    #[test]
+    fn snare_return_yields_to_the_opposite_cymbal_approach_only_with_time_to_wait() {
+        use crate::model::Instrument::{Crash, Ride};
+        let profile = RigProfile::primitive();
+        let mut p = plan();
+        let home = [-0.45, 0.96, 0.45];
+        let start = &mut p.hits[0];
+        start.time = 1.;
+        start.target = [-0.07, 0.82, 0.62];
+        let opposite = &mut p.hits[1];
+        opposite.time = 1.31;
+        opposite.instrument = Crash;
+        opposite.target = [-0.4, 1.16, 0.66];
+        let next = &mut p.hits[2];
+        next.time = 1.92;
+        next.instrument = Ride;
+        next.target = [0.62, 1.16, 0.62];
+        let rest = |p: &PerformancePlan| {
+            uncrossed_rest(p, &[1], &profile, 1, &p.hits[0], &p.hits[2], home)
+        };
+        assert!(rest(&p).unwrap()[0] > 0.);
+        p.hits[1].time = 1.;
+        assert!(rest(&p).is_none());
+        p.hits[1].time = 1.31;
+        p.hits[2].time = 1.42;
+        assert!(rest(&p).is_none());
+        p.hits[2].time = 1.92;
+        p.hits[2].target[0] = -0.5;
+        assert!(rest(&p).is_none());
+    }
+
+    #[test]
+    fn distant_opening_tom_has_its_own_ready_pose_only_before_the_first_hit() {
+        let mut plan = plan();
+        let profile = RigProfile::primitive();
+        let limbs = [vec![], vec![0, 1], vec![], vec![]];
+        let cache = |p: &PerformancePlan| ReadyPoses::for_plan(p, &limbs, Some(&profile), None);
+        let home = cache(&plan).home(1);
+        assert_eq!(cache(&plan).opening(1), None);
+        let hit = &mut plan.hits[0];
+        hit.instrument = crate::model::Instrument::TomLow;
+        hit.piece_id = "tomLow".into();
+        hit.target = [0.50, 0.95, 0.47];
+        let ready = cache(&plan);
+        assert!(crate::motion::distance(ready.opening(1).unwrap(), plan.hits[0].target) < 0.06);
+        assert_eq!(ready.home(1), home);
+        plan.hits[0].target = home.unwrap();
+        assert_eq!(cache(&plan).opening(1), None);
+        plan.hits[0].target = [5., 0., 0.];
+        assert_eq!(cache(&plan).opening(1), None);
     }
 
     #[test]

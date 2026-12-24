@@ -29,7 +29,7 @@ impl Default for HihatMotionTrack {
 }
 
 /// Explicit short-open controls retain all three endpoints. Literal notes set a
-/// full-open/closed visual state; they do not claim measured acoustic openness.
+/// full, half or closed visual state; they do not claim measured acoustic openness.
 pub fn prepare(plan: &PerformancePlan) -> HihatMotionTrack {
     let controlled: BTreeSet<_> = plan
         .controls
@@ -44,6 +44,7 @@ pub fn prepare(plan: &PerformancePlan) -> HihatMotionTrack {
                 return None;
             }
             match hit.instrument {
+                Instrument::OpenHat if hit.articulation == "halfOpen" => Some((hit.time, 0.5)),
                 Instrument::OpenHat => Some((hit.time, 1.)),
                 Instrument::Hihat | Instrument::PedalHat => Some((hit.time, 0.)),
                 _ => None,

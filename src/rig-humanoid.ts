@@ -6,10 +6,20 @@ import { pedalForwardDirection, pedalToolRotation } from './pedal-frame';
 import * as THREE from 'three';
 import { VRMHumanoid, VRMHumanBoneParentMap, type VRMHumanBoneName, type VRMHumanBones } from '@pixiv/three-vrm';
 import type { RigAdapter, RigCalibration } from './scene';
-import { RIG_POSE_FLOATS, type KitPiece, type Quat, type RigProfile, type Vec3, type HandControlFrame } from './types';
+import { RIG_POSE_FLOATS, type KitPiece, type Quat, type RigProfile, type Vec3, type HandControlFrame, type ChokeGrab, type PerformancePlan } from './types';
 import { disposeModelSource } from './model-procedural';
 import { measureBodyGeometry } from './body-geometry';
 import type { PerformerGesture } from './performer-gesture';
+
+export interface ActiveGrab { grab: ChokeGrab; weight: number; reach: number; gap: number }
+export function activeGrab(plan: PerformancePlan | null, time: number): ActiveGrab | undefined {
+  const grab = plan?.chokeGrabs?.find(g => time >= g.time - .15 && time <= g.time + .22);
+  if (!grab) return;
+  const dt = Math.max(0, grab.time - time, time - grab.time - .07);
+  const weight = 1 - THREE.MathUtils.smoothstep(dt, .018, .085);
+  return { grab, weight, reach: 1 - THREE.MathUtils.smoothstep(dt, 0, .15),
+    gap: .006 + .017 * THREE.MathUtils.smoothstep(dt, 0, .05) };
+}
 
 export const NATIVE_RIG_ID = 'humanoid-native-v1';
 export const CROSS_STICK_SLIDE = .12;
@@ -58,7 +68,7 @@ export interface HumanoidRigAdapter extends RigAdapter {
   readonly sharedClavicles?: readonly (Vec3 | null)[];
   /** Shared mode can use a toe-aware sole on skeletons without shoe geometry. */
   readonly sharedSoleDepths?: readonly [number, number];
-  applyPose(pose: Float32Array, sharedSoles?: boolean, gesture?: PerformerGesture): void;
+  applyPose(pose: Float32Array, sharedSoles?: boolean, gesture?: PerformerGesture, grab?: ActiveGrab): void;
   getProfile(): RigProfile;
   getCalibration(): HumanoidCalibration;
   getAutomaticCalibration(kit?: readonly KitPiece[]): HumanoidCalibration;
@@ -174,6 +184,8 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
   private pedalKit: readonly KitPiece[] = DEFAULT_KIT;
   private readonly fingerPose: { node: THREE.Object3D; rotation: THREE.Quaternion; open?: THREE.Quaternion }[][] = [[], []];
   private readonly handFrames: HandFrame[];
+  private readonly pinchChains: { limb: number; thumb: boolean; joints: THREE.Object3D[]; pad: THREE.Vector3 }[] = [];
+  private readonly pinchReset = new Map<THREE.Object3D, THREE.Quaternion>();
   private readonly handMounts: THREE.Quaternion[] = [];
   private readonly referenceWrists: THREE.Vector3[] = [];
 
@@ -197,6 +209,21 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     const hips = required('hips'), head = required('head'); required('spine');
     const chest = humanoid.getNormalizedBoneNode('upperChest') ?? humanoid.getNormalizedBoneNode('chest') ?? required('spine');
     const restPelvis = hips.getWorldPosition(new THREE.Vector3());
+    // A VRM may omit the index knuckle from its humanoid mapping. Use
+    // only an unambiguous, unmapped link directly below the wrist.
+    const mapped = new Set(Object.values(humanoid.rawHumanBones).map(b => b.node));
+    (['left', 'right'] as const).forEach((side, limb) => {
+      for (const thumb of [true, false]) {
+        const suffix = thumb ? ['ThumbMetacarpal', 'ThumbProximal', 'ThumbDistal'] : ['IndexProximal', 'IndexIntermediate', 'IndexDistal'];
+        let [base, middle, end] = suffix.map(key => humanoid.getRawBoneNode((side + key) as VRMHumanBoneName));
+        const link = middle?.parent;
+        if (!base && !thumb && link && !mapped.has(link) && link.parent === humanoid.getRawBoneNode(`${side}Hand`)
+            && link.children.length === 1) base = link;
+        if (!base || !middle || !end || middle.parent !== base || end.parent !== middle) continue;
+        const pad = end.worldToLocal(middle.getWorldPosition(new THREE.Vector3())).multiplyScalar(-.7);
+        if (pad.lengthSq() > 1e-12) this.pinchChains.push({ limb, thumb, joints: [base, middle, end], pad });
+      }
+    });
     this.sharedClavicles = (['left', 'right'] as const).map((side, limb) => {
       const shoulder = humanoid.getNormalizedBoneNode(`${side}Shoulder`);
       const arm = required(`${side}UpperArm`);
@@ -395,10 +422,12 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     }
     return { id: this.profile.id, coordinateSystem: '+Y-up/+Z-forward', poseFloats: RIG_POSE_FLOATS, stickLength: .31, targetPositions };
   }
-  applyPose(pose: Float32Array, sharedSoles = false, gesture?: PerformerGesture): void {
+  applyPose(pose: Float32Array, sharedSoles = false, gesture?: PerformerGesture, grab?: ActiveGrab): void {
     if (![73, RIG_POSE_FLOATS].includes(pose.length) || !pose.every(Number.isFinite)) throw new Error('Humanoid pose requires 73 or 77 finite floats.');
     if (pose.length === 77 && Math.abs(new THREE.Quaternion().fromArray(pose, 73).lengthSq() - 1) > .001) throw new Error('Torso rotation must be a unit quaternion.');
     for (let limb = 0; limb < 4; limb++) { const q = new THREE.Quaternion().fromArray(pose, 57 + limb * 4); if (Math.abs(q.lengthSq() - 1) > .001) throw new Error('Humanoid tool rotation must be a unit quaternion.'); }
+    for (const [node, rotation] of this.pinchReset) node.quaternion.copy(rotation);
+    this.pinchReset.clear();
     this.hooks.beforePose?.(gesture); this.humanoid.resetNormalizedPose();
     const hips = this.humanoid.getNormalizedBoneNode('hips')!;
     hips.position.copy(toVector(pose.subarray(48, 51))); hips.parent?.worldToLocal(hips.position);
@@ -467,6 +496,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     }
     this.root.updateMatrixWorld(true);
     if (this.hooks.afterPose) this.hooks.afterPose(); else this.humanoid.update();
+    if (grab?.weight) this.pinchCymbal(grab);
     this.root.updateMatrixWorld(true); this.updateOverlay();
   }
   getContactSamples(): RigContactSample[] {
@@ -515,6 +545,32 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
   private setWorldRotation(node: THREE.Object3D, rotation: THREE.Quaternion): void {
     const parent = node.parent?.getWorldQuaternion(new THREE.Quaternion()) ?? new THREE.Quaternion();
     node.quaternion.copy(parent.invert().multiply(rotation)); node.updateWorldMatrix(false, true);
+  }
+  // The other fingers retain the stick. Rebuild the pinch from the ordinary
+  // grip on every pose so seeking and reverse shutter samples are identical.
+  private pinchCymbal({ grab, weight, gap }: ActiveGrab): void {
+    const edge = toVector(grab.edge), normal = toVector(grab.normal).normalize();
+    const wrist = this.chains[grab.limb].socket.parent!.getWorldPosition(new THREE.Vector3());
+    const proximity = 1 - THREE.MathUtils.smoothstep(wrist.distanceTo(edge), .12, .19);
+    if (!proximity) return;
+    for (const { limb, thumb, joints: chain, pad } of this.pinchChains) {
+      if (limb !== grab.limb) continue;
+      const rest = chain.map(joint => joint.quaternion.clone());
+      chain.forEach((joint, i) => this.pinchReset.set(joint, rest[i]));
+      const target = edge.clone().addScaledVector(normal, thumb ? gap : -gap);
+      for (let pass = 0; pass < 4; pass++) {
+        for (let i = 2; i >= 0; i--) {
+          const joint = chain[i];
+          const from = joint.worldToLocal(chain[2].localToWorld(pad.clone()));
+          const to = joint.worldToLocal(target.clone());
+          if (Math.min(from.lengthSq(), to.lengthSq()) < 1e-12) continue;
+          const turn = new THREE.Quaternion().setFromUnitVectors(from.normalize(), to.normalize());
+          const goal = joint.quaternion.clone().multiply(turn);
+          joint.quaternion.copy(rest[i]).rotateTowards(goal, i === 0 ? 1.35 : 1.2);
+        }
+      }
+      chain.forEach((joint,i) => joint.quaternion.slerp(rest[i], 1 - weight * proximity));
+    }
   }
   private applyGrip(limb: number, slide: number): void {
     const weight = THREE.MathUtils.smoothstep(slide, 0, CROSS_STICK_SLIDE);

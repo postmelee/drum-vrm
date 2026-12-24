@@ -33,7 +33,8 @@ pub fn radial_fraction(instrument: Instrument, articulation: &str) -> f64 {
         "outer" if instrument == Instrument::Ride => 0.64,
         "outer" => 0.62,
         "edge" | "rimshotEdge" | "sideStick" => 0.86,
-        "crash" | "china" | "splash" => 0.88,
+        "crash" | "china" | "splash" | "crashChoke" | "chinaChoke" | "splashChoke" => 0.88,
+        "rideChoke" => 0.64,
         _ if matches!(instrument, Instrument::Hihat | Instrument::OpenHat) => 0.62,
         _ => 0.,
     }

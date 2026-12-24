@@ -28,15 +28,22 @@ export function applyLegacyShadeCompatibility(json: Json, migrated?: Set<number>
 // Keep import provenance out of serializable userData. Equal colors alone
 // cannot tell an intentional flat material from a missing VRM 0 shade map.
 const fallbackShades = new WeakSet<Material>();
+const explicitShades = new WeakSet<Material>();
 
-export function recordFallbackShades(vrm: VRM, migrated: Set<number>, indexOf: (m: Material) => number | undefined) {
-  if (!migrated.size) return;
+export function recordFallbackShades(vrm: VRM, migrated: Set<number>, indexOf: (m: Material) => number | undefined, legacy: Json[] = []) {
   const animated = new Set<unknown>();
   for (const expression of vrm.expressionManager?.expressions ?? []) {
     for (const bind of expression.binds) if ('material' in bind) animated.add(bind.material);
   }
   for (const material of vrm.materials ?? []) {
-    if (migrated.has(indexOf(material) ?? -1) && !animated.has(material)) fallbackShades.add(material);
+    if (animated.has(material)) continue;
+    const index=indexOf(material)??-1;
+    if (migrated.has(index)) fallbackShades.add(material);
+    else {
+      const source=legacy[index];
+      if (source?.shader==='VRM/MToon' && object(source.floatProperties)._IndirectLightIntensity===0 &&
+          object(source.textureProperties)._ShadeTexture!==undefined) explicitShades.add(material);
+    }
   }
 }
 
@@ -57,13 +64,31 @@ function paintedDiffuse(studio: boolean) {
     #endif`;
 }
 
-/** Only the legacy fallback whose lit and shade inputs cancel needs help.
+/** Legacy painted surfaces with explicit shade maps keep their authored contrast.
  * Clean and Studio share the base texture and use separate light budgets. */
 export function studioShading(vrm: VRM) {
   const switches: ((studio: boolean) => void)[] = [];
   for (const material of vrm.materials ?? []) {
     const m = material as MToonMaterial;
-    if (!fallbackShades.has(m) || !m.isMToonMaterial || m.isOutline || !m.map ||
+    if (!m.isMToonMaterial || m.isOutline || !m.map) continue;
+    if (explicitShades.has(m) && m.shadeMultiplyTexture && m.fragmentShader.includes(DIFFUSE)) {
+      // Legacy paint with no indirect light still receives both stage lights.
+      // Bound their sum by the lit paint at the current slider level. Leave
+      // authored shadow maps, rim and emission in the shader.
+      const shader=m.fragmentShader;
+      switches.push(studio=>{
+        const sky=studio?STUDIO_SKY_INTENSITY:CLEAN_SKY_INTENSITY;
+        m.fragmentShader=shader.replace(DIFFUSE,`${DIFFUSE}
+          #if NUM_HEMI_LIGHTS > 0
+            vec3 ceiling = material.diffuseColor * (hemisphereLights[0].skyColor.r / ${sky});
+            col = min(ceiling, col * ${studio?'0.65':'0.42'});
+          #endif`);
+        m.toneMapped=false;
+        m.needsUpdate=true;
+      });
+      continue;
+    }
+    if (!fallbackShades.has(m) ||
         m.map.source !== m.shadeMultiplyTexture?.source || !m.color.equals(m.shadeColorFactor)) continue;
     const shader = m.fragmentShader;
     if (!shader.includes(DIFFUSE)) continue;

@@ -19,6 +19,10 @@
    To soften fast stick motion while retaining the outline, enable **Motion blur**.
    It affects only the exported video and draws five poses per frame, so allow
    more time. Leave it off to check individual contacts in a sharp frame.
+   Choose **Space → Studio** for bronze cymbals, coated heads and chrome reflections
+   on the built-in acoustic kit. Try **Concert** for a bright blue rim or **Cinematic**
+   for gentler reflections and a warm side light. **Clean** restores the neutral look.
+   **Lighting** changes both the lights and the reflections in preview and export.
 6. Press **Export video**. Download the completed file and check its sound and picture.
 
 **Restore synthesized sound** removes the WAV choice. A failed WAV
@@ -30,7 +34,7 @@ The 0.5-second preparation window is added automatically. Do not add it again to
 the offset. With an offset of +0.25 seconds, WAV sample zero starts at output
 0.75 seconds. A negative offset can use the preparation window; only audio before
 output zero is cut. Audio beyond the video end is cut, and missing portions are silent.
-By default, selected MIDI tracks set the duration. Keeping the ending can extend an overlapping WAV to the five-minute project limit plus the standard margins, rounded up to a video frame.
+By default, selected MIDI tracks set the duration. Keeping the ending can extend an overlapping WAV to the seven-minute project limit plus the standard margins, rounded up to a video frame.
 
 Supported input is one RIFF/WAVE file, at most 100 MiB and five minutes, mono/stereo,
 8–192 kHz, uncompressed PCM 8/16/24/32-bit or Float 32-bit. The browser prepares

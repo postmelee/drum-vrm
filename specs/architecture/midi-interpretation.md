@@ -78,7 +78,7 @@ when relating results across interpretations of the same file.
 
 `Selection.mappingProfile` explicitly chooses `gm`, `logicDkdGm` or
 `songsterrDownloader`; omission means
-`gm`. The plan records `mappingProfile`, `mappingVersion` (currently `"1"`) and the
+`gm`. The plan records `mappingProfile`, `mappingVersion` (`"3"` for Songsterr Downloader and `"1"` for GM and Logic) and the
 count-in choice. Do not infer a profile
 from the filename, a track name, an avatar or the presence of one familiar note.
 
@@ -124,7 +124,7 @@ the source cue; failed gestures remain diagnostics.
 
 ## Songsterr Downloader compatibility
 
-`songsterrDownloader`, mapping version `"1"`, is an explicit compatibility subset
+`songsterrDownloader`, mapping version `"3"`, is an explicit compatibility subset
 for [Songsterr Downloader revision 1a2c0b4](https://github.com/Metaphysics0/songsterr-downloader/blob/1a2c0b42faf716cb609ee7c0fbb855d32ba4a4a7/src/lib/server/services/converter/songsterr-to-alphatab.converter.ts)
 using alphaTab 1.8.1. That converter assigns GP7 articulation indices to notes but
 does not attach the corresponding track articulation definitions before MIDI export.
@@ -139,7 +139,8 @@ this export path. Rust interprets them without rewriting source messages or
 | Exported MIDI number | Instrument / articulation | GM sound reference |
 | --- | --- | --- |
 | 0 / 1 / 2 | Snare center / side stick / rimshot | 38 / 37 / 38 |
-| 3 / 5 / 6 | Hi-hat closed / open / foot close | 42 / 46 / 44 |
+| 85 | Electric snare → snare center | 40 |
+| 3 / 4 / 5 / 6 | Hi-hat closed / half-open / open / foot close | 42 / intermediate / 46 / 44 |
 | 7 / 8 | Kick | 35 / 36 |
 | 9 / 10 | High tom | 50 / 48 |
 | 11 / 12 | Mid tom | 47 / 45 |
@@ -147,12 +148,15 @@ this export path. Rust interprets them without rewriting source messages or
 | 14 / 15 / 16 | Ride edge / outer / bell | 51 / 51 / 53 |
 | 18 / 20 | Splash / china on the left crash piece | 55 / 52 |
 | 22 / 24 | Left / right crash | 49 / 57 |
+| 17 / 19 / 21 / 23 / 25 | Choked ride / splash / china / left crash / right crash | 51 / 55 / 52 / 49 / 57, damped |
 
 This table is an independently implemented factual correspondence, checked against
 the pinned [articulation definitions](https://github.com/CoderLine/alphaTab/blob/8a2102fe7ee7dcf4b50c3a4198fbb8c0d5c0fda3/packages/alphatab/src/model/PercussionMapper.ts)
 and actual alphaTab export. No downloader or alphaTab runtime/source is bundled.
-Articulation labels do not add new skin/contact mechanics or sampled sounds.
-Half-open hi-hat 4, chokes 17/19/21/23/25 and all other numbers remain unmapped
+Half-open hats request half travel in literal mode.
+A choked strike keeps its stick contact and damps the [synthesized sound](audio-export-contract.md)
+and visible swing. When the opposite hand is free and both paths pass inspection, it catches the rim 120 ms after the strike and holds for 70 ms. These times are estimates in the absence of a separate MIDI event. A skipped grab retains the strike and damping. See the [engine contract](engine-contract.md). Replan older
+Songsterr exports from the original input. Other numbers remain unmapped
 unless explicitly omitted or selected as source-note-75 count-in. There is no GM
 fallback: other percussion indices can collide with alphaTab IDs and cannot be
 recovered reliably by blindly reversing the entire list.

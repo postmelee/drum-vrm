@@ -14,6 +14,12 @@ Drum VRM is a free, open-source 3D drum studio that runs in your browser. Open a
 
 Choose **Open studio** on the home page, then press **Play** to watch the 30-second **Studio Groove** demo. For a shorter exercise or a full song, go to **Files / Audio → Demo**, select **Posture study** (12 seconds) or **Transparent Girl 1** and press **Load**. [About the demos](docs/calibration.md#try-a-demo-score)
 
+### Start with a link or tab audio
+
+Choose **Play your song** and paste a YouTube or Songsterr link to find a related score or video. To play your own song on the public site, drop a drum MIDI on the import section or choose **Open MIDI**. Select **How to play** for a silent walkthrough and click a step to replay it.
+
+Use **Files / Audio → Open MP3 in this tab** to preview a file of 12 seconds to 7 minutes, up to 100 MiB. To align a video, connect YouTube first and choose **Auto-sync from audio** with the same recording. Remove tab audio, reload or close the tab to release it. The original file stays unchanged. Projects and video exports exclude this preview. [Save and restore timing](docs/projects.md)
+
 ### Open your own music
 
 1. Choose **Import → Open MIDI** on the home page or **Files / Audio → Import MIDI** in the studio.
@@ -22,9 +28,19 @@ Choose **Open studio** on the home page, then press **Play** to watch the 30-sec
 
 To play along with a recording, choose **Files / Audio → Performance audio → Load WAV**. The WAV replaces the built-in drum sounds. Adjust the start time and choose **Apply audio settings**. If the recording continues after the last MIDI note, enable **Keep WAV ending after MIDI**. [How to sync a WAV](docs/export.md)
 
+### Compare snare strokes
+
+After opening a MIDI, choose **Files / Audio → Analyze drum audio**. Select a local recording, preferably isolated drums (12 seconds to 7 minutes, up to 100 MiB).
+
+1. Open **Review strokes** or select a timeline marker. The camera frames the hands and snare.
+2. Choose **Original**, **Flam** (alternate hands) or **Double** (same hand). The choice applies immediately and previews twice. Use **Play / Pause** or Space to pause and resume. Turn on **Repeat preview** for continuous playback.
+3. Drag the waveform to inspect a frame. Choose **Adjust** to change the gap and rebound. **Original** removes that edit. Close with **×** or Esc to return to the song position and camera.
+
+[Stroke choices](specs/architecture/project-format.md#snare-stroke-review) affect playback and video. The project saves the choices. Reattach the reference to hear it again. The recording stays out of the export mix.
+
 ### Choose a character and set up the drums
 
-- In **Character**, select one of ten presets or choose **My models → Import VRM / FBX** to open your own model. Use **Discover** to [add models from VRoid Hub](docs/models.md#save-models-from-vroid-hub).
+- In **Character**, select one of ten presets or choose **My models → Import VRM / ZIP / FBX** to open your own model. Use **Discover** to [add models from VRoid Hub](docs/models.md#save-models-from-vroid-hub).
 - **Shared skeleton** keeps the performance and kit layout when you switch characters. Choose **Motion → Fit to character** to adjust the seat, drums and movement to the character’s proportions.
 - Adjust the seat in **Character**. In **Drums**, [move the contact points](docs/calibration.md) or change the look of the kit.
 - In **Analysis**, [review difficult passages](docs/calibration.md#inspect-a-problem-passage), change which hand plays a note or skip a hit without editing the original MIDI.
@@ -53,9 +69,9 @@ Your browser processes MIDI, WAV and model files on your device without uploadin
 
 | File | Formats and limits |
 | --- | --- |
-| MIDI | `.mid` or `.midi` (SMF 0 or 1 with PPQ timing). Up to 10 MiB, 512 tracks and 200,000 events. The selected tracks can span up to 5 minutes and contain up to 50,000 supported hits. |
+| MIDI | `.mid` or `.midi` (SMF 0 or 1 with PPQ timing). Up to 10 MiB, 512 tracks and 200,000 events. The selected tracks can span up to 7 minutes and contain up to 50,000 supported hits. |
 | [WAV](docs/export.md) | Mono or stereo PCM or floating-point audio. Up to 100 MiB and 5 minutes. Adjust the start time by up to 300 seconds in either direction. |
-| [Character](docs/models.md#supported-files) | Self-contained VRM 0.0 or 1.0, or rigged binary FBX 7.4 or 7.5. Up to 50 MiB. |
+| [Character](docs/models.md#supported-files) | Self-contained VRM 0.0 or 1.0, including VRM inside ZIP (up to 1 GiB). VRM up to 256 MiB must fit 50 MiB after optimization. Rigged binary FBX 7.4 or 7.5 up to 50 MiB. |
 | [Drum model](docs/calibration.md#replace-drum-bodies-while-keeping-hardware) | Static GLB 2.0 with embedded resources. Up to 25 MiB. |
 
 Preparing a full song can take tens of seconds. Dense scores can reach the [motion planning limit](specs/architecture/engine-contract.md#preparation-and-worker-boundary) even for small files. Fast passages, body proportions and clothing can cause abrupt movements or visible overlap with the drums.
@@ -76,6 +92,8 @@ npm run dev
 ```
 
 Open `/drum-vrm/` on the local URL printed by the server. Use `/drum-vrm/?lang=ko` for Korean or `/drum-vrm/?studio=1` to start with an empty studio. `src/wasm/` is generated. Rebuild it after Rust changes with `npm run build:wasm`.
+
+After building, run `npm run preview -- --port 5503` to check the static site. To test optional shared timing, run `npm run sync:server` and set `VITE_SYNC_ORIGIN=http://localhost:5420` in the development environment.
 
 ```sh
 cargo fmt --check

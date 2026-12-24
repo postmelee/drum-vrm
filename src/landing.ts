@@ -1,4 +1,10 @@
-import { bindAttribute, bindStaticTranslations, bindText, getLocale, msg } from './i18n';
+import { mountGuideVideo } from './guide-video';
+import { mcpEnabled } from './studio-link';
+import { matchSong, type LinkedSong } from './song-catalog';
+import { mountSongStart } from './song-start';
+import { scoreUrl, videoId } from './landing-links';
+import { matchesSandman, sandman } from './local-song';
+import { bindAttribute, bindStaticTranslations, bindText, getLocale, msg, translate } from './i18n';
 import { defaultCamera, desktopCenterY, desktopFit } from './landing-view';
 import { updateLandingMask } from './landing-mask';
 import { icon, landingTemplate, transportIcons } from './landing-template';
@@ -16,11 +22,15 @@ interface Preview {
   initialize(): Promise<void>;
   cancelDemo(): void;
   loadStudioDemo(): Promise<StudioTransport | null>;
+  playDemo(id: 'studio' | 'transparent-girl'): Promise<void>;
+  catalog: Promise<LinkedSong[]>;
+  liveEnabled(): boolean;
+  openSong(link: string, other?:string): Promise<void>;
   importMidi(file: File): Promise<void>;
   restore(): void;
 }
 
-export function mountLanding({ app, stage, scene, notifications, initialize, cancelDemo, loadStudioDemo, importMidi, restore }: Preview) {
+export function mountLanding({ app, stage, scene, notifications, initialize, cancelDemo, loadStudioDemo, importMidi, playDemo, catalog, liveEnabled, openSong, restore }: Preview) {
   const root = document.createElement('div');
   root.id = 'landing';
   root.innerHTML = landingTemplate;
@@ -175,6 +185,7 @@ export function mountLanding({ app, stage, scene, notifications, initialize, can
     demo?.seek(0);
     demo = null;
   }
+  const landingEvents = new AbortController();
   function enter() {
     if (!root.isConnected) return;
     visibility.disconnect();
@@ -187,12 +198,15 @@ export function mountLanding({ app, stage, scene, notifications, initialize, can
     window.removeEventListener('scroll', highlight);
     window.removeEventListener('resize', highlight);
     motion.removeEventListener('change', stopMotion);
+    landingEvents.abort();
+    root.querySelector<HTMLDialogElement>('.song-guide[open]')?.close();
     placeholder.replaceWith(stage);
     root.remove();
     app.hidden = false;
     restore();
     if (!importing) void openDemo();
     const url = new URL(location.href);
+    url.searchParams.delete('demo');
     url.searchParams.set('studio','1');
     url.searchParams.set('lang',getLocale());
     url.hash = '';
@@ -225,24 +239,140 @@ export function mountLanding({ app, stage, scene, notifications, initialize, can
     toggle.disabled = sound.disabled = false;
   }).catch(enter);
 
-  midi.onchange = async () => {
-    const file = midi.files?.[0];
-    midi.value = '';
+  async function launch(action: () => Promise<void>) {
+    if (importing || !root.isConnected) return;
+    importing = true;
+    root.inert = true;
+    cancelDemo();
+    await ready;
+    enter();
+    try { await action(); }
+    catch {
+      notifications.post('performance','error',{title:msg('Could not start the song. Open a MIDI file.', '곡을 준비할 수 없습니다. MIDI 파일을 열어 주세요.')});
+    }
+  }
+
+  const local = import.meta.env.DEV && import.meta.env.LOCAL_SONGS;
+  const forms = ['','import-'].filter(prefix=>byId(prefix+'song-form')).map(prefix=>({
+    form: byId<HTMLFormElement>(prefix+'song-form'),
+    link: byId<HTMLInputElement>(prefix+'song-link'),
+    pair:byId(prefix+'pair'), youtube: byId(prefix+'youtube'), songsterr: byId(prefix+'songsterr'), go: byId(prefix+'go'),
+  }));
+  let songs: LinkedSong[] = [];
+  let useVideo = true;
+  const drafts = {youtube:'',songsterr:''};
+  function updateForms(value: string, youtube: boolean) {
+    useVideo = youtube;
+    drafts[youtube ? 'youtube' : 'songsterr'] = value;
+    const play = (mcpEnabled && !youtube) ||
+      matchSong(songs,value) || (local && (matchesSandman(value) || (!liveEnabled() && !youtube)));
+    for (const fields of forms) {
+      fields.pair.hidden=!(liveEnabled() && videoId(drafts.youtube) && scoreUrl(drafts.songsterr));
+      if (fields.link.value !== value) fields.link.value = value;
+      fields.link.setCustomValidity('');
+      fields.youtube.setAttribute('aria-pressed',String(youtube));
+      fields.songsterr.setAttribute('aria-pressed',String(!youtube));
+      fields.link.placeholder = youtube ? 'https://youtu.be/…' : 'https://songsterr.com/…';
+      bindText(fields.go,play ? msg('Play','연주하기') : liveEnabled() && !import.meta.env.STUDIO_BETA ? msg('Try song','연주 시도') : youtube ? msg('Find tabs','악보 찾기') : msg('Find video','영상 찾기'));
+    }
+  }
+  for (const {form,link,youtube,songsterr,pair} of forms) {
+    pair.onclick=()=>{
+      const video=videoId(drafts.youtube), score=scoreUrl(drafts.songsterr);
+      if (liveEnabled() && video && score) void launch(()=>openSong(score,'https://youtu.be/'+video));
+    };
+    for (const button of [youtube,songsterr]) button.onclick=()=>{
+      updateForms(button===youtube ? drafts.youtube : drafts.songsterr,button===youtube);
+      link.focus();
+      link.select();
+    };
+    link.oninput=()=>updateForms(link.value,videoId(link.value) ? true : scoreUrl(link.value) ? false : useVideo);
+    form.onsubmit=event=>{
+      event.preventDefault();
+      const id = videoId(link.value);
+      const url = id ? 'https://youtu.be/'+id : scoreUrl(link.value);
+      if (url) void launch(()=>openSong(url));
+      else {
+        link.setCustomValidity(translate(msg('Paste a YouTube or Songsterr song link.', 'YouTube 또는 Songsterr 곡 링크를 붙여 넣으세요.')));
+        link.reportValidity();
+      }
+    };
+  }
+  if (import.meta.env.BOOKMARK_STUDY) {
+    const form=byId<HTMLFormElement>('start-song');
+    const starter=mountSongStart(form);
+    form.onsubmit=e=>{ e.preventDefault(); void starter.submit(); };
+    const openGuide = () => {
+      if (location.hash !== '#bookmark-guide' || form.querySelector('dialog[open]')) return;
+      byId('import').scrollIntoView({behavior:'instant'});
+      byId('import-songsterr').click();
+      starter.help();
+    };
+    window.addEventListener('hashchange', openGuide, { signal: landingEvents.signal });
+    openGuide();
+  } else {
+    const guide=root.querySelector<HTMLDialogElement>('.song-guide')!;
+    const showVideo=mountGuideVideo(guide);
+    root.querySelector<HTMLButtonElement>('.song-help')!.onclick=()=>{
+      guide.showModal();
+      showVideo();
+      guide.scrollTop=0;
+    };
+    guide.querySelector<HTMLButtonElement>('.help-close')!.onclick=()=>guide.close();
+  }
+  updateForms('', !import.meta.env.STUDIO_BETA);
+  void catalog.then(entries=>{
+    if (!root.isConnected) return;
+    songs = entries;
+    if (forms.length) updateForms(forms[0].link.value,useVideo);
+    if (!import.meta.env.BOOKMARK_STUDY && byId('link-help') && (local || songs.length))
+      bindText(byId('link-help'),msg('Play a listed song with just a link. For other songs, find the score or video and open your drum MIDI.', '등록된 곡은 링크만으로 바로 연주할 수 있어요. 다른 곡은 악보나 영상을 찾고 드럼 MIDI를 열어 보세요.'));
+    if (!import.meta.env.BOOKMARK_STUDY && byId('link-help') && mcpEnabled)
+      bindText(byId('link-help'),msg('Paste a tab you created on Songsterr to sync it with the recording. For other songs, open a drum MIDI.', 'Songsterr에서 직접 만든 악보를 넣으면 원곡을 찾아 싱크를 맞춥니다. 다른 곡은 드럼 MIDI 파일을 여세요.'));
+    else if (!import.meta.env.BOOKMARK_STUDY && byId('link-help') && liveEnabled())
+      bindText(byId('link-help'),msg('Paste a link to play. If the score is unavailable, try an estimated part from the recording. For a specific pair, paste one link in each tab.', '링크를 넣으면 악보를 찾고, 없으면 음원에서 드럼을 추정합니다. 두 링크를 함께 쓰려면 각 탭에 하나씩 넣으세요.'));
+    const list = root.querySelector('.demo-list');
+    if (list) for (const song of songs) {
+      const url = 'https://youtu.be/'+song.videoId;
+      if (local && matchesSandman(url)) continue;
+      const button = document.createElement('button');
+      button.textContent = song.title;
+      button.insertAdjacentHTML('beforeend',icon(transportIcons.Play));
+      button.onclick = ()=>void launch(()=>openSong(url));
+      list.append(button);
+    }
+  });
+  if (byId('groove-play')) {
+    if (local) byId('song-play').onclick=()=>void launch(()=>openSong('https://youtu.be/'+sandman.videoId));
+    byId('groove-play').onclick=()=>void launch(()=>playDemo('studio'));
+    byId('transparent-play').onclick=()=>void launch(()=>playDemo('transparent-girl'));
+  }
+
+  async function openMidi(file?:File) {
     if (!file || importing) return;
     const valid = file.size <= MAX_FILE_BYTES && /\.midi?$/i.test(file.name);
     byId('file-error').hidden = valid;
     if (!valid) return;
-    importing = true;
-    root.querySelector<HTMLElement>('.intro')!.inert = true;
-    for (const button of root.querySelectorAll<HTMLButtonElement>('.enter')) button.disabled = true;
-    bindText(byId('local-midi'), msg('Preparing MIDI…', 'MIDI 준비 중…'));
-    cancelDemo();
-    await ready;
-    enter();
-    try { await importMidi(file); }
-    catch {
-      notifications.post('performance', 'error', { title: msg('Could not open file. Choose MIDI again.', '파일을 열 수 없습니다. MIDI를 다시 선택하세요.') });
-    }
+    await launch(()=>importMidi(file));
+  }
+  midi.onchange=()=>{
+    void openMidi(midi.files?.[0]);
+    midi.value='';
+  };
+  const zone=byId('import');
+  zone.ondragover=event=>{
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    zone.classList.add('midi-over');
+  };
+  zone.ondragleave=event=>{
+    if (!(event.relatedTarget instanceof Node && zone.contains(event.relatedTarget))) zone.classList.remove('midi-over');
+  };
+  zone.ondrop=event=>{
+    zone.classList.remove('midi-over');
+    if (!event.dataTransfer?.files.length) return;
+    event.preventDefault();
+    void openMidi(event.dataTransfer.files[0]);
   };
   return advance;
 }

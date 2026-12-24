@@ -122,14 +122,68 @@ pub(super) fn route_accents(plan: &PerformancePlan, right: [f64; 3], contexts: &
     let spread = |a: usize, b: usize| {
         super::dot(super::sub(plan.hits[b].target, plan.hits[a].target), right)
     };
+    let hat = |i: usize| matches!(plan.hits[i].instrument, Hihat | OpenHat);
     let mut groups = hands
-        .chunk_by(|&a, &b| plan.hits[a].time_us == plan.hits[b].time_us)
+        .chunk_by(|&a, &b| {
+            let (x, y) = (&plan.hits[a], &plan.hits[b]);
+            x.time_us == y.time_us
+                || ((x.instrument == Crash && hat(b)) || (y.instrument == Crash && hat(a)))
+                    && y.time - x.time < super::MIN_INTERVAL - 1e-9
+        })
         .peekable();
     let mut run = Vec::new();
+    // Track an uninterrupted hat groove after a joint hat/crash accent.
+    // When that same crash repeats over a snare, swapping hands sends
+    // the recovering high stick through the other hand's repeated downswing.
+    let mut accent: Option<(usize, usize)> = None;
+    let edited = |i: usize| {
+        plan.hand_overrides
+            .contains_key(&plan.hits[i].source_event_id)
+    };
     while let Some(group) = groups.next() {
+        let previous = accent.take();
+        if let &[i] = group {
+            // A solo crash followed by a long rest and a joint accent
+            // can leave the sticks crossed in the ready pose. Keep the
+            // same hand on the crash across the rest.
+            if plan.hits[i].instrument == Crash
+                && plan.hits[i].piece_id != "crashRight"
+                && !edited(i)
+            {
+                if let Some(&&[a, b]) = groups.peek() {
+                    let (repeat, cymbal) = if hat(a) { (b, a) } else { (a, b) };
+                    if hat(cymbal)
+                        && plan.hits[repeat].instrument == Crash
+                        && plan.hits[i].piece_id == plan.hits[repeat].piece_id
+                        && plan.hits[a].time - plan.hits[i].time > contexts[i].horizon
+                        && !edited(a)
+                        && !edited(b)
+                    {
+                        contexts[i].role = Some(0);
+                    }
+                }
+            }
+            if let Some((crash, first)) = previous {
+                if hat(i) && !edited(i) && plan.hits[i].piece_id == plan.hits[first].piece_id {
+                    accent = Some((crash, first));
+                }
+            }
+        }
         if let &[a, b] = group {
             let pair = [plan.hits[a].instrument, plan.hits[b].instrument];
             let dx = spread(a, b);
+            let (crash, other) = if pair[0] == Crash { (a, b) } else { (b, a) };
+            if pair.contains(&Crash) && hat(other) && !edited(a) && !edited(b) {
+                accent = Some((crash, other));
+            }
+            let repeated_accent = pair.contains(&Snare)
+                && pair.contains(&Crash)
+                && !edited(a)
+                && !edited(b)
+                && previous.is_some_and(|(first, _)| {
+                    plan.hits[first].piece_id == plan.hits[crash].piece_id
+                        && plan.hits[crash].time - plan.hits[first].time <= contexts[crash].horizon
+                });
             // An immediate return to a solo hat is a continuation of the
             // crossed groove. Let its normal cost and reach tests decide
             // the snare/crash pair, especially after a two-handed fill.
@@ -139,7 +193,7 @@ pub(super) fn route_accents(plan: &PerformancePlan, right: [f64; 3], contexts: &
                     && plan.hits[i].time - plan.hits[b].time <= contexts[b].horizon)
                 });
             if pair.contains(&Crash)
-                && !returns_to_hat
+                && (!returns_to_hat || repeated_accent)
                 && pair.iter().all(|&i| i == Crash || head(i))
                 && dx.abs() > 1e-4
             {
@@ -183,6 +237,39 @@ pub(super) fn route_accents(plan: &PerformancePlan, right: [f64; 3], contexts: &
             }
         }
         run.push(i);
+    }
+
+    // When both cymbals sit beyond the snare on the same side, returning
+    // the crash hand through a hat downstroke can cross the shafts. Keep
+    // the groove hand on both plates and the other hand on the snare.
+    // This is a preference only. Existing reach and timing checks still win.
+    for (start, window) in hands.windows(4).enumerate() {
+        let [a, b, c, d] = [window[0], window[1], window[2], window[3]];
+        let [before, crash, plate, after] = [a, b, c, d].map(|i| &plan.hits[i]);
+        if before.instrument != Snare
+            || after.instrument != Snare
+            || before.articulation != "center"
+            || after.articulation != "center"
+            || crash.instrument != Crash
+            || crash.articulation != "crash"
+            || !hat(c)
+            || window.iter().any(|&i| edited(i))
+            || !(super::MIN_INTERVAL..=0.15).contains(&(crash.time - before.time))
+            || plate.time - crash.time < super::MIN_INTERVAL
+            || after.time - plate.time < super::MIN_INTERVAL
+            || after.time - crash.time > 0.18 + 0.22 + 0.02
+            || start > 0 && before.time - plan.hits[hands[start - 1]].time < super::MIN_INTERVAL
+            || hands
+                .get(start + 4)
+                .is_some_and(|&i| plan.hits[i].time - after.time < super::MIN_INTERVAL)
+        {
+            continue;
+        }
+        if spread(a, b) < -0.18 && spread(d, c) < -0.18 {
+            for (i, hand) in [(a, 0), (b, 1), (c, 1), (d, 0)] {
+                contexts[i].role = Some(hand);
+            }
+        }
     }
 }
 
@@ -490,7 +577,7 @@ pub(super) fn repeated_surface(a: &Hit, b: &Hit) -> bool {
             (a.instrument, a.articulation.as_str()),
             (Instrument::Snare, "center")
                 | (Instrument::Hihat, "closed" | "bow")
-                | (Instrument::OpenHat, "open" | "bow")
+                | (Instrument::OpenHat, "open" | "halfOpen" | "bow")
                 | (Instrument::Ride, "bow")
         )
         && a.articulation == b.articulation
@@ -561,9 +648,99 @@ pub(super) fn impact_lift(delta: f64, window: f64, velocity: u8) -> f64 {
     speed * delta.abs() * (1. - phase).powi(3)
 }
 
+/// A short floor-tom exit can send the opposite arm across the torso.
+/// Keep an isolated outside crash on the tom side by moving along its rim.
+pub(super) fn floor_tom_exits(
+    plan: &mut PerformancePlan,
+    profile: &super::RigProfile,
+    equipment: &crate::equipment_motion::EquipmentContext,
+    contexts: &mut [Context],
+) {
+    use super::{add, dot, mul, sub};
+    use Instrument::*;
+    let [right, forward] = crate::clearance::body_axes(profile);
+    let mid = mul(add(profile.roots[0], profile.roots[1]), 0.5);
+    let hands: Vec<_> = plan
+        .hits
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| !matches!(h.instrument, Kick | PedalHat))
+        .map(|(i, _)| i)
+        .collect();
+    let mut cache = std::collections::BTreeMap::new();
+    for (n, pair) in hands.windows(2).enumerate() {
+        let (prev, i) = (pair[0], pair[1]);
+        let (a, h) = (&plan.hits[prev], &plan.hits[i]);
+        if a.instrument != TomLow
+            || h.instrument != Crash
+            || h.articulation != "crash"
+            || !(super::MIN_INTERVAL..=0.15).contains(&(h.time - a.time))
+            || hands
+                .get(n + 2)
+                .is_some_and(|&j| plan.hits[j].time - h.time < super::MIN_INTERVAL)
+            || [a, h]
+                .iter()
+                .any(|x| plan.hand_overrides.contains_key(&x.source_event_id))
+        {
+            continue;
+        }
+        let side = dot(sub(a.target, mid), right).signum();
+        if dot(sub(h.target, mid), right) * side < 0.18 {
+            continue;
+        }
+        let hand = usize::from(side > 0.);
+        let point = cache.entry((h.piece_id.clone(), hand)).or_insert_with(|| {
+            let piece = plan
+                .kit
+                .iter()
+                .find(|k| k.id == h.piece_id && k.geometry.is_some())?;
+            let observer = add(piece.position, add(mul(right, -side), mul(forward, 0.1)));
+            let target = crate::contact::target(piece, &h.articulation, observer);
+            (crate::contact::valid_target(piece, target)
+                && crate::contact_feasibility::has_clear_body_approach(
+                    profile,
+                    hand,
+                    target,
+                    Some(equipment),
+                    Some(&piece.id),
+                ))
+            .then_some(target)
+        });
+        if let Some(target) = *point {
+            contexts[i].role = Some(hand);
+            plan.hits[i].target = target;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::impact_lift;
+
+    #[test]
+    fn isolated_left_crash_and_hat_prefer_one_hand_between_snare_hits() {
+        for hat in [42, 46] {
+            let (mut plan, _) = crate::phrase_tests::reference_native_phrase(&[
+                (480, 38, 86),
+                (112, 49, 99),
+                (212, hat, 92),
+                (104, 38, 91),
+            ]);
+            let roles = |p: &super::PerformancePlan| {
+                let mut c = super::contexts(p);
+                super::route_accents(p, [1., 0., 0.], &mut c);
+                c.iter().map(|h| h.role).collect::<Vec<_>>()
+            };
+            let expected = [Some(0), Some(1), Some(1), Some(0)];
+            assert_eq!(roles(&plan), expected);
+            let id = plan.hits[0].source_event_id.clone();
+            plan.hand_overrides.insert(id, 1);
+            assert_ne!(roles(&plan), expected);
+            plan.hand_overrides.clear();
+            plan.hits[3].time += 0.3;
+            assert_ne!(roles(&plan), expected);
+        }
+    }
 
     #[test]
     fn impact_preserves_contact_and_releases_at_a_lower_speed() {

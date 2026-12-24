@@ -1,3 +1,4 @@
+import { markFinish } from './kit-finishes';
 import { msg } from './i18n';
 import * as THREE from 'three';
 import { pieceInstrument, type PieceId, type KitPiece } from './types';
@@ -146,6 +147,12 @@ export function createPieceModel(piece: KitPiece, visual: PieceVisualSettings, p
   const metal = mat(preset === 'vintage' ? 0x777876 : 0x9ca0a3, .76, .3);
   const dark = mat(0x26282b, .15, .7);
   const head = mat(electronic ? 0x303238 : 0xd9dbda, .02, .82);
+  if (!electronic) {
+    markFinish(shell, ['hihat', 'crash', 'ride'].includes(instrument) ? 'bronze' : 'lacquer');
+    markFinish(metal, 'chrome');
+    markFinish(head, 'coating');
+    if (instrument === 'kick') markFinish(dark, 'resonant');
+  }
   const modelDepth = visual.model === 'deep' ? 1.38 : visual.model === 'compact' ? .53 : 1;
   const ringMat = new THREE.MeshBasicMaterial({ color: 0x388bfd, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
   const ring = new THREE.Mesh(new THREE.RingGeometry(radius * .81, radius * .94, 48), ringMat);

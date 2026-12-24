@@ -41,7 +41,7 @@ The [model listing](https://hub.vroid.com/en/characters/4802476145633298032/mode
 2. Return to **2. Connect downloaded VRM** and click or drop files there. Numeric filenames work. One file is saved and applied immediately. A batch keeps the current character.
 3. Choose a saved model in **My models**. Choose **Set as browser default** to load it next time. **Manage → Remove from browser** deletes the copy, preview and any default pointing to that copy.
 
-The app compares size, VRM version and embedded redistribution, credit and commercial terms. For other files use **My models → Import VRM / FBX…**. Models without embedded previews get a portrait on first use. Keep your originals.
+The app compares size, VRM version and embedded redistribution, credit and commercial terms. For other files use **My models → Import VRM / ZIP / FBX…**. Models without embedded previews get a portrait on first use. Keep your originals.
 
 Of the 18 Hub listings, Unity-chan · Sporty and Jungle Pocket are also bundled presets.
 
@@ -107,11 +107,16 @@ The table below describes VRM. [Rigged FBX](#import-a-rigged-fbx) has a separate
 
 | Property | Application limit |
 | --- | --- |
-| Character format | Self-contained VRM 0.0 or 1.0 `.vrm`, at most 50 MiB |
+| Character format | Self-contained VRM 0.0 or 1.0 `.vrm`, up to 256 MiB on input and 50 MiB after optimization |
 | Humanoid | 15 required semantic bones; optional finger bones are reported |
 | Scene | At most 10,000 nodes; valid bone references and hierarchy; finite transforms |
 | Images | Embedded PNG/JPEG; at most 64 images, 4096 pixels on either side and 64 million pixels in total |
 | Resources | Embedded buffers and textures; no external file or URL references |
+
+Choose an unencrypted ZIP up to 1 GiB to load just the VRM. If it contains several, select one by path.
+For VRMs over 50 MiB the browser removes shapes with zero default weight and no expression binding.
+The original file and textures stay intact. If it is still too large, export with smaller textures.
+To reopen a project, select the same original VRM or the same model in its ZIP.
 
 Bone references must be valid and non-duplicated; the hierarchy cannot contain cycles or multiple parents. These are acceptance limits, not a promise that every device can comfortably render the largest accepted model. See the [rig input contract](../specs/architecture/rig-contract.md) for technical details.
 
@@ -119,7 +124,7 @@ VRM 0.0 imports directly, with facing and legacy thumb names normalized before b
 
 ## Import and inspect
 
-1. Choose a **Character** preset, or use **Character → My models → Import VRM / FBX…** to select your own `.vrm`. Local files are processed in the browser without uploading them.
+1. Choose a **Character** preset, or use **Character → My models → Import VRM / ZIP / FBX…** to select your own `.vrm` or a ZIP containing it. Local files are processed in the browser without uploading them.
 2. Open **Model details / terms** for the name, author, version, required-bone and finger-bone counts and terms. VRM 1.0 optional rights fields show their specification defaults when omitted. VRM 0.0 shows its original usage and redistribution/modification fields; missing values stay unspecified and are never replaced with VRM 1.0 defaults. Metadata links are not opened or fetched automatically.
 3. Load a demo or MIDI and choose **Model**, **Skeleton**, **Model + skeleton** or **Hidden** in the display selector. The adapter measures limb lengths and uses the same semantic-bone solver as the built-in skeleton. Available finger bones receive a grip pose; missing optional fingers do not prevent import.
 4. Check the selected motion mode and, if needed, [adjust the seat and targets](calibration.md), then compare playback and arbitrary forward/backward seeks. Check the visible grip, attached stick tips, feet and pedals. Contact measurements use tool/foot sockets, not all skin, glove or shoe vertices.
@@ -137,7 +142,7 @@ If this leaves the light and shade inputs identical, Clean keeps bright paint cl
 
 ## Import a rigged FBX
 
-1. Use **Character → My models → Import folder…** to select one extracted character package. The app finds VRM/FBX files and PNG/JPEG images in subfolders; choose the model if several are present. Other files are ignored. ZIP archives are not imported. Alternatively, select one binary FBX 7.4/7.5 with **Import VRM / FBX…**, then choose companion images before **Inspect file**. Existing file/image limits still apply to the selected package.
+1. Use **Character → My models → Import folder…** to select one extracted character package. The app finds VRM/FBX files and PNG/JPEG images in subfolders; choose the model if several are present. Other files are ignored. Extract FBX archives before import. Alternatively, select one binary FBX 7.4/7.5 with **Import VRM / ZIP / FBX…**, then choose companion images before **Inspect file**. Existing file/image limits still apply to the selected package.
 2. Only unresolved required bones appear first. Use the dropdowns; already assigned bones and candidates incompatible with mapped ancestry are excluded. Matching names appear first; **Show candidates with other names** reveals other eligible bones. A current assignment remains visible so it can be cleared. **Review assigned bones** and **Optional bones / fingers** allow corrections. There is no arbitrary selection between ambiguous aliases.
 3. Selecting a bone marks its position in pink in the 3D preview. Drag to rotate or scroll to zoom. This shows the source rest pose, not a deformation or performance guarantee. If no suitable candidate remains, check the assigned/optional ancestors and descendants and clear incorrect assignments.
 4. Review **Colors and textures**. Unique filename matches suggest base-color images; ties and common shadow/normal/roughness maps are not guessed. Original texture bindings take precedence. Choose another image if necessary, or restore the original material by clearing the selection. **Material appearance** defaults to **File settings (automatic)**, including explicit FBX specular intensity. **Matte lighting** removes highlights and environment reflections; **Texture only (Unlit)** displays base colors without lighting or tone mapping. Choose Unlit to match a flat, texture-only reference. Lit preview modes use different lighting from the performance scene. No mode recreates authoring-tool toon shaders.

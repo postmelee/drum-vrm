@@ -9,8 +9,8 @@ import { shoulderReach } from './rig-shoulder';
 import { easeWrist, freeCuff, freeTurn, settleFold } from './rig-wrist';
 import { carryBeadPitch, carryRimPitch, snareRollAt, snareRolls } from './rig-snare';
 import {
-  CROSS_STICK_SLIDE, NativeHumanoidRigAdapter, solveBentChain, stickGripSlide,
-  type HumanoidCalibration, type HumanoidRigAdapter,
+  activeGrab, CROSS_STICK_SLIDE, NativeHumanoidRigAdapter, solveBentChain, stickGripSlide,
+  type ActiveGrab, type HumanoidCalibration, type HumanoidRigAdapter,
 } from './rig-humanoid';
 import { RIG_POSE_FLOATS, type ContactEvent, type Vec3, type Hit, type KitPiece, type PerformancePlan, type RigProfile } from './types';
 
@@ -699,10 +699,21 @@ function surfaceAnchor(plan: PerformancePlan, limb: number, time: number) {
   return { weight, offset, bead: part === 'stickBead' ? event : undefined };
 }
 
+// During a catch, aim the performer's hand at the rim. The stick stays
+// in its calibrated socket as the wrist moves.
+function catchTarget(pose: Float32Array, body: RigProfile, { grab, reach }: ActiveGrab) {
+  const limbId = grab.limb, frame = body.handFrames?.[limbId];
+  if (!frame || !reach) return;
+  const forward = new Vector3(...frame.forearm).applyQuaternion(new Quaternion(...body.contactRotations[limbId]).invert());
+  const offset = new Vector3(...body.gripOffsets[limbId]).addScaledVector(forward, .016)
+    .applyQuaternion(new Quaternion().fromArray(pose, 57 + limbId * 4));
+  return { limbId, reach, catchWrist: new Vector3(...grab.edge).sub(offset) };
+}
+
 /** Adapt the presentation only. Physical anchors remain fixed even if
  * the chain saturates, so attached-marker inspection reports the residual. */
 function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, leans: Vector3[], cross?: Vector3,
-  plan?: PerformancePlan | null, time = 0, clavicles?: readonly (Vec3 | null)[]) {
+  plan?: PerformancePlan | null, time = 0, clavicles?: readonly (Vec3 | null)[], grab?: ActiveGrab) {
   if (![73, RIG_POSE_FLOATS].includes(pose.length) || !pose.every(Number.isFinite)) throw new Error('Humanoid pose requires 73 or 77 finite floats.');
   const result = pose.slice();
   const torso = pose.length === 77 ? new Quaternion().fromArray(pose, 73) : new Quaternion();
@@ -711,6 +722,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   const rest = lanes && clavicles?.[0] && clavicles[1] ? restMotion(lanes.breaks, time, pose, body) : undefined;
   const shoulders = lanes && clavicles && shoulderReach(body, clavicles, lanes.hands, time, rest?.weight);
   const translation = new Vector3().fromArray(pose, 48).sub(new Vector3(...source.pelvis));
+  const catchPose = pose.length === 77 && body.torsoPivot && grab ? catchTarget(pose, body, grab) : undefined;
   let support: ReturnType<typeof bellReach>;
   if (pose.length === 77) {
     const facing = new Vector3(0, 0, 1).applyQuaternion(torso);
@@ -735,6 +747,17 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
           for (const j of [48, 51, 54]) new Vector3().fromArray(result, j).add(shift).toArray(result, j);
         }
       }
+    }
+    if (catchPose && body.torsoPivot) {
+      const { limbId, reach, catchWrist } = catchPose;
+      const pivot = new Vector3(...body.torsoPivot);
+      const shoulder = new Vector3(...body.roots[limbId]).sub(pivot);
+      if (shoulders) shoulder.add(shoulders.offsets[limbId]);
+      const [upper, lower] = body.lengths[limbId];
+      const swing = reachSwing(catchWrist.clone().sub(translation).sub(pivot),
+        shoulder.applyQuaternion(torso), .97 * (upper + lower), .32);
+      const angle = swing.length() * reach;
+      if (angle) torso.premultiply(new Quaternion().setFromAxisAngle(swing.normalize(), angle));
     }
     torso.toArray(result, 73);
   }
@@ -880,6 +903,29 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
   if (lanes) for (let limb = 0; limb < 2; limb++) {
     if (!(sliding & (1 << limb))) freeCuff(result, body, limb, torso, lanes.hands, time, gap, shaftGap);
   }
+  if (catchPose) {
+    const { limbId, reach, catchWrist } = catchPose;
+    const i = limbId * 12, q = 57 + limbId * 4;
+    const root = new Vector3().fromArray(result, i);
+    const wrist = new Vector3().fromArray(result, i + 6).lerp(catchWrist, reach);
+    const pole = new Vector3().fromArray(result, i + 3).sub(root);
+    const clavicle = clavicles?.[limbId];
+    if (clavicle && shoulders) {
+      const link = new Vector3(...clavicle).add(shoulders.offsets[limbId]).applyQuaternion(torso);
+      const origin = root.clone().sub(link);
+      const [upper, lower] = body.lengths[limbId];
+      const swing = reachSwing(catchWrist.clone().sub(origin), link, .98 * (upper + lower), .85);
+      const angle = swing.length() * reach;
+      if (angle) root.copy(origin).add(link.applyAxisAngle(swing.normalize(), angle)).toArray(result, i);
+    }
+    const middle = solveBentChain(root, wrist, body.lengths[limbId], pole);
+    const tool = new Quaternion().fromArray(result, q).slerp(new Quaternion().fromArray(pose, q), reach);
+    middle.toArray(result, i + 3);
+    wrist.toArray(result, i + 6);
+    tool.toArray(result, q);
+    new Vector3(...body.gripOffsets[limbId]).add(new Vector3(...body.tipOffsets[limbId]))
+      .applyQuaternion(tool).add(wrist).toArray(result, i + 9);
+  }
   return result;
 }
 
@@ -920,8 +966,9 @@ export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
     present?: (attached: Float32Array) => Float32Array, gesture?: PerformerGesture) {
     if (!this.body) this.setCalibration(this.getCalibration());
     const reach = plan ? handReach(this.body!, plan, songTime) : undefined;
-    const attached = attachPose(pose, this.reference.profile, this.body!, this.leans, reach, plan, songTime, this.model.sharedClavicles);
-    this.model.applyPose(present ? present(attached) : attached, true, gesture);
+    const grab = activeGrab(plan, songTime);
+    const attached = attachPose(pose, this.reference.profile, this.body!, this.leans, reach, plan, songTime, this.model.sharedClavicles, grab);
+    this.model.applyPose(present ? present(attached) : attached, true, gesture, grab);
   }
   getContactSamples() { return this.model.getContactSamples(); }
   getPlayerPosition() { return this.model.getPlayerPosition(); }

@@ -656,7 +656,7 @@ impl BoxPlanes {
     }
 }
 
-fn body_clearance(
+pub(crate) fn body_clearance(
     profile: &RigProfile,
     limb: usize,
     hand: &HandSolution,

@@ -1,13 +1,17 @@
+import { strokeSites, type StrokeEdit } from './stroke-analysis';
 import { lenses, styles, minimumShot, type CameraTrack } from './camera-track';
 import { PRE_ROLL, outputDuration, songAtOutput } from './studio-time';
+import { fitVideo, MAX_SYNC_POINTS, type SyncPoints } from './two-point-sync';
+import type { VideoSync } from './youtube-preview';
 import { validateFBXConfig, imageKey, type FBXConfig } from './fbx-config';
+import { MAX_MIDI_SECONDS } from './studio-time';
 import { msg } from './i18n';
 import { sameKitLayout, validateKitLayout } from './kit-calibration';
 import { validateHitResponse, type HitResponseSettings } from './hit-response';
 import { validateBodyGeometry } from './body-geometry';
 import { resolvePieceVisual, type KitPresetId, type PieceVisualSettings } from './model-procedural';
 import { NATIVE_RIG_ID, type HumanoidCalibration } from './rig-humanoid';
-import type { SpacePreset } from './studio-environment';
+import { SPACE_PRESETS, type SpacePreset } from './studio-environment';
 import type { SceneViewState } from './scene';
 import type { KitPiece, PerformancePlan, PieceId, RigProfile, Selection } from './types';
 
@@ -32,6 +36,8 @@ export interface DrumProject {
   rig:'native'|'vrm'|'fbx';fbx?:FBXConfig;assets:ProjectAsset[];
   appearance:{preset:KitPresetId;pieces:{id:PieceId;settings:PieceVisualSettings}[]};
   camera:SceneViewState;cameraTrack?:CameraTrack;hitResponse:HitResponseSettings;
+  strokeEdits?: StrokeEdit[];
+  youtube?: VideoSync;
   audio:{source:'synthesized'|'wav';offsetSeconds:number;keepEnding?:boolean;volume:number};
   view:{theme:'light'|'dark';background:string;skeleton:boolean;model:boolean;character:boolean;timelineZoom:number;
     space?:SpacePreset;lighting?:number;gestures?:boolean;motionBlur?:boolean};
@@ -99,7 +105,7 @@ export function parseProject(json:string):DrumProject {
   if(profile.bodyGeometry!==undefined)validateBodyGeometry(profile.bodyGeometry);
   const plan=record(input.plan) as unknown as PerformancePlan;
   if(plan.schemaVersion!==2||!Array.isArray(plan.hits)||!Array.isArray(plan.sourceEvents)||plan.hits.length>50000||plan.sourceEvents.length>200000)throw new Error(msg("The project performance plan is invalid or too large.", "프로젝트 연주 계획이 잘못되었거나 너무 큽니다."));
-  number(plan.duration,0,300);
+  number(plan.duration,0,MAX_MIDI_SECONDS);
   const kit=validateKitLayout(input.kit as KitPiece[]);
   // Rust and the displayed kit may serialize the same nested descriptors in
   // different key orders. Use the same physical comparison as the renderer.
@@ -154,19 +160,48 @@ export function parseProject(json:string):DrumProject {
     return {id,settings:{...resolvePieceVisual(preset,id,{finish:color(settings.finish),model:choice(settings.model,['standard','deep','compact']),scale:number(settings.scale,.65,1.4),rotation:number(settings.rotation,-360,360),tilt:number(settings.tilt??0,-30,30)}),finishOverride:bool(settings.finishOverride??false),source}};
   });
   if(pieces.length!==kit.filter(piece=>!['openHat','pedalHat'].includes(piece.id)).length)throw new Error(msg("Drum appearance settings are missing.", "드럼 외형 설정이 누락되었습니다."));
+  let youtube: VideoSync | undefined;
+  if (input.youtube !== undefined) {
+    const sync = record(input.youtube), videoId = text(sync.videoId);
+    if (!/^[\w-]{11}$/.test(videoId)) throw new Error(msg('Invalid YouTube video ID.', 'YouTube 영상 ID가 올바르지 않습니다.'));
+    youtube = {videoId, offsetSeconds:number(sync.offsetSeconds,-360,86400), tempoPercent:number(sync.tempoPercent,50,200)};
+    if (sync.points !== undefined) {
+      const invalid = () => new Error(msg('Invalid video sync points.', '영상 싱크 기준점이 올바르지 않습니다.'));
+      if (!Array.isArray(sync.points) || sync.points.length < 2 || sync.points.length > MAX_SYNC_POINTS) throw invalid();
+      const points = sync.points.map(value => {
+        const p = record(value);
+        return {midi:number(p.midi,0,plan.duration), video:number(p.video,0,86400)};
+      }) as SyncPoints;
+      const fit = fitVideo(points,plan.duration);
+      if (typeof fit === 'string' || youtube.offsetSeconds !== fit.offsetSeconds || youtube.tempoPercent !== fit.tempoPercent) throw invalid();
+      youtube.points = points;
+    }
+  }
   const engineModuleSha256=text(input.engineModuleSha256);if(!/^[0-9a-f]{64}$/.test(engineModuleSha256))throw new Error(msg("Invalid engine identifier.", "엔진 식별자가 잘못되었습니다."));
-  return {format:'drum-vrm-project',schemaVersion:1,engineModuleSha256,plan,profile:profile as unknown as RigProfile,kit,rig,assets,...(motionMode?{motionMode}:{}),...(fbx?{fbx}:{}),
+  let strokeEdits:StrokeEdit[]|undefined;
+  if(input.strokeEdits!==undefined){
+    const invalid=()=>new Error(msg('Invalid snare stroke edits.', '스네어 동작 설정이 잘못되었습니다.'));
+    if(!Array.isArray(input.strokeEdits)||input.strokeEdits.length>plan.hits.length)throw invalid();
+    const ids=new Set(strokeSites(plan.hits).map(e=>e.id));
+    strokeEdits=input.strokeEdits.map(value=>{
+      const e=record(value),id=text(e.id),gap=number(e.gap,20,75),strength=number(e.strength,10,100);
+      if(!ids.delete(id)||!Number.isInteger(gap)||!Number.isInteger(strength))throw invalid();
+      return {id,choice:choice(e.choice,['flam','double']),gap,strength};
+    });
+  }
+  return {format:'drum-vrm-project',schemaVersion:1,...(strokeEdits?{strokeEdits}:{}),engineModuleSha256,plan,profile:profile as unknown as RigProfile,kit,rig,assets,...(motionMode?{motionMode}:{}),...(fbx?{fbx}:{}),
     calibration:{seatHeight:number(calibration.seatHeight,.3,1.2),seatForward:number(calibration.seatForward,-.5,.5),palmOrientation:choice(calibration.palmOrientation,['natural','up','inward','down'])},
     selection:{tracks,channel,mappingProfile,countInNote75,hihatPolicy,hihatOpenness,omittedSourceEventIds,handOverrides},appearance:{preset,pieces},camera:validateProjectView(input.camera),
     ...(input.cameraTrack === undefined ? {} : {cameraTrack:validateCameraTrack(input.cameraTrack,plan.duration)}),
     hitResponse:validateHitResponse(record(input.hitResponse) as unknown as HitResponseSettings),
+    ...(youtube ? {youtube} : {}),
     audio:{source:audioSource,...(bool(audio.keepEnding??false)&&audioSource==='wav'?{keepEnding:true}:{}),offsetSeconds:number(audio.offsetSeconds,-300,300),volume:number(audio.volume,0,1)},
     view:{theme:choice(view.theme,['light','dark']),background:color(view.background),skeleton:bool(view.skeleton),model:bool(view.model),character:bool(view.character),timelineZoom:number(view.timelineZoom,1,16),
-      ...(view.space === undefined ? {} : {space:choice(view.space,['clean','studio'])}),
+      ...(view.space === undefined ? {} : {space:choice(view.space,SPACE_PRESETS)}),
       ...(view.lighting === undefined ? {} : {lighting:number(view.lighting,0,1.5)}),
       ...(view.gestures === undefined ? {} : {gestures:bool(view.gestures)}),
       ...(view.motionBlur === undefined ? {} : {motionBlur:bool(view.motionBlur)})},
-    outputTime:number(input.outputTime,0,301)};
+    outputTime:number(input.outputTime,0,MAX_MIDI_SECONDS+1)};
 }
 
 export async function fileReference(kind:ProjectAsset['kind'],file:File,pieceId?:PieceId):Promise<ProjectAsset> {

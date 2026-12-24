@@ -37,6 +37,7 @@ A verification record describes one environment and tested revision, not univers
 | Automatic fit, measured body clearance and temporal coordination | [Body-clearance checks](verification/body-clearance-measurements.md) |
 | Published browser batches | [Pages deployment evidence](verification/pages-browser-performance.md) |
 | Public MIDI-to-video workflow | [v0.2 studio checks](verification/studio-0.2.md) |
+| Acoustic kit and lighting | [Finish checks](verification/acoustic-finishes.md) |
 | VRM application and output path | [VRM checks](verification/vrm-studio-unreleased.md) |
 | Seat, contact points and shared hardware | [Calibration checks](verification/calibration-unreleased.md) |
 | Palm direction and remaining wrist limits | [Palm checks](verification/palm-orientation-unreleased.md) |

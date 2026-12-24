@@ -254,7 +254,7 @@ event's exact time. The resulting distance, normal and tangential error have sco
 it does not certify skin clearance, triangle contact or a complete striking technique.
 
 [hihat_motion.rs](../../crates/drum-engine/src/hihat_motion.rs) derives a single
-absolute-time opening track. Literal open notes request full opening; closed and
+absolute-time opening track. Literal open notes request full opening, half-open notes request 50% travel, closed and
 pedal-close notes request closure. Explicit short-open controls retain their release,
 open and close endpoints and chosen openness. A simultaneous closure takes priority.
 Changes use smoothstep interpolation over at most 100 ms. An isolated pedal close

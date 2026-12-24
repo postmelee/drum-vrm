@@ -43,8 +43,8 @@ export function hubFileMatches(files: readonly File[]) {
     const candidates = HUB_MODELS.filter(model => model.bytes === file.size && model.downloadable);
     const model = candidates[0];
     if (candidates.length !== 1 || file.size > MAX_VRM_BYTES || !/\.vrm$/i.test(file.name)) {
-      throw new Error(msg('{0} does not match a recommendation. Try My models → Import VRM / FBX.',
-        '{0}은 추천 원본과 다릅니다. 내 모델 → VRM / FBX 불러오기를 사용하세요.', raw(file.name)));
+      throw new Error(msg('{0} does not match a recommendation. Try My models → Import VRM / ZIP / FBX.',
+        '{0}은 추천 원본과 다릅니다. 내 모델 → VRM / ZIP / FBX 불러오기를 사용하세요.', raw(file.name)));
     }
     if (seen.has(model.id)) throw new Error(msg('Select only one copy of {0}.','{0} 파일은 하나만 선택하세요.',raw(model.title)));
     seen.add(model.id);

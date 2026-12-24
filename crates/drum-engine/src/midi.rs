@@ -369,7 +369,7 @@ impl Parsed<'_> {
         let duration = self.time_us(end_tick)? as f64 / 1_000_000.0;
         if duration > MAX_DURATION {
             return Err(format!(
-                "선택한 트랙 길이가 {duration:.2}초입니다. 300초 이하의 MIDI를 사용하세요."
+                "선택한 트랙 길이가 {duration:.2}초입니다. {MAX_DURATION}초 이하의 MIDI를 사용하세요."
             ));
         }
         let kit = default_kit();
@@ -488,6 +488,7 @@ impl Parsed<'_> {
             tail: TAIL,
             duration,
             hits,
+            choke_grabs: Vec::new(),
             contact_events: Vec::new(),
             hihat_motion: crate::hihat_motion::HihatMotionTrack::default(),
             diagnostics,
@@ -506,7 +507,7 @@ impl Parsed<'_> {
                 .collect(),
             time_signatures: self.time_signatures.clone(),
             mapping_profile: selection.mapping_profile,
-            mapping_version: interpretation::MAPPING_VERSION.into(),
+            mapping_version: selection.mapping_profile.version().into(),
             count_in_note75: selection.count_in_note75,
             source_events,
             interpretations,

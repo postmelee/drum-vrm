@@ -18,6 +18,14 @@ The repository build can save a prepared performance and its setup as a local
    camera, hit response, WAV offset and ending choice, visibility and playhead.
    Play and seek to check the result.
 
+**Auto-sync from audio…** uses a local recording for timing. On a successful match it also becomes available for playback in the current tab. A project keeps the resulting anchors, so reopening does not require that recording. **Save timing here** separately remembers the anchors for the MIDI file digest and video ID in this browser on this site. A restored project takes precedence. **Forget timing** removes this local copy while keeping the current project settings. Removing the link does not clear saved browser timing.
+
+When the optional server is configured, a fresh connection can look up a combined fingerprint of the MIDI file and video ID. Disable **Apply shared timing on connect** before connecting to avoid this request. Check the beat and use **Undo shared timing** if needed. A different file name is fine, but even a small edit to the file bytes changes the fingerprint.
+
+**Publish timing** shares the applied anchors with people who have the same combination. Do this only for timing you can share. The first contributor can update or withdraw the entry from the same browser. Clearing site data loses that permission. Withdrawal stops future lookups and leaves existing project and browser copies intact. Saving a project or local timing never publishes it.
+
+**YouTube preview** saves the connected video ID, MIDI start and motion tempo. The project stores up to 64 applied sync anchors. With two anchors, changing the offset or tempo clears the pair. With more anchors, changing the offset shifts the entire curve and the average tempo is read-only. Unapplied edits and suggestions stay out of the project. Reopening restores the settings offline. Press **Connect YouTube** to contact YouTube again. **Use local audio** retains the settings. Choose **Remove link** before saving to omit them.
+
 **Character → Motion** is saved with the project. **Shared skeleton** lets you
 switch characters on the same prepared performance. **Fit to character** plans
 motion for the selected body. Both modes require the original model files on
@@ -27,8 +35,8 @@ with only the default skeleton use **Shared skeleton** when you add a model.
 The project **contains MIDI note data and the performance plan**. Keep it private
 when the source performance is private. It does not include raw MIDI/WAV/VRM/FBX/textures/GLB
 files, decoded audio or model geometry. Keep the original files alongside your
-project; saving it does not grant permission to redistribute those assets. Nothing
-is uploaded automatically, and projects are not autosaved in browser storage.
+project; saving it does not grant permission to redistribute those assets. Project files are never
+uploaded automatically or autosaved in browser storage.
 
 Exact reopening requires the same WASM engine binary and compatible measured rig.
 If the app reports a version or rig mismatch, use the matching app build or prepare

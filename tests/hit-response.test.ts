@@ -153,7 +153,7 @@ describe('response pivots preserve targets and hardware', () => {
     };
     const scene = Object.create(DrumScene.prototype) as DrumScene;
     const reducedMotion = { matches: false };
-    Object.assign(scene, { rig, kit, plan, visuals: [visual], cymbalTracks: tracks, reducedMotion, hitResponse: settings });
+    Object.assign(scene, { rig, kit, plan, visuals: [visual], cymbalTracks: tracks, strokeMotions: [], reducedMotion, hitResponse: settings });
     scene.applyPose(source, .04);
     const moved = model.cymbal!.localToWorld(local);
     const measured = scene.getImpactMeasurements()[0];

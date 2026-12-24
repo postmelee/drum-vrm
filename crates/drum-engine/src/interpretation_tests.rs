@@ -27,9 +27,11 @@ fn songsterr_downloader_maps_only_verified_drum_articulations() {
     let profile = MappingProfile::SongsterrDownloader;
     let expected = [
         (0, Snare, "snare", "center"),
+        (85, Snare, "snare", "center"),
         (1, Snare, "snare", "sideStick"),
         (2, Snare, "snare", "rimshot"),
         (3, Hihat, "hihat", "closed"),
+        (4, OpenHat, "openHat", "halfOpen"),
         (5, OpenHat, "openHat", "open"),
         (6, PedalHat, "pedalHat", "footClose"),
         (7, Kick, "kick", "center"),
@@ -43,10 +45,15 @@ fn songsterr_downloader_maps_only_verified_drum_articulations() {
         (14, Ride, "ride", "edge"),
         (15, Ride, "ride", "outer"),
         (16, Ride, "ride", "bell"),
+        (17, Ride, "ride", "rideChoke"),
         (18, Crash, "crash", "splash"),
+        (19, Crash, "crash", "splashChoke"),
         (20, Crash, "crash", "china"),
+        (21, Crash, "crash", "chinaChoke"),
         (22, Crash, "crash", "crash"),
+        (23, Crash, "crash", "crashChoke"),
         (24, Crash, "crashRight", "crash"),
+        (25, Crash, "crashRight", "crashChoke"),
     ];
     for note in 0..128 {
         let actual = interpretation::mapped_note(profile, note);
@@ -103,7 +110,7 @@ fn automatic_mapping_compares_all_profiles_and_distinguishes_semantic_ties() {
         compatibility.selected,
         Some(MappingProfile::SongsterrDownloader)
     );
-    assert_eq!(compatibility.candidates[2].unmapped, 1);
+    assert_eq!(compatibility.candidates[2].unmapped, 0);
     assert!(!compatibility.ambiguous);
     assert!(analyze(&[0, 38]).ambiguous); // Disjoint supported subsets also disagree.
     for keys in [&[][..], &[127, 127][..]] {
@@ -176,22 +183,35 @@ fn songsterr_downloader_preserves_evidence_and_reports_unsupported_notes() {
             .iter()
             .map(|h| (h.note, h.velocity, h.time_us))
             .collect::<Vec<_>>(),
-        vec![(0, 93, 0), (8, 101, 437500), (87, 82, 625000)]
+        vec![
+            (0, 93, 0),
+            (8, 101, 437500),
+            (87, 82, 625000),
+            (4, 90, 812500),
+            (23, 90, 1000000)
+        ]
     );
     assert_eq!(plan.hits[2].source_event_id, "0:5");
+    assert_eq!(plan.mapping_version, "3");
+    assert_eq!(gm.mapping_version, "1");
+    assert_eq!(
+        crate::hihat_motion::evaluate(&plan.hihat_motion, 0.8125),
+        0.5
+    );
+    assert_eq!(plan.hits[4].articulation, "crashChoke");
     assert_eq!(
         plan.interpretations
             .iter()
             .filter(|i| i.kind == InterpretationKind::Unmapped)
             .count(),
-        3
+        1
     );
     assert_eq!(
         plan.diagnostics
             .iter()
             .filter(|d| d.code == "UNMAPPED_NOTE")
             .count(),
-        3
+        1
     );
     let json = serde_json::to_string(&plan).unwrap();
     assert!(json.contains("\"mappingProfile\":\"songsterrDownloader\""));
@@ -716,4 +736,65 @@ fn unmapped_note33_does_not_close_a_gm_hihat() {
         .iter()
         .any(|d| d.code == "HIHAT_INTENT_CONFLICT"));
     interpretation::validate_interpretation(&logic).unwrap();
+}
+
+#[test]
+fn songsterr_choke_reserves_the_free_hand_and_reconstructs_on_seek() {
+    use crate::motion::{distance, Motion};
+    use crate::rig::RigProfile;
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/native-natural-grip30.json")).unwrap();
+    let mut profile: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+    for frame in profile.hand_frames.as_mut().unwrap() {
+        frame.palm_roll_range = Some([-std::f64::consts::FRAC_PI_2, std::f64::consts::FRAC_PI_2]);
+    }
+    let mut source = build_plan(
+        &file(&[
+            &[0, 0x99, 0, 96],
+            &[0x81, 0x70, 0x99, 5, 94],
+            &[0x81, 0x70, 0x99, 23, 94],
+            &[0x8b, 0x20, 0x99, 8, 108],
+            &[0x83, 0x60, 0x99, 23, 99],
+            &[0, 0x99, 0, 80],
+        ]),
+        &selection(MappingProfile::SongsterrDownloader, false),
+    )
+    .unwrap();
+    source.kit = crate::phrase_tests::reference_native_phrase(&[(0, 38, 96)])
+        .0
+        .kit;
+    source.hits[2].limb = None;
+    source
+        .hand_overrides
+        .insert(source.hits[2].source_event_id.clone(), 1);
+    crate::contact::apply(&mut source, &profile);
+    let motion = Motion::with_profile(source, profile.clone()).unwrap();
+    assert_eq!(motion.plan.choke_grabs.len(), 1);
+    let grab = &motion.plan.choke_grabs[0];
+    assert_eq!((grab.hit_id, grab.limb), (2, 0));
+    assert_eq!(grab.time, motion.plan.hits[2].time + 0.120);
+    let restored = Motion::from_prepared_json(
+        &motion.prepared_json(),
+        &motion.plan.midi_hash,
+        &serde_json::to_string(&profile).unwrap(),
+    )
+    .unwrap();
+    for t in [
+        grab.time,
+        0.,
+        grab.time + 0.07,
+        grab.time - 0.1,
+        grab.time + 0.4,
+        grab.time,
+    ] {
+        let pose = motion.evaluate_rig(t);
+        assert_eq!(pose, restored.evaluate_rig(t));
+        for l in 0..2 {
+            let point = |i| std::array::from_fn(|d| pose[l * 12 + i + d] as f64);
+            for (n, i) in [0, 3].into_iter().enumerate() {
+                assert!((distance(point(i), point(i + 3)) - profile.lengths[l][n]).abs() < 1e-6);
+            }
+        }
+    }
+    assert_eq!(restored.plan.choke_grabs.len(), 1);
 }

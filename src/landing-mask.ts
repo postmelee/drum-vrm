@@ -23,7 +23,7 @@ export function updateLandingMask(orbit: HTMLElement, copy: HTMLElement) {
   if (!bounds.width || !bounds.height) return;
   const range = document.createRange();
   const edges: Edge[] = [];
-  for (const element of copy.querySelectorAll('h1, p, .actions > *, .stats li')) {
+  for (const element of copy.querySelectorAll('h1, p, .actions > *, .link-box, .demo-list button, .choices')) {
     range.selectNodeContents(element);
     const lines = element.matches('h1, p') ? range.getClientRects() : element.getClientRects();
     for (const line of lines) {

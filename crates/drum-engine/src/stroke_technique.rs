@@ -56,11 +56,11 @@ fn corner_pivot(lever: Vec3, velocity_jump: Vec3) -> Vec3 {
     mul(rate, 4. / dot(rate, rate).sqrt().max(4.))
 }
 
-fn cross([x, y, z]: Vec3, [a, b, c]: Vec3) -> Vec3 {
+pub(super) fn cross([x, y, z]: Vec3, [a, b, c]: Vec3) -> Vec3 {
     [y * c - z * b, z * a - x * c, x * b - y * a]
 }
 
-fn turn(q: Quat, axis: Vec3, angle: f64) -> Quat {
+pub(super) fn turn(q: Quat, axis: Vec3, angle: f64) -> Quat {
     let (s, c) = (angle * 0.5).sin_cos();
     let v = [q[0], q[1], q[2]];
     let [x, y, z] = add(mul(v, c), mul(add(mul(axis, q[3]), cross(axis, v)), s));
@@ -249,11 +249,12 @@ fn edge_candidate(hit: &Hit) -> bool {
         // only on unspecified hats. Never override an explicit bow or bell.
         Instrument::Hihat | Instrument::OpenHat => {
             hit.articulation == "edge"
-                || (matches!(hit.articulation.as_str(), "open" | "closed") && hit.velocity >= 96)
+                || (matches!(hit.articulation.as_str(), "open" | "halfOpen" | "closed")
+                    && hit.velocity >= 96)
         }
         Instrument::Crash => matches!(
             hit.articulation.as_str(),
-            "crash" | "edge" | "splash" | "china"
+            "crash" | "edge" | "splash" | "china" | "crashChoke" | "chinaChoke" | "splashChoke"
         ),
         Instrument::Ride => hit.articulation == "edge",
         _ => false,
@@ -364,7 +365,8 @@ impl Motion {
                 _ => h,
             });
         let hand = preserve_exit(p, limb, h.middle, self.cross_stick_at(limb, time, p, base));
-        self.snare_swing_at(limb, time, p, hand)
+        let hand = self.snare_swing_at(limb, time, p, hand);
+        self.recovery_at_time(limb, time, p, hand)
     }
 
     fn accepts_stroke(&self, limb: usize, stroke: &Stroke) -> bool {

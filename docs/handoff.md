@@ -1,5 +1,9 @@
 # Work entrypoint
 
+## v0.5.0 Pages candidate
+
+Check the static build with `npm run preview` at `/drum-vrm/`. Test the bilingual link form, MIDI help, camera timeline and all four lighting presets. The shipped catalog is empty. The public path uses user-provided MIDI. Keep the local converter, bookmark recording, browser extension and experimental services outside the artifact. Review the exact commit under the [release policy](release-policy.md) before publishing.
+
 ## v0.4.0 landing restoration
 
 The [first deployment](approval.md#v040-deployment-and-landing-assets)

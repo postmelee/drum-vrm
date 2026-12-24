@@ -1,13 +1,14 @@
 import { msg } from './i18n';
 import * as THREE from 'three';
 import { sampleHihatOpening } from './contact-events';
+import { CYMBAL_CHOKE_SECONDS, isCymbalChoke } from './studio-time';
 import { pieceInstrument, type ContactEvent, type HihatMotionTrack, type Hit, type Instrument, type KitPiece, type Vec3 } from './types';
 
 export interface HitResponseSettings { enabled: boolean; strength: number; }
 export interface ResponseSample { scale: number; tiltX: number; tiltZ: number; }
 interface ResponseAnchor {
   time: number; impulse: number; pulse: number;
-  x: number; z: number; vx: number; vz: number; closed: boolean; choke: number;
+  x: number; z: number; vx: number; vz: number; closed: boolean; choke: number; damped: boolean;
 }
 interface Swing { frequency: number; damping: number; limit: number; }
 export interface HitResponseTrack {
@@ -31,7 +32,9 @@ export function validateHitResponse(settings: HitResponseSettings): HitResponseS
   return { ...settings };
 }
 
-type Strike = Pick<Hit, 'id' | 'time' | 'velocity'> & { x?: number; z?: number };
+type Strike = Pick<Hit, 'id' | 'time' | 'velocity' | 'articulation'> & { x?: number; z?: number };
+const decayRate = (oscillator: { damping: number }, damped: boolean) =>
+  damped ? 6 / CYMBAL_CHOKE_SECONDS : oscillator.damping;
 /** Bake damped impulse sums once. Evaluation is O(log N), including dense rolls. */
 export function createHitResponseTrack(hits: readonly Strike[], instrument: Instrument, piece?: KitPiece, motion?: HihatMotionTrack): HitResponseTrack {
   const swing = instrument === 'crash' ? CRASH : instrument === 'ride' ? RIDE
@@ -46,7 +49,11 @@ export function createHitResponseTrack(hits: readonly Strike[], instrument: Inst
   for (const hit of [...hits].sort((a, b) => a.time - b.time || a.id - b.id)) {
     const previous = grouped.at(-1);
     if (previous?.time !== hit.time) grouped.push(hit);
-    else if (hit.velocity > previous.velocity) grouped[grouped.length - 1] = hit;
+    else {
+      const loudest = hit.velocity > previous.velocity ? hit : previous;
+      const choke = [hit, previous].find(h => isCymbalChoke(h.articulation));
+      grouped[grouped.length - 1] = choke ? { ...loudest, articulation: choke.articulation } : loudest;
+    }
   }
   const anchors: ResponseAnchor[] = [];
   for (const hit of grouped) {
@@ -60,31 +67,34 @@ export function createHitResponseTrack(hits: readonly Strike[], instrument: Inst
     while (closureIndex < closures.length && closures[closureIndex].time <= hit.time) closureIndex++;
     while (releaseIndex < releases.length && releases[releaseIndex].time <= hit.time) releaseIndex++;
     const closed = !!hat && !sampleHihatOpening(motion, hit.time);
-    const choke = (closed ? releases[releaseIndex] : closures[closureIndex])?.time ?? Infinity;
+    const damped = !hat && isCymbalChoke(hit.articulation);
+    const choke = damped ? hit.time + CYMBAL_CHOKE_SECONDS
+      : (closed ? releases[releaseIndex] : closures[closureIndex])?.time ?? Infinity;
     let x = 0, z = 0, vx = strikeX, vz = strikeZ;
     const oscillator = closed ? CLOSED_HAT : swing;
     if (oscillator && previous && closed === previous.closed && hit.time < previous.choke) {
-      const damping = Math.exp(-dt * oscillator.damping);
+      const damping = Math.exp(-dt * decayRate(oscillator, previous.damped));
       const sin = Math.sin(dt * oscillator.frequency), cos = Math.cos(dt * oscillator.frequency);
       x = (previous.x * cos + previous.vx * sin) * damping;
       z = (previous.z * cos + previous.vz * sin) * damping;
       vx += (previous.vx * cos - previous.x * sin) * damping;
       vz += (previous.vz * cos - previous.z * sin) * damping;
     }
-    anchors.push({ time: hit.time, impulse, pulse, x, z, vx, vz, closed, choke });
+    anchors.push({ time: hit.time, impulse, pulse, x, z, vx, vz, closed, choke, damped });
   }
   return { anchors, cymbal: !!swing, swing, hat };
 }
 
 /** Semantic events have already separated stick/beater contacts from pedal
  * controls. Unassigned events cannot make an instrument appear to be struck. */
-export function createContactResponseTrack(events: readonly ContactEvent[], instrument: Instrument, piece?: KitPiece, motion?: HihatMotionTrack): HitResponseTrack {
+export function createContactResponseTrack(events: readonly ContactEvent[], instrument: Instrument, piece?: KitPiece, motion?: HihatMotionTrack, hitsById?: readonly Hit[]): HitResponseTrack {
   const surface = piece?.geometry?.surface;
   const origin = surface?.radialProfile?.origin ?? surface?.center;
   const ratio = piece?.geometry ? piece.radius / piece.geometry.referenceRadius : 1;
   const hits = events.filter(event => event.status === 'planned' && event.limb !== null && event.toolPart !== 'sole' && event.role !== 'pairedTool')
     .map((event, id) => {
-      const hit = { id, time: event.time, velocity: event.velocity };
+      const hit = { id, time: event.time, velocity: event.velocity,
+        articulation: event.hitId === null ? undefined : hitsById?.[event.hitId]?.articulation };
       if (!surface || !origin || event.frame !== 'pieceReference') return hit;
       // Torque of a downward blow, about the moving mount in planning axes.
       const arm = (i: number) => (event.localPoint[i] - event.mechanismOffset[i] / ratio - origin[i]) / surface.radius;
@@ -124,7 +134,7 @@ export function evaluateHitResponse(track: HitResponseTrack, songTime: number, s
     if (songTime >= anchor.choke) return REST;
     const oscillator = anchor.closed ? CLOSED_HAT : swing;
     const sin = Math.sin(age * oscillator.frequency), cos = Math.cos(age * oscillator.frequency);
-    const damping = Math.exp(-age * oscillator.damping);
+    const damping = Math.exp(-age * decayRate(oscillator, anchor.damped));
     const x = (anchor.x * cos + anchor.vx * sin) * damping;
     const z = (anchor.z * cos + anchor.vz * sin) * damping;
     let limit = swing.limit;

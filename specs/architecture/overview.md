@@ -153,6 +153,21 @@ adds a warm key, a cool rim, a floor tinted by the chosen background and
 a procedural rug. The **Lighting** control scales scene lights from 0 to 150%
 (default 100%). Unlit surfaces and the background retain their own colors.
 
+**Concert** (amber key, blue rim) and **Cinematic** (warm side key, teal fill)
+share Studio's floor, shadows, seat and character shading described below.
+Their hemisphere stays at 1.25 at 100%, with key/fill intensities of 2.15/2.8
+and 1.75/0.85 respectively. All four choices persist in the project view.
+An absent space still opens in Clean.
+
+[Kit finishes](../../src/kit-finishes.ts) add lathe grooves to procedural bronze,
+fine grain on coated heads, and separate reflection strengths for lacquer,
+resonant heads and chrome. The three staged looks share a lazy, scene-owned
+softbox reflection map and deterministic textures. Reflection intensity follows
+the lighting slider down to zero. Clean restores the original materials.
+Imported meshes and electronic pads keep their finishes. The shared metal
+stands use the chrome treatment. Only the display hierarchy receives maps,
+so measurements, contact surfaces and performance plans stay unchanged.
+
 At 100% Studio uses a hemisphere at 1.25, a front-side key at 1.85 and a
 rear fill at 1.15. Clean uses 2.2, 3 and 1.5. The white sky tracks the
 lighting level for both material corrections below. Neither changes pose
@@ -264,13 +279,21 @@ on the home page leave the camera track and export framing unchanged. Entering
 the studio clears preview framing and rewinds the demo. Open `?studio=1`
 to skip the home page and demo preparation.
 
+The headline describes the studio. **Play your song** groups the link selector, numbered help and MIDI import. Selecting or dropping a MIDI uses the same file checks. Opening help starts the silent [MIDI walkthrough](../../public/guides/midi.mp4), which repeats after a short pause. The active step follows playback. Select a step or scrub to seek. Closing the dialog stops playback. Reduced motion disables automatic playback and repetition. The static HTML references a 1200 × 630 [social preview](../../public/drum-vrm-social.png) at the Pages URL. It shows the landing character and kit with an English headline matching the demo video style. The [model notice](../../public/characters/jungle-pocket-NOTICE.txt) applies.
+Both production builds prepare the original Studio Groove at build time with the
+current WASM, reference rig and studio kit. The home page fetches this one asset
+in parallel with character setup. [EngineClient](../../src/engine.ts) checks the
+MIDI, selection, rig, kit and prepared transfer before reuse. A missing or
+incompatible asset falls back to planning. Starting an import cancels demo setup.
+
 The landing fallback is Jungle Pocket. Saved defaults and preferred local presets take precedence.
 The [30-second export example](../../public/demos/transparent-girl-1-excerpt-provenance.json) loops muted when at least 30% visible. Reduced motion disables autoplay. Leaving the area or entering the studio pauses playback.
 
 Selecting a MIDI file cancels pending demo preparation and uses the regular MIDI
-import path. The blurred YouTube and Songsterr controls are marked in development.
-They accept no focus or input. This build performs no link lookup and uses no
-external player or local connector. Existing MIDI file mappings remain available.
+import path. YouTube and Songsterr links open matching suggestions in Studio.
+Static builds use the user's MIDI and the embedded player.
+[Tab audio and shared timing](audio-export-contract.md#studio-youtube-preview)
+use the same output clock as the camera track. The private demo requires a local launcher.
 
 ## Interface language
 

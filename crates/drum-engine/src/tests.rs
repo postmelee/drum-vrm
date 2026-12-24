@@ -421,18 +421,16 @@ fn malformed_unsupported_and_empty_files_have_actionable_errors() {
 }
 
 #[test]
-fn exact_five_minute_boundary_and_file_and_event_limits() {
-    let at_limit = smf(0, 480, vec![vec![(0, note(36, 100, 9)), (288_000, end())]]);
-    assert_eq!(
-        build_plan(&at_limit, &selection(&[0], None))
-            .unwrap()
-            .duration,
-        300.0
-    );
-    let above = smf(0, 480, vec![vec![(0, note(36, 100, 9)), (288_001, end())]]);
+fn exact_seven_minute_boundary_and_file_and_event_limits() {
+    let at_limit = smf(0, 480, vec![vec![(403_200, note(36, 100, 9)), (0, end())]]);
+    let plan = build_plan(&at_limit, &selection(&[0], None)).unwrap();
+    assert_eq!(plan.duration, 420.0);
+    assert_eq!(plan.hits[0].time_us, 420_000_000);
+    Motion::new(plan).unwrap();
+    let above = smf(0, 480, vec![vec![(0, note(36, 100, 9)), (403_201, end())]]);
     assert!(build_plan(&above, &selection(&[0], None))
         .unwrap_err()
-        .contains("300초"));
+        .contains("420초"));
     assert!(inspect(&vec![0; MAX_FILE_BYTES + 1])
         .unwrap_err()
         .contains("10 MiB"));

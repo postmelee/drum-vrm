@@ -204,7 +204,7 @@ export function mountViewingPlayer(app: HTMLElement, camera: ReturnType<typeof m
   document.addEventListener('mouseleave',() => { if (hover) { hover = false; show(); } });
 
   let muted: boolean | undefined, lastTime = '';
-  function sync() {
+  function sync(reviewPlaying=false) {
     const empty = mobile.matches && !get('stage-empty').hidden;
     if (idle !== empty) {
       idle = empty;
@@ -239,7 +239,7 @@ export function mountViewingPlayer(app: HTMLElement, camera: ReturnType<typeof m
       get('edit-mode').setAttribute('aria-pressed',String(editing));
     }
     if (!active) return;
-    const next = drag?.resume ?? audio()?.playing ?? false;
+    const next = drag?.resume ?? (reviewPlaying || !!audio()?.playing);
     const toggle = get('toggle-play');
     if (playing !== next || !toggle.dataset.icon) {
       playing = next;

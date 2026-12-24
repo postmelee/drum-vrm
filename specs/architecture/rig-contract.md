@@ -183,38 +183,24 @@ Hot candidate checks use analytic radial/vertical lower bounds only to prove a n
 
 | Input | Accepted boundary |
 | --- | --- |
-| Character | One self-contained VRM 0.0 or 1.0 `.vrm`, at most 50 MiB |
+| Character | One self-contained VRM 0.0 or 1.0 `.vrm`, up to 256 MiB on input and 50 MiB after optimization |
 | Required body | 15 required semantic bones, at most 10,000 nodes, valid references/hierarchy and finite transforms |
 | Character images | Embedded PNG/JPEG; at most 64 images, 4096 pixels per side, 64 million pixels total |
 | Drum component | Self-contained static `.glb`, at most 25 MiB; body-only geometry expected |
 
-Only explicit `VRM.specVersion = "0.0"` or `VRMC_vrm.specVersion = "1.0"` is accepted; unknown versions and files containing both extensions are rejected. `.vroid` is an editing
-source, not an imported runtime model. Generic humanoid GLB mapping is not implemented. FBX uses the separate boundary below. External resource references are rejected; metadata links are displayed
-without automatically fetching them. File metadata and source terms govern asset
-use, independent of the application's MIT license.
+Choose an unencrypted ZIP up to 1 GiB to load just the VRM. If it contains several, select one by path. For VRMs over 50 MiB the browser removes shapes with zero default weight and no expression binding. The original file and textures stay intact. If it is still too large, export with smaller textures. To reopen a project, select the same original VRM or the same model in its ZIP.
 
-VRM 0.0's `humanBones` array is checked before loading, including duplicate names
-and node assignments. Legacy thumb `Proximal`/`Intermediate` map to normalized
-`Metacarpal`/`Proximal`; `Distal` is unchanged. A positive-scale +Y half-turn wrapper
-aligns the source roots from −Z to +Z **before** three-vrm captures rest transforms.
-The scene stays at identity for the normalized rig subsequently added by the loader,
-so both formats use the same coordinate, grip, fitting and evaluation path.
+Single-volume standard ZIPs have a 4 MiB central directory and 4,096 entry limit. A worker expands only the chosen stored or Deflate entry and verifies length and CRC32. Compaction requires a single embedded buffer, at most 8 MiB of JSON and no animation. Remap morph indices, names, mesh and node defaults, VRM 0/1 expression bindings, accessors and buffer views together. Validation and project hashes use the resulting VRM. Relinking runs the same preparation on the original input.
 
-The inspection retains original metadata. VRM 0.0 uses `title`, `author`, `reference`,
-`allowedUserName`, `violentUssageName`, `sexualUssageName`, `commercialUssageName`,
-`otherPermissionUrl`, `licenseName` and `otherLicenseUrl`; no VRM 1.0 license defaults
-are applied. Missing/invalid metadata is reported without inventing permissions.
-Original strings and URLs are displayed as text and never executed or fetched.
+For VRM 0 MToon surfaces with explicit shade maps and `_IndirectLightIntensity = 0`, limit diffuse stage lighting to the lit paint at the current lighting level. Skip outlines and expression-controlled materials. Retain shade maps, rim light and emission.
 
-Before three-vrm converts legacy materials, `vrm-materials.ts` applies UniVRM's
-[documented migration](https://vrm.dev/en/univrm1/migrate_vrm0/feature/) to VRM 0.0
-`VRM/MToon` only: a valid `_MainTex` index becomes `_ShadeTexture` when that
-property is absent. Explicit shade maps (including index 0), colors, UV transforms,
-non-MToon materials and VRM 1.0 are untouched. The parser JSON changes in memory;
-source bytes/hashes remain identical. Invalid main indices are never repaired.
-The migration is idempotent, reported in model details, and shared by local,
-preset and project imports. MToon 1 shading remains in use; `v0CompatShade` is not
-also enabled, avoiding two overlapping compatibility policies.
+Only explicit `VRM.specVersion = "0.0"` or `VRMC_vrm.specVersion = "1.0"` is accepted; unknown versions and files containing both extensions are rejected. `.vroid` is an editing source, not an imported runtime model. Generic humanoid GLB mapping is not implemented. FBX uses the separate boundary below. External resource references are rejected; metadata links are displayed without automatically fetching them. File metadata and source terms govern asset use, independent of the application's MIT license.
+
+VRM 0.0's `humanBones` array is checked before loading, including duplicate names and node assignments. Legacy thumb `Proximal`/`Intermediate` map to normalized `Metacarpal`/`Proximal`; `Distal` is unchanged. A positive-scale +Y half-turn wrapper aligns the source roots from −Z to +Z **before** three-vrm captures rest transforms. The scene stays at identity for the normalized rig subsequently added by the loader, so both formats use the same coordinate, grip, fitting and evaluation path.
+
+The inspection retains original metadata. VRM 0.0 uses `title`, `author`, `reference`, `allowedUserName`, `violentUssageName`, `sexualUssageName`, `commercialUssageName`, `otherPermissionUrl`, `licenseName` and `otherLicenseUrl`; no VRM 1.0 license defaults are applied. Missing/invalid metadata is reported without inventing permissions. Original strings and URLs are displayed as text and never executed or fetched.
+
+Before three-vrm converts legacy materials, `vrm-materials.ts` applies UniVRM's [documented migration](https://vrm.dev/en/univrm1/migrate_vrm0/feature/) to VRM 0.0 `VRM/MToon` only: a valid `_MainTex` index becomes `_ShadeTexture` when that property is absent. Explicit shade maps (including index 0), colors, UV transforms, non-MToon materials and VRM 1.0 are untouched. The parser JSON changes in memory; source bytes/hashes remain identical. Invalid main indices are never repaired. The migration is idempotent, reported in model details, and shared by local, preset and project imports. MToon 1 shading remains in use; `v0CompatShade` is not also enabled, avoiding two overlapping compatibility policies.
 
 ### FBX import
 
@@ -260,7 +246,7 @@ there are no avatar-name defaults.
 
 Folder selection collects VRM/FBX models and PNG/JPEG companions recursively,
 ignores unrelated files and asks which model to import when several exist. The
-same aggregate resource limits apply; ZIP extraction is outside this importer.
+same aggregate resource limits apply; extract FBX archives before opening them.
 Setup exposes unresolved required bones first. Dropdowns exclude used paths and
 incompatible mapped ancestry, preserve the current selection for repair, and
 show name-matching choices before an opt-in list of other eligible bones.

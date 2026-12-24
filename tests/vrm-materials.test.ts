@@ -152,3 +152,29 @@ it('leaves animated MToon colors under expression control',async()=>{
   expect(material.shadeColorFactor.toArray()).toEqual([1,1,1]);
   VRMUtils.deepDispose(vrm.scene);
 });
+
+it('limits stage brightness only on legacy explicit shade maps authored with zero indirect light',async()=>{
+  mockDecode();
+  const doc=document();
+  const material=doc.extensions.VRM.materialProperties[1];
+  material.floatProperties={_IndirectLightIntensity:0};
+  const loaded=await loadLocalVRM(new File([encodeGLB(doc)],'explicit.vrm'));
+  try {
+    const m=loaded.vrm.materials!.find(m=>m.name==='authored-1') as MToonMaterial;
+    const shade=studioShading(loaded.vrm);
+    const map=m.shadeMultiplyTexture, color=m.shadeColorFactor.clone();
+    shade(false);
+    const clean=m.fragmentShader;
+    expect(clean).toContain('min(ceiling');
+    expect(m.toneMapped).toBe(false);
+    shade(true);
+    expect(m.fragmentShader).not.toEqual(clean);
+    expect(m.fragmentShader.match(/min\(ceiling/g)).toHaveLength(1);
+    expect(m.shadeMultiplyTexture).toBe(map);
+    expect(m.shadeColorFactor).toEqual(color);
+    shade(false);
+    expect(m.fragmentShader).toBe(clean);
+  } finally {
+    VRMUtils.deepDispose(loaded.vrm.scene);
+  }
+});

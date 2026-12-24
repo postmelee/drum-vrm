@@ -76,7 +76,7 @@ flowchart TD
 
 `Selection.mappingProfile`로 `gm`, `logicDkdGm` 또는
 `songsterrDownloader`를 명시적으로 선택하며,
-생략하면 `gm`입니다. 계획에는 `mappingProfile`, `mappingVersion`(현재 `"1"`)과
+생략하면 `gm`입니다. 계획에는 `mappingProfile`, `mappingVersion`(Songsterr Downloader는 `"3"`, GM과 Logic은 `"1"`)과
 카운트인 선택을 기록합니다.
 파일명, 트랙 이름, 아바타나 익숙한 노트 하나로 프로필을 추정하지 않습니다.
 
@@ -120,7 +120,7 @@ flowchart TD
 
 ## Songsterr Downloader 호환 매핑
 
-`songsterrDownloader`, 매핑 버전 `"1"`은 alphaTab 1.8.1을 사용하는
+`songsterrDownloader`, 매핑 버전 `"3"`는 alphaTab 1.8.1을 사용하는
 [Songsterr Downloader 리비전 1a2c0b4](https://github.com/Metaphysics0/songsterr-downloader/blob/1a2c0b42faf716cb609ee7c0fbb855d32ba4a4a7/src/lib/server/services/converter/songsterr-to-alphatab.converter.ts)의
 출력을 위한 명시적 호환 부분 집합입니다. 이 변환기는 음표에 GP7 아티큘레이션
 인덱스를 지정하지만 MIDI 출력 전에 대응하는 트랙 아티큘레이션 정의를 연결하지
@@ -135,7 +135,8 @@ Rust가 원본 메시지나 `Hit.note`를 다시 쓰지 않고 해석하며, 원
 | 출력 MIDI 번호 | 악기 / 아티큘레이션 | 대응 GM 음색 |
 | --- | --- | --- |
 | 0 / 1 / 2 | 스네어 중앙 / 사이드 스틱 / 림샷 | 38 / 37 / 38 |
-| 3 / 5 / 6 | 하이햇 닫힘 / 열림 / 발 닫기 | 42 / 46 / 44 |
+| 85 | 전자 스네어 → 스네어 중앙 | 40 |
+| 3 / 4 / 5 / 6 | 하이햇 닫힘 / 반개방 / 열림 / 발 닫기 | 42 / 중간 / 46 / 44 |
 | 7 / 8 | 킥 | 35 / 36 |
 | 9 / 10 | 높은 톰 | 50 / 48 |
 | 11 / 12 | 중간 톰 | 47 / 45 |
@@ -143,12 +144,15 @@ Rust가 원본 메시지나 `Hit.note`를 다시 쓰지 않고 해석하며, 원
 | 14 / 15 / 16 | 라이드 가장자리 / 바깥쪽 / 벨 | 51 / 51 / 53 |
 | 18 / 20 | 왼쪽 크래시 부품의 스플래시 / 차이나 | 55 / 52 |
 | 22 / 24 | 왼쪽 / 오른쪽 크래시 | 49 / 57 |
+| 17 / 19 / 21 / 23 / 25 | 라이드 / 스플래시 / 차이나 / 왼쪽 크래시 / 오른쪽 크래시 초크 | 51 / 55 / 52 / 49 / 57의 짧은 울림 |
 
 이 표는 고정된 [아티큘레이션 정의](https://github.com/CoderLine/alphaTab/blob/8a2102fe7ee7dcf4b50c3a4198fbb8c0d5c0fda3/packages/alphatab/src/model/PercussionMapper.ts)와
 실제 alphaTab 출력을 대조한 사실적 대응 관계를 독립 구현한 것입니다.
 다운로더나 alphaTab 런타임·소스를 제품에 포함하지 않습니다.
-아티큘레이션 이름이 새로운 스킨·접촉 동작이나 샘플 음색을 추가하지는 않습니다.
-반개방 하이햇 4, 초크 17/19/21/23/25 및 나머지 번호는 명시적으로 제외하거나
+원본대로 해석할 때 반개방 하이햇은 이동 범위의 절반을 엽니다.
+심벌 초크는 스틱 타격을 유지하고 [합성음](audio-export-contract.ko.md)과 심벌의
+흔들림을 줄입니다. 반대 손이 비어 있고 접근과 복귀 경로가 검사를 통과하면 타격 120ms 뒤 심벌 가장자리를 잡아 70ms 동안 유지합니다. 이 시각은 별도의 MIDI 이벤트가 없는 경우에 쓰는 추정치입니다. 잡기가 불가능해도 원래 타격과 감쇠를 유지합니다. 자세한 조건은 [엔진 계약](engine-contract.ko.md)을 참고하세요. 기존 Songsterr
+연주는 원본으로 다시 준비하세요. 나머지 번호는 명시적으로 제외하거나
 원본 노트 75를 카운트인으로 선택하지 않는 한 미매핑으로 남습니다.
 GM 폴백은 없습니다. 기타 타악기 인덱스는 alphaTab ID와 충돌할 수 있으므로
 전체 목록을 무조건 역변환하면 정확히 복원할 수 없습니다.

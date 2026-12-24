@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { KitFinishes } from './kit-finishes';
 import type { KitGeometry } from './types';
 
-export type SpacePreset = 'clean' | 'studio';
+export const SPACE_PRESETS = ['clean', 'studio', 'concert', 'cinematic'] as const;
+export type SpacePreset = typeof SPACE_PRESETS[number];
 export const STUDIO_SKY_INTENSITY = 1.25;
 export const CLEAN_SKY_INTENSITY = 2.2;
 
@@ -16,8 +18,9 @@ function casts(material: THREE.Material): boolean {
     material instanceof THREE.MeshStandardMaterial;
 }
 
-/** Both looks reuse the same light types so kit and avatar shaders stay warm. */
+/** All looks reuse the same light types so kit and avatar shaders stay warm. */
 export class StudioLights {
+  readonly finishes = new KitFinishes();
   private readonly sky = new THREE.HemisphereLight(0xffffff, 0x8c929a);
   private readonly key = new THREE.DirectionalLight();
   private readonly fill = new THREE.DirectionalLight();
@@ -52,7 +55,7 @@ export class StudioLights {
 
   setSpace(space: SpacePreset): void {
     this.space = space;
-    const studio = space === 'studio';
+    const studio = space !== 'clean';
     this.sky.groundColor.set(studio ? 0xb1a7ac : 0x8c929a);
     this.key.color.set(studio ? 0xfff6ec : 0xffffff);
     this.fill.color.set(studio ? 0xc5daff : 0xffffff);
@@ -63,21 +66,37 @@ export class StudioLights {
       this.key.position.set(-3, 5, 4);
       this.fill.position.set(4, 2, -2);
     }
+    if (space === 'concert') {
+      this.key.color.set(0xffc6a1);
+      this.fill.color.set(0x709aff);
+      this.key.position.set(3, 2.9, 2);
+      this.fill.position.set(-2, 1.1, -3);
+    } else if (space === 'cinematic') {
+      this.key.color.set(0xffdfb8);
+      this.fill.color.set(0xa3dfed);
+      this.key.position.set(-3.4, 2, 1.9);
+      this.fill.position.set(2, 1.8, -2.6);
+    }
     this.setLighting(this.level);
   }
 
   setLighting(level: number): void {
     this.level = Number.isFinite(level) ? THREE.MathUtils.clamp(level, 0, 1.5) : 1;
-    const studio = this.space === 'studio';
+    const studio = this.space !== 'clean';
     this.sky.intensity = this.level * (studio ? STUDIO_SKY_INTENSITY : CLEAN_SKY_INTENSITY);
-    this.key.intensity = this.level * (studio ? 1.85 : 3);
-    this.fill.intensity = this.level * (studio ? 1.15 : 1.5);
+    const [key, fill, reflection] = {
+      clean: [3, 1.5, 0], studio: [1.85, 1.15, 1],
+      concert: [2.15, 2.8, 1.1], cinematic: [1.75, .85, .74],
+    }[this.space];
+    this.key.intensity = this.level * key;
+    this.fill.intensity = this.level * fill;
+    this.finishes.setLevel(this.level * reflection);
   }
 
   /** Reuse depth on stationary frames. Recheck the small set of skin meshes
    * for live FBX material switches and first-person layer changes. */
   prepareShadows(map: { enabled: boolean }, root: THREE.Group, camera: THREE.Camera, poseChanged: boolean): void {
-    const performer = this.space === 'studio' && this.level > 0 && root.visible ? root : undefined;
+    const performer = this.space !== 'clean' && this.level > 0 && root.visible ? root : undefined;
     let dirty = poseChanged;
     if (performer !== this.performer) {
       for (const skin of this.skins) skin.castShadow = skin.receiveShadow = false;
@@ -104,6 +123,7 @@ export class StudioLights {
   dispose(): void {
     this.skins.length = 0;
     this.performer = undefined;
+    this.finishes.dispose();
     this.key.dispose();
   }
 }

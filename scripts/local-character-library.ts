@@ -1,18 +1,11 @@
 import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
-import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
 import { LOCAL_ASSET_LIMIT, LOCAL_CATALOG_ROUTE, parseLocalPreset, type LocalCharacterPreset } from '../src/local-character-presets.ts';
 
-const loopback = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
-export function allowLocalCharacterRequest(req: IncomingMessage) {
-  const { headers, socket } = req;
-  const host = headers.host;
-  return req.method === 'POST' && loopback.has(socket.remoteAddress ?? '') && loopback.has(socket.localAddress ?? '')
-    && !!host && ['127.0.0.1', 'localhost', '[::1]'].some(name => host === `${name}:${socket.localPort}`)
-    && headers.origin === `http://${host}` && headers['sec-fetch-site'] === 'same-origin' && headers['x-drum-local'] === '1';
-}
+import { loopback, allowCatalogRead, allowLocalCharacterRequest } from './loopback.ts';
+export { allowCatalogRead, allowLocalCharacterRequest };
 
 async function readBounded(directory: string, name: string, max: number) {
   if (!(await lstat(directory)).isDirectory()) throw Error();

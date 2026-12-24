@@ -6,7 +6,7 @@ import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
 function session(){
   const previous=new NativeHumanoidRigAdapter(),stage=new Group(),scene=Object.create(DrumScene.prototype) as DrumScene;
   stage.add(previous.root);
-  Object.assign(scene,{rig:previous,scene:stage,kit:[],plan:null,stickTrace:new Group(),characterVisible:true,skeletonVisible:true,modelVisible:false,editorMode:false,cameraView:'stage',theme:'light'});
+  Object.assign(scene,{rig:previous,scene:stage,kit:[],strokeMotions:[],plan:null,stickTrace:new Group(),characterVisible:true,skeletonVisible:true,modelVisible:false,editorMode:false,cameraView:'stage',theme:'light'});
   return {previous,stage,scene};
 }
 describe('character adoption ownership',()=>{

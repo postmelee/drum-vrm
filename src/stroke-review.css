@@ -1,0 +1,55 @@
+#stroke-result {background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:18px}
+#stroke-result form {display:flex;align-items:center;gap:18px}
+#stroke-result::backdrop {background:#10152255}
+#stroke-toggle {display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+#stroke-total {border-radius:12px;padding:1px 6px;font-size:11px;font-weight:650;background:var(--active);color:var(--accent)}
+#stroke-toggle[aria-expanded=true] #stroke-total {background:var(--bg)}
+#stroke-bar {display:grid;grid-template-columns:auto auto minmax(140px,1fr) auto auto;grid-template-areas:"nav transport wave choices actions" "tools tools tools tools tools";gap:0 14px;align-items:center;padding:10px 14px;background:var(--bg);border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
+#stroke-bar div,#stroke-tools label {display:flex;align-items:center;gap:5px;white-space:nowrap}
+#stroke-nav {grid-area:nav}
+#stroke-nav span {min-width:85px;text-align:center;font-weight:600}
+#stroke-count {color:var(--muted);font-weight:500}
+#stroke-bar button {min-width:32px}
+#stroke-bar .icon-button {display:inline-flex;align-items:center;justify-content:center}
+#stroke-nav button,#stroke-close {font-size:19px;padding:0;border-color:transparent}
+#stroke-transport {grid-area:transport}
+#stroke-bar #stroke-play {background:var(--focus);color:white;border:0;border-radius:50%;height:34px;width:34px}
+#stroke-loop {padding:4px}
+#stroke-speed {min-width:53px}
+#stroke-bar #stroke-choices {grid-area:choices;border-radius:9px;background:var(--surface);gap:0;padding:3px}
+#stroke-choices button {border-color:transparent;background:transparent}
+#stroke-choices button[aria-pressed=true] {background:var(--active);font-weight:650}
+#stroke-actions {grid-area:actions}
+#stroke-bar #stroke-tools {grid-area:tools;font-size:12px;gap:22px;justify-content:center;padding:10px 0 0}
+#stroke-tools input {width:clamp(90px,14vw,200px)}
+#stroke-tools output {width:40px;text-align:right}
+#stroke-markers {position:absolute;inset:0 6px auto;height:30px;z-index:1;pointer-events:none}
+#stroke-markers button {pointer-events:auto;position:absolute;transform:translateX(-50%);padding:0;min-height:15px;width:15px;background:transparent;border:none}
+#stroke-markers button::before {content:'';display:block;background:#dc8122;width:7px;height:7px;transform:rotate(45deg);margin:auto;box-shadow:0 0 0 1px var(--bg)}
+#stroke-markers .chosen::before {background:var(--accent);border-radius:50%}
+#stroke-markers .current::before,#stroke-markers button:hover::before {outline:2px solid var(--text);outline-offset:1px}
+#stroke-wave {grid-area:wave;height:38px;position:relative;display:block;min-width:0;color:var(--accent);background:var(--surface);border-radius:6px}
+#stroke-wave canvas,#stroke-scrub {position:absolute;inset:0;width:100%;height:100%}
+#stroke-scrub {appearance:none;background:transparent;cursor:ew-resize;margin:0}
+#stroke-scrub::-webkit-slider-thumb {appearance:none;width:2px;height:36px;background:var(--text)}
+#stroke-scrub::-moz-range-thumb {width:2px;height:36px;background:var(--text);border:none}
+#app.reviewing :is(#loop,#loop-range,#camera-editor,#camera-context,.view-controls,#camera-views,#angles,#actions,#wide,#expand-view) {display:none}
+#app.reviewing #stage {pointer-events:none}
+#app.reviewing #timeline {height:clamp(82px,16dvh,190px)}
+@media(max-width:960px){
+  #stroke-bar {grid-template-columns:auto auto 1fr auto;grid-template-areas:"nav transport wave wave" "choices choices choices actions" "tools tools tools tools";gap:5px 10px;padding:7px 10px}
+  #stroke-choices button {flex:1}
+}
+@media(max-width:880px){
+  .editor-toolbar:has(#stroke-toggle:not([hidden])) #mini-title {display:none}
+}
+@media(max-width:550px),(max-height:520px) and (max-width:880px){
+  #stroke-bar {grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"nav transport" "wave wave" "choices actions" "tools tools";gap:5px;padding:6px 8px;font-size:12px}
+  #stroke-wave {height:30px}
+  #stroke-bar #stroke-tools {gap:8px;padding-top:0}
+  #stroke-tools label {flex:1;min-width:0}
+  #stroke-tools input {min-width:0;flex:1}
+  #stroke-choices button {padding-inline:4px}
+  #stroke-adjust {font-size:0;gap:0;padding-inline:5px}
+  #stroke-nav span {min-width:0}
+}

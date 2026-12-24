@@ -5,8 +5,6 @@ use midly::MidiMessage;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const MAPPING_VERSION: &str = "1";
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MappingProfile {
@@ -14,6 +12,15 @@ pub enum MappingProfile {
     Gm,
     LogicDkdGm,
     SongsterrDownloader,
+}
+
+impl MappingProfile {
+    pub fn version(self) -> &'static str {
+        match self {
+            Self::SongsterrDownloader => "3",
+            Self::Gm | Self::LogicDkdGm => "1",
+        }
+    }
 }
 
 pub const MAPPING_PROFILES: [MappingProfile; 3] = [
@@ -233,10 +240,11 @@ pub fn mapped_note(profile: MappingProfile, note: u8) -> Option<MappedNote> {
 fn songsterr_downloader_note(note: u8) -> Option<MappedNote> {
     use Instrument::*;
     let (instrument, piece_id, articulation) = match note {
-        0 => (Snare, "snare", "center"),
+        0 | 85 => (Snare, "snare", "center"),
         1 => (Snare, "snare", "sideStick"),
         2 => (Snare, "snare", "rimshot"),
         3 => (Hihat, "hihat", "closed"),
+        4 => (OpenHat, "openHat", "halfOpen"),
         5 => (OpenHat, "openHat", "open"),
         6 => (PedalHat, "pedalHat", "footClose"),
         7 | 8 => (Kick, "kick", "center"),
@@ -246,12 +254,16 @@ fn songsterr_downloader_note(note: u8) -> Option<MappedNote> {
         14 => (Ride, "ride", "edge"),
         15 => (Ride, "ride", "outer"),
         16 => (Ride, "ride", "bell"),
+        17 => (Ride, "ride", "rideChoke"),
         18 => (Crash, "crash", "splash"),
+        19 => (Crash, "crash", "splashChoke"),
         20 => (Crash, "crash", "china"),
+        21 => (Crash, "crash", "chinaChoke"),
         22 => (Crash, "crash", "crash"),
+        23 => (Crash, "crash", "crashChoke"),
         24 => (Crash, "crashRight", "crash"),
-        // Half-open (4), chokes (17/19/21/23/25), other percussion and
-        // potentially lossy/colliding exporter outputs remain diagnostic.
+        25 => (Crash, "crashRight", "crashChoke"),
+        // Other percussion and ambiguous exporter outputs remain diagnostic.
         _ => return None,
     };
     Some(MappedNote {
@@ -394,7 +406,7 @@ pub fn validate_interpretation(plan: &PerformancePlan) -> Result<(), String> {
         }
         return Ok(());
     }
-    if plan.schema_version != 2 || plan.mapping_version != MAPPING_VERSION {
+    if plan.schema_version != 2 || plan.mapping_version != plan.mapping_profile.version() {
         return Err("지원하지 않는 MIDI 해석 버전입니다.".into());
     }
     validate_options(plan.mapping_profile, plan.count_in_note75)?;

@@ -56,7 +56,7 @@ describe('dev-only local characters', () => {
 
   it('keeps Vite filesystem protections when excluding the private library from static routes', async () => {
     const defaults = await resolveConfig({ configFile: false, envDir: false }, 'serve');
-    const app = await resolveConfig({ ...viteConfig, configFile: false, envDir: false }, 'serve');
+    const app = await resolveConfig({ ...viteConfig({command:'serve', mode:'development'}), configFile: false, envDir: false }, 'serve');
     expect(app.server.fs.strict).toBe(true);
     expect(app.server.fs.deny).toEqual(expect.arrayContaining([...defaults.server.fs.deny, '**/character-library/**']));
   });

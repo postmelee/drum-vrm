@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { EngineClient } from '../src/engine';
+import { EngineClient, planningSettings } from '../src/engine';
 import { LocalWorker, workerFixture, WASM_SHORT_PLAN_MS } from './wasm-integration';
 import type { EngineRequest } from '../src/engine-protocol';
 import { makeDemo } from '../src/demo';
@@ -31,6 +31,29 @@ function fixture(){
   const engine=new EngineClient(()=>new LocalWorker(execute,requests) as unknown as Worker);
   return {requests,engine,...inputs()};
 }
+
+it('accepts only a matching, validated landing performance and falls back to the worker', async () => {
+  const { requests, rig, profile, kit, bytes, selection, engine } = fixture();
+  try {
+    const { plan, prepared } = JSON.parse(execute({ kind: 'plan', bytes, selection, profile, layout: kit }));
+    const demo = { prepared, bytes: [...bytes], midiHash: plan.midiHash, settings: planningSettings(selection, profile, kit) };
+    await engine.setSetup(profile, kit);
+    engine.offerDemo(demo);
+    const candidate = await engine.plan(bytes, selection, false);
+    expect(engine.evaluate(.5)).toBeUndefined();
+    expect(await engine.restorePlan(candidate, profile, kit)).toEqual(plan);
+    const pose = engine.evaluate(.5);
+    expect(pose).toBeDefined();
+    expect(requests).toEqual([]);
+    for (const invalid of [{ prepared: 'broken' }, { bytes: [...bytes].reverse() }, { settings: 'other' }, { midiHash: 'wrong' }]) {
+      engine.clearPerformance();
+      engine.offerDemo({ ...demo, ...invalid });
+      await engine.plan(bytes, selection);
+      expect(requests.splice(0)).toEqual(['plan']);
+      expect(engine.evaluate(.5)).toEqual(pose);
+    }
+  } finally { engine.dispose(); rig.dispose(); }
+}, WASM_SHORT_PLAN_MS);
 
 it('discards a rejected live worker memo without caching it or relaxing prepared validation',async()=>{
   const {rig,profile,kit,bytes,selection}=inputs();

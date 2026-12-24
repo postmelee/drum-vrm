@@ -4,7 +4,7 @@ import {
   VRM, VRMExpression, VRMExpressionManager, VRMFirstPerson, VRMHumanoid, VRMLookAt, VRMLookAtBoneApplier,
   VRMLookAtRangeMap, VRMNodeConstraintManager, VRMRotationConstraint, type VRMHumanBoneName, type VRMHumanBones,
 } from '@pixiv/three-vrm';
-import { createRestRigPose, NativeHumanoidRigAdapter } from '../src/rig-humanoid';
+import { activeGrab, createRestRigPose, NativeHumanoidRigAdapter } from '../src/rig-humanoid';
 import { SharedHumanoidRigAdapter } from '../src/rig-shared';
 import { VRMHumanoidRigAdapter } from '../src/rig-vrm';
 import { DEFAULT_KIT } from '../src/kit-default';
@@ -14,7 +14,7 @@ import { STICK_PROFILE } from '../src/stick-geometry';
 import type { PerformancePlan, Vec3 } from '../src/types';
 
 /** Authored bone-only fixture. No downloaded model, texture, skin, or motion. */
-function generatedVRM(proportion = 1, withFingers = false, withShoulders = false, withEyes = false) {
+function generatedVRM(proportion = 1, withFingers = false, withShoulders = false, withEyes = false, omitKnuckle = false) {
   const source = new Group(), bones: Partial<Record<VRMHumanBoneName, Bone>> = {};
   const add = (name: VRMHumanBoneName, parent: VRMHumanBoneName | null, world: [number, number, number]) => {
     const node = new Bone(), ancestor = parent ? bones[parent]! : source;
@@ -54,7 +54,9 @@ function generatedVRM(proportion = 1, withFingers = false, withShoulders = false
     add('rightEye', 'head', [-.03, 1.52, .06]);
   }
   source.updateMatrixWorld(true);
-  const humanoid = new VRMHumanoid(Object.fromEntries(Object.entries(bones).map(([name, node]) => [name, {node}])) as unknown as VRMHumanBones);
+  const humanoid = new VRMHumanoid(Object.fromEntries(Object.entries(bones)
+    .filter(([name]) => !omitKnuckle || name !== 'leftIndexProximal')
+    .map(([name, node]) => [name, {node}])) as unknown as VRMHumanBones);
   source.add(humanoid.normalizedHumanBonesRoot);
   const helper = new Bone(); helper.name = 'generatedConstraintHelper'; helper.position.set(.02, 0, 0); bones.leftLowerArm!.add(helper);
   const constraint = new VRMRotationConstraint(helper, bones.leftHand!); constraint.weight = .6;
@@ -71,6 +73,58 @@ function matrices(rig: VRMHumanoidRigAdapter): number[] {
 }
 
 describe('shared performance on an imported visual model', () => {
+  it('reaches with a shorter arm and restores an unmapped index knuckle after the catch', () => {
+    const { vrm, bones } = generatedVRM(.9, true, true, false, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'short-arm');
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const pose = createRestRigPose(shared.setCalibration(shared.getCalibration(), DEFAULT_KIT), DEFAULT_KIT);
+      const saved = pose.slice(), body = model.getProfile();
+      const edge = new Vector3(...body.roots[0]).add(new Vector3(-.12, .03, .52));
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 3, tempoCount: 1, diagnostics: [], kit: DEFAULT_KIT,
+        hits: [{ id: 0, time: .88, limb: 1, instrument: 'crash', target: edge.toArray(),
+          tick: 480, track: 1, channel: 9, note: 49, velocity: 108 }],
+        chokeGrabs: [{ time: 1, hitId: 0, limb: 0, edge: edge.toArray(), normal: [0, 1, 0] }] };
+      const world = (bone: Bone) => bone.getWorldPosition(new Vector3());
+      const target = new Vector3(-edge.x, edge.y, edge.z);
+      const knuckle = bones.leftIndexProximal!;
+      shared.applyAt(pose, plan, .6);
+      const base = matrices(model), rotation = knuckle.quaternion.clone();
+      shared.applyAt(pose, plan, 1);
+      const caught = matrices(model);
+      expect(world(bones.leftHand!).distanceTo(target)).toBeLessThan(.11);
+      expect(world(bones.leftUpperArm!).distanceTo(world(bones.leftLowerArm!))).toBeCloseTo(body.lengths[0][0], 6);
+      expect(world(bones.leftHand!).distanceTo(world(bones.leftLowerArm!))).toBeCloseTo(body.lengths[0][1], 6);
+      expect(knuckle.quaternion.angleTo(rotation)).toBeGreaterThan(.01);
+      shared.applyAt(pose, plan, .6);
+      expect(knuckle.quaternion.toArray()).toEqual(rotation.toArray());
+      expect(matrices(model)).toEqual(base);
+      shared.applyAt(pose, plan, 1);
+      expect(matrices(model)).toEqual(caught);
+      expect(pose).toEqual(saved);
+    } finally { shared.dispose(); }
+  });
+  it('pinches a planned rim with thumb and index, then restores the stick grip on seek', () => {
+    const { vrm, bones } = generatedVRM(1, true);
+    const rig = new VRMHumanoidRigAdapter(vrm, 'choke');
+    const pose = createRestRigPose(rig.getProfile(), DEFAULT_KIT);
+    rig.applyPose(pose);
+    const grip = matrices(rig);
+    const point = bones.leftIndexDistal!.getWorldPosition(new Vector3());
+    const plan = { chokeGrabs: [{ time: 1, hitId: 1, limb: 0, edge: [-point.x, point.y + .015, point.z + .016], normal: [0, 1, 0] }] } as PerformancePlan;
+    const read = () => [bones.leftThumbDistal, bones.leftIndexDistal, bones.leftRingDistal, bones.rightIndexDistal]
+      .map(node => node!.getWorldPosition(new Vector3()));
+    const before = read();
+    rig.applyPose(pose, false, undefined, activeGrab(plan, 1));
+    const after = read();
+    for (const i of [0, 1]) expect(before[i].distanceTo(after[i])).toBeGreaterThan(.0001);
+    for (const i of [2, 3]) expect(before[i].distanceTo(after[i])).toBeLessThan(1e-8);
+    rig.applyPose(pose, false, undefined, activeGrab(plan, .5));
+    expect(matrices(rig)).toEqual(grip);
+    rig.applyPose(pose, false, undefined, activeGrab(plan, 1));
+    expect(read()).toEqual(after);
+    rig.dispose();
+  });
   it.each(['0', '1'] as const)('aims both eyes at a low left target after VRM %s facing normalization', version => {
     const {vrm, bones} = generatedVRM(1, false, false, true);
     const {scene, humanoid} = vrm;

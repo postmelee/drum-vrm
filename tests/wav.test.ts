@@ -76,7 +76,7 @@ describe('WAV time alignment', () => {
     expect(extended.info.trailingSilenceSeconds).toBe(1599 / SAMPLE_RATE);
     expect(alignWavPcm(source, p, -0.5 - 1/SAMPLE_RATE, true).channels[0].length).toBe(end);
     expect(alignWavPcm(source, p, 300, true).info.copiedSeconds).toBe(0);
-    expect(outputFrameCount(p, 600 * SAMPLE_RATE)).toBe(outputFrameCount(plan(300)));
+    expect(outputFrameCount(p, 600 * SAMPLE_RATE)).toBe(outputFrameCount(plan(420)));
     expect(p.duration).toBe(1.25);
   });
   it('keeps authored start, midpoint and final pulses sample-aligned through a full song', () => {
@@ -159,7 +159,7 @@ describe('WAV time alignment', () => {
 
   it('rejects invalid offsets, plans, PCM rates, channel lengths and nonfinite samples', () => {
     for (const offset of [NaN, Infinity, -Infinity, 300.001, -300.001]) expect(() => alignWavPcm(pcm([1]), plan(), offset)).toThrow(/offset/);
-    for (const duration of [NaN, Infinity, -1, 0, 301]) expect(() => alignWavPcm(pcm([1]), plan(duration), 0)).toThrow(/MIDI/);
+    for (const duration of [NaN, Infinity, -1, 0, 420.001]) expect(() => alignWavPcm(pcm([1]), plan(duration), 0)).toThrow(/MIDI/);
     expect(() => alignWavPcm({ sampleRate: 44100, channels: [Float32Array.of(1)] }, plan(), 0)).toThrow(/48 kHz/);
     expect(() => alignWavPcm(pcm([1], [1, 2]), plan(), 0)).toThrow(/length/);
     expect(() => alignWavPcm(pcm([NaN]), plan(), 0)).toThrow(/sample/);

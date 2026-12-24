@@ -232,6 +232,8 @@ impl Motion {
             grip_choices: self.grip_transfers.iter().map(|t| t.selection()).collect(),
             rebound_choices: self.rebound_path.iter().map(|k| k.choice).collect(),
         };
+        // The grab track is derived from verified contacts again on restore.
+        prepared.plan.choke_grabs.clear();
         prepared.checksum = prepared.checksum();
         serde_json::to_string(&prepared).expect("validated finite worker transfer")
     }
@@ -582,6 +584,7 @@ impl Motion {
         } else {
             motion.prepare_techniques();
         }
+        motion.prepare_recoveries();
         // Paired-tool cues are source contacts too, although they are not Hits.
         if let Some(profile) = &motion.profile {
             motion.check_hand_controls()?;

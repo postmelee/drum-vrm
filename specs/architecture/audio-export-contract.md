@@ -25,11 +25,17 @@ if the full plan matches the validated copy. Discard a rejected draft without
 canceling a newer request. Commit motion and audio together after both succeed.
 Unassigned supported hits remain audible. Web Audio provides the running playback clock, with paused/seeking
 states evaluated from the same absolute timeline.
+While waiting for the first Web Audio output timestamp, the transport uses the reported output latency when available. Elapsed time cannot regress within a source run. Loop wrapping happens after this check and a new playback or seek resets the clock.
 
 An open-hi-hat voice is truncated at the next closed-hat/pedal hit or explicit close
 control while retaining its original onset. This is approximate choke behavior,
 not velocity-layer or partial-open sample playback. The
 [MIDI interpretation contract](midi-interpretation.md) owns control meaning.
+
+A half-open hat has a 240 ms synthesized decay window. A choked cymbal hit
+stops its plate and earlier ringing on that piece after 120 ms. The visual
+swing damps over the same interval. These are procedural approximations.
+An imported WAV remains unchanged.
 
 ### Preview loop
 
@@ -41,6 +47,74 @@ samples while the displayed position wraps against the same audible clock.
 Toggling repeat preserves the range for that buffer. Replacing the buffer
 resets it. Loop state is transient and leaves the project, plan and full
 export duration unchanged.
+
+## Studio YouTube preview
+
+After MIDI preparation, Connect opens a visible cross-origin YouTube embed with the selected video ID. The [preview clock](../../src/youtube-preview.ts) accepts widget messages from that frame and YouTube origin only. This message protocol depends on the embed implementation. The studio loads no remote player script into the editor document. Playback may be unavailable for a particular video, network or site origin.
+
+For constant tempo the player drives output time as `clamp((videoSeconds − offsetSeconds) × tempoPercent / 100 + PRE_ROLL, 0, bufferDuration)`. Studio seeks invert the mapping, bounded below by video time zero. Motion follows player pauses, buffering and seeking. Between timestamps it extrapolates at player speed for up to 0.5 s while playing. First-hit alignment sets the offset from the first planned hit. A constant tempo adjustment cannot follow variable drift or different arrangements.
+
+Connecting stops local PCM and disables repeat. The player controls listening volume. Disconnect or player errors return to paused local audio. Project [settings](project-format.md) restore without contacting YouTube. Export still uses local PCM or silence. The player is outside the captured canvas.
+
+A timeline drag previews the pose immediately and sends a seek on release or after 220 ms without input. Reset starts at video zero. Clamp requests to 50 ms before the end when duration is known. Pending seeks hold the pose. After eight seconds of waiting, offer local audio. Error 5 returns to paused local audio at the last confirmed player time and offers reconnection.
+
+### Automatic recording sync
+
+After connecting, choose a local copy of the same recording with the same start as the video. [Decoding](../../src/recording-analysis.ts) accepts browser-decodable audio up to 100 MiB, 12–420 seconds. The file is separate from the WAV mix. No microphone, tab or player audio capture, file upload or analysis service is involved. The editor transfers 16 kHz mono samples to a one-shot worker. Cancel discards pending decode results and terminates any running worker.
+
+The [matcher](../../src/recording-sync.ts) measures peaks and low, mid and high energy increases in 5 ms bins. Instrument weights preserve simultaneous parts. It needs 24 distinct strike times over at least 12 seconds after a hat-only intro. Otherwise the peak-only method tries the full score with the same minimum. Compare 3.3-second windows at most one second apart over ±12 seconds in 10 ms steps. Lag can change by up to 100 ms per step. Reject a mean score below 0.30, a competing shift of at least 140 ms scoring over 94%, or a separate path retaining at least 99% of the score after drift penalties. Repetition, dense mixes and different takes can still lead to a wrong beat. When a competing shift exceeds 94%, a full-kit path can still pass if a second pass excluding hi-hats has at least 24 distinct times over 12 seconds, passes the mean and competing-shift checks and agrees within 50 ms on at least 95% of rows. The full-kit drift check still applies. A competing drift path in the second pass alone is acceptable only if both paths being compared for agreement place the first and last kick-bearing boundary bins within 50 ms of the first and last low-band rises reaching 25% of the low-band maximum. Both boundary bins must include kicks and the maximum must reach 0.01.
+
+Refine the path by up to 10 ms using strong attack edges. Check irregular hat intros separately within ±160 ms of the predicted times. Sample every fourth step and include the final usable point. Remove the most linear interior points first to fit 64 anchors. Validate with the same anchor rules as manual edits. Failure leaves settings intact. Check the result by ear. Undo restores the previous timing before further adjustments. Extra video silence requires an offset adjustment. The displayed constant tempo and offset summarize the endpoints.
+
+After path validation, refine each anchor using treble attacks less than four seconds away on either side. Within ±7 bins of the prediction, require a mixed peak of at least 0.3. Search from four bins before to two after that peak for a treble maximum of at least 0.005 within seven bins of the prediction. Bins are 5 ms. Skip repeated peaks and observations fewer than five bins apart. Require at least eight samples and at least 60% within 15 ms of the median offset. Apply the median capped at ±5 ms. Skip out-of-recording adjustments and retain the initial path if validation fails. MIDI times stay intact.
+
+With decoded audio, check for residual drift after the first refinement. In each millisecond, sum squared differences of disjoint adjacent sample pairs and divide by twice the sample count. Within ±30 ms of the prediction, maximize the rise in fourth-root mean energy from the preceding 12 ms to the following 12 ms. Require a rise above 0.02, space the inspected strikes by at least 40 ms and skip consecutive duplicate peaks. Require evidence spanning 40 seconds and the same sample count and consensus in both the first and last 20 seconds. Only when their median offsets differ by more than 5 ms, apply the local median residual with the same consensus less than eight seconds either side of each anchor. Limit the combined shift to ±5 ms from the original path. Failed validation preserves the first refinement. Feature-only requests skip this pass.
+
+[Timing reuse](../../src/sync-library.ts) is opt-in and local to the browser origin. On a fresh connection, validate stored anchors for the exact MIDI SHA-256 and video ID before consulting any build-time reviewed entries. No public entries ship here. Reconnection keeps current or restored settings. A project stores only the applied timing, independently of browser storage.
+
+### Song catalog
+
+The home action scrolls to the import form. The catalog build keeps each service’s draft in memory. The [catalog](../../src/song-catalog.ts) reads `songs/index.json` once per page, up to 1 MiB in 3 seconds. A missing, empty, invalid or ambiguous index leaves search and manual import available. A matching video ID or numeric score ID, including track links, opens the same song as its demo button. The studio match action can also open the song when no MIDI is loaded.
+
+For static hosting, place only reviewed, distributable files in `public/songs/`. The index is a JSON array, empty by default. Each entry needs a unique lowercase slug `id` (up to 64 letters, digits and hyphens, starting with a letter or digit), `title` (1–160 characters), unique 11-character `videoId`, unique decimal string `scoreId` (1–16 digits without leading zeros), lowercase hexadecimal `midiSha256` and 2–64 ordered `points` with `midi` and `video` seconds. The client verifies `<id>.mid` (up to 10 MiB) before import and checks timing against the resulting duration. Optional `motionSha256` identifies `<id>.motion.json` (up to 16 MiB) with `wasm`, `midiSha256`, `settings`, `midiHash` and `prepared`. A cache miss or incompatible evaluator falls back to planning from MIDI. Playback requests the visible YouTube player. A playback gesture may still be required.
+
+### Tab audio lifetime
+
+User files decode in the browser. The decoded recording lives only in the tab's Web Audio buffer. Removing tab audio, replacing the song or receiving `pagehide` cancels pending work and releases buffer references. Original files stay intact. The OS controls physical memory reclamation. Browser storage, projects, shared timing and exports exclude this preview audio.
+
+In continuous playback, preserve the sync through 0.25 s after the latest strike, hi-hat control or explicit sync anchor. If recording time remains, map the empty closing rest linearly for playback and seeking. For a shorter recording allow up to twice real time, or three times for a shortfall of at most two recording seconds. For a longer recording preserve up to one extra second of decay if the rest can progress at least at one-third speed. Trim longer outros to the projected end. Recording speed, strike times and exports are unchanged.
+
+Otherwise the remaining score runs at native speed. Linearly crossfade to synthesized drums over up to 60 ms before the recording ends, starting at least 10 ms after the preceding attack. Limit the overlap to available playback time and the current seek position. With no room, switch immediately. The synth reaches full level at the join. A user WAV keeps its previous timing and handoff.
+
+With audio available and video playback confirmed, error 5 switches at the requested seek or last confirmed time. A pending seek or buffering for 1.5 seconds during playback can also trigger a switch. Pause, mute, a hidden tab or a locked player prevent automatic audio restart. Errors 101 and 150 do not trigger recovery.
+
+### Shared timing service
+
+The optional [Node 24 server](../../scripts/sync-server.ts) uses a persistent SQLite file. Without a valid `VITE_SYNC_ORIGIN`, the [client](../../src/shared-timing.ts) hides sharing and makes no requests. For local development run `npm run sync:server` and, in a separate shell, `VITE_SYNC_ORIGIN=http://localhost:5420 npm run dev`. Open `http://localhost:5173/drum-vrm/`. Use an exact origin without a path or trailing slash.
+
+When configured, automatic preparation of a MIDI and video pair checks the shared pair after local and reviewed timing, before waveform matching. An opt-out, missing entry, invalid response or failed lookup preserves the normal analysis path. Reusing timing skips analysis but the player still needs audio. Sharing is always an explicit action. Use **Undo shared timing** to discard a community match.
+
+For a public installation run one Node process with `SYNC_ORIGIN` set to the HTTPS studio origin and `SYNC_DB` on a private persistent volume outside the site. Defaults are `http://localhost:5173` and `.local/sync/timing.sqlite`. The API listens on IPv4 loopback at `SYNC_PORT` (5420 by default). Put it behind an HTTPS reverse proxy. Only set `SYNC_TRUST_PROXY=1` when the proxy overwrites X-Real-IP and blocks direct access. Keep request bodies out of logs. Set the repository variable `VITE_SYNC_ORIGIN` to the public API origin for a separately approved Pages build. Pages hosts only the client.
+
+On a new connection, current, project, browser and reviewed build settings take precedence. Automatic lookup defaults on when configured. Users can disable it before connecting. The client posts the SHA-256 of the UTF-8 string `drum-vrm:sync:v1:<lowercase MIDI SHA-256>:<video ID>` to `/v1/lookup`. Anyone with the same inputs can compute the key. It is not a secrecy guarantee. The server sees the network address. A miss returns null. Validate points against the current plan before applying. Cancel stale lookups on edits or replacement. Network failures leave the player usable.
+
+Explicit `/v1/share` sends the key, 2–64 validated anchors and a random 256-bit management token. The first writer controls updates and `/v1/remove`. The browser keeps the token for this origin and pair. The database keeps its SHA-256 digest. No audio, MIDI, raw link, file name or project is included. The server accepts JSON POST bodies up to 8192 bytes, limits reads and writes separately to 120 and 12 per address per minute, and caps the database at 50,000 entries. Origin checks and these limits do not establish musical accuracy or identity. Public operators should plan abuse handling, backups and removal of incorrect entries. Recheck timing by ear before saving.
+
+### Two-point sync
+
+The [fit](../../src/two-point-sync.ts) pairs MIDI song seconds with video seconds. Capture the nearest planned hit and player time independently or enter each value. Each column must increase by at least one second from A to B. MIDI times must lie within the plan and video times within 0–86400 seconds. Compute `rate = (midiB − midiA) / (videoB − videoA)` and `offsetSeconds = videoA − midiA / rate`. Round the offset and `tempoPercent = 100 × rate` to three decimals. Reject an out-of-range fit without changing playback settings. This is a linear correction over the entire preview. It does not detect beats or infer cuts.
+
+Add a new pair from A to retain existing anchors. For 3–64 anchors, interpolate linearly between adjacent pairs in either direction and extend the nearest segment outside the anchors. Apply pre-roll only at the output boundary. Both columns must increase by at least one second per segment with a MIDI/video rate of 50–200%. The first and last anchors determine the displayed average tempo and offset. Offset edits shift every video anchor equally. Applying A and B replaces all anchors.
+
+### Song matches
+
+**Find matches** requests the public video title through YouTube oEmbed or reads a Songsterr tab ID and slug locally. The [matcher](../../src/song-matches.ts) normalizes title variants, checks session results and a small list of public links, and offers an editable external search. A video choice becomes a preview link. No tab content, original player sync map or MIDI is fetched. Results are suggestions, not evidence of which recording Songsterr uses.
+
+The local development build can look up a track with [TheAudioDB's development API](https://www.theaudiodb.com/free_music_api), trying up to three artist boundaries for an ambiguous slug. The test key is excluded from the production build. For wider coverage set `BRAVE_SEARCH_API_KEY` for drum links and/or `YOUTUBE_DATA_API_KEY` for embeddable videos in the server environment before starting Vite. [Search middleware](../../scripts/song-search.ts) runs in dev and preview. Restart Vite after changing keys. A preview build needs the provider flags at build time and keys on its server. Only enabled flags enter the client. The same-origin endpoint receives the search text and destination. A static Pages deployment has no such middleware. Build without provider variables for static hosting. Retain the built-in links and search fallbacks there.
+
+## Landing page
+
+The hero introduces the project and the playing model. **Play your song** scrolls to the import section. Choose Studio Groove or Transparent Girl 1 on `?demo=1`.
 
 ## Local WAV replacement
 
@@ -81,7 +155,7 @@ the input. Missing or ambiguous metadata leaves manual alignment available.
 
 When `keepEnding` is true and the WAV overlaps the original output, take the
 larger of the default frame count and `ceil((shift + sourceSamples) / 1600)`,
-capped at the default for 300 seconds of MIDI. Include any final partial frame
+capped at the default for 420 seconds of MIDI. Include any final partial frame
 with silence padding. Preview, timeline, seek and video share this endpoint.
 The MIDI duration, motion plan, hit times and review source remain unchanged.
 With no overlap, retain the original silent result and warning.

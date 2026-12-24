@@ -97,7 +97,19 @@ const instrumentNames: Record<Instrument, string> = {
 
 export interface TimelineNote { id: string; time: number; note: number; velocity: number; name: string; kind: EventInterpretation['kind']; hit?: Hit; }
 const articulationNames: Record<string,string> = {rimshot:msg('Snare rimshot', '스네어 림샷'),rimshotEdge:msg('Snare rim edge', '스네어 림 가장자리'),sideStick:msg('Side stick', '사이드 스틱'),edge:msg('Snare edge', '스네어 가장자리')};
-const hitName = (hit: Hit) => hit.pieceId==='crashRight'?msg('Crash R', '오른쪽 크래시'):hit.instrument==='crash'?msg('Crash L', '왼쪽 크래시'):hit.instrument==='snare'?(articulationNames[hit.articulation??'']??msg('Snare', '스네어')):hit.instrument==='ride'&&hit.articulation==='edge'?msg('Ride edge', '라이드 가장자리'):instrumentNames[hit.instrument];
+function hitName(hit: Pick<Hit,'instrument' | 'pieceId' | 'articulation'>) {
+  switch (hit.articulation) {
+    case 'halfOpen': return msg('Half-open hat', '반개방 하이햇');
+    case 'rideChoke': return msg('Ride choke', '라이드 초크');
+    case 'chinaChoke': return msg('China choke', '차이나 초크');
+    case 'splashChoke': return msg('Splash choke', '스플래시 초크');
+    case 'crashChoke': return hit.pieceId === 'crashRight' ? msg('Crash R choke', '오른쪽 크래시 초크') : msg('Crash L choke', '왼쪽 크래시 초크');
+  }
+  if (hit.instrument === 'crash') return hit.pieceId === 'crashRight' ? msg('Crash R', '오른쪽 크래시') : msg('Crash L', '왼쪽 크래시');
+  if (hit.instrument === 'snare') return articulationNames[hit.articulation ?? ''] ?? instrumentNames.snare;
+  if (hit.instrument === 'ride' && hit.articulation === 'edge') return msg('Ride edge', '라이드 가장자리');
+  return instrumentNames[hit.instrument];
+}
 /** Display source note-ons, including controls/count-in/unmapped notes. Derived
  * hit removal must not erase the original piano-roll evidence. */
 export function createTimelineNotes(plan:PerformancePlan):TimelineNote[] {
@@ -108,7 +120,7 @@ export function createTimelineNotes(plan:PerformancePlan):TimelineNote[] {
     const meaning=meanings.get(source.id),hit=meaning?.hitId===undefined?undefined:plan.hits[meaning.hitId];
     const kind=meaning?.kind??'unmapped';
     return [{id:source.id,time:source.timeUs/1e6,note:source.message.key,velocity:source.message.velocity,
-      name:hit?hitName(hit):kind==='countIn'?msg('Count-in', '카운트인'):kind==='control'?msg('Hat close', '하이햇 닫힘'):kind==='omitted'&&meaning?.instrument?(meaning.pieceId==='crashRight'?msg('Crash R', '오른쪽 크래시'):meaning.instrument==='crash'?msg('Crash L', '왼쪽 크래시'):meaning.instrument==='snare'?(articulationNames[meaning.articulation??'']??msg('Snare', '스네어')):instrumentNames[meaning.instrument]):msg('Note {0}', '음표 {0}', source.message.key),kind,hit}];
+      name:hit?hitName(hit):kind==='countIn'?msg('Count-in', '카운트인'):kind==='control'?msg('Hat close', '하이햇 닫힘'):kind==='omitted'&&meaning?.instrument?hitName({...meaning,instrument:meaning.instrument}):msg('Note {0}', '음표 {0}', source.message.key),kind,hit}];
   });
 }
 interface NoteRow { note: number; name: string; hits: TimelineNote[]; }

@@ -119,7 +119,6 @@ html:has(#landing) { background: #0a0a0f; color-scheme: dark; }
 #landing :is(h1,h2) {
   color: var(--ink); font-weight: 650; font-size: clamp(30px,3.2vw,56px);
   line-height: 1.12; letter-spacing: -.02em; margin: 0 0 18px;
-  text-shadow: 0 -.55em 0 #f4f4f50b, 0 -1.1em 0 #f4f4f506;
   text-wrap: balance;
 }
 #landing h1 { font-size: clamp(44px,5.4vw,96px); font-weight: 700; letter-spacing: -.045em; margin-bottom: 8px; }
@@ -226,19 +225,39 @@ html:has(#landing) { background: #0a0a0f; color-scheme: dark; }
 #landing .link-box { display: flex; align-items: center; gap: 10px; }
 #landing .link-box > svg { flex: none; color: var(--body); }
 #landing input { background: transparent; border: 0; color: var(--ink); }
-#landing input[type=url] { flex: 1; min-width: 0; outline: 0; padding: 0; font-size: 15px; }
+#landing .link-box input[type=url] { flex: 1; min-width: 0; outline: 0; padding: 0; font-size: 15px; }
 #landing input::placeholder { color: var(--muted); }
 #landing .link-box .solid { padding: 0 14px; white-space: nowrap; }
 #landing #file-error { color: #ffa8a8; font-size: 14px; margin-top: 8px; }
-#landing #local-midi { width: 100%; }
-#landing .pending-links { position: relative; margin-top: 26px; }
-#landing .pending-links [inert] { filter: blur(3px); opacity: .58; pointer-events: none; }
-#landing .pending-links span {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
-  width: max-content; max-width: 100%; border: 1px solid #40404c;
-  padding: 9px 14px; border-radius: 24px; background: #191920f5;
-  color: var(--ink); font-size: 14px; text-align: center; line-height: 1.4;
+#landing #import { text-align:center; scroll-margin-top:5vh; }
+#landing #import h2 { margin:0 0 32px; }
+#landing #import .intro { max-width:570px; margin-inline:auto; }
+#landing #import.midi-over .link-box { outline:2px dashed var(--link); outline-offset:6px; }
+#landing #import .choices { margin-bottom:18px; }
+#landing #import .link-box .solid { background:#3b68aa; }
+#landing #import .link-box .solid:enabled:hover { background:#4b78ba; }
+#landing #import .link-box input { font-size:16px; }
+@media (max-width:480px) {
+  #landing #import .link-box { display:grid; grid-template-columns:1fr; padding:6px; gap:2px; }
+  #landing #import .link-box input { width:100%; padding:10px 8px; }
+  #landing #import .link-box > svg { display:none; }
+  #landing #import .choices button { padding-inline:12px; font-size:14px; gap:6px; }
 }
+#landing .intro .song-form { margin: 0; max-width: none; }
+#landing .or::before, #landing .or::after { content: ""; height: 1px; background: #34343f; flex: 1; }
+#landing .song-form, #landing .demo-list { margin-top: 24px; max-width: 480px; }
+#landing .song-form .text-link { margin-top: 10px; }
+#landing .link-box:focus-within { border-color: var(--link); }
+#landing .demo-list { display: grid; gap: 10px; }
+#landing .demo-list button {
+  justify-content: space-between; text-align: left; padding: 15px 18px;
+  border-radius: 14px; background: #16161f; border: 1px solid #33333e;
+  font-size: 17px; font-weight: 600;
+}
+#landing .demo-list button:hover { border-color: var(--link); }
+#landing .demo-list small { display: block; font-weight: 400; color: var(--body); margin-top: 3px; }
+#landing .demo-list + a { display: inline-flex; margin-top: 18px; }
+#landing .actions .text-link { margin: 0; }
 @media (max-width: 1150px) {
   #landing { --rail: 238px; --pad: 3.5vw; }
   #landing h1 { font-size: 5vw; }
@@ -287,7 +306,7 @@ html:has(#landing) { background: #0a0a0f; color-scheme: dark; }
   #landing .link-box .solid { padding: 0 9px; }
   #landing .link-box { padding-left: 10px; gap: 6px; }
   #landing .choices button { padding-inline: 12px; }
-  #landing input[type=url] { font-size: 14px; }
+  #landing .link-box input[type=url] { font-size: 14px; }
 }
 @media (max-width: 355px) {
   #landing .actions small { display: none; }

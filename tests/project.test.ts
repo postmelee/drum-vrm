@@ -52,11 +52,53 @@ beforeAll(async()=>{
 },WASM_SHORT_PLAN_MS);
 
 describe('versioned local project',()=>{
+  it('saves only selected snare motion parameters and rejects unsafe or duplicate overrides',async()=>{
+    const project=structuredClone(fixture);
+    project.selection={tracks:[1],channel:9,mappingProfile:'gm',countInNote75:false,hihatPolicy:'literal',hihatOpenness:.2};
+    project.plan=JSON.parse(plan_midi(makeTempoStudy(),JSON.stringify(project.selection)));
+    project.kit=structuredClone(project.plan.kit);
+    const edit={id:project.plan.hits[0].sourceEventId!,choice:'flam' as const,gap:42,strength:60};
+    const saved=parseProject(await projectDownload({...project,strokeEdits:[edit]}).text());
+    expect(saved.strokeEdits).toEqual([edit]);
+    expect(saved.plan.hits).toEqual(project.plan.hits);
+    for(const strokeEdits of [[edit,edit],...[{gap:0},{gap:76},{strength:120},{strength:7.5},{choice:'auto'},{id:'unknown'}].map(fields=>[{...edit,...fields}])]){
+      expect(()=>parseProject(JSON.stringify({...project,strokeEdits}))).toThrow();
+    }
+  });
+
+  it('restores optional YouTube timing and rejects invalid IDs and non-numeric or unsafe bounds', async () => {
+    const youtube={videoId:'a_B-1234567',offsetSeconds:-1.25,tempoPercent:101.5};
+    expect(parseProject(JSON.stringify(fixture)).youtube).toBeUndefined();
+    expect(parseProject(await projectDownload({...fixture,youtube}).text()).youtube).toEqual(youtube);
+    for (const change of [{videoId:'https://example.org'},{videoId:'1234'},{offsetSeconds:null},
+      {offsetSeconds:86401},{offsetSeconds:-361},{tempoPercent:'100'},{tempoPercent:201},{tempoPercent:49}]) {
+      expect(()=>parseProject(JSON.stringify({...fixture,youtube:{...youtube,...change}}))).toThrow();
+    }
+  });
+
+  it('reopens applied sync points only if they reproduce the stored fit',async()=>{
+    const points:[{midi:number;video:number},{midi:number;video:number}]=[{midi:0,video:2},{midi:1,video:3}];
+    const youtube={videoId:'a_B-1234567',offsetSeconds:2,tempoPercent:100,points};
+    expect(parseProject(await projectDownload({...fixture,youtube}).text()).youtube).toEqual(youtube);
+    const multi={...youtube,points:[points[0],{midi:1,video:3.2},{midi:3,video:5}]} satisfies import('../src/youtube-preview').VideoSync;
+    expect(parseProject(await projectDownload({...fixture,youtube:multi}).text()).youtube).toEqual(multi);
+    for (const middle of [{midi:1,video:4.2},{midi:1,video:4.01},{midi:0,video:3}]) {
+      const invalid = {...youtube,points:[points[0],middle,{midi:3,video:5}]};
+      expect(()=>parseProject(JSON.stringify({...fixture,youtube:invalid}))).toThrow();
+    }
+    for (const change of [{points:[]},{points:[points[1],points[0]]},{points:[points[0],{midi:361,video:363}]},
+      {tempoPercent:101},{offsetSeconds:1}]) {
+      expect(()=>parseProject(JSON.stringify({...fixture,youtube:{...youtube,...change}}))).toThrow();
+    }
+  });
+
   it('round trips independent stage and expression choices and rejects invalid presentation settings', async () => {
     const project = structuredClone(fixture);
     expect(parseProject(JSON.stringify(project)).view).toEqual(fixture.view);
-    Object.assign(project.view, { space: 'studio', lighting: 1.12, gestures: true, motionBlur: true });
-    expect(parseProject(await projectDownload(project).text()).view).toEqual(project.view);
+    for (const space of ['clean', 'studio', 'concert', 'cinematic']) {
+      Object.assign(project.view, { space, lighting: 1.12, gestures: true, motionBlur: true });
+      expect(parseProject(await projectDownload(project).text()).view).toEqual(project.view);
+    }
     for (const bad of [{space:'club'}, {lighting:-.01}, {lighting:1.51}, {gestures:1}, {motionBlur:'on'}])
       expect(() => parseProject(JSON.stringify({...project, view:{...project.view, ...bad}}))).toThrow();
   });

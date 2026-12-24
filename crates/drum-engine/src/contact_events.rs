@@ -110,7 +110,8 @@ pub fn refresh_events(plan: &mut PerformancePlan) {
         } else {
             match hit.articulation.as_str() {
                 "bell" => "bell",
-                "edge" | "rimshotEdge" | "sideStick" | "crash" | "china" | "splash" => "edge",
+                "edge" | "rimshotEdge" | "sideStick" | "crash" | "china" | "splash"
+                | "crashChoke" | "chinaChoke" | "splashChoke" => "edge",
                 _ if matches!(
                     hit.instrument,
                     Instrument::Hihat | Instrument::OpenHat | Instrument::Crash | Instrument::Ride

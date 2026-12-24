@@ -32,7 +32,7 @@ const PAIR_RADIUS: f64 = 0.030;
 const EASE: f64 = 0.15;
 const CORE_AXES: usize = 128;
 
-fn hemisphere<const N: usize>() -> [Vec3; N] {
+pub(super) fn hemisphere<const N: usize>() -> [Vec3; N] {
     std::array::from_fn(|i| {
         let z = (i as f64 + 0.5) / N as f64;
         let t = std::f64::consts::PI * (3. - 5_f64.sqrt()) * i as f64;

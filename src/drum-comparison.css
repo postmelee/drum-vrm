@@ -1,0 +1,15 @@
+#drum-comparison { border-bottom: 1px solid var(--soft-border); margin-bottom: 14px; padding-bottom: 12px; }
+#drum-comparison select, #drum-comparison .compare-row button { width: 100%; margin: 5px 0; }
+#drum-comparison .compare-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#drum-comparison table { width: 100%; margin: 8px 0 4px; font-variant-numeric: tabular-nums; border-collapse: collapse; font-size: 12px; }
+#drum-comparison :is(td,th) { text-align: right; padding: 3px 7px; }
+#drum-comparison th:first-child { text-align: left; }
+#drum-comparison thead { color: var(--muted); border-bottom: 1px solid var(--border); }
+#drum-comparison tbody th { font-weight: 400; }
+#drum-comparison tbody tr:first-child > * { font-weight: 700; }
+#drum-comparison td.selected { background: var(--active); color: var(--accent); }
+#drum-comparison details { margin: 9px 0 4px; font-size: 12px; }
+#drum-comparison summary { cursor: pointer; }
+#drum-comparison a { font-size: 10px; color: var(--muted); }
+#compare-changes ul { padding-left: 16px; max-height: 120px; overflow-y: auto; font-variant-numeric: tabular-nums; }
+#drum-comparison .check { margin-top: 8px; }

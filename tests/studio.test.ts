@@ -5,6 +5,33 @@ import { StudioTransport } from '../src/studio-transport';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('offers one manual start when a new tab leaves autoplay suspended',async()=>{
+  vi.useFakeTimers();
+  const start=vi.fn();
+  let allow!:()=>void;
+  const context={
+    state:'suspended',currentTime:0,close:async()=>{},
+    resume:()=>context.state==='running' ? Promise.resolve() : new Promise<void>(resolve=>{allow=resolve;}),
+    createGain:()=>({gain:{},connect(){},disconnect(){}}),
+    createBufferSource:()=>({start,stop(){},connect(){},disconnect(){}}),
+  };
+  vi.stubGlobal('AudioContext',class { constructor(){return context;} });
+  const player=new StudioTransport({duration:12,sampleRate:48000} as AudioBuffer);
+  try {
+    const blocked=vi.fn();
+    const attempt=player.play(undefined,blocked);
+    await vi.advanceTimersByTimeAsync(800);
+    await attempt;
+    expect(blocked).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+    context.state='running';
+    allow();
+    await player.play();
+    expect(start).toHaveBeenCalledOnce();
+    expect(player.playing).toBe(true);
+  } finally { player.dispose(); vi.useRealTimers(); }
+});
+
 it('samples independent tracks at one absolute time before drawing in any seek order', () => {
   let pose = 0, shot = '', engine = (t: number) => t * 2;
   const draw = vi.fn(() => [pose, shot]);

@@ -5,8 +5,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
 import { validateSelfContainedGLB } from './model-import';
 import { applyLegacyShadeCompatibility, recordFallbackShades } from './vrm-materials';
+import { MAX_VRM_BYTES } from './vrm-compact';
 
-export const MAX_VRM_BYTES = 50 * 1024 * 1024;
+export { MAX_VRM_BYTES };
 export const MAX_VRM_IMAGES = 64, MAX_VRM_IMAGE_DIMENSION = 4096, MAX_VRM_IMAGE_PIXELS = 64_000_000;
 export const REQUIRED_BONES = ['hips', 'spine', 'head', ...['left', 'right'].flatMap(side =>
   ['UpperArm', 'LowerArm', 'Hand', 'UpperLeg', 'LowerLeg', 'Foot'].map(bone => side + bone))];
@@ -242,7 +243,8 @@ export async function loadLocalVRM(file: File): Promise<{vrm: VRM; info: VRMInsp
   const gltf = await loader.parseAsync(bytes, '');
   const vrm = gltf.userData.vrm as VRM | undefined;
   if (!vrm || vrm.meta.metaVersion !== (info.version === '0.0' ? '0' : '1')) { VRMUtils.deepDispose(gltf.scene); throw new Error(msg("The VRM humanoid could not be loaded.", "VRM 휴머노이드를 읽지 못했습니다.")); }
-  recordFallbackShades(vrm, migrated, material => gltf.parser.associations.get(material)?.materials);
+  recordFallbackShades(vrm, migrated, material => gltf.parser.associations.get(material)?.materials,
+    gltf.parser.json.extensions?.VRM?.materialProperties);
   const remove: import('three').Object3D[] = [];
   vrm.scene.traverse(node => { if (node.type.includes('Camera') || node.type.includes('Light')) remove.push(node); });
   remove.forEach(node => node.removeFromParent());

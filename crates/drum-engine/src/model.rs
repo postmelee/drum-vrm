@@ -4,7 +4,7 @@ pub type Vec3 = [f64; 3];
 pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_EVENTS: usize = 200_000;
 pub const MAX_HITS: usize = 50_000;
-pub const MAX_DURATION: f64 = 300.0;
+pub const MAX_DURATION: f64 = 420.0;
 pub const PRE_ROLL: f64 = 0.5;
 pub const TAIL: f64 = 0.25;
 pub const POSE_FLOATS: usize = 57;
@@ -257,7 +257,19 @@ pub struct TimeSignature {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ChokeGrab {
+    pub hit_id: usize,
+    pub limb: usize,
+    pub time: f64,
+    pub edge: Vec3,
+    pub normal: Vec3,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PerformancePlan {
+    #[serde(skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub choke_grabs: Vec<ChokeGrab>,
     pub schema_version: u32,
     pub engine_version: String,
     pub planner_version: String,

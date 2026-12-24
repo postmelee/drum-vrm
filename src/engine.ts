@@ -1,6 +1,6 @@
 import { engineMessage } from './engine-messages';
 import { msg } from './i18n';
-import { Performance, ready_pose } from './wasm/drum_engine';
+import { Performance, plan_midi, ready_pose } from './wasm/drum_engine';
 import { initializeWasm, startWorkerJob } from './wasm-runtime';
 import type { PoseInspection, KitPiece, KitFitProposal, MidiInfo, PerformancePlan, RigProfile, Selection } from './types';
 import { applyKitLayout, validateKitLayout } from './kit-calibration';
@@ -21,7 +21,7 @@ interface PreparedCache {
 
 // Demo defaults and the settings panel can assemble the same fields in
 // different orders. Preserve array order and all nested values in the key.
-function planningSettings(selection: Selection, profile: RigProfile | null, layout: KitPiece[] | null) {
+export function planningSettings(selection: Selection, profile: RigProfile | null, layout: KitPiece[] | null) {
   return JSON.stringify([selection, profile, layout], (_, value) =>
     value !== null && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
@@ -29,6 +29,17 @@ function planningSettings(selection: Selection, profile: RigProfile | null, layo
 }
 
 export class EngineClient {
+  // The local design launcher offers one precomputed demo. A miss, rebuild or
+  // rejected transfer must always fall through to ordinary MIDI preparation.
+  private demo?: { bytes: number[]; settings: string; midiHash: string; prepared: string };
+  offerDemo(data: NonNullable<EngineClient['demo']>) { this.demo = structuredClone(data); }
+  // The comparison tab may offer this snapshot back through the same
+  // bytes, selection, setup and WASM validation as other local demos.
+  snapshotDemo() {
+    const cache=this.cache;
+    if (!cache?.request || cache.preflight || !this.performance || cache.installed!==this.performance) return;
+    return {...cache.request,bytes:[...cache.request.bytes],prepared:cache.prepared};
+  }
   private readonly fitter = new FitClient();
   private worker: Worker | null = null;
   private reject: ((reason: Error) => void) | null = null;
@@ -167,6 +178,8 @@ export class EngineClient {
   }
   async setSetup(profile:RigProfile,layout:readonly KitPiece[]|null){return (await this.prepareSetup(profile,layout)).commit();}
   async plan(bytes:Uint8Array,selection:Selection,commit=true,onWorkerPlan?:(draft:PerformancePlan)=>Promise<void>|void) {
+    const demo=this.demo;
+    this.demo=undefined;
     const generation=this.begin(),profile=this.profile?structuredClone(this.profile):null,layout=this.layout?structuredClone(this.layout):null;
     const settings=planningSettings(selection,profile,layout);
     const previous=this.cache?.request;
@@ -186,13 +199,25 @@ export class EngineClient {
       }catch(error){this.clearCache();throw error;}
     }
     const snapshot=reuse?previous.bytes:Uint8Array.from(bytes);
+    const directives=structuredClone(selection);
     const cached=reuse?this.cache?.prepared:undefined;
     this.clearCache();
-    const response=cached && previous ? {prepared:cached,plan:{midiHash:previous.midiHash}}
-      : await this.request<PreparedResponse>({kind:'plan',bytes:snapshot,selection:structuredClone(selection),profile,layout},generation);
-    this.assertCurrent(generation);await this.initialize();this.assertCurrent(generation);
     let candidate:Performance|null=null;
+    if(!cached && demo?.settings===settings && Array.isArray(demo.bytes)
+        && demo.bytes.length===snapshot.length && snapshot.every((b,i)=>b===demo.bytes[i])){
+      await this.initialize();this.assertCurrent(generation);
+      try{
+        const source=JSON.parse(plan_midi(snapshot,JSON.stringify(directives))) as PerformancePlan;
+        if(source.midiHash && source.midiHash===demo.midiHash){
+          candidate=Performance.from_prepared_json(demo.prepared,source.midiHash,profile?JSON.stringify(profile):'');
+        }
+      }catch{ /* Fall back to the worker, including across WASM revisions. */ }
+    }
+    const response=candidate && demo ? {prepared:demo.prepared,plan:{midiHash:demo.midiHash}}
+      : cached && previous ? {prepared:cached,plan:{midiHash:previous.midiHash}}
+      : await this.request<PreparedResponse>({kind:'plan',bytes:snapshot,selection:directives,profile,layout},generation);
     try{
+      this.assertCurrent(generation);await this.initialize();this.assertCurrent(generation);
       const midiHash=response.plan.midiHash??'';
       // Allow speculative work on the worker's copy while WASM validates
       // the transfer. Only the canonical evaluator plan can be committed.

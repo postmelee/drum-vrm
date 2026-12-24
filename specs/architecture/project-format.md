@@ -17,6 +17,7 @@ See the [user workflow](../../docs/projects.md).
 | `assets` | Kind, display name, SHA-256, byte size and optional drum-piece ID; never a fetch URL or embedded binary |
 | `appearance` | Bundled preset and per-piece procedural/library/imported choice, finish, explicit `finishOverride`, scale and rotation. A displayed default color must not tint original library/imported materials unless it was chosen as an override. |
 | `camera`, `hitResponse`, `view` | Actual camera position/target, view mode, feedback, theme/background, visibility and piano-roll zoom |
+| `youtube` (optional) | `videoId` (11 ASCII letters, digits, underscores or hyphens), finite `offsetSeconds` from −360 to 86400 and finite `tempoPercent` from 50 to 200. Optional `points` stores 2–64 ordered `{midi, video}` pairs in seconds. Validate every adjacent segment and recompute the first-to-last fit on load. Reject inconsistent settings. Restore offline until explicit connection. No media bytes or share parameters. |
 | `audio`, `outputTime` | Synthesized/WAV choice, explicit song-time WAV offset, optional `keepEnding` boolean (default false, WAV only), volume and output-time playhead |
 
 Optional `cameraTrack` stores enabled state, style (live, cinematic, drums or
@@ -60,6 +61,37 @@ edits enter neither file until applied. Review schema 1 stores the zero-based
 channel as a string or `all` and omits individual source IDs from the selection.
 The review's `setup.motionMode` and `setup.displayedRig` identify how the
 displayed character relates to the planning profile.
+
+## Snare stroke review
+
+The optional `strokeEdits` array stores one visual override per unique eligible
+source event. Each entry has `id` (source event ID), `choice` (`flam` or `double`),
+integer `gap` (20–75 ms) and integer `strength` (10–100% rebound). Original means
+no override. Revalidate against the active plan when changing rigs or replanning.
+An assigned center snare needs at least 125 ms since the previous hand strike
+and 180 ms before the next. Pedal notes do not occupy hands.
+
+[Local analysis](../../src/stroke-analysis.ts) uses the tab recording limits
+(12–420 seconds, 100 MiB), a 16 kHz mono copy and recording alignment when available.
+Without a match, the search assumes matching clocks. Two peaks with a valley in
+the snare body band are review candidates. Decay or overlapping sounds can
+produce similar peaks. The waveform and reference loop use the local audio anchor.
+Neither sound nor timing evidence identifies the hands.
+
+[Playback and export](../../src/stroke-motion.ts) keep the original contact and add
+a gesture on the opposite or same hand after the chosen gap. The attached pose
+is sampled by absolute time. MIDI, planner diagnostics, synthesis and export
+audio stay unchanged. Exclude reference audio, waveforms, automatic candidates
+and review speed from project data. Restored edits loop silently until reanalysis.
+
+The [review player](../../src/stroke-playback.ts) pauses the song. It previews up
+to 320 ms before and 360 ms after a strike, clipped to the recording boundaries.
+Selecting a gesture starts two passes at the current rate (initially 0.5×).
+Repeat is independent of play and pause. Disabling it finishes the current pass.
+The preview camera uses the hands lens in a separate render camera. Neither
+the saved camera nor the playhead moves while reviewing. Closing ends playback,
+resets repeat and restores the song view. Choice, spacing and rebound changes
+apply immediately and survive closing.
 
 ## Motion and character
 

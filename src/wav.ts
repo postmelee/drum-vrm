@@ -1,6 +1,6 @@
 import { msg } from './i18n';
 import { readWavTempos, type WavTempo } from './wav-tempo';
-import { FPS, outputAtSong, songAtOutput, outputFrameCount, SAMPLE_RATE } from './studio-time';
+import { MAX_MIDI_SECONDS, FPS, outputAtSong, songAtOutput, outputFrameCount, SAMPLE_RATE } from './studio-time';
 import type { PerformancePlan } from './types';
 
 export const MAX_WAV_BYTES = 100 * 1024 * 1024;
@@ -122,7 +122,7 @@ export async function loadLocalWav(file: File): Promise<LocalWav> {
  * output samples once; mono is copied equally, never gain-normalized or mixed. */
 function align(source: WavPcm, plan: PerformancePlan, offsetSeconds: number, keepEnding: boolean, allocate: (length: number) => AlignedWavPcm['channels']): AlignedWavPcm {
   if (!Number.isFinite(offsetSeconds) || Math.abs(offsetSeconds) > MAX_WAV_OFFSET) fail(msg("WAV offset must be a finite value between −300 and 300 seconds.", "WAV 오프셋은 −300초부터 300초까지의 유한한 값이어야 합니다."));
-  if (!Number.isFinite(plan.duration) || plan.duration <= 0 || plan.duration > 300) fail(msg("Invalid MIDI duration for WAV alignment.", "WAV를 정렬할 MIDI 길이가 유효하지 않습니다."));
+  if (!Number.isFinite(plan.duration) || plan.duration <= 0 || plan.duration > MAX_MIDI_SECONDS) fail(msg("Invalid MIDI duration for WAV alignment.", "WAV를 정렬할 MIDI 길이가 유효하지 않습니다."));
   const sourceLength = validatePcm(source), samplesPerFrame = SAMPLE_RATE / FPS;
   const shift = Math.round(outputAtSong(offsetSeconds) * SAMPLE_RATE);
   // A start completely outside the original transport is still a

@@ -1,5 +1,5 @@
 import { WORKER_MESSAGES } from './worker-messages';
-import { outputAtSong } from './studio-time';
+import { CYMBAL_CHOKE_SECONDS, isCymbalChoke, outputAtSong } from './studio-time';
 export { StudioTransport as DrumAudio } from './studio-transport';
 import { outputDuration, SAMPLE_RATE, type Hit, type Instrument, type PerformancePlan } from './types';
 
@@ -38,6 +38,31 @@ function noiseFor(hit: Hit): () => number {
   };
 }
 
+// A choke damps the ringing plate too, including earlier strikes on that
+// piece. Walk the sorted plan backward so even a dense roll is linear.
+function cymbalStops(hits: readonly Hit[], sampleRate: number) {
+  const stopByPiece = new Map<string, number>();
+  const stops = new Map<Hit, number>();
+  for (let end = hits.length; end > 0;) {
+    let start = end - 1;
+    while (start > 0 && hits[start - 1].time === hits[end - 1].time) start--;
+    // Register the entire chord first. Same-tick event order cannot change damping.
+    for (let i = start; i < end; i++) {
+      const hit = hits[i];
+      if (isCymbalChoke(hit.articulation)) {
+        stopByPiece.set(hit.pieceId ?? hit.instrument, hitSampleIndex(hit.time + CYMBAL_CHOKE_SECONDS, sampleRate));
+      }
+    }
+    for (let i = start; i < end; i++) {
+      const hit = hits[i];
+      const stop = stopByPiece.get(hit.pieceId ?? hit.instrument);
+      if (stop !== undefined) stops.set(hit, stop);
+    }
+    end = start;
+  }
+  return stops;
+}
+
 /** Original procedural drum synthesis. No samples, soundfonts, or downloaded assets. */
 export function synthesizePcm(plan: PerformancePlan, sampleRate = SAMPLE_RATE): SynthPcm {
   if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 192000) {
@@ -47,13 +72,15 @@ export function synthesizePcm(plan: PerformancePlan, sampleRate = SAMPLE_RATE): 
   const length = Math.round(duration * sampleRate);
   const left = new Float32Array(length);
   const right = new Float32Array(length);
+  const stops = cymbalStops(plan.hits, sampleRate);
   const hatClosures = [...plan.hits.filter(hit=>hit.instrument==='hihat'||hit.instrument==='pedalHat').map(hit=>hit.time),...(plan.controls??[]).map(control=>control.timeUs/1e6)].sort((a,b)=>a-b);
   for (const hit of plan.hits) {
     if (!Number.isFinite(hit.time) || hit.time < 0 || hit.velocity <= 0) continue;
     const voice = voices[hit.instrument];
     if (!voice) continue;
     const start = hitSampleIndex(hit.time, sampleRate);
-    let count = Math.min(Math.ceil(voice.seconds * sampleRate), length - start);
+    const decaySeconds = hit.instrument === 'openHat' && hit.articulation === 'halfOpen' ? 0.24 : voice.seconds;
+    let count = Math.min(Math.ceil(decaySeconds * sampleRate), (stops.get(hit) ?? length) - start, length - start);
     if(hit.instrument==='openHat'){
       let low=0,high=hatClosures.length;
       while(low<high){const mid=(low+high)>>>1;if(hatClosures[mid]<hit.time)low=mid+1;else high=mid;}
@@ -89,7 +116,7 @@ export function synthesizePcm(plan: PerformancePlan, sampleRate = SAMPLE_RATE): 
       } else {
         const metallic = (Math.sin(2 * Math.PI * voice.frequency * time)
           + Math.sin(2 * Math.PI * voice.frequency * 1.417 * time)) * 0.15;
-        sample = (brightNoise * 1.5 + metallic) * Math.exp(-time * 5.5 / voice.seconds);
+        sample = (brightNoise * 1.5 + metallic) * Math.exp(-time * 5.5 / decaySeconds);
       }
       // Tiny fixed attack and terminal fade prevent clicks without moving the onset.
       sample *= Math.min(1, (i + 1) / (sampleRate * 0.0006))

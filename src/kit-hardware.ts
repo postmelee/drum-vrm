@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markFinish } from './kit-finishes';
 import { kit_geometry } from './wasm/drum_engine';
 import { pieceInstrument, type KitPiece, type KitGeometry, type Vec3 } from './types';
 import { createHardwarePart } from './hardware-parts';
@@ -79,6 +80,7 @@ export function createPieceHardware(piece: KitPiece, kit: readonly KitPiece[], g
   root.userData.anchors = pieceAnchors(piece);
   root.userData.unresolved = geometry.unresolvedPieceIds.some(id => canonical(id) === piece.id);
   const metal = new THREE.MeshStandardMaterial({ color: 0x9ca0a3, metalness: .76, roughness: .3 });
+  markFinish(metal, 'chrome');
   const dark = new THREE.MeshStandardMaterial({ color: 0x26282b, metalness: .15, roughness: .7 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x17191b, metalness: 0, roughness: .95 });
   const add = (shape: THREE.BufferGeometry, material: THREE.Material, center: Vec3) => {

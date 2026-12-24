@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { initSync } from '../src/wasm/drum_engine';
 import { Box3, BoxGeometry, Group, Line, Mesh, MeshStandardMaterial, PerspectiveCamera, Raycaster, Texture, Vector3 } from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { previewZoom, cameraPresetState, createLegacyDisplayRoot, legacyPointToDisplay, PrimitiveRigAdapter, DrumScene, DEFAULT_KIT } from '../src/scene';
 import { cloneModel, createPieceModel, disposeModel, disposeModelSource, resolvePieceVisual, type KitPresetId } from '../src/model-procedural';
 import { validateSelfContainedGLB } from '../src/model-import';
@@ -47,6 +48,56 @@ const pose = () => new Float32Array([
 const capture = (rig: PrimitiveRigAdapter) => rig.root.children.map(node => ({
   position: node.position.toArray(), rotation: node.quaternion.toArray(), scale: node.scale.toArray(),
 }));
+
+it('keeps the landing orbit off center at both scales and restores Studio controls', () => {
+  const scene = Object.create(DrumScene.prototype) as DrumScene;
+  const camera = new PerspectiveCamera(35, 1.5, .05, 40);
+  const controls = { target: new Vector3(0, 0, -2) };
+  Object.assign(scene, { camera, controls, cameraView: 'stage' });
+  const pivot = new Vector3(0, 0, -2);
+  for (const zoom of [1, 1.22]) {
+    scene.setPreviewFraming({ centerX: .76, centerY: .56, zoom });
+    const point = pivot.clone().project(camera);
+    expect(point.x).toBeCloseTo(.52);
+    expect(point.y).toBeCloseTo(-.12);
+    expect(camera.zoom).toBe(zoom);
+    expect(controls).toMatchObject({ enablePan: false, enableZoom: false, enableRotate: true,
+      minPolarAngle: 0, maxPolarAngle: Math.acos(.05 / 2), minDistance: 0, maxDistance: Infinity });
+  }
+  scene.setPreviewFraming(null);
+  expect(pivot.clone().project(camera).x).toBeCloseTo(0);
+  expect(camera.zoom).toBe(1);
+  expect(controls).toMatchObject({ enablePan: true, enableZoom: true, minPolarAngle: 0,
+    maxPolarAngle: Math.PI * .49, minDistance: 2, maxDistance: 8 });
+});
+
+it('stops at the floor and preserves the low angle across a guide render', () => {
+  const scene = Object.create(DrumScene.prototype) as DrumScene;
+  const camera = new PerspectiveCamera(35, 1.5, .05, 40);
+  const controls = new OrbitControls(camera);
+  Object.assign(controls, { domElement: { clientHeight: 800 } });
+  Object.assign(scene, { camera, controls, rig: {} });
+  const frame = { centerX: .744, centerY: .53, zoom: 1 };
+  scene.setViewState({ view: 'stage', position: [0, 1, 4], target: [0, 1, 0], fov: 35, near: .05 }, true);
+  scene.setPreviewFraming(frame);
+  expect(camera.view?.offsetY).toBeCloseTo(-.03);
+  controls.rotateUp(-Math.PI);
+  expect(camera.position.y).toBeCloseTo(camera.near);
+  controls.rotateLeft(2 * Math.PI + .7);
+  expect(camera.position.y).toBeCloseTo(camera.near);
+  expect(Math.abs(camera.position.x)).toBeGreaterThan(1);
+  const view = scene.getViewState();
+  scene.setPreviewFraming(null);
+  scene.setViewState({ ...view, position: [1, 2, 3] });
+  scene.setViewState(view, true);
+  scene.setPreviewFraming(frame);
+  expect(camera.view?.offsetY).toBeCloseTo(-.03);
+  expect(controls.target.toArray()).toEqual(view.target);
+  expect(camera.position.distanceTo(new Vector3(...view.position))).toBeLessThan(1e-10);
+  controls.rotateUp(Math.PI);
+  expect(camera.position.y).toBeCloseTo(5);
+  expect(camera.view?.offsetY).toBeCloseTo(-.03);
+});
 
 describe('primitive-v1 display conversion and player view', () => {
   it('shows anatomical left/right correctly from the seat without changing the canonical pose', () => {
@@ -304,7 +355,7 @@ describe('switching the active motion driver', () => {
     const replacement=new NativeHumanoidRigAdapter(), release=vi.spyOn(model,'dispose');
     const initial=createRestRigPose(model.getProfile(),DEFAULT_KIT);
     stage.add(model.root);
-    Object.assign(scene,{kit:DEFAULT_KIT,plan:null,scene:stage,rig:model,lastPose:initial,
+    Object.assign(scene,{kit:DEFAULT_KIT,plan:null,scene:stage,rig:model,lastPose:initial,strokeMotions:[],
       editorMode:false,stickTrace:new Group(),theme:'light',skeletonVisible:true,modelVisible:true,
       characterVisible:true,cameraView:'stage'});
     try {
@@ -552,7 +603,7 @@ describe('accepted scene setup across score changes', () => {
     const rig = new NativeHumanoidRigAdapter(), hardware = new KitHardwareLayer(), kitGroup = new Group(), stage = new Group(), stickTrace = new Group();
     stage.add(hardware.root, kitGroup, stickTrace);
     const scene = Object.create(DrumScene.prototype) as DrumScene;
-    Object.assign(scene, {rig, hardware, kitGroup, stickTrace, scene: stage, kit: structuredClone(DEFAULT_KIT), plan: null,
+    Object.assign(scene, {rig, hardware, kitGroup, stickTrace, strokeMotions: [], scene: stage, kit: structuredClone(DEFAULT_KIT), plan: null,
       preset: 'studio', libraries: new Map(), overrides: new Map(), imported: new Map(), proceduralOverrides: new Set(), pieceLoadVersions: new Map(),
       selected: null, selectionBox: null, songTime: -.5, editorMode: false, exportMode: false, reducedMotion: {matches: false},
       hitResponse: {enabled: false, strength: 0}, loadGeneration: 0, disposed: false});

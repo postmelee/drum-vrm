@@ -160,6 +160,21 @@ describe('studio space', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
+  it('gives each stage a distinct light rig and restores the Studio key', () => {
+    const { stage, capture, scene } = fixture();
+    stage.setSpace('studio');
+    const studio = capture();
+    stage.setSpace('concert');
+    const concert = capture();
+    stage.setSpace('cinematic');
+    expect(capture()).not.toEqual(concert);
+    expect(capture()).not.toEqual(studio);
+    expect(concert).not.toEqual(studio);
+    stage.setSpace('studio');
+    expect(capture()).toEqual(studio);
+    disposeModel(scene);
+  });
+
   it('scales the current preset without compounding, recomputing the rug or affecting the background', () => {
     const { stage, scene, capture } = fixture();
     stage.setLighting(.5);

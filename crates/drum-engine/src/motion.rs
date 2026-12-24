@@ -14,6 +14,8 @@ use equipment_rounds::EquipmentRounds;
 mod forearm_roll;
 #[path = "grip_transfer.rs"]
 mod grip_transfer;
+#[path = "hand_recovery.rs"]
+mod hand_recovery;
 #[cfg(test)]
 #[path = "motion_inspection_tests.rs"]
 mod inspection_tests;
@@ -33,7 +35,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v62";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v70";
 pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.
@@ -326,9 +328,9 @@ pub fn assign(plan: &mut PerformancePlan) {
 }
 
 /// Two nearly simultaneous hits can both be reachable only by the same hand.
-/// For an isolated tom/cymbal pair, try the inner side of the tom head before
-/// declaring the pair impossible. Keep the cymbal sector and source timing.
-fn paired_tom_contacts(
+/// For an isolated tom pair or tom/cymbal pair, move only the nearer tom
+/// contact toward the free hand. Keep cymbal sectors and source timing.
+fn paired_hand_contacts(
     plan: &mut PerformancePlan,
     profile: &RigProfile,
     equipment: &crate::equipment_motion::EquipmentContext,
@@ -341,53 +343,390 @@ fn paired_tom_contacts(
         .filter(|(_, h)| !matches!(h.instrument, Kick | PedalHat))
         .map(|(i, h)| (i, h.time))
         .collect();
+    // Many measures repeat the same contacts. Bound the expensive hand and
+    // body probes by distinct measured points, independently of song length.
+    let mut reachable = std::collections::BTreeMap::new();
+    let mut adjusted = std::collections::BTreeMap::new();
     for group in hands.chunk_by(|a, b| b.1 - a.1 < MIN_INTERVAL - 1e-9) {
         let &[(a, _), (b, _)] = group else { continue };
-        let (tom, cymbal) = match (plan.hits[a].instrument, plan.hits[b].instrument) {
-            (TomLow | TomMid | TomHigh, Ride | Crash) => (a, b),
-            (Ride | Crash, TomLow | TomMid | TomHigh) => (b, a),
-            _ => continue,
+        let is_tom = |h: &Hit| matches!(h.instrument, TomLow | TomMid | TomHigh);
+        let (first, second) = (&plan.hits[a], &plan.hits[b]);
+        let pair = is_tom(first) && is_tom(second);
+        let cymbal = |h: &Hit| matches!(h.instrument, Ride | Crash | Hihat | OpenHat);
+        let hat = |h: &Hit| matches!(h.instrument, Hihat | OpenHat);
+        let ride_crash = matches!(
+            (first.instrument, second.instrument),
+            (Ride, Crash) | (Crash, Ride)
+        );
+        // A left-side crash pickup has its own alternating sticking.
+        // Only open the span if the other cymbal is beyond the right shoulder.
+        let opposite = |h: &Hit| {
+            h.instrument == Ride
+                || h.instrument == Crash
+                    && dot(
+                        sub(h.target, profile.roots[1]),
+                        sub(profile.roots[1], profile.roots[0]),
+                    ) > 0.
+        };
+        let wide = (hat(first) && opposite(second) || hat(second) && opposite(first))
+            && dot(
+                sub(first.target, second.target),
+                sub(profile.roots[1], profile.roots[0]),
+            ) * if hat(first) { -1. } else { 1. }
+                > 0.;
+        let double_crash = first.instrument == Crash
+            && second.instrument == Crash
+            && first.piece_id == second.piece_id
+            && first.time_us == second.time_us
+            && first.target == second.target
+            && first.articulation == "crash"
+            && second.articulation == "crash";
+        if !(pair
+            || double_crash
+            || wide
+            || ride_crash
+            || is_tom(first) && cymbal(second)
+            || is_tom(second) && cymbal(first))
+            || first.piece_id == second.piece_id && !double_crash
+            || [first, second].iter().any(|h| {
+                (is_tom(h) && h.articulation != "center")
+                    || plan.hand_overrides.contains_key(&h.source_event_id)
+            })
+        {
+            continue;
+        }
+        let mut hands_for = |h: &Hit| {
+            *reachable
+                .entry((h.piece_id.clone(), h.target.map(f64::to_bits)))
+                .or_insert_with(|| {
+                    std::array::from_fn::<_, 2, _>(|hand| {
+                        profile_contact_reachable(profile, hand, h, Some(equipment), &plan.kit)
+                    })
+                })
+        };
+        // Two sticks cannot occupy one point. Keep the same cymbal and
+        // playing radius, separating the contacts along the measured bow.
+        if double_crash {
+            if let Some(piece) = plan
+                .kit
+                .iter()
+                .find(|p| p.id == first.piece_id && p.geometry.is_some())
+            {
+                let [right, _] = crate::clearance::body_axes(profile);
+                let mid = mul(add(profile.roots[0], profile.roots[1]), 0.5);
+                for spread in [0.22, 0.35, 0.12] {
+                    let points = [-spread, spread].map(|offset| {
+                        crate::contact::target(piece, "crash", add(mid, mul(right, offset)))
+                    });
+                    if distance(points[0], points[1]) >= 0.04
+                        && points.iter().enumerate().all(|(hand, &target)| {
+                            let mut trial = first.clone();
+                            trial.target = target;
+                            crate::contact::valid_target(piece, target) && hands_for(&trial)[hand]
+                        })
+                    {
+                        plan.hits[a].target = points[0];
+                        plan.hits[b].target = points[1];
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        // When ride and crash are both outside the same shoulder, the
+        // opposite hand needs the nearer diagonal sector of the crash.
+        if ride_crash {
+            let (ride, crash, index) = if first.instrument == Ride {
+                (first, second, b)
+            } else {
+                (second, first, a)
+            };
+            let [right, forward] = crate::clearance::body_axes(profile);
+            let mid = mul(add(profile.roots[0], profile.roots[1]), 0.5);
+            let outer = dot(sub(ride.target, mid), right);
+            let inner = dot(sub(crash.target, mid), right) * outer.signum();
+            let hand = usize::from(outer < 0.);
+            if inner > 0.18 && inner < outer.abs() && hands_for(ride)[1 - hand] {
+                if let Some(piece) = plan
+                    .kit
+                    .iter()
+                    .find(|p| p.id == crash.piece_id && p.geometry.is_some())
+                {
+                    let observer = sub(sub(piece.position, mul(right, outer.signum())), forward);
+                    let mut trial = crash.clone();
+                    trial.target = crate::contact::target(piece, &trial.articulation, observer);
+                    if crate::contact::valid_target(piece, trial.target) && hands_for(&trial)[hand]
+                    {
+                        plan.hits[index].target = trial.target;
+                    }
+                }
+            }
+            continue;
+        }
+        let available = hands_for(first);
+        let offhand = if wide {
+            let (left, right) = if hat(first) {
+                (first, second)
+            } else {
+                (second, first)
+            };
+            if hands_for(left)[0] || !hands_for(right)[1] {
+                continue;
+            }
+            0
+        } else {
+            if available != hands_for(second) || available[0] == available[1] {
+                continue;
+            }
+            usize::from(available[0])
+        };
+        // An open-handed hat stroke can free the crossed hand for the tom.
+        // Rotate around the bow, preserving its articulation and pedal offset.
+        let plate = if hat(first) { a } else { b };
+        if matches!(plan.hits[plate].instrument, Hihat | OpenHat) {
+            let hat = &plan.hits[plate];
+            let Some(piece) = plan
+                .kit
+                .iter()
+                .find(|p| p.id == hat.piece_id && p.geometry.is_some())
+            else {
+                continue;
+            };
+            let [right, forward] = crate::clearance::body_axes(profile);
+            let side = mul(right, if offhand == 0 { -1. } else { 1. });
+            let shoulders = mul(add(profile.roots[0], profile.roots[1]), 0.5);
+            let opening = sub(
+                hat.target,
+                crate::contact::target(piece, &hat.articulation, shoulders),
+            );
+            let mut trial = hat.clone();
+            for depth in [1.25, 3_f64.sqrt(), -0.5, 0.] {
+                let observer = add(add(piece.position, side), mul(forward, depth));
+                trial.target = add(
+                    crate::contact::target(piece, &hat.articulation, observer),
+                    opening,
+                );
+                if crate::contact::valid_target(piece, trial.target) && hands_for(&trial)[offhand] {
+                    plan.hits[plate].target = trial.target;
+                    break;
+                }
+            }
+            continue;
+        }
+        // In a two-tom chord, give the free hand the head on its side of
+        // the pair. Use the shoulder axis even on rotated or mirrored kits.
+        let tom = if pair {
+            let toward = sub(profile.roots[offhand], profile.roots[1 - offhand]);
+            if dot(sub(first.target, second.target), toward) >= 0. {
+                a
+            } else {
+                b
+            }
+        } else if is_tom(first) {
+            a
+        } else {
+            b
         };
         let hit = &plan.hits[tom];
-        if hit.articulation != "center"
-            || group.iter().any(|&(i, _)| {
+        let key = (hit.piece_id.clone(), offhand, pair);
+        let target = adjusted.entry(key).or_insert_with(|| {
+            let piece = plan
+                .kit
+                .iter()
+                .find(|p| p.id == hit.piece_id && p.geometry.is_some())?;
+            let (center, normal, radius) = crate::contact::surface(piece);
+            let shoulder = profile.roots[offhand];
+            let in_plane = |v| normalized(sub(v, mul(normal, dot(normal, v))));
+            let direction = normalized(add(
+                in_plane(sub(shoulder, profile.roots[1 - offhand])),
+                in_plane(sub(shoulder, center)),
+            ));
+            let fractions: &[f64] = if pair {
+                &[0.35, 0.55, 0.70, 0.80, 0.90]
+            } else {
+                &[0.90]
+            };
+            let mut candidate = hit.clone();
+            for &fraction in fractions {
+                candidate.target = add(center, mul(direction, radius * fraction));
+                if crate::contact::valid_target(piece, candidate.target)
+                    && profile_contact_reachable(
+                        profile,
+                        offhand,
+                        &candidate,
+                        Some(equipment),
+                        &plan.kit,
+                    )
+                    && (!pair
+                        || crate::contact_feasibility::has_clear_body_approach(
+                            profile,
+                            offhand,
+                            candidate.target,
+                            Some(equipment),
+                            Some(&piece.id),
+                        ))
+                {
+                    return Some(candidate.target);
+                }
+            }
+            None
+        });
+        if let Some(point) = *target {
+            plan.hits[tom].target = point;
+        }
+    }
+}
+
+// The compact kit represents some distinct Songsterr voices with one
+// surface. Share one physical stroke for exact unisons on that surface.
+// Keep every event, including sound, controls and source identity.
+pub(super) fn contact_layers(plan: &PerformancePlan) -> Vec<Option<usize>> {
+    use Instrument::*;
+    let mut layers = vec![None; plan.hits.len()];
+    if plan.mapping_profile != crate::interpretation::MappingProfile::SongsterrDownloader {
+        return layers;
+    }
+    let mut start = 0;
+    for group in plan.hits.chunk_by(|a, b| a.time_us == b.time_us) {
+        let offset = start;
+        start += group.len();
+        if !(2..=32).contains(&group.len()) {
+            continue;
+        }
+        let hands = group
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| !matches!(h.instrument, Kick | PedalHat));
+        let count = hands.clone().count();
+        let mut pair = hands.filter(|(_, h)| match count {
+            2 => matches!(h.instrument, TomHigh | TomMid | TomLow),
+            3 => matches!(h.instrument, Hihat | OpenHat),
+            _ => false,
+        });
+        let (Some((i, a)), Some((j, b)), None) = (pair.next(), pair.next(), pair.next()) else {
+            continue;
+        };
+        let tom = count == 2
+            && a.instrument == b.instrument
+            && a.piece_id == b.piece_id
+            && a.articulation == "center"
+            && b.articulation == "center";
+        let hat = count == 3
+            && a.instrument != b.instrument
+            && matches!(
+                (a.articulation.as_str(), b.articulation.as_str()),
+                ("closed", "open") | ("open", "closed")
+            );
+        if (tom || hat)
+            && a.note != b.note
+            && a.track == b.track
+            && a.channel == b.channel
+            && a.tick == b.tick
+            && a.target == b.target
+            && a.velocity == b.velocity
+            && [a, b]
+                .iter()
+                .all(|h| !plan.hand_overrides.contains_key(&h.source_event_id))
+        {
+            layers[offset + j] = Some(offset + i);
+        }
+    }
+    layers
+}
+
+/// Keep a floor-tom rebound away from the shoulder plane when the next
+/// stroke goes up to a cymbal. Bias the center into the forward, inside
+/// quadrant of the measured head. The layout may be rotated or mirrored.
+fn prepare_tom_release(
+    plan: &mut PerformancePlan,
+    p: &RigProfile,
+    equipment: &crate::equipment_motion::EquipmentContext,
+) {
+    use Instrument::*;
+    let [right, forward] = crate::clearance::body_axes(p);
+    let mid = mul(add(p.roots[0], p.roots[1]), 0.5);
+    let mut cache = std::collections::BTreeMap::new();
+    let hands: Vec<_> = plan
+        .hits
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| !matches!(h.instrument, Kick | PedalHat))
+        .map(|(i, _)| i)
+        .collect();
+    let mut chords = hands
+        .chunk_by(|&a, &b| plan.hits[a].time_us == plan.hits[b].time_us)
+        .peekable();
+    let mut changes = Vec::new();
+    while let Some(chord) = chords.next() {
+        let Some(&next) = chords.peek() else {
+            break;
+        };
+        let gap = plan.hits[next[0]].time - plan.hits[chord[0]].time;
+        // A spaced single ride or hat has room for a regular return.
+        // Reserve the longer window for a crash or a two-hand accent.
+        let window = if next.len() == 1 && plan.hits[next[0]].instrument != Crash {
+            0.15
+        } else {
+            0.2
+        };
+        if !(MIN_INTERVAL..=window).contains(&gap)
+            || !next
+                .iter()
+                .any(|&i| matches!(plan.hits[i].instrument, Hihat | OpenHat | Crash | Ride))
+            || chord.iter().chain(next).any(|&i| {
                 plan.hand_overrides
                     .contains_key(&plan.hits[i].source_event_id)
             })
         {
             continue;
         }
-        let Some(piece) = plan
-            .kit
-            .iter()
-            .find(|p| p.id == hit.piece_id && p.geometry.is_some())
-        else {
-            continue;
-        };
-        let fits =
-            |limb, h: &Hit| profile_contact_reachable(profile, limb, h, Some(equipment), &plan.kit);
-        let Some(offhand) = (0..2).find(|&limb| {
-            !fits(limb, hit)
-                && !fits(limb, &plan.hits[cymbal])
-                && fits(1 - limb, hit)
-                && fits(1 - limb, &plan.hits[cymbal])
-        }) else {
-            continue;
-        };
-        // Bisect the inward shoulder axis and the line to the free shoulder
-        // in the drum's own plane. Leave a tenth of the head radius to the rim.
-        let (center, normal, radius) = crate::contact::surface(piece);
-        let shoulder = profile.roots[offhand];
-        let in_plane = |v| normalized(sub(v, mul(normal, dot(normal, v))));
-        let direction = normalized(add(
-            in_plane(sub(shoulder, profile.roots[1 - offhand])),
-            in_plane(sub(shoulder, center)),
-        ));
-        let mut candidate = hit.clone();
-        candidate.target = add(center, mul(direction, radius * 0.90));
-        if crate::contact::valid_target(piece, candidate.target) && fits(offhand, &candidate) {
-            plan.hits[tom].target = candidate.target;
+        for &i in chord {
+            let h = &plan.hits[i];
+            if h.instrument != TomLow || h.articulation != "center" {
+                continue;
+            }
+            let Some(piece) = plan
+                .kit
+                .iter()
+                .find(|k| k.id == h.piece_id && k.geometry.is_some())
+            else {
+                continue;
+            };
+            let (center, normal, radius) = crate::contact::surface(piece);
+            if distance(h.target, center) > 1e-6 {
+                continue;
+            }
+            let target = cache.entry(&piece.id).or_insert_with(|| {
+                let side = dot(sub(center, mid), right);
+                let hand = usize::from(side > 0.);
+                if dot(sub(center, p.roots[hand]), right) * side.signum() <= 0. {
+                    return None;
+                }
+                let bias = mul(
+                    sub(forward, mul(right, side.signum())),
+                    0.4 * std::f64::consts::FRAC_1_SQRT_2,
+                );
+                let point = add(
+                    center,
+                    mul(sub(bias, mul(normal, dot(normal, bias))), radius),
+                );
+                (crate::contact::valid_target(piece, point)
+                    && crate::contact_feasibility::has_clear_body_approach(
+                        p,
+                        hand,
+                        point,
+                        Some(equipment),
+                        Some(&piece.id),
+                    ))
+                .then_some(point)
+            });
+            if let Some(point) = *target {
+                changes.push((i, point));
+            }
         }
+    }
+    for (i, target) in changes {
+        plan.hits[i].target = target;
     }
 }
 
@@ -412,8 +751,10 @@ fn assign_for_profile(plan: &mut PerformancePlan, profile: Option<&RigProfile>) 
         profile.filter(|p| p.hand_frames.is_some()),
         equipment.as_deref(),
     ) {
-        paired_tom_contacts(plan, p, eq);
+        paired_hand_contacts(plan, p, eq);
+        prepare_tom_release(plan, p, eq);
         sticking::hat_pickups(plan, p, eq, &mut contexts);
+        sticking::floor_tom_exits(plan, p, eq, &mut contexts);
     }
     let shoulders = profile.map_or(ARM_ROOTS, |p| [p.roots[0], p.roots[1]]);
     sticking::route_accents(
@@ -494,6 +835,7 @@ fn assign_for_profile(plan: &mut PerformancePlan, profile: Option<&RigProfile>) 
             (valid, clearance, body_witnesses)
         })
         .collect();
+    let layers = contact_layers(plan);
     let mut history = sticking::History::default();
     plan.planner_version = PLANNER_VERSION.into();
     let mut start = 0;
@@ -522,6 +864,14 @@ fn assign_for_profile(plan: &mut PerformancePlan, profile: Option<&RigProfile>) 
         }
         let beam_end = horizon.min(start + 32);
         for (offset, hit) in plan.hits[start..beam_end].iter().enumerate() {
+            if let Some(primary) = layers[start + offset] {
+                // The two entries retain separate MIDI identities, but only
+                // one contact consumes a hand, a transfer and a rebound.
+                for candidate in &mut beam {
+                    candidate.choices.push(candidate.choices[primary - start]);
+                }
+                continue;
+            }
             let context = contexts[start + offset];
             let (contact_reachable, clearance, body_witnesses) = contact_checks[start + offset];
             let allowed: &[usize] = match hit.instrument {
@@ -579,6 +929,9 @@ fn assign_for_profile(plan: &mut PerformancePlan, profile: Option<&RigProfile>) 
         let best = &beam[0];
         for (offset, hit) in plan.hits[start..end].iter_mut().enumerate() {
             hit.limb = best.choices.get(offset).copied().flatten();
+            if layers[start + offset].is_some() && hit.limb.is_some() {
+                continue;
+            }
             if let Some(limb) = hit.limb {
                 states[limb] = LimbState::struck(start + offset, hit);
                 history.record(limb, hit);
@@ -730,7 +1083,7 @@ fn validate_plan(plan: &PerformancePlan) -> Result<(), String> {
             || hit.time < 0.0
             || hit.time > plan.duration
             || !point(&hit.target)
-            || hit.time_us > 300_000_000
+            || hit.time_us > (MAX_DURATION * 1_000_000.0) as u64
             || (hit.time - hit.time_us as f64 / 1_000_000.0).abs() > 1e-9
             || hit.limb.is_some_and(|limb| {
                 limb >= 4
@@ -801,6 +1154,10 @@ pub struct Motion {
     hat_releases: Option<Vec<arm_continuity::HatRelease>>,
     crash_recoveries: Vec<arm_continuity::Recovery>,
     arm_bridges: [Vec<arm_continuity::Bridge>; 2],
+    contact_turns: [[Vec<hand_recovery::Recovery>; 3]; 2],
+    recoveries: [Vec<hand_recovery::Recovery>; 2],
+    refinements: [Vec<hand_recovery::Recovery>; 2],
+    corrections: [[Vec<hand_recovery::Recovery>; 5]; 2],
     strokes: [Vec<technique::Stroke>; 2],
     stroke_choices: Vec<u8>,
     snare_swings: [Vec<technique::SnareSwing>; 2],
@@ -1039,8 +1396,12 @@ impl Motion {
                 },
             ),
         });
+        let layers = contact_layers(&plan);
         for (index, hit) in plan.hits.iter().enumerate() {
             if let Some(limb) = hit.limb {
+                if layers[index].is_some_and(|primary| plan.hits[primary].limb == Some(limb)) {
+                    continue;
+                }
                 let allowed = match hit.instrument {
                     Instrument::Kick => limb == 3,
                     Instrument::PedalHat => limb == 2,
@@ -1106,6 +1467,10 @@ impl Motion {
             limbs,
             profile,
             requested_grip_profile,
+            recoveries: Default::default(),
+            refinements: Default::default(),
+            contact_turns: Default::default(),
+            corrections: Default::default(),
             forearm_roll: Vec::new(),
             grip_transfers: Vec::new(),
             rebound_path: Vec::new(),
@@ -1307,6 +1672,7 @@ impl Motion {
         motion.prepare_clearance_arcs();
         motion.prepare_arm_continuity();
         motion.prepare_techniques();
+        motion.prepare_recoveries();
         motion.reconcile_source_pitch_warnings(provisional_source_pitches);
         motion
             .plan
@@ -2086,6 +2452,12 @@ impl Motion {
             || rest_tip(limb),
             |profile| {
                 if limb < 2 {
+                    if previous.is_none() {
+                        if let (Some(hit), Some(ready)) = (next, self.ready_poses.opening(limb)) {
+                            rest_piece = Some(hit.piece_id.as_str());
+                            return ready;
+                        }
+                    }
                     let home = if limb == 0 { "snare" } else { "hihat" };
                     if let Some((hit, ready)) =
                         previous.and_then(|h| self.ready_poses.nearby(limb, h).map(|p| (h, p)))
