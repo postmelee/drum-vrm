@@ -4,7 +4,7 @@
 
 See [Use the app](../README.md#use-the-app) to play a demo or open a MIDI file.
 
-[Open the English app](https://postmelee.github.io/drum-vrm/?lang=en). Use **EN / 한국어** in the toolbar to change the interface language during a session.
+[Open the English app](https://postmelee.github.io/drum-vrm/?lang=en). Use the globe menu on the home page or in the studio to choose **English / 한국어 / [日本語](https://postmelee.github.io/drum-vrm/?lang=ja)** without reloading.
 
 ## Use and customize
 

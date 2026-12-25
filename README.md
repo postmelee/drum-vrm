@@ -91,7 +91,7 @@ npm run build:wasm
 npm run dev
 ```
 
-Open `/drum-vrm/` on the local URL printed by the server. Use `/drum-vrm/?lang=ko` for Korean or `/drum-vrm/?studio=1` to start with an empty studio. `src/wasm/` is generated. Rebuild it after Rust changes with `npm run build:wasm`.
+Open `/drum-vrm/` on the local URL printed by the server. Choose English, Korean or Japanese on the home page or in the studio. Use `?lang=ko` for Korean, `?lang=ja` for Japanese or `/drum-vrm/?studio=1` to start with an empty studio. `src/wasm/` is generated. Rebuild it after Rust changes with `npm run build:wasm`.
 
 After building, run `npm run preview -- --port 5503` to check the static site. To test optional shared timing, run `npm run sync:server` and set `VITE_SYNC_ORIGIN=http://localhost:5420` in the development environment.
 

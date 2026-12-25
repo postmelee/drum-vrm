@@ -1,6 +1,8 @@
+import { japanese } from './ja.ts';
+
 /** UI messages keep canonical English values in application state. Only explicit
  * DOM bindings and canvas rendering localize them; user files are not rewritten. */
-export type Locale = 'en' | 'ko';
+export type Locale = 'en' | 'ko' | 'ja';
 interface RawValue { readonly raw: true; readonly value: string; }
 type Value = string | number | boolean | null | undefined | RawValue;
 interface NestedValue { readonly message: Message; }
@@ -41,7 +43,10 @@ export function msg(en: string, ko: string, ...values: Value[]): string {
   return source;
 }
 function lookup(source: string): Message | undefined { return recent.get(source) ?? fixed.get(source); }
-function render(message: Message, depth = 0): string { return format(locale === 'ko' ? message.ko : message.en, message.values, locale === 'ko', depth); }
+function render(message: Message, depth = 0): string {
+  const template = locale === 'ja' ? japanese.get(message.en) ?? message.en : message[locale];
+  return format(template, message.values, locale !== 'en', depth);
+}
 function resolve(source: string, depth = 0): string {
   if (depth > 8 || locale === 'en') return source;
   const message = lookup(source);
@@ -53,19 +58,22 @@ export function joinMessages(parts: readonly Value[], separator = ' · '): strin
   return msg(template, template, ...parts);
 }
 
+export function isLocale(value: string | null | undefined): value is Locale {
+  return value === 'en' || value === 'ko' || value === 'ja';
+}
 export function resolveLocale(url: string, stored?: string | null): Locale {
-  try { const query = new URL(url, 'https://drum-vrm.invalid/').searchParams.get('lang'); if (query === 'en' || query === 'ko') return query; } catch { /* An invalid URL uses the preference/default. */ }
-  return stored === 'ko' ? 'ko' : 'en';
+  try { const query = new URL(url, 'https://drum-vrm.invalid/').searchParams.get('lang'); if (isLocale(query)) return query; } catch { /* An invalid URL uses the preference/default. */ }
+  return isLocale(stored) ? stored : 'en';
 }
 export function resolveLandingLocale(url: string, browserLanguage: string): Locale {
-  return resolveLocale(url, /^ko(?:-|$)/i.test(browserLanguage) ? 'ko' : 'en');
+  return resolveLocale(url, browserLanguage.split('-')[0].toLowerCase());
 }
 function initialLocale(): Locale {
   if (typeof window === 'undefined') return 'en';
   let stored: string | null = null;
   try { stored = localStorage.getItem('drum-language'); } catch { /* Storage is optional. */ }
   const url = new URL(window.location.href, 'https://drum-vrm.invalid/');
-  if (stored === 'en' || stored === 'ko' || url.searchParams.get('studio') === '1') {
+  if (isLocale(stored)) {
     return resolveLocale(url.href, stored);
   }
   return resolveLandingLocale(url.href, navigator.language);

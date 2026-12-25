@@ -1,3 +1,4 @@
+import { languageControl } from './language-control';
 import { strokeBar, strokeSource, strokeResult } from './stroke-review';
 import { mcpEnabled, linkButton, linkDialog } from './studio-link';
 import { playerMarkup } from './viewing-player';
@@ -72,7 +73,7 @@ export const studioTemplate = `  <header class="toolbar">
       ${linkButton}
       <button id="notifications-toggle"></button>
       <button id="theme" aria-label="${msg("Switch to dark mode", "다크 모드로 전환")}" title="${msg("Switch theme", "테마 전환")}">${msg("Dark", "다크")}</button>
-      <button id="language" aria-label="${msg('Switch to Korean', '영어로 전환')}" title="${msg('Switch to Korean', '영어로 전환')}">${msg('한국어', 'EN')}</button>
+      ${languageControl('language')}
       <button data-panel="export" data-glyph="export" aria-expanded="false" aria-controls="panel-export">${msg("Export", "내보내기")}</button>
     </div>
   </header>

@@ -1,3 +1,4 @@
+import { mountLanguageControl } from './language-control';
 import { mountGuideVideo } from './guide-video';
 import { mcpEnabled } from './studio-link';
 import { matchSong, type LinkedSong } from './song-catalog';
@@ -35,6 +36,7 @@ export function mountLanding({ app, stage, scene, notifications, initialize, can
   root.id = 'landing';
   root.innerHTML = landingTemplate;
   bindStaticTranslations(root);
+  const stopLanguage = mountLanguageControl(root);
   document.body.prepend(root);
   const byId = <T extends HTMLElement = HTMLElement>(id: string) => root.querySelector<T>('#' + id)!;
   const placeholder = document.createComment('studio canvas');
@@ -201,6 +203,7 @@ export function mountLanding({ app, stage, scene, notifications, initialize, can
     landingEvents.abort();
     root.querySelector<HTMLDialogElement>('.song-guide[open]')?.close();
     placeholder.replaceWith(stage);
+    stopLanguage();
     root.remove();
     app.hidden = false;
     restore();

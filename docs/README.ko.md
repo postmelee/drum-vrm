@@ -4,7 +4,7 @@
 
 [앱 사용 방법](../README.ko.md#사용-방법)에서 데모 재생과 MIDI 불러오기부터 시작하세요.
 
-[한국어 앱 열기](https://postmelee.github.io/drum-vrm/?lang=ko). 세션 중에도 도구 모음의 **EN / 한국어**로 화면 언어를 바꿀 수 있습니다.
+[한국어 앱 열기](https://postmelee.github.io/drum-vrm/?lang=ko). 첫 화면과 스튜디오의 지구본 메뉴에서 새로고침 없이 **English / 한국어 / [日本語](https://postmelee.github.io/drum-vrm/?lang=ja)**를 선택할 수 있습니다.
 
 ## 사용과 꾸미기
 

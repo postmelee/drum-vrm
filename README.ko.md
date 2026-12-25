@@ -91,7 +91,7 @@ npm run build:wasm
 npm run dev
 ```
 
-터미널에 표시된 로컬 주소에서 `/drum-vrm/`을 엽니다. 한국어로 열려면 `/drum-vrm/?lang=ko`를, 빈 스튜디오로 바로 들어가려면 `/drum-vrm/?studio=1`을 사용하세요. `src/wasm/`은 생성 파일이며, Rust를 수정하면 `npm run build:wasm`으로 다시 만듭니다.
+터미널에 표시된 로컬 주소에서 `/drum-vrm/`을 엽니다. 첫 화면과 스튜디오에서 영어·한국어·일본어를 선택할 수 있습니다. 한국어는 `?lang=ko`, 일본어는 `?lang=ja`를 붙이세요. 빈 스튜디오로 바로 들어가려면 `/drum-vrm/?studio=1`을 사용하세요. `src/wasm/`은 생성 파일이며, Rust를 수정하면 `npm run build:wasm`으로 다시 만듭니다.
 
 빌드 후 `npm run preview -- --port 5503`으로 정적 사이트를 확인하세요. 선택 기능인 공유 싱크는 `npm run sync:server`를 실행하고 개발 환경에 `VITE_SYNC_ORIGIN=http://localhost:5420`을 지정해 확인할 수 있습니다.
 

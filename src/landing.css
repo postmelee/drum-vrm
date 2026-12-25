@@ -283,7 +283,7 @@ html:has(#landing) { background: #0a0a0f; color-scheme: dark; }
 }
 @media (max-width: 760px) {
   #landing { --pad: clamp(18px,6.15vw,38px); }
-  #landing .hero { min-height: auto; display: block; padding: 46px 0 0; }
+  #landing .hero { min-height: auto; display: block; padding: 68px 0 0; }
   #landing .hero-copy { width: auto; margin: 0 var(--pad); max-width: none; }
   #landing h1 { font-size: clamp(38px,12.1vw,62px); }
   #landing .stage-wrap { position: relative; inset: auto; width: 100%; height: min(112vw,550px); }
@@ -317,3 +317,18 @@ html:has(#landing) { background: #0a0a0f; color-scheme: dark; }
   #landing #loading::before, #landing .track::before { animation: none; }
   #landing * { transition: none; }
 }
+
+#landing > .language-control {
+  position: fixed; top: max(14px, env(safe-area-inset-top)); right: clamp(14px, 2vw, 32px); z-index: 4;
+  gap: 8px; padding-inline: 13px; height: 38px; font-weight: 500;
+  background: #101017eb; color: var(--ink); border: 1px solid #32323b; border-radius: 20px;
+}
+#landing > .language-control::after {
+  content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+#landing > .language-control:hover { background: #22222c; }
+#landing:lang(ja) :is(h1,h2) { line-height: 1.25; word-break: normal; text-wrap: balance; }
+#landing:lang(ja) .hero-copy { container-type: inline-size; }
+#landing:lang(ja) h1 { font-size: min(14cqi, 88px); }
+#landing:lang(ja) .subtitle { font-size: clamp(15px, 5.25cqi, 23px); }

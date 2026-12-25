@@ -1,3 +1,4 @@
+import { languageControl } from './language-control';
 import { guideVideo } from './guide-video';
 import { songFields, songActions, helpClose } from './song-fields';
 import { songStartMarkup } from './song-start';
@@ -73,6 +74,7 @@ const hero = demoPage ? `
 const faq = (q: string, a: string) => `<details><summary>${q}</summary><p>${a}</p></details>`;
 
 export const landingTemplate = `
+${languageControl('landing-language')}
 <aside>
   <div class="side-content">
     <a class="brand" href="#home"><img src="${appIcon}" width="48" height="48" alt="">

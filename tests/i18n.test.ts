@@ -1,9 +1,10 @@
+import { japanese } from '../src/ja';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bindAttribute, bindStaticTranslations, bindText, boundText, getLocale, joinMessages, localizedUrl, msg, onLocaleChange, raw, resolveLandingLocale, resolveLocale, setLocale, translate } from '../src/i18n';
 import { mountStudioChrome, studioTemplate } from '../src/studio-template';
 import { DEMO_CATALOG } from '../src/demo-catalog';
 
-const change = (locale: 'en' | 'ko') => setLocale(locale, { persist: false, updateUrl: false });
+const change = (locale: 'en' | 'ko' | 'ja') => setLocale(locale, { persist: false, updateUrl: false });
 afterEach(() => change('en'));
 
 // The binding contract uses Node text and Element attributes only. Browser
@@ -20,7 +21,10 @@ describe('UI locale selection and messages', () => {
     expect(resolveLandingLocale(url, 'ko-KR')).toBe('ko');
     expect(resolveLandingLocale(url, 'ko')).toBe('ko');
     expect(resolveLandingLocale(url, 'en-US')).toBe('en');
-    expect(resolveLandingLocale(url, 'ja-JP')).toBe('en');
+    expect(resolveLandingLocale(url, 'ja-JP')).toBe('ja');
+    expect(resolveLandingLocale(url + '&lang=ja', 'ko')).toBe('ja');
+    expect(resolveLocale(url, 'ja')).toBe('ja');
+    expect(resolveLocale(url + '&lang=ko', 'ja')).toBe('ko');
     expect(resolveLandingLocale(url + '&lang=en', 'ko-KR')).toBe('en');
     expect(resolveLandingLocale(url + '&lang=ko', 'en-US')).toBe('ko');
   });
@@ -35,6 +39,22 @@ describe('UI locale selection and messages', () => {
     expect(url.searchParams.get('lang')).toBe('ko');
     expect(url.searchParams.get('view')).toBe('player');
     expect(url.hash).toBe('#notes');
+  });
+
+  it('localizes nested messages in Japanese while keeping file names intact', () => {
+    const title = msg('Language', '언어');
+    const pair = joinMessages([title, raw('Language')]);
+    change('ja');
+    expect(translate(pair)).toBe('言語 · Language');
+    change('en');
+    expect(translate(pair)).toBe('Language · Language');
+  });
+
+  it('keeps the original arguments in Japanese messages', () => {
+    const placeholders = (s: string) => s.match(/\{\d+\}/g)?.sort() ?? [];
+    for (const [key, text] of japanese) {
+      expect(placeholders(text), key).toEqual(placeholders(key));
+    }
   });
 
   it('keeps canonical state in English and translates nested messages but not raw user text', () => {
@@ -92,13 +112,17 @@ describe('UI locale selection and messages', () => {
     expect(notifications).toBe(1);
   });
 
-  it('ships English markup and public demo labels with a Korean language control', () => {
+  it('ships English markup and public demo labels with a three-language selector', () => {
     expect(studioTemplate).toContain('Files / Audio');
     expect(studioTemplate).toContain('id="language"');
-    expect(studioTemplate).toContain('Switch to Korean');
-    expect(studioTemplate).toContain('>한국어</button>');
+    expect(studioTemplate).toContain('>日本語</option>');
+    expect(studioTemplate).toContain('>한국어</option>');
     expect(studioTemplate).not.toContain('MIDI 불러오기');
     expect(DEMO_CATALOG.map(demo => demo.label)).toEqual(['Posture study · 12 s', 'Studio Groove · 30 s', 'Interpretation check · 8 s', 'Transparent Girl 1 · 3 min 13 s']);
+    change('ja');
+    expect(translate('Files / Audio')).toBe('ファイル/音声');
+    expect(translate('Playback controls')).toBe('再生コントロール');
+    expect(translate(DEMO_CATALOG[1].label)).toBe('Studio Groove · 30秒');
     change('ko');
     expect(translate(DEMO_CATALOG[3].label)).toBe('투명소녀1 · 3분 13초');
     expect(DEMO_CATALOG[3].filename.normalize('NFC')).toBe('투명소녀1.mid');

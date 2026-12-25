@@ -35,7 +35,7 @@ flowchart TB
 | Humanoid | [rig-humanoid.ts](../../src/rig-humanoid.ts), [rig-vrm.ts](../../src/rig-vrm.ts) | Shared semantic bones, normalized/raw conversion and attached tool measurements |
 | Layout/appearance | [kit-calibration.ts](../../src/kit-calibration.ts), [hardware](../../src/kit-hardware.ts), [library](../../src/model-library.ts) | Keep contact layout separate from replaceable drum bodies |
 | Rendering/UI | [scene.ts](../../src/scene.ts), [main.ts](../../src/main.ts), [timeline.ts](../../src/timeline.ts) | Scene, controls and tempo/meter-based preview |
-| Interface language | [i18n.ts](../../src/i18n.ts) | English/Korean labels and explicit language selection; separate from performance data |
+| Interface language | [i18n.ts](../../src/i18n.ts) | English, Korean and Japanese labels and explicit language selection; separate from performance data |
 | Sound/transport | [synthesis.ts](../../src/synthesis.ts), [wav.ts](../../src/wav.ts), [audio.ts](../../src/audio.ts) | Synthesized or aligned WAV PCM and shared playback/export clock |
 | Encoding | [export.ts](../../src/export.ts) | Actual codec probe, fixed frame times, mux, cancellation and cleanup |
 
@@ -297,10 +297,11 @@ use the same output clock as the camera track. The private demo requires a local
 
 ## Interface language
 
-Without a saved `drum-language` browser preference, the home page uses Korean
-for Korean browsers and English otherwise. Direct studio entry defaults to English.
-`?lang=en` and `?lang=ko` take precedence over
-that preference. The toolbar switch updates the interface and the URL without reloading
+Both pages offer English, Korean and Japanese. The choice is stored as
+`drum-language` in the browser. Without a saved choice, both pages use Korean
+or Japanese for those browser languages and English otherwise.
+`?lang=en`, `?lang=ko` and `?lang=ja` take precedence over
+that preference. Switching languages updates the interface and the URL without reloading
 the app, reimporting files, replanning motion or changing the playback position.
 Language affects interface text and accessibility labels; it does not translate
 user-supplied file names, track names or model metadata. MIDI source events,

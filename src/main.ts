@@ -1,3 +1,4 @@
+import { mountLanguageControl } from './language-control';
 import { mountStrokeReview } from './stroke-review';
 import { strokeMotions } from './stroke-motion';
 import { mountArrival } from './bookmark-arrival';
@@ -21,7 +22,7 @@ import { SharedHumanoidRigAdapter } from './rig-shared';
 import { NATIVE_REFERENCE_SEAT } from './kit-default';
 import type { LocalCharacterPreset } from './local-character-presets';
 import { reviewCheckpoints } from './review-checkpoints';
-import {msg, raw, bindText, boundText, bindAttribute, bindStaticTranslations, joinMessages, getLocale, setLocale, onLocaleChange} from './i18n';
+import {msg, raw, bindText, boundText, bindAttribute, bindStaticTranslations, joinMessages, translate} from './i18n';
 import {diagnosticTitle, engineMessage} from './engine-messages';
 import './style.css';
 import './camera.css';
@@ -406,15 +407,7 @@ get('target-reset').onclick=()=>{
 };
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-panel]')) button.onclick=()=>openPanel(activePanel===button.dataset.panel?null:button.dataset.panel as Panel);
 get('close-panel').onclick=()=>{const previous=activePanel;openPanel(null);document.querySelector<HTMLButtonElement>(`[data-panel="${previous}"]`)?.focus();};
-function refreshLanguageControl() {
-  get('language').textContent = getLocale() === 'en' ? '한국어' : 'EN';
-  get('language').setAttribute('lang', getLocale() === 'en' ? 'ko' : 'en');
-  bindAttribute(get('language'), 'aria-label', msg('Switch to Korean', '영어로 전환'));
-  bindAttribute(get('language'), 'title', msg('Switch to Korean', '영어로 전환'));
-}
-onLocaleChange(refreshLanguageControl);
-get('language').onclick = () => setLocale(getLocale() === 'en' ? 'ko' : 'en');
-refreshLanguageControl();
+mountLanguageControl(app);
 get('theme').onclick=()=>setTheme(theme==='light'?'dark':'light');
 get('start-upload').onclick=()=>{openPanel('source');get<HTMLInputElement>('file').click();};
 get('start-demo').onclick=()=>{openPanel('source');void loadSelectedDemo(get<HTMLSelectElement>('demo-select').value as DemoId);};
@@ -1768,7 +1761,7 @@ async function playUnlisted(link:string, other?:string, imported?:import('./live
     notifications.invalidate('local-song');
     if (official && plan) { clearPerformance(); bytes=null; controls(); }
     youtube.restore();
-    await loadFile(midi,estimated && getLocale()==='ko' ? song.filename.replace('[Estimated drums]','[추정 연주]') : song.filename);
+    await loadFile(midi,estimated ? song.filename.replace('[Estimated drums]', translate(msg('[Estimated drums]', '[추정 연주]'))) : song.filename);
     if (controller.signal.aborted || bytes!==midi || !plan || !audio || disposed || generation+1!==loadGeneration) return;
     if (estimated && video) {
       youtube.restore({videoId:video,offsetSeconds:0,tempoPercent:100});

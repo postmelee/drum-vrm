@@ -2,7 +2,7 @@
 
 ## v0.5.0 Pages candidate
 
-Check the static build with `npm run preview` at `/drum-vrm/`. Test the bilingual link form, MIDI help, camera timeline and all four lighting presets. The shipped catalog is empty. The public path uses user-provided MIDI. Keep the local converter, bookmark recording, browser extension and experimental services outside the artifact. Review the exact commit under the [release policy](release-policy.md) before publishing.
+Check the static build with `npm run preview` at `/drum-vrm/`. Test the link form, MIDI help, camera timeline and all four lighting presets. Switch between English, Korean and Japanese in the globe menu on the home page and in the studio. Check that the paused playhead stays in place. The shipped catalog is empty. The public path uses user-provided MIDI. Keep the local converter, bookmark recording, browser extension and experimental services outside the artifact. Review the exact commit under the [release policy](release-policy.md) before publishing.
 
 ## v0.4.0 landing restoration
 
