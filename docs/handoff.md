@@ -1,5 +1,14 @@
 # Work entrypoint
 
+## Head strokes on v71
+
+Replan earlier buffers for the [v71 comparison](verification/stroke-dynamics.md).
+Review the left rimshot at 90.693 s and the last snare and tom fill at
+189.15–190.60 s on the preferred shared rig. Keep the crash reach and
+brief shared stick crossings separate from the attack and rebound changes.
+The [drummer study](research/whole-body-strokes.md) describes follow-up
+work on repeated cymbals and torso turns.
+
 ## v0.5.0 Pages candidate
 
 Check the static build with `npm run preview` at `/drum-vrm/`. Test the link form, MIDI help, camera timeline and all four lighting presets. Switch between English, Korean and Japanese in the globe menu on the home page and in the studio. Check that the paused playhead stays in place. The shipped catalog is empty. The public path uses user-provided MIDI. Keep the local converter, bookmark recording, browser extension and experimental services outside the artifact. Review the exact commit under the [release policy](release-policy.md) before publishing.
