@@ -1,17 +1,18 @@
 # Work entrypoint
 
-## Cymbal returns on v72
+## Shoulder and torso phrasing on v73
 
-Replan earlier buffers for the [v72 comparison](verification/cymbal-strokes.md).
-Compare the open hi-hat at 27.09 and 27.25 s, the closed accent at
-122.54 s and the two shared passes at 98.096 and 132.496 s.
-Keep the [v71 head strokes](verification/stroke-dynamics.md) and the
-17 conservative routes. Check the long inner ride reach with an intervening
-snare before widening coverage. The three missing private scores and
-existing right crash reach errors remain separate checks for
-[#71](https://github.com/postmelee/drum-vrm/issues/71).
-The next [whole-body experiment](research/whole-body-strokes.md#3-let-the-torso-carry-a-phrase)
-concerns shoulder and torso preparation over a phrase.
+Rebuild WASM and replan older buffers for the [v73 comparison](verification/shoulder-phrasing.md).
+Watch the right crash at 41.704 s, the fill at 164.660 s and the
+[turn through a phrase](research/whole-body-strokes.md#3-let-the-torso-carry-a-phrase).
+The mounted right crash markers now reach their targets in this test.
+Next, trace the full right stick past the left sleeve and hand near
+98.10 and 132.475 s. Recheck the new forearm contacts across the song.
+Keep the [v72 cymbal returns](verification/cymbal-strokes.md), including
+17 conservative routes, and the [v71 head strokes](verification/stroke-dynamics.md).
+Check the long inner ride reach with an intervening snare before widening
+coverage. The three missing private scores still limit the wider matrix
+for [#71](https://github.com/postmelee/drum-vrm/issues/71).
 
 ## v0.5.0 Pages candidate
 
