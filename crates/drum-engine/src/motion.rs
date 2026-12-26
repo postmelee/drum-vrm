@@ -5,6 +5,8 @@ use std::f64::consts::PI;
 
 #[path = "arm_continuity.rs"]
 mod arm_continuity;
+#[path = "body_phrase.rs"]
+mod body_phrase;
 #[path = "clearance_arc.rs"]
 mod clearance_arc;
 #[path = "equipment_rounds.rs"]
@@ -35,7 +37,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v72";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v73";
 pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.
@@ -1168,6 +1170,7 @@ pub struct Motion {
     forearm_approach: Option<[f64; 2]>,
     forearm_roll: Vec<(f64, [f64; 2], f64)>,
     body_turns: Vec<f64>,
+    turn_tangents: Vec<f64>,
     hand_swivels: Vec<crate::hand_coordination::SwivelSample>,
     hand_orientations: Vec<crate::hand_coordination::OrientationSample>,
     hand_pose_segments: Vec<crate::physical_hand_path::Segment>,
@@ -1489,6 +1492,7 @@ impl Motion {
             forearm_approach: Some([0.; 2]),
             path_failures: Default::default(),
             body_turns: Vec::new(),
+            turn_tangents: Vec::new(),
             hand_swivels: Vec::new(),
             hand_orientations: Vec::new(),
             hand_pose_segments: Vec::new(),
@@ -1675,6 +1679,7 @@ impl Motion {
         motion.prepare_arm_continuity();
         motion.prepare_techniques();
         motion.prepare_recoveries();
+        motion.prepare_turns();
         motion.reconcile_source_pitch_warnings(provisional_source_pitches);
         motion
             .plan
@@ -1696,9 +1701,9 @@ impl Motion {
                 times.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
                 let (mut failures, mut worst) = (0usize, 0.0f64);
                 for time in times {
-                    let pose = motion.evaluate_rig(time);
-                    let p = profile.turned(crate::body_motion::at(&motion.body_turns, time));
-                    let check = crate::clearance::inspect(&p, &pose);
+                    let (pose, posed) = motion.rig_with_profile(time);
+                    let p = posed.as_ref().expect("measured body");
+                    let check = crate::clearance::inspect(p, &pose);
                     let minimum = check
                         .torso_clearance_meters
                         .min(check.arm_clearance_meters)
@@ -1832,16 +1837,14 @@ impl Motion {
         Some(self.clear_hand(limb, time, grip, output))
     }
 
+    #[cfg(test)]
     fn pose_equipment_clearance(
         &self,
         time: f64,
         pose: &[f32],
     ) -> Option<crate::equipment_motion::HandClearance> {
         let ctx = self.equipment.as_ref()?;
-        let profile = self
-            .profile
-            .as_ref()?
-            .turned(crate::body_motion::at(&self.body_turns, time));
+        let profile = self.playback_arms(time)?.profile;
         Some(self.equipment_clearance_at(time, &profile, &pose_hands(pose), ctx))
     }
     fn equipment_clearance_at(
@@ -1871,11 +1874,9 @@ impl Motion {
         }
         minimum
     }
+    #[cfg(test)]
     fn pose_tool_pair_clearance(&self, time: f64, pose: &[f32]) -> Option<f64> {
-        let profile = self
-            .profile
-            .as_ref()?
-            .turned(crate::body_motion::at(&self.body_turns, time));
+        let profile = self.playback_arms(time)?.profile;
         Some(self.tool_pair_clearance_at(time, &profile, &pose_hands(pose)))
     }
     fn tool_pair_clearance_at(
@@ -1921,36 +1922,22 @@ impl Motion {
     fn inspection_hands(
         &self,
         time: f64,
-        turned: &RigProfile,
         posture: &mut PostureSummary,
-    ) -> [crate::rig::HandSolution; 2] {
-        let controls = crate::hand_coordination::at_with_orientations(
-            &self.hand_swivels,
-            &self.hand_orientations,
-            time,
-        );
-        let hands = std::array::from_fn(|limb| {
-            let (tip, pitch) = self.stroke_at(limb, time);
-            self.hand_solution_at(time, limb, turned, &controls, tip, pitch)
-                .map(|hand| self.apply_technique(limb, time, turned, hand))
-        });
-        if turned.hand_frames.is_some() {
-            let policy = self.requested_grip_profile.as_ref().unwrap_or(turned);
-            posture.observe(time, turned, policy, hands);
+    ) -> (RigProfile, [crate::rig::HandSolution; 2]) {
+        let body_phrase::Arms { profile, hands, .. } =
+            self.playback_arms(time).expect("measured body");
+        if profile.hand_frames.is_some() {
+            let policy = self.requested_grip_profile.as_ref().unwrap_or(&profile);
+            posture.observe(time, &profile, policy, hands);
         }
-        let [Some(left), Some(right)] = hands else {
-            return pose_hands(&self.evaluate_rig(time));
-        };
-        [left, right].map(|hand| {
-            let packed = |v: f64| v as f32 as f64;
-            crate::rig::HandSolution {
-                middle: hand.middle.map(packed),
-                end: hand.end.map(packed),
-                tip: hand.tip.map(packed),
-                rotation: hand.rotation.map(packed),
+        let packed = match hands {
+            [Some(left), Some(right)] => [left, right].map(|hand| crate::rig::HandSolution {
                 reachable: true,
-            }
-        })
+                ..clearance_arc::packed(hand)
+            }),
+            _ => pose_hands(&self.evaluate_rig(time)),
+        };
+        (profile, packed)
     }
 
     fn report_posture(&mut self, posture: PostureSummary) {
@@ -1994,8 +1981,7 @@ impl Motion {
         let (mut tool_failures, mut tool_worst, mut tool_first) = (0, 0.0f64, None);
         let (mut pair_failures, mut pair_worst, mut pair_first) = (0, 0.0f64, None);
         for time in times {
-            let turned = profile.turned(crate::body_motion::at(&self.body_turns, time));
-            let hands = self.inspection_hands(time, &turned, &mut posture);
+            let (turned, hands) = self.inspection_hands(time, &mut posture);
             if profile.hand_frames.is_some() {
                 // Only negative distances contribute. The core query retains
                 // the full solver's signed depth and its numerical reserve.
@@ -2798,26 +2784,15 @@ impl Motion {
         } else {
             -PRE_ROLL
         };
-        let pose = self.evaluate_rig(song_time);
-        let yaw = crate::body_motion::at(
-            &self.body_turns,
-            if song_time.is_finite() {
-                song_time
-            } else {
-                -PRE_ROLL
-            },
-        );
-        let profile = self
-            .profile
-            .clone()
-            .unwrap_or_else(RigProfile::primitive)
-            .turned(yaw);
+        let (pose, profile) = self.rig_with_profile(song_time);
+        let profile = profile.unwrap_or_else(RigProfile::primitive);
         let mut result = serde_json::to_value(crate::clearance::inspect(&profile, &pose))
             .expect("finite inspection");
         if let Some(contact) = self.snare_hoop_contact(song_time, &pose) {
             result["snareHoopContact"] = contact;
         }
-        if let Some(clear) = self.pose_equipment_clearance(song_time, &pose) {
+        if let Some(ctx) = &self.equipment {
+            let clear = self.equipment_clearance_at(song_time, &profile, &pose_hands(&pose), ctx);
             if clear.minimum().is_finite() {
                 result["equipmentClearanceMeters"] = serde_json::json!(clear.minimum());
             }
@@ -2825,11 +2800,11 @@ impl Motion {
                 result["toolEquipmentClearanceMeters"] = serde_json::json!(clear.physical_tool);
             }
         }
-        if let Some(clear) = self
-            .pose_tool_pair_clearance(song_time, &pose)
-            .filter(|v| v.is_finite())
-        {
-            result["toolPairClearanceMeters"] = serde_json::json!(clear);
+        if self.profile.is_some() {
+            let clear = self.tool_pair_clearance_at(song_time, &profile, &pose_hands(&pose));
+            if clear.is_finite() {
+                result["toolPairClearanceMeters"] = serde_json::json!(clear);
+            }
         }
         let samples = [self.stroke_at(0, song_time), self.stroke_at(1, song_time)];
         let intended = self
@@ -2862,40 +2837,37 @@ impl Motion {
 
     /// v3: positions, four tool quaternions, then the coordinated torso quaternion.
     pub fn evaluate_rig(&self, song_time: f64) -> Vec<f32> {
+        self.rig_with_profile(song_time).0
+    }
+
+    fn rig_with_profile(&self, song_time: f64) -> (Vec<f32>, Option<RigProfile>) {
         let time = if song_time.is_finite() {
             song_time.clamp(-PRE_ROLL, MAX_DURATION + 10.0)
         } else {
             -PRE_ROLL
         };
-        let yaw = crate::body_motion::at(&self.body_turns, time);
-        let posed_profile = self.profile.as_ref().map(|p| p.turned(yaw));
-        let hands = crate::hand_coordination::at_with_orientations(
-            &self.hand_swivels,
-            &self.hand_orientations,
-            time,
-        );
+        let (yaw, posed_profile, hands) = self
+            .playback_arms(time)
+            .map_or((0., None, [None, None]), |f| {
+                (f.yaw, Some(f.profile), f.hands)
+            });
         let mut pose = Vec::with_capacity(RIG_POSE_FLOATS);
         let mut rotations = [[0.0, 0.0, 0.0, 1.0]; 4];
         for (limb, rotation) in rotations.iter_mut().enumerate() {
-            let (tip, pitch) = self.stroke_at(limb, time);
             if let Some(profile) = &posed_profile {
-                if limb < 2 {
-                    if let Some(solution) =
-                        self.hand_solution_at(time, limb, profile, &hands, tip, pitch)
-                    {
-                        let solution = self.apply_technique(limb, time, profile, solution);
-                        *rotation = solution.rotation;
-                        for point in [
-                            profile.roots[limb],
-                            solution.middle,
-                            solution.end,
-                            solution.tip,
-                        ] {
-                            pose.extend(point.map(|x| x as f32));
-                        }
-                        continue;
+                if let Some(Some(solution)) = hands.get(limb) {
+                    *rotation = solution.rotation;
+                    for point in [
+                        profile.roots[limb],
+                        solution.middle,
+                        solution.end,
+                        solution.tip,
+                    ] {
+                        pose.extend(point.map(|x| x as f32));
                     }
+                    continue;
                 }
+                let (tip, pitch) = self.stroke_at(limb, time);
                 let pedal = self
                     .plan
                     .kit
@@ -2948,6 +2920,7 @@ impl Motion {
                 }
                 continue;
             }
+            let (tip, _) = self.stroke_at(limb, time);
             let (root, offset, pole) = if limb < 2 {
                 (
                     ARM_ROOTS[limb],
@@ -2978,6 +2951,6 @@ impl Motion {
             pose.extend(rotation.map(|x| x as f32));
         }
         pose.extend([0.0, (yaw * 0.5).sin() as f32, 0.0, (yaw * 0.5).cos() as f32]);
-        pose
+        (pose, posed_profile)
     }
 }

@@ -16,7 +16,7 @@
 
 상세 문서는 [체형·도구·키트 보정](calibration.ko.md),
 [휴머노이드 호환성](rig-compatibility.ko.md), [주법과 표현](performance-expression.ko.md),
-[하이햇과 라이드 연타](cymbal-strokes.ko.md),
+[하이햇과 라이드 연타](cymbal-strokes.ko.md), [어깨와 몸통 움직임](shoulder-phrasing.ko.md),
 [의존성 선택](dependencies.ko.md)의 이유와 한계를 설명합니다.
 
 이 계약은 소스의 동작을 설명하며 배포나 새 검증 결과를 뜻하지 않습니다.

@@ -378,12 +378,10 @@ fn final_inspection_reports_an_interior_collision_between_clear_control_knots() 
 #[test]
 fn final_inspection_matches_both_packed_hands_across_the_stroke() {
     let (motion, _) = upward_palm_replay(-0.125);
-    let profile = motion.profile.as_ref().unwrap();
     for i in -120..=240 {
         let time = i as f64 / 240.;
-        let turned = profile.turned(crate::body_motion::at(&motion.body_turns, time));
         let packed = pose_hands(&motion.evaluate_rig(time));
-        let hands = motion.inspection_hands(time, &turned, &mut PostureSummary::default());
+        let (_, hands) = motion.inspection_hands(time, &mut PostureSummary::default());
         for (a, b) in packed.into_iter().zip(hands) {
             assert_eq!(a.middle, b.middle);
             assert_eq!(a.end, b.end);

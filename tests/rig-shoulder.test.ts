@@ -137,6 +137,34 @@ it.each([0, 1])('opens hand %i under a descending stroke before a paired crossin
   expect(at(.90, [{ ...high, target: [-side * .38, .98, .65] }, hits[1], low]).under[limb]).toBe(0);
 });
 
+it.each([0, 1])('leads the lower arm through a paired return and releases the grip before impact on side %i', limb => {
+  const { body, hits, levers, high, low } = pairedPass(limb);
+  const lever = new Vector3(...levers[limb]!);
+  const at = (time: number, gap = .65, pair = [hits[1], low]) =>
+    shoulderReach(body, levers, [{ ...hits[0], id: 3, time: 1 - gap }, high, ...pair], time);
+  // With time to wait, the shoulder can advance during the opposite
+  // hand's stroke. A recently played arm keeps its shorter preparation.
+  expect(at(.48).open[limb]).toBe(0);
+  expect(at(.60, .40).open[limb]).toBe(0);
+  const early = at(.60);
+  expect(early.open[limb]).toBeGreaterThan(0);
+  expect(early.offsets[limb].z).toBeGreaterThan(at(.60, .40).offsets[limb].z);
+  expect(early.liftOver).toEqual([0, 0]);
+  expect(at(.85).liftOver[limb]).toBeGreaterThan(.95);
+  expect(at(.85, .40).liftOver[limb]).toBe(0);
+  expect(at(.96).liftOver[limb]).toBe(0);
+  expect(at(1).open).toEqual([0, 0]);
+  expect(at(1).offsets[limb].z).toBeGreaterThan(at(1, .65, [hits[1]]).offsets[limb].z);
+  expect(at(1.19).offsets[limb]).toEqual(at(1.19, .65, [hits[1]]).offsets[limb]);
+  for (const t of [.61, .76, .92, 1, 1.09]) {
+    const pose = at(t);
+    expect(lever.clone().add(pose.offsets[limb]).length()).toBeCloseTo(lever.length(), 9);
+    expect(at(t, .65, [low, hits[1]])).toEqual(pose);
+  }
+  levers[1 - limb] = null;
+  expect(at(.85).open).toEqual([0, 0]);
+});
+
 it.each([0, 1])('shares a vertical reversal with the stick during the paired pass on side %i', limb => {
   const { body, hits, side, high, low, shared } = pairedRig(limb);
   try {
@@ -177,7 +205,9 @@ it.each([0, 1])('lifts the descending shaft over a waiting hand %i without shift
       return new Vector3(0, 0, 1).applyQuaternion(new Quaternion().fromArray(attached, 57 + 4 * other));
     };
     const lifted = sample(.65, .90);
-    expect(lifted.y - sample(.40, .90).y).toBeGreaterThan(.12);
+    const short = sample(.40, .90);
+    expect(lifted.y - short.y).toBeGreaterThan(.12);
+    expect((lifted.x - short.x) * (other ? -1 : 1)).toBeGreaterThan(.04);
     expect(sample(.65, 1)).toEqual(sample(.40, 1));
     expect(sample(.65, .90, [low, hits[1]])).toEqual(lifted);
   } finally { shared.dispose(); }

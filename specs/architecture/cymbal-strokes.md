@@ -23,7 +23,7 @@ piece and articulation, and a target distance below 20 mm. Other-hand hits may i
 
 Keep the solved contact poses, including a change between bead and shoulder contact.
 Only replace the open interval. Retain the routed motion across a longer rest, a
-change of surface, a bell or an explicit edge. Recovery corrections still run last.
+change of surface, a bell or an explicit edge. Recovery corrections complete the hand path before [torso turns](shoulder-phrasing.md) refit the elbows.
 
 ## Motion between contacts
 
@@ -73,8 +73,16 @@ previous hit. Take the maximum W. Look back no further than 620 ms.
 After wrist easing, [adjust the grips](../../src/rig-shared.ts) before the arm
 solve. Skip sliding grips. With F = 1 − surface anchor weight for each hand,
 slerp the lower tool toward its planned rotation by `F (0.45 U + 0.05 W)`.
-Turn the descending tool around world up by `0.07 F U` rad (positive left,
-negative right), then around the updated shaft × up by `0.17 F W` rad.
-Skip the latter turn for squared axis length ≤ 10⁻¹². Recompute the lever while
-keeping the tip target. This adjustment uses the score and current pose only.
+Let o and b be the [paired return weights](shoulder-phrasing.md). For the
+lower arm measure extension e as the shoulder-to-wrist distance after
+the slerp divided by total arm length. Use the following angles in radians.
+
+| Tool | Turn about world up | Turn about updated shaft × up |
+| --- | --- | --- |
+| Lower | `F (.15 + .03 b) o (1 − S(.66,.84,e))` | `.06 F b` |
+| Descending | `F (.07 U + .16 b)` | `F (.17 W + .10 b)` |
+
+The first turn is positive on the left and negative on the right. Skip
+the second for squared axis length ≤ 10⁻¹². Recompute the lever with the
+tip target held fixed. Use only the score and the current pose.
 A projected overlap can remain even when the two shafts clear in 3D.

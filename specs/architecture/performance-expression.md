@@ -334,6 +334,7 @@ Require over 15% lower cost within ±100 ms. Across all eight phases of 120 Hz, 
 
 ## Shared shoulder motion
 
+[Phrase motion](shoulder-phrasing.md) combines the following individual strokes, leads a paired return with the lower arm’s clavicle, starts high reaches with the torso and maintains clavicle support through the rebound.
 [Shoulder reach](../../src/rig-shoulder.ts) uses absolute score time. Require a shaft-heading grip and a directly mapped clavicle with a 10–300 mm lever pointing at least 40% outward. Leave unsupported sides unchanged. Weight each hit with two smoothsteps from 0 at −300 ms to 1 at −22 ms and 0 at +280 ms.
 Let `w` be this weight, `e = w (0.60 + 0.40 velocity/127)` and `s` be −1 for left or +1 for right.
 Divide target displacement from the resting shoulder by arm length. Apply smoothstep
@@ -369,7 +370,7 @@ Keep the same routed tips. Combine overlapping weights with opposite signs
 for each crossing side and clamp the result to ±1 for the grips.
 
 For a high airborne reach with no stick slide, [rotate the clavicle](../../src/rig-shared.ts) toward the tip about its base, preserving length. Limit travel to the remaining angle and 0.85 rad times smoothsteps of that angle (0.60–0.95 rad), shoulder-to-tip distance minus grip lever (0.88–1.18 arm lengths), uncorrected wrist height relative to shoulder (−0.33 to 0.10 arm lengths), smaller tip and shaft midpoint gap (300–500 mm) and nearest same-hand strike distance in time.
-That last weight reaches one at 50 ms. Lower its onset from 23 to 12 ms by smoothstep of tip height above the shoulder (−0.10 to 0.10 arm lengths). The target and contact times stay fixed.
+That last weight reaches one at 50 ms. Lower its onset from 23 to 12 ms by smoothstep of tip height above the shoulder (−0.10 to 0.10 arm lengths). Multiply this airborne correction by one minus the current high reach support. The target and contact times stay fixed.
 
 ## Shared elbow posture
 

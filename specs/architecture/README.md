@@ -16,7 +16,7 @@ Start with the [overview](overview.md), then read the boundary relevant to the c
 
 The detailed chapters explain [body/tool/kit calibration](calibration.md),
 [humanoid compatibility](rig-compatibility.md), [technique and expression](performance-expression.md),
-[hi-hat and ride repeats](cymbal-strokes.md)
+[hi-hat and ride repeats](cymbal-strokes.md), [shoulder and torso motion](shoulder-phrasing.md)
 and [dependency choices](dependencies.md).
 
 These contracts describe the source, not a deployment or a new test result. The
