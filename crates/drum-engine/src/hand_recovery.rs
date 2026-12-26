@@ -248,7 +248,7 @@ impl Motion {
         ]
     }
 
-    fn recovery_sample(&self, l: usize, t: f64) -> Option<Sample> {
+    pub(super) fn technique_sample(&self, t: f64) -> Option<(RigProfile, [HandSolution; 2])> {
         let p = self
             .profile
             .as_ref()?
@@ -265,7 +265,11 @@ impl Motion {
         }) else {
             return None;
         };
-        let mut hands = [left, right];
+        Some((p, [left, right]))
+    }
+
+    fn recovery_sample(&self, l: usize, t: f64) -> Option<Sample> {
+        let (p, mut hands) = self.technique_sample(t)?;
         hands[1 - l] = packed(hands[1 - l]);
         Some(Sample {
             t,

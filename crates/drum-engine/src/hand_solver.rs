@@ -1757,7 +1757,7 @@ pub fn orientation_policy_deficit(profile: &RigProfile, limb: usize, rotation: Q
     }
 }
 
-fn palm_orientation(
+pub(super) fn palm_orientation(
     profile: &RigProfile,
     limb: usize,
     reference: &HandControlFrame,

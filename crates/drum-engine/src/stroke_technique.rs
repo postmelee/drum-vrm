@@ -6,7 +6,7 @@ use crate::rig::{rotate, HandSolution, Quat};
 
 #[path = "snare_swing.rs"]
 mod snare_swing;
-pub(super) use snare_swing::SnareSwing;
+pub(super) use snare_swing::HeadSwing;
 
 #[path = "snare_hoop.rs"]
 mod snare_hoop;
@@ -365,7 +365,7 @@ impl Motion {
                 _ => h,
             });
         let hand = preserve_exit(p, limb, h.middle, self.cross_stick_at(limb, time, p, base));
-        let hand = self.snare_swing_at(limb, time, p, hand);
+        let hand = self.head_swing_at(limb, time, p, hand);
         self.recovery_at_time(limb, time, p, hand)
     }
 
@@ -613,7 +613,7 @@ impl Motion {
         self.prepare_snare_hoops(&times);
         self.prepare_side_holds(&times);
         self.prepare_cross_sticks(&times);
-        self.prepare_snare_swings(&times);
+        self.prepare_head_swings(&times);
     }
 }
 
