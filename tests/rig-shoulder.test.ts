@@ -95,11 +95,25 @@ it.each([0, 1])('follows the high hand into a wide crossing by hand %i between a
   } finally { shared.dispose(); }
 });
 
-it.each([0, 1])('opens hand %i under a descending stroke before a paired crossing', limb => {
-  const { body, hits, levers } = passage(limb), side = limb ? 1 : -1;
+function pairedPass(limb: number) {
+  const { body, hits, levers } = passage(limb), side = limb ? 1 : -1, other = 1 - limb;
   body.lengths[limb] = [.20, .20];
-  const high: Hit = { ...hits[0], limb: 1 - limb, time: .65, target: [-side * .38, 1.2, .65] };
+  const high: Hit = { ...hits[0], limb: other, time: .65, target: [-side * .38, 1.2, .65] };
   const low: Hit = { ...hits[2], time: 1, target: [-side * .07, .82, .63] };
+  return { body, hits, levers, side, other, high, low };
+}
+
+function pairedRig(limb: number) {
+  const pass = pairedPass(limb), { body, levers } = pass;
+  const model = new NativeHumanoidRigAdapter();
+  model.getProfile = model.setCalibration = () => structuredClone(body);
+  Object.defineProperty(model, 'sharedClavicles', { value: levers });
+  const shared = new SharedHumanoidRigAdapter(model);
+  return { ...pass, shared };
+}
+
+it.each([0, 1])('opens hand %i under a descending stroke before a paired crossing', limb => {
+  const { body, hits, levers, high, low, side } = pairedPass(limb);
   const chord = [high, hits[1], low];
   const at = (time: number, notes = chord) => shoulderReach(body, levers, notes, time);
   expect(at(.70).under[limb]).toBe(0);
@@ -108,6 +122,14 @@ it.each([0, 1])('opens hand %i under a descending stroke before a paired crossin
   expect(at(1).under[limb]).toBe(0);
   expect(at(1).arrival[limb]).toBe(1);
   expect(at(1.08).arrival[limb]).toBe(0);
+  // The returning hand gets an extra tilt only when the lower hand
+  // has had time to settle. Intervening opposite-hand hits do not count.
+  const from = (gap: number) => [{ ...hits[0], id: 3, time: 1 - gap }, ...chord];
+  expect(at(.90, from(.40)).waiting[limb]).toBe(0);
+  expect(at(.90, from(.52)).waiting[limb]).toBeCloseTo(.5);
+  expect(at(.90, from(.65)).waiting[limb]).toBe(1);
+  expect(at(1, from(.65)).waiting[limb]).toBe(0);
+  expect(at(.90, [high, low, hits[1]]).waiting).toEqual(at(.90).waiting);
   expect(at(.90, [high, low, hits[1]]).under).toEqual(at(.90).under);
   expect(at(.90, [high, hits[1]]).under[limb]).toBe(0);
   expect(at(.90, [{ ...high, time: .78 }, hits[1], low]).under[limb]).toBe(0);
@@ -116,14 +138,7 @@ it.each([0, 1])('opens hand %i under a descending stroke before a paired crossin
 });
 
 it.each([0, 1])('shares a vertical reversal with the stick during the paired pass on side %i', limb => {
-  const { body, hits, levers } = passage(limb), side = limb ? 1 : -1;
-  body.lengths[limb] = [.20, .20];
-  const high: Hit = { ...hits[0], limb: 1 - limb, time: .65, target: [-side * .38, 1.2, .65] };
-  const low: Hit = { ...hits[2], time: 1, target: [-side * .07, .82, .63] };
-  const model = new NativeHumanoidRigAdapter();
-  model.getProfile = model.setCalibration = () => structuredClone(body);
-  Object.defineProperty(model, 'sharedClavicles', { value: levers });
-  const shared = new SharedHumanoidRigAdapter(model);
+  const { body, hits, side, high, low, shared } = pairedRig(limb);
   try {
     const pose = createRestRigPose(shared.setCalibration(shared.getCalibration()));
     const plan: PerformancePlan = { schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [], kit: [],
@@ -143,6 +158,28 @@ it.each([0, 1])('shares a vertical reversal with the stick during the paired pas
     expect(pass).toBeGreaterThan(0);
     expect(pass).toBeLessThan(.8 * after);
     expect(wrist(.03, .90) - wrist(-.03, .90)).toBe(pass);
+  } finally { shared.dispose(); }
+});
+
+it.each([0, 1])('lifts the descending shaft over a waiting hand %i without shifting either target', limb => {
+  const { hits, other, high, low, shared } = pairedRig(limb);
+  try {
+    const pose = createRestRigPose(shared.setCalibration(shared.getCalibration()));
+    pose.set(low.target, other * 12 + 9);
+    new Quaternion().toArray(pose, 57 + 4 * other);
+    const sample = (pause: number, t: number, pair = [hits[1], low]) => {
+      const prior = { ...hits[0], id: 3, time: 1 - pause };
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [],
+        kit: [], hits: [prior, high, ...pair] };
+      let attached!: Float32Array;
+      shared.applyAt(pose, plan, t, p => attached = p);
+      for (const i of [9, 21]) expect(attached.slice(i, i + 3)).toEqual(pose.slice(i, i + 3));
+      return new Vector3(0, 0, 1).applyQuaternion(new Quaternion().fromArray(attached, 57 + 4 * other));
+    };
+    const lifted = sample(.65, .90);
+    expect(lifted.y - sample(.40, .90).y).toBeGreaterThan(.12);
+    expect(sample(.65, 1)).toEqual(sample(.40, 1));
+    expect(sample(.65, .90, [low, hits[1]])).toEqual(lifted);
   } finally { shared.dispose(); }
 });
 

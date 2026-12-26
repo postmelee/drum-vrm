@@ -4,6 +4,10 @@ use super::*;
 use crate::contact_events::{ContactRole, ToolPart};
 use crate::rig::{rotate, HandSolution, Quat};
 
+#[path = "cymbal_return.rs"]
+mod cymbal_return;
+pub(super) use cymbal_return::CymbalReturn;
+
 #[path = "snare_swing.rs"]
 mod snare_swing;
 pub(super) use snare_swing::HeadSwing;
@@ -44,6 +48,18 @@ fn wrist_share(before: f64, at: f64, after: f64, pre: f64, post: f64, velocity: 
 }
 
 const PROBE: f64 = 0.004;
+
+/// One monotone Hermite half-stroke, measured from the contact toward
+/// the apex. Compress steep approaches instead of overshooting the apex.
+fn stroke_height(dt: f64, width: f64, lift: f64, rate: f64) -> f64 {
+    let u = dt / width;
+    let slope = (rate * width / lift).min(7.);
+    lift * if slope > 3. {
+        1. - (1. - u).powi(3) / (1. + (slope - 3.) * u)
+    } else {
+        smooth(u) + slope * u * (1. - u).powi(2)
+    }
+}
 
 // Only the component perpendicular to the wrist-to-tip lever can be
 // absorbed by pivoting about the tip. Dampen short levers and cap the
@@ -366,6 +382,7 @@ impl Motion {
             });
         let hand = preserve_exit(p, limb, h.middle, self.cross_stick_at(limb, time, p, base));
         let hand = self.head_swing_at(limb, time, p, hand);
+        let hand = self.cymbal_at(limb, time, p, hand);
         self.recovery_at_time(limb, time, p, hand)
     }
 
@@ -614,6 +631,7 @@ impl Motion {
         self.prepare_side_holds(&times);
         self.prepare_cross_sticks(&times);
         self.prepare_head_swings(&times);
+        self.prepare_cymbal_returns(&times);
     }
 }
 

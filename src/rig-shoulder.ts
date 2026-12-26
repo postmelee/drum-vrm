@@ -41,7 +41,7 @@ function pairedReturn(hits: readonly Hit[], i: number, side: number, root: Vec3,
  * Use only the score around this instant so seeks need no pose history. */
 export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[], hits: readonly Hit[], time: number, release = 0) {
   const advance = [0, 0], lift = [0, 0];
-  const under = [0, 0], arrival = [0, 0];
+  const under = [0, 0], waiting = [0, 0], arrival = [0, 0];
   let yaw = 0, pass = 0, lean = 0;
   let lo = 0, hi = hits.length;
   while (lo < hi) {
@@ -94,7 +94,21 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
       const paired = pairedReturn(hits, i, side, root, arm);
       if (paired) {
         const lead = MathUtils.smoothstep(-dt, 0, .055) * (1 - MathUtils.smoothstep(-dt, .145, .30));
-        under[limb] = Math.max(under[limb], paired * lead);
+        const approach = paired * lead;
+        under[limb] = Math.max(under[limb], approach);
+        // With time to settle, the lower stick reaches the crossing earlier.
+        // Carry more of the descending grip above it. Ignore notes on the
+        // other hand and stop once the available preparation saturates.
+        if (approach) {
+          let gap = .62;
+          for (let j = i - 1; j >= 0 && hit.time - hits[j].time < gap; j--) {
+            if (hits[j].limb === limb) {
+              gap = hit.time - hits[j].time;
+              break;
+            }
+          }
+          waiting[limb] = Math.max(waiting[limb], approach * MathUtils.smoothstep(gap, .42, .62));
+        }
         arrival[limb] = Math.max(arrival[limb], paired * (1 - MathUtils.smoothstep(Math.abs(dt), .015, .08)));
       }
       advance[other] += .07 * amount;
@@ -112,5 +126,5 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
   });
   const limit = .16 + .08 * MathUtils.smoothstep(body.bodyGeometry?.torso.halfExtents[2] ?? 0, .12, .14);
   return { offsets, lean: limit * Math.tanh(lean), yaw: .30 * Math.tanh(yaw / .30), pass: MathUtils.clamp(pass, -1, 1),
-    under, arrival };
+    under, waiting, arrival };
 }

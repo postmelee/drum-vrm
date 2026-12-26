@@ -20,6 +20,7 @@
 | 악기 본체·하드웨어·주법별 영역 | [장비와 접촉](architecture/equipment-contact.ko.md) |
 | 표준 리그 지원과 측정 범위 | [리그 호환성](architecture/rig-compatibility.ko.md) |
 | 주법과 향후 동작 표현 | [연주 표현](architecture/performance-expression.ko.md) |
+| 복귀 높이, 손목 속도와 스틱 교차 | [하이햇과 라이드 연타](architecture/cymbal-strokes.ko.md) |
 | 실행 환경 구성과 의존성 선택 | [의존성 설계](architecture/dependencies.ko.md) |
 
 [아키텍처 목차](architecture/README.ko.md)는 계약과 상세 설명을 나누어 안내합니다.

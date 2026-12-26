@@ -15,7 +15,8 @@ Start with the [overview](overview.md), then read the boundary relevant to the c
 | [Notifications](notifications.md) | Concise inspector copy, unified toast placement, lifecycle, motion and accessibility |
 
 The detailed chapters explain [body/tool/kit calibration](calibration.md),
-[humanoid compatibility](rig-compatibility.md), [technique and expression](performance-expression.md)
+[humanoid compatibility](rig-compatibility.md), [technique and expression](performance-expression.md),
+[hi-hat and ride repeats](cymbal-strokes.md)
 and [dependency choices](dependencies.md).
 
 These contracts describe the source, not a deployment or a new test result. The

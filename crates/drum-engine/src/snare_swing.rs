@@ -129,16 +129,7 @@ impl HeadSwing {
         if self.lift == 0. || self.pulse_weight == 1. {
             return pulse;
         }
-        let u = dt / width;
-        // A cubic Hermite segment stays monotonic up to slope 3.
-        // For a steeper attack, compress the approach to the same apex.
-        let slope = (rate * width / self.lift).min(7.);
-        let arc = self.lift
-            * if slope > 3. {
-                1. - (1. - u).powi(3) / (1. + (slope - 3.) * u)
-            } else {
-                smooth(u) + slope * u * (1. - u).powi(2)
-            };
+        let arc = stroke_height(dt, width, self.lift, rate);
         arc + self.pulse_weight * (pulse - arc)
     }
 

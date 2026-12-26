@@ -677,6 +677,29 @@ function settleElbow(root: Vector3, middle: Vector3, end: Vector3, forward: Vect
 
 const surfaceHits = new WeakMap<PerformancePlan, ContactEvent[][]>();
 
+// A sleeve correction can rotate the two shafts through one another even
+// when their tips and midpoints are well apart. During a paired return,
+// retain some planned heading underneath and open the descending stick.
+// Rotate about the tip before solving the fixed-length chain.
+function passSticks(shoulders: ReturnType<typeof shoulderReach>, limb: number,
+  pose: Float32Array, tool: Quaternion, freedom: number) {
+  const { under, waiting } = shoulders, other = 1 - limb;
+  if (under[limb]) {
+    const keep = .45 * under[limb] + .05 * waiting[limb];
+    tool.slerp(new Quaternion().fromArray(pose, 57 + limb * 4), freedom * keep);
+  }
+  if (under[other]) {
+    const yaw = (limb ? -1 : 1) * .07 * under[other] * freedom;
+    tool.premultiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw));
+    if (waiting[other]) {
+      const axis = new Vector3(0, 0, 1).applyQuaternion(tool).cross(new Vector3(0, 1, 0));
+      if (axis.lengthSq() > 1e-12) {
+        tool.premultiply(new Quaternion().setFromAxisAngle(axis.normalize(), .17 * waiting[other] * freedom));
+      }
+    }
+  }
+}
+
 /** Before/after a lip or bead strike the shared rig may adjust its grip for reach.
  * Transfer the fixed point on the shaft across that swing, fading to the
  * ordinary tip anchor outside the contact. No per-avatar plan or IK search. */
@@ -866,6 +889,10 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
         const heading = new Vector3(...frame.forearm)
           .applyQuaternion(new Quaternion(...body.contactRotations[limb]).invert()).applyQuaternion(tool);
         fold = easeWrist(target.clone().sub(root), offset, tool, heading, lengths, gripHits(plan).hands, limb, time, gap, shaftGap);
+        if (shoulders && (shoulders.under[0] || shoulders.under[1])) {
+          passSticks(shoulders, limb, pose, tool, 1 - (anchor?.weight ?? 0));
+          offset.copy(lever).applyQuaternion(tool);
+        }
       }
       if (slide > 0) {
         sliding |= 1 << limb;
