@@ -16,6 +16,7 @@ pub(in crate::motion) struct HeadSwing {
     kind: ArcKind,
     lift: f64,
     skew: f64,
+    pulse_weight: f64,
     // Outward yaw per radian of lift, only if the straight return fails.
     opening: f64,
     // Extra angular rates at the two ends, not a second full stroke.
@@ -58,6 +59,7 @@ impl HeadSwing {
             lift,
             skew: 0.30 * (incoming - outgoing),
             kind: ArcKind::Connected,
+            pulse_weight: 0.,
             opening: 0.,
             snap: [0.; 2],
         })
@@ -87,9 +89,18 @@ impl HeadSwing {
             } else {
                 ArcKind::Release
             },
+            pulse_weight: 0.,
             opening: 0.,
             snap: [0.; 2],
         })
+    }
+
+    // A long descent can supply the whole preparation. Preserve the
+    // transfer and keep the short attack at the incoming end.
+    fn use_existing_height(&mut self, height: f64, length: f64) {
+        if self.kind == ArcKind::Preparation && length > 1e-6 {
+            self.pulse_weight = smooth((height / length - 0.75) / 0.5);
+        }
     }
 
     fn peak(self) -> f64 {
@@ -113,20 +124,22 @@ impl HeadSwing {
         } else {
             (self.end - t, self.end - peak, self.snap[1])
         };
-        if self.lift == 0. {
-            let window = width.min(0.085);
-            return rate * dt * (1. - dt / window).max(0.).powi(3);
+        let window = width.min(0.085);
+        let pulse = rate * dt * (1. - dt / window).max(0.).powi(3);
+        if self.lift == 0. || self.pulse_weight == 1. {
+            return pulse;
         }
         let u = dt / width;
         // A cubic Hermite segment stays monotonic up to slope 3.
         // For a steeper attack, compress the approach to the same apex.
         let slope = (rate * width / self.lift).min(7.);
-        self.lift
+        let arc = self.lift
             * if slope > 3. {
                 1. - (1. - u).powi(3) / (1. + (slope - 3.) * u)
             } else {
                 smooth(u) + slope * u * (1. - u).powi(2)
-            }
+            };
+        arc + self.pulse_weight * (pulse - arc)
     }
 
     fn apply(self, limb: usize, t: f64, p: &RigProfile, mut hand: HandSolution) -> HandSolution {
@@ -297,6 +310,11 @@ impl Motion {
         // A steep forearm has less room for extension on the shared rig.
         let drop = normalized(sub(h.middle, h.end))[1];
         arc.lift *= 1. - 0.78 * smooth((drop - 0.36) / 0.24);
+        if arc.kind == ArcKind::Preparation {
+            let (profile, start) = self.technique_sample(arc.start)?;
+            let height = dot(sub(start[limb].tip, hit.target), normal);
+            arc.use_existing_height(height, distance([0.; 3], profile.tip_offsets[limb]));
+        }
         let mut demand = [0.; 2];
         for (i, hit) in hits.into_iter().enumerate() {
             if let Some(hit) = hit {
@@ -319,6 +337,9 @@ impl Motion {
             (0., 1., 0.),
             (0., 0.5, 0.),
         ] {
+            if arc.pulse_weight == 1. && scale > 0. {
+                continue;
+            }
             if opening > 0. && (arc.kind != ArcKind::Connected || hit.articulation != "center") {
                 continue;
             }

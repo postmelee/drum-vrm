@@ -245,3 +245,22 @@ fn equal_accents_in_a_roll_keep_both_hands_moving_in_either_order() {
         }
     }
 }
+
+#[test]
+fn an_airborne_descent_keeps_the_crossover_and_still_finishes_the_attack() {
+    let h = two_strokes().plan.hits.remove(0);
+    let mut prep = HeadSwing::single(&h, 0.33, true).unwrap();
+    prep.snap = [0., 2.];
+    let apex = prep.peak();
+    let high = prep.angle(apex);
+    assert!(high > 0.);
+    prep.use_existing_height(0.15, 0.3);
+    assert_eq!(prep.angle(apex), high);
+    prep.use_existing_height(0.3, 0.3);
+    assert!((prep.angle(apex) - high / 2.).abs() < 1e-12);
+    prep.use_existing_height(0.5, 0.3);
+    assert_eq!(prep.angle(apex), 0.);
+    assert_eq!(prep.angle(prep.end - 0.09), 0.);
+    assert!(prep.angle(prep.end - 0.005) > 0.);
+    assert_eq!(prep.angle(prep.end), 0.);
+}
