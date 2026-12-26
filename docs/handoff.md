@@ -1,13 +1,17 @@
 # Work entrypoint
 
-## Head strokes on v71
+## Cymbal returns on v72
 
-Replan earlier buffers for the [v71 comparison](verification/stroke-dynamics.md).
-Review the left rimshot at 90.693 s and the last snare and tom fill at
-189.15–190.60 s on the preferred shared rig. Keep the crash reach and
-brief shared stick crossings separate from the attack and rebound changes.
-The [drummer study](research/whole-body-strokes.md) describes follow-up
-work on repeated cymbals and torso turns.
+Replan earlier buffers for the [v72 comparison](verification/cymbal-strokes.md).
+Compare the open hi-hat at 27.09 and 27.25 s, the closed accent at
+122.54 s and the two shared passes at 98.096 and 132.496 s.
+Keep the [v71 head strokes](verification/stroke-dynamics.md) and the
+17 conservative routes. Check the long inner ride reach with an intervening
+snare before widening coverage. The three missing private scores and
+existing right crash reach errors remain separate checks for
+[#71](https://github.com/postmelee/drum-vrm/issues/71).
+The next [whole-body experiment](research/whole-body-strokes.md#3-let-the-torso-carry-a-phrase)
+concerns shoulder and torso preparation over a phrase.
 
 ## v0.5.0 Pages candidate
 
