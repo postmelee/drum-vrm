@@ -25,6 +25,8 @@ interface Surface {
   rest: Float32Array;
   normals?: Float32Array;
   joints: Map<number, Matrix4>;
+  hasMorph: boolean;
+  twin?: { first: Surface; offsets: Uint32Array };
 }
 
 export interface FabricField {
@@ -52,6 +54,47 @@ function displayCopy(source: BufferGeometry, normals: boolean) {
     copy.setAttribute(name, output);
   }
   return copy;
+}
+
+// First-person masking can copy a complete skin and remove some triangles.
+// Accept a subset only if each corner has the same inputs and was actually
+// drawn on the first mesh. A head or expression morph cannot be shared here.
+function matchCorners(first: Surface, next: Surface) {
+  for (const i of next.joints.keys()) {
+    if (first.mesh.skeleton.bones[i] !== next.mesh.skeleton.bones[i] || !first.joints.has(i)) return;
+  }
+  if (next.normals && !first.normals) return;
+  const a = first.source.attributes, b = next.source.attributes;
+  const different = (name: string, i: number) => a[name].getX(i) !== b[name].getX(i)
+    || a[name].getY(i) !== b[name].getY(i) || a[name].getZ(i) !== b[name].getZ(i);
+  const drawn = new Uint8Array(first.rest.length / 3);
+  for (const v of first.vertices) for (const i of v.copies) drawn[i] = 1;
+  const offsets = new Uint32Array(next.vertices.reduce((n, v) => n + v.copies.length, 0));
+  let at = 0;
+  for (const v of next.vertices) for (const i of v.copies) {
+    if (!drawn[i] || different('position', i) || (next.normals && different('normal', i))) return;
+    for (let j = 0; j < 4; j++) {
+      if (a.skinIndex.getComponent(i, j) !== b.skinIndex.getComponent(i, j)
+        || a.skinWeight.getComponent(i, j) !== b.skinWeight.getComponent(i, j)) return;
+    }
+    offsets[at++] = 3 * i;
+  }
+  return { first, offsets };
+}
+
+// Use only fresh results from this call. Different mesh transforms or
+// inverse binds can separate two otherwise identical views at any pose.
+function copyTwin(surface: Surface) {
+  if (!surface.twin) return false;
+  const { first, offsets } = surface.twin;
+  for (const [i, matrix] of surface.joints) if (!matrix.equals(first.joints.get(i)!)) return false;
+  for (const name of surface.normals ? ['position', 'normal'] : ['position']) {
+    const a = first.display.attributes[name].array, b = surface.display.attributes[name].array;
+    for (const k of offsets) {
+      b[k] = a[k]; b[k + 1] = a[k + 1]; b[k + 2] = a[k + 2];
+    }
+  }
+  return true;
 }
 
 const MAX_VERTICES = 60000;
@@ -113,10 +156,21 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean) {
     const display = displayCopy(geo, rotate);
     const rest = new Float32Array(display.attributes.position.array);
     const normals = rotate ? new Float32Array(display.attributes.normal.array) : undefined;
-    surfaces.push({ mesh, source: geo, display, vertices, joints, rest, normals });
+    // Every unique point without a position morph has an entry in shared.
+    const hasMorph = shared.size !== vertices.length;
+    surfaces.push({ mesh, source: geo, display, vertices, joints, rest, normals, hasMorph });
   });
   // Avoid partially moving an outfit if the complete skin cannot be updated.
   if (active > MAX_VERTICES || budget > MAX_BUFFER_POINTS) return [];
+  // Narrow the search cheaply. Only the exact checks above permit reuse.
+  const seen = new Map<string, Surface>();
+  for (const s of surfaces) {
+    if (s.hasMorph) continue;
+    const key = [s.mesh.skeleton.bones[0]?.id, s.rest.length, s.vertices[0].index].join('/');
+    const first = seen.get(key);
+    if (first) s.twin = matchCorners(first, s);
+    else seen.set(key, s);
+  }
   return surfaces;
 }
 
@@ -132,7 +186,8 @@ export class FabricSkin {
   apply(field: FabricField) {
     const frame = new Matrix4(), mixed = new Matrix4(), inverse = new Matrix3();
     const point = new Vector3(), input = new Vector3(), n = new Vector3(), turn = new Quaternion();
-    for (const { mesh, source, display, joints, vertices, rest, normals } of this.surfaces) {
+    for (const surface of this.surfaces) {
+      const { mesh, source, display, joints, vertices, rest, normals } = surface;
       mesh.geometry = display;
       const { bones, boneInverses } = mesh.skeleton;
       frame.multiplyMatrices(mesh.matrixWorld, mesh.bindMatrixInverse);
@@ -141,7 +196,10 @@ export class FabricSkin {
       const normal = display.attributes.normal, basis = source.attributes.normal;
       pos.array.set(rest);
       if (normals) normal.array.set(normals);
-      const morph = mesh.morphTargetInfluences?.some(w => w !== 0);
+      pos.needsUpdate = true;
+      if (normals) normal.needsUpdate = true;
+      if (copyTwin(surface)) continue;
+      const morph = surface.hasMorph && mesh.morphTargetInfluences?.some(w => w !== 0);
       for (const v of vertices) {
         const i = v.index;
         const x = original.getX(i), y = original.getY(i), z = original.getZ(i);
@@ -177,8 +235,6 @@ export class FabricSkin {
           }
         }
       }
-      pos.needsUpdate = true;
-      if (normals) normal.needsUpdate = true;
     }
   }
 

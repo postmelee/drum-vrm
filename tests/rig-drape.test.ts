@@ -230,6 +230,71 @@ describe('display-only bind buffers', () => {
     cleanup();
   });
 
+  it('shares only matching drawn corners in the current pose, including split normals', () => {
+    const { mesh, geo, root, rig, cleanup } = testSkin();
+    geo.morphAttributes.position![0].setZ(2, 0);
+    const data = new Float32Array(18);
+    data.set([1, 0, 0, 0, 0, 1, 0, 1, 0]);
+    geo.setAttribute('normal', new Float32BufferAttribute(data, 3));
+    geo.setDrawRange(0, 9);
+    const masked = geo.clone();
+    masked.setDrawRange(0, 3);
+    const view = new SkinnedMesh(masked, mesh.material);
+    const skeleton = new Skeleton(mesh.skeleton.bones, mesh.skeleton.boneInverses.map(m => m.clone()));
+    view.bind(skeleton, mesh.bindMatrix);
+    root.add(view);
+    root.updateMatrixWorld(true);
+    rig.root.updateMatrixWorld(true);
+    const skin = new FabricSkin(root, rig.humanoid, true);
+    const axis = new Vector3(0, 1, 0);
+    const deform = vi.fn((p: Vector3, _w: FabricWeight, q: Quaternion) => {
+      p.z += p.x + .01;
+      q.setFromAxisAngle(axis, Math.PI / 2);
+    });
+    skin.apply({ deform });
+    expect(deform).toHaveBeenCalledTimes(2);
+    for (const key of ['position', 'normal']) {
+      const a = mesh.geometry.attributes[key].array, b = view.geometry.attributes[key].array;
+      expect(b.slice(0, 9)).toEqual(a.slice(0, 9));
+      expect(b.slice(9)).toEqual(masked.attributes[key].array.slice(9));
+    }
+    const saved = view.geometry.attributes.position.array.slice();
+    const before = skeleton.boneInverses[0].clone();
+    skeleton.boneInverses[0].elements[12] += .25;
+    deform.mockClear();
+    skin.apply({ deform });
+    expect(deform).toHaveBeenCalledTimes(3);
+    expect(view.geometry.attributes.position.array).not.toEqual(saved);
+    skeleton.boneInverses[0].copy(before);
+    deform.mockClear();
+    skin.apply({ deform });
+    expect(deform).toHaveBeenCalledTimes(2);
+    expect(view.geometry.attributes.position.array).toEqual(saved);
+    skin.dispose();
+    expect(view.geometry).toBe(masked);
+    skeleton.dispose();
+    masked.dispose();
+    cleanup();
+  });
+
+  it('evaluates an independently morphed camera copy even on identical joints', () => {
+    const { mesh, geo, root, rig, cleanup } = testSkin();
+    const extra = geo.clone();
+    const view = new SkinnedMesh(extra, mesh.material);
+    view.bind(mesh.skeleton, mesh.bindMatrix);
+    root.add(view);
+    root.updateMatrixWorld(true);
+    view.morphTargetInfluences![0] = 1;
+    const skin = new FabricSkin(root, rig.humanoid, false);
+    const deform = vi.fn((p: Vector3) => { p.x += p.z * .5; });
+    skin.apply({ deform });
+    expect(deform).toHaveBeenCalledTimes(4);
+    expect(view.geometry.attributes.position.getX(2)).not.toBe(mesh.geometry.attributes.position.getX(2));
+    skin.dispose();
+    extra.dispose();
+    cleanup();
+  });
+
   it('counts clavicle support on the garment and skips the complete outfit over budget', () => {
     const { mesh, root, geo, rig, cleanup } = testSkin();
     const shoulder = rig.humanoid.getRawBoneNode('rightShoulder')! as Bone;

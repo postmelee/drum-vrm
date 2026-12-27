@@ -263,6 +263,13 @@ the corner. Keep the individual normals. Skip the correction for the
 whole rig above 60,000 active points or 350,000 position entries across
 the buffers to be copied, including first-person duplicates.
 
+For a masked camera copy, check that every active corner also appears
+in the other draw with identical position, skin indices, weights, bones
+and any normals to rotate. Neither draw may have active corners with
+position morph offsets. Only reuse the computed corners if every
+relevant joint transform, including both binds, agrees in this frame.
+Leave unused corners at their bind values.
+
 Reconstruct each frame from the original bind positions and relative
 morphs. Map only the world displacement back through the inverse blended
 linear transform. With maximum axis scale s, skip s below 10⁻⁹, absolute
