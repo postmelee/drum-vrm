@@ -237,7 +237,8 @@ export class SleeveDrape {
   private readonly skin: FabricSkin;
   constructor(root: Object3D, private readonly humanoid: VRMHumanoid, private readonly extensions: readonly [number, number],
     profile: RigProfile) {
-    this.skin = new FabricSkin(root, humanoid, extensions.some((x, i) => x > CUFF_START * profile.lengths[i][1]));
+    const cuffs = extensions.some((x, i) => x > CUFF_START * profile.lengths[i][1]);
+    this.skin = new FabricSkin(root, humanoid, cuffs, profile.lengths.slice(0, 2).map(lengths => lengths[0]));
   }
 
   apply(turn: Quaternion, body: BodyGeometry, tools: { contact: Object3D; stick?: Object3D }[]) {

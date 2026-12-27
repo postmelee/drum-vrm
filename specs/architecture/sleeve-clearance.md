@@ -32,7 +32,7 @@ Skip both corrections during a grip slide or a supported catch.
    first left then right. Finish with a separate upper-arm swivel around
    each shoulder-to-wrist line. Neither step moves the shoulders, torso,
    pelvis or feet.
-4. Fold the [underarm and cuff fabric](#garment-deformation-in-shared-mode)
+4. Adjust the [underarm, cuff and shoulder fabric](#garment-deformation-in-shared-mode)
    from the final pose. This step has separate eligibility rules.
 
 ## Which stick goes first
@@ -250,6 +250,51 @@ and stick. Use a 5 mm softening length in radial normalizations.
 4. Apply 94% of each positive deficit to the wrist bisector and the
    plane facing away from the other stick, in that order, using
    margins of 8 and 14 mm with ±18 mm transitions.
+
+### Shoulder seam
+
+The [seam correction](../../src/rig-seam.ts) eases the change in movement
+where a sleeve joins the jacket. It runs after the underarm and cuff
+fields, before writing the display buffer. It uses the following
+neighbourhood for each skinned draw without active position morph
+offsets.
+
+* Find each upper and lower arm in the skin skeleton. Use the nearest
+  descendant in the bone hierarchy if needed. Recover the pivots from
+  nonsingular inverse binds. Use a finite positive measured upper-arm
+  length L in metres and a bind length B above 10⁻⁸ in bind units.
+  Missing inputs disable that side.
+* Keep drawn points within 1.14 B of the shoulder where torso,
+  clavicles and this upper arm together account for at least .94
+  weight. Here a clavicle counts in full. Require a point with more
+  than .5 upper-arm weight. Leave the draw alone if an eligible side
+  exceeds 2,400 points or reaches 4,800 complete local triangles.
+* At bind time label a triangle as sleeve if its three upper-arm
+  weights sum to more than 1.5. Treat other local triangles as jacket.
+  Check for edge crossings in either direction, ignoring faces that
+  share a bind point and hits at an edge endpoint within 10⁻⁵ B.
+  A sleeve crossing a jacket disables both sides of that draw. For
+  two crossing sleeve faces preserve the original drape at all their
+  corners. If a jacket face uses one of those corners, preserve the
+  whole draw. This keeps attached trim in place. The test does not
+  resolve coplanar overlaps.
+* For each centre take up to 32 closest points inside .24 B, including
+  the centre. Require two points. Normalize weights proportional to
+  `(1 − (distance / (.24 B))²)²`. Let u be the weighted mean upper-arm
+  weight and r the distance from the centre to the shoulder divided
+  by B. Use strength `S(0,.15,min(u,1−u)) (1−S(.61,.88,r))`.
+  Multiply by `S(0,.06,d/B)` where d is the nearest preserved sleeve
+  corner distance, or use one for this factor if there are no pins.
+  Ignore strengths below .00001. Use at most one patch per centre,
+  visiting the left side first.
+* Evaluate the neighbours' skin transforms at the centre's original
+  position. Add each neighbour's own world displacement from the
+  current drape field. Subtract the centre's own transformed and
+  draped position from the weighted mean. Scale this difference by
+  the strength above and cap it at .06 L times the pin factor. Add
+  it to the centre's drape displacement. A common rigid transform
+  and uniform displacement contribute zero extra movement. All points
+  read the same uncorrected neighbourhood in this pose.
 
 ### Reversible skin buffers
 

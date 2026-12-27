@@ -73,17 +73,23 @@ export function skinClassifier(humanoid: VRMHumanoid) {
 // glTF primitives can share one position buffer while drawing disjoint index
 // ranges. Sampling the whole buffer measures unused outfits/accessories and
 // repeats unrelated surfaces for every material primitive.
-export function drawnSkinVertices(mesh: SkinnedMesh) {
+export function forEachSkinRange(mesh: SkinnedMesh, visit: (start: number, end: number) => void) {
   const geometry = mesh.geometry, index = geometry.index;
   const available = index?.count ?? geometry.getAttribute('position').count;
   const begin = Math.max(0, geometry.drawRange.start), end = Math.min(available, begin + geometry.drawRange.count);
-  const drawn = new Set<number>();
   const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   const ranges = Array.isArray(mesh.material) ? geometry.groups : [{ start: begin, count: end - begin, materialIndex: 0 }];
   for (const group of ranges) {
     if (materials[group.materialIndex ?? 0]?.visible === false) continue;
-    for (let i = Math.max(begin, group.start); i < Math.min(end, group.start + group.count); i++) drawn.add(index ? index.getX(i) : i);
+    visit(Math.max(begin, group.start), Math.min(end, group.start + group.count));
   }
+}
+
+export function drawnSkinVertices(mesh: SkinnedMesh) {
+  const drawn = new Set<number>(), index = mesh.geometry.index;
+  forEachSkinRange(mesh, (start, end) => {
+    for (let i = start; i < end; i++) drawn.add(index ? index.getX(i) : i);
+  });
   return [...drawn].sort((a, b) => a - b);
 }
 
