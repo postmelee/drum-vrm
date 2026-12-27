@@ -1,13 +1,15 @@
 import { Box3, MathUtils, Ray, Vector3, type BufferGeometry, type Matrix4, type Object3D, type SkinnedMesh } from 'three';
 import type { VRMHumanoid } from '@pixiv/three-vrm';
+import { garmentLayers, type LayerField } from './rig-layers';
 import { forEachSkinRange } from './body-geometry';
 
 type Joint = { matrix: Matrix4; weight: number };
+export type Influence = Joint & { bone: number };
 
 export interface SeamVertex {
   index: number;
   copies: number[];
-  joints: Joint[];
+  joints: Influence[];
   trunk: number;
   clavicle: number;
   leftUpper: number;
@@ -46,26 +48,37 @@ const MAX_SHIFT = .06;
 const MAX_POINTS = 2400;
 const MAX_FACES = 2 * MAX_POINTS;
 
-// A layered shoulder may already cross in the authored garment. It is
-// unsafe to average its panels together, even when they share a material.
-function anchors(mesh: SkinnedMesh, points: Point[], length: number) {
+// Exporters can emit the same face twice for a two-sided panel. Count
+// unique complete faces, keeping a separate bound on the input stream.
+function localFaces(mesh: SkinnedMesh, points: Point[]) {
   const map = new Map<number, Point>();
   for (const p of points) for (const i of p.vertex.copies) map.set(i, p);
   const index = mesh.geometry.index;
   const at = (i: number) => map.get(index ? index.getX(i) : i);
   const faces: Face[] = [];
-  const panel = new Set<Point>();
+  const seen = new Set<string>();
+  let count = 0;
   forEachSkinRange(mesh, (start, end) => {
     for (let i = start; i + 2 < end; i += 3) {
       const a = at(i), b = at(i + 1), c = at(i + 2);
       if (!a || !b || !c) continue;
-      if (faces.length >= MAX_FACES) return;
+      if (++count >= MAX_FACES * 2 || faces.length >= MAX_FACES) return;
+      const key = [a.vertex.index, b.vertex.index, c.vertex.index].sort((x, y) => x - y).join('/');
+      if (seen.has(key)) continue;
+      seen.add(key);
       const sleeve = a.arm + b.arm + c.arm > 1.5;
-      if (!sleeve) panel.add(a).add(b).add(c);
       faces.push({ sleeve, points: [a, b, c], box: new Box3().setFromPoints([a.bind, b.bind, c.bind]) });
     }
   });
-  if (faces.length >= MAX_FACES) return;
+  if (faces.length >= MAX_FACES || count >= 2 * MAX_FACES) return;
+  return { faces, repeated: count >= MAX_FACES };
+}
+
+// A crossing that joins the sleeve to the jacket needs support from
+// both panels. A sparse patch alone cannot safely separate such a draw.
+function anchors(faces: Face[], length: number) {
+  const panel = new Set<Point>();
+  for (const f of faces) if (!f.sleeve) for (const p of f.points) panel.add(p);
   const eps = length * 1e-5;
   const ray = new Ray(), hit = new Vector3();
   const cuts = (u: Point[], v: Point[]) => {
@@ -154,8 +167,9 @@ function patch(center: Point, points: Point[], radius: number, fade: number, lim
   return { vertex: center.vertex, strength, limit, shifts, joints };
 }
 
-export function shoulderFolds(mesh: SkinnedMesh, humanoid: VRMHumanoid, vertices: SeamVertex[], lengths: number[]) {
-  const candidates: { shoulder: Vector3; size: number; limit: number; points: Point[]; pinned: Point[] }[] = [];
+export function shoulderFolds(mesh: SkinnedMesh, humanoid: VRMHumanoid, vertices: SeamVertex[], lengths: number[]): { folds: SeamFold[]; layers?: LayerField } {
+  const candidates: { shoulder: Vector3; size: number; length: number; points: Point[]; pinned?: Point[] }[] = [];
+  let repeated = false;
   const geo: BufferGeometry = mesh.geometry;
   for (const [l, side] of (['left', 'right'] as const).entries()) {
     const shoulder = pivot(mesh, humanoid.getRawBoneNode(`${side}UpperArm`));
@@ -173,14 +187,21 @@ export function shoulderFolds(mesh: SkinnedMesh, humanoid: VRMHumanoid, vertices
     if (!points.some(p => p.arm > .5)) continue;
     // Preserve both panels of a layered garment. Check both sides before
     // registering support, as they may share points across the chest.
-    if (points.length > MAX_POINTS) return [];
-    const pinned = anchors(mesh, points, size);
-    if (!pinned) return [];
-    candidates.push({ shoulder, size, limit: MAX_SHIFT * lengths[l], points, pinned });
+    if (points.length > MAX_POINTS) return { folds: [] };
+    const local = localFaces(mesh, points);
+    if (!local) return { folds: [] };
+    repeated ||= local.repeated;
+    const pinned = anchors(local.faces, size);
+    candidates.push({ shoulder, size, length: lengths[l], points, pinned });
   }
 
   const folds: SeamFold[] = [];
-  for (const { shoulder, size, limit, points, pinned } of candidates) {
+  const layered = candidates.some(c => !c.pinned);
+  const layers = garmentLayers(mesh, candidates, layered);
+  if (layers || layered || repeated) return { folds, layers };
+
+  for (const { shoulder, size, length, points, pinned } of candidates) {
+    const limit = MAX_SHIFT * length;
     for (const point of points) {
       if (point.vertex.support?.deferred) continue;
       const u = point.bind.distanceTo(shoulder) / size;
@@ -188,14 +209,14 @@ export function shoulderFolds(mesh: SkinnedMesh, humanoid: VRMHumanoid, vertices
       if (!fade) continue;
       // Ease away from the fixed corners over one displacement budget.
       let distance = Infinity;
-      for (const pin of pinned) distance = Math.min(distance, point.bind.distanceToSquared(pin.bind));
+      for (const pin of pinned!) distance = Math.min(distance, point.bind.distanceToSquared(pin.bind));
       const free = MathUtils.smoothstep(Math.sqrt(distance) / size, 0, MAX_SHIFT);
       if (!free) continue;
       const fold = patch(point, points, .24 * size, fade * free, limit * free);
       if (fold) folds.push(fold);
     }
   }
-  return folds;
+  return { folds };
 }
 
 /** All inputs come from the same pose, before any neighbour is adjusted. */

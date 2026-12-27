@@ -1,6 +1,8 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Matrix3, Matrix4, Mesh, Quaternion,
   SkinnedMesh, Vector3, type Object3D } from 'three';
 import type { VRMHumanoid } from '@pixiv/three-vrm';
+import { elbowBends, ElbowFrame, sameBends, type Elbow } from './rig-elbow-fold';
+import { collectLayers, relaxLayer, sameLayers, type LayerField } from './rig-layers';
 import { relaxFold, shoulderFolds, type SeamFold, type SeamVertex } from './rig-seam';
 import { drawnSkinVertices, skinClassifier } from './body-geometry';
 
@@ -12,18 +14,21 @@ export interface FabricWeight {
   rightLower: number;
 }
 
-type Vertex = FabricWeight & SeamVertex;
+export type FabricVertex = FabricWeight & SeamVertex;
 
 interface Surface {
   mesh: SkinnedMesh;
   source: BufferGeometry;
   display: BufferGeometry;
-  vertices: Vertex[];
+  vertices: FabricVertex[];
   rest: Float32Array;
   normals?: Float32Array;
   joints: Map<number, Matrix4>;
   hasMorph: boolean;
   folds: SeamFold[];
+  bends: Elbow[];
+  drapeCount: number;
+  layers?: LayerField;
   twin?: { first: Surface; offsets: Uint32Array };
 }
 
@@ -66,6 +71,8 @@ function sameFold(a: SeamFold, b: SeamFold) {
 // Accept a subset only if each corner has the same inputs and was actually
 // drawn on the first mesh. A head or expression morph cannot be shared here.
 function matchCorners(first: Surface, next: Surface) {
+  if (!sameLayers(first.layers, next.layers)) return;
+  if (!sameBends(first.bends, next.bends)) return;
   if (first.folds.length !== next.folds.length || next.folds.some((f, i) => !sameFold(f, first.folds[i]))) return;
   for (const i of next.joints.keys()) {
     if (first.mesh.skeleton.bones[i] !== next.mesh.skeleton.bones[i] || !first.joints.has(i)) return;
@@ -109,6 +116,7 @@ const MAX_BUFFER_POINTS = 350000;
 
 function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, lengths?: number[]) {
   const classify = skinClassifier(humanoid), surfaces: Surface[] = [];
+  const lower = new WeakMap<Surface, FabricVertex[]>();
   let active = 0, budget = 0;
   source.traverse(mesh => {
     if (!(mesh instanceof SkinnedMesh) || active > MAX_VERTICES || budget > MAX_BUFFER_POINTS) return;
@@ -118,10 +126,10 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
       || (geo.morphAttributes.position?.length && !geo.morphTargetsRelative)) return;
     if (position.count > MAX_BUFFER_POINTS) { budget = Infinity; return; }
     const regions = mesh.skeleton.bones.map(classify);
-    const shared = new Map<string, Vertex>();
-    const vertices: Vertex[] = [], joints = new Map<number, Matrix4>();
+    const shared = new Map<string, FabricVertex>(), pending: FabricVertex[] = [];
+    const vertices: FabricVertex[] = [], joints = new Map<number, Matrix4>();
     for (const index of drawnSkinVertices(mesh)) {
-      const v: Vertex = { index, copies: [index], joints: [], trunk: 0, clavicle: 0, torso: 0, leftUpper: 0, rightUpper: 0, leftLower: 0, rightLower: 0 };
+      const v: FabricVertex = { index, copies: [index], joints: [], trunk: 0, clavicle: 0, torso: 0, leftUpper: 0, rightUpper: 0, leftLower: 0, rightLower: 0 };
       let sum = 0;
       for (let j = 0; j < 4; j++) {
         const k = skinIndex.getComponent(index, j), weight = skinWeight.getComponent(index, j);
@@ -131,7 +139,7 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
         }
         const matrix = joints.get(k) ?? new Matrix4();
         joints.set(k, matrix);
-        v.joints.push({ matrix, weight });
+        v.joints.push({ matrix, weight, bone: k });
         sum += weight;
         switch (regions[k]) {
           // A clavicle carries both the yoke and the sleeve.
@@ -143,7 +151,10 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
           case 'rightLowerArm': v.rightLower += weight; break;
         }
       }
-      if (Math.abs(sum - 1) > .00001 || v.torso + v.leftUpper + v.rightUpper + (cuffs ? v.leftLower + v.rightLower : 0) < .03) continue;
+      if (Math.abs(sum - 1) > .00001) continue;
+      const forearm = v.leftLower + v.rightLower;
+      const passive = v.torso + v.leftUpper + v.rightUpper + (cuffs ? forearm : 0) < .03;
+      if (passive && (cuffs || !lengths || Math.max(v.leftUpper + v.leftLower, v.rightUpper + v.rightLower) <= .999)) continue;
       // Non-indexed triangle corners often describe one physical point.
       // Keep morphing corners separate and retain each authored normal.
       if (!geo.morphAttributes.position?.some(p => p.getX(index) || p.getY(index) || p.getZ(index))) {
@@ -152,7 +163,8 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
         const previous = shared.get(key);
         if (previous) { previous.copies.push(index); continue; }
         shared.set(key, v);
-      }
+        if (passive) { pending.push(v); continue; }
+      } else if (passive) continue;
       vertices.push(v);
       if (++active > MAX_VERTICES) return;
     }
@@ -164,8 +176,10 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
     const rest = new Float32Array(display.attributes.position.array);
     const normals = rotate ? new Float32Array(display.attributes.normal.array) : undefined;
     // Every unique point without a position morph has an entry in shared.
-    const hasMorph = shared.size !== vertices.length;
-    surfaces.push({ mesh, source: geo, display, vertices, joints, rest, normals, hasMorph, folds: [] });
+    const hasMorph = shared.size !== vertices.length + pending.length;
+    const surface: Surface = { mesh, source: geo, display, vertices, joints, rest, normals, hasMorph, folds: [], bends: [], drapeCount: vertices.length };
+    if (pending.length) lower.set(surface, pending);
+    surfaces.push(surface);
   });
   // Avoid partially moving an outfit if the complete skin cannot be updated.
   if (active > MAX_VERTICES || budget > MAX_BUFFER_POINTS) return [];
@@ -173,7 +187,12 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
   const seen = new Map<string, Surface>();
   for (const s of surfaces) {
     if (s.hasMorph) continue;
-    if (lengths) s.folds = shoulderFolds(s.mesh, humanoid, s.vertices, lengths);
+    if (lengths) Object.assign(s, shoulderFolds(s.mesh, humanoid, s.vertices, lengths));
+    if (s.layers && lengths) {
+      s.bends = elbowBends(s.mesh, s.vertices, lower.get(s) ?? [], lengths);
+      active += s.vertices.length - s.drapeCount;
+      if (active > MAX_VERTICES) return [];
+    }
     const key = [s.mesh.skeleton.bones[0]?.id, s.rest.length, s.vertices[0].index].join('/');
     const first = seen.get(key);
     if (first) s.twin = matchCorners(first, s);
@@ -200,13 +219,14 @@ function blended(v: SeamVertex, mixed: Matrix4) {
  * private bind buffer. Never feed a previous frame into the next solve. */
 export class FabricSkin {
   private readonly surfaces: Surface[];
+  private readonly crease = new ElbowFrame();
   constructor(root: Object3D, humanoid: VRMHumanoid, cuffs: boolean, lengths?: number[]) {
     this.surfaces = prepare(root, humanoid, cuffs, lengths);
   }
 
   apply(field: FabricField) {
     const frame = new Matrix4(), mixed = new Matrix4(), inverse = new Matrix3();
-    const point = new Vector3(), input = new Vector3(), n = new Vector3(), turn = new Quaternion();
+    const point = new Vector3(), input = new Vector3(), n = new Vector3(), target = new Vector3(), turn = new Quaternion();
     for (const surface of this.surfaces) {
       const { mesh, source, display, joints, vertices, rest, normals } = surface;
       mesh.geometry = display;
@@ -240,8 +260,9 @@ export class FabricSkin {
           }
         }
       }
-      for (const v of vertices) {
-        const i = v.index;
+      // Extra forearm points participate in the elbow bend only.
+      for (let j = 0; j < surface.drapeCount; j++) {
+        const v = vertices[j], i = v.index;
         const x = original.getX(i), y = original.getY(i), z = original.getZ(i);
         const skin = blended(v, mixed);
         if (morph) Mesh.prototype.getVertexPosition.call(mesh, i, input);
@@ -257,12 +278,32 @@ export class FabricSkin {
       }
       // Neighbours must all have the current pose before sharing a fold.
       // Eligible upper-body points are below the cuff rotation threshold.
+      if (surface.layers) {
+        const amount = collectLayers(surface.layers);
+        for (const fold of surface.layers.folds) {
+          const v = fold.vertex, skin = blended(v, mixed);
+          input.fromBufferAttribute(original, v.index);
+          turn.identity();
+          relaxLayer(surface.layers, fold, input, skin, point, target, amount);
+          write(v, skin, input.x, input.y, input.z);
+        }
+      }
       for (const fold of surface.folds) {
         const v = fold.vertex;
         input.fromBufferAttribute(original, v.index);
         turn.identity();
         relaxFold(fold, input, point);
         write(v, blended(v, mixed), input.x, input.y, input.z);
+      }
+      for (const bend of surface.bends) {
+        this.crease.pose(bend);
+        for (const sample of bend.points) {
+          const v = sample.vertex, skin = blended(v, mixed);
+          input.fromBufferAttribute(original, v.index);
+          target.fromBufferAttribute(pos, v.index);
+          this.crease.correct(bend, sample, input, target, skin, point);
+          write(v, skin, target.x, target.y, target.z);
+        }
       }
     }
   }

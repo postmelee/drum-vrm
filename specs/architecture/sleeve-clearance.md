@@ -268,16 +268,147 @@ point has a position morph offset, even at zero morph influence.
   clavicles and this upper arm together account for at least .94
   weight. Here a clavicle counts in full. Require a point with more
   than .5 upper-arm weight. Leave the draw alone if an eligible side
-  exceeds 2,400 points or reaches 4,800 complete local triangles.
-* At bind time label a triangle as sleeve if its three upper-arm
-  weights sum to more than 1.5. Treat other local triangles as jacket.
-  Check for edge crossings in either direction, ignoring faces that
-  share a bind point and hits at an edge endpoint within 10⁻⁵ B.
-  A sleeve crossing a jacket disables both sides of that draw. For
-  two crossing sleeve faces preserve the original drape at all their
-  corners. If a jacket face uses one of those corners, preserve the
-  whole draw. This keeps attached trim in place. The test does not
-  resolve coplanar overlaps.
+  exceeds 2,400 points or reaches 4,800 distinct complete local
+  triangles. Stop at 9,600 complete triangles before deduplication.
+  Treat repeated triples of the same points as one face, including
+  reversed winding. A draw with at least 4,800 input faces on either
+  side can use only the dense method below.
+* Label a triangle as sleeve when the upper-arm weights sum to more
+  than 1.5. Treat the rest as jacket. At bind, check edge crossings
+  in both directions, skipping shared corners and edge endpoints
+  within 10⁻⁵ B. For two crossing sleeve faces, pin all their corners.
+  Select the layered method for both sides of the draw if any pinned
+  corner also belongs to a jacket face or a sleeve crosses a jacket.
+  This test does not resolve coplanar overlaps.
+
+#### Dense panels
+
+The [layer field](../../src/rig-layers.ts) joins both shoulders in
+a single draw. Count each shared point once, using its smaller
+normalized distance r from a shoulder. Normalize bind coordinates
+about the mean shoulder position by the mean B of eligible sides.
+Unless specified, all distances in this section use these units.
+
+* Keep distinct triangles with all three r below .94. Assign a face
+  to the strongest of torso including clavicles, left upper arm or
+  right upper arm, requiring a weight sum of at least 1.45. Require
+  at least 32 torso and 32 upper-arm faces in total, an invertible
+  bind and at most 64 contributing joints per grid cell. If this
+  fails, preserve the incoming drape on layered and high-input draws.
+  Other draws can use the sparse method.
+* On ordinary panels, use the median of the longest edges of the
+  sleeve faces as grid spacing, clamped to .12–.18. On layered draws
+  use .36 with a successful trim correction, .29 otherwise. Spread
+  each point over at most 27 cells. Multiply the quadratic B-spline
+  weights across axes. For absolute distance u in cells use
+  `.75 − u²` below .5, `.5 (1.5 − u)²` from .5 to 1.5, zero beyond.
+  Drop products below 10⁻¹⁰. Divide the collected transforms and
+  displacements by each cell's total weight. Interpolate back with
+  the same weights. Precompute the joint coefficients at setup.
+* For ordinary panels blend from the original transform and drape
+  to this average using the nearest pin distance d. Blend the factors
+  S(0,.06,d) and S(0,.16,d) by .2 times the combined upper-arm
+  weight. This gives the sleeve a smaller, wider area of support.
+  Use the full average without pins and for layered draws. Evaluate
+  the resulting transform at the point's own bind position plus
+  its active spacing offset. Add the blended drape. Subtract the
+  original posed and draped point to get the correction. A pinned
+  corner keeps its rotation and drape as the small offset turns.
+* Cap the correction at .15 L for ordinary panels and .34 L for
+  layered ones. Then multiply by `1 − S(.59,.92,r)`. On ordinary
+  panels multiply again by `1 − .9 C`, where c is clavicle weight
+  and a the sum of both upper-arm weights. This protects a lapel.
+
+```text
+C = S(.03,.27,c) (1 − S(0,.22,a)) S(.30,.42,r) (1 − S(.42,.56,r))
+```
+
+#### Spacing folds and trim
+
+[Separation at bind](../../src/rig-trim.ts) supplies a reference
+offset. Skip degenerate faces and corners closer than 10⁻⁵ across
+the pair. Sweep the inflated face boxes along X. Stop without
+offsets beyond 200,000 overlapping candidate boxes. Check both
+face normals and nine cross products of edge directions. A gap
+on any tested axis is enough. Apply these rules to nearby faces.
+
+* **Ordinary panels.** Within the same group, use a normal dot
+  product at most .5 on the body and at least .66 on sleeves. Leave
+  a little space for a bend if a gap already exceeds 10⁻⁵ but is
+  below .004 on the body or .003 on sleeves. Limit this contribution
+  to .004 per point. For an existing crossing deeper than 10⁻⁶, open
+  only a turned body fold. Require opposing normals (dot at most
+  −.97), an edge directly linking the two faces, and overlap at
+  most .008 along the normalized difference of their normals.
+  Aim for .008 separation along that direction. Cap this second
+  contribution separately at .008 per point.
+* **Layered draws.** Look within .022. Require a sleeve-to-body
+  crossing deeper than 10⁻⁶. Preserve existing crossings within
+  one group. Include clear neighbouring folds at affected corners
+  and skip offsets above 2,048 retained pairs. Try two settings,
+  each with up to 24 sweeps. Use .011 spacing and at most .042
+  displacement from bind. On a crossing, divide the depth cost
+  by one plus the positive alignment with the normalized difference
+  of the face normals times 8 or 3. For originally clear mixed pairs
+  multiply the requested spacing by .6 or 1.4 respectively. Push
+  offending corners toward opposite sides of the selected plane.
+  Score positive residual depths plus .011 per crossing, with
+  fourfold weight for a sleeve against the body. Keep only a strict
+  improvement over the original score.
+
+Scale offsets by the larger response of the two shoulders. On each
+side choose the joint with greatest influence times upper-arm weight
+and likewise for torso without clavicles. For their linear skin
+transforms A and D use S(.00005,.0008,q), with q the squared
+Frobenius norm of A − D divided by the sum of their squared norms.
+Use zero without a valid pair or denominator. This fades the spacing
+out at bind and on a common rigid turn. Never carry it between poses.
+
+#### Elbow folds
+
+The [elbow correction](../../src/rig-elbow-fold.ts) runs on dense
+draws without the long cuff correction. Look for nondegenerate
+triangles with more than .999 weight on one forearm at one corner
+and more than .999 on the corresponding upper arm at the other two.
+Count helper joints in the same region. Exclude extra forearm points
+with position morph offsets. Process each side independently.
+
+* Use at most 96 distinct anchor points on these triangles. For
+  each region take the largest single joint influence on its anchors.
+  Use their nonsingular inverse binds for the shoulder, elbow and
+  local bind length B. Require finite B above 10⁻⁸, positive finite
+  measured L and all anchors within .50 B of the elbow.
+* In units of B let r be distance to the elbow, d distance to the
+  nearest anchor and u the signed projection from the elbow along
+  the shoulder-to-elbow axis. Keep points with r below .70, d below
+  .50 and combined weight above .999 on the two regions. Skip the
+  side above 2,400 points. A camera copy must match the ordered
+  points, coefficients, joints, centre, axis and L.
+* Let f = 1 − S(.17,.38,d). Blend the forearm weight toward
+  `clamp(.5 + (u − .04)/1.10, 0, 1)` by f. Transform the bind point
+  separately by the two posed joints. Multiply the forearm result
+  minus the upper-arm result by the change of weight. In the new
+  blend restore .075 f of the radius lost relative to the upper-arm
+  result, about the posed elbow. Skip the radius term at or below
+  10⁻⁸ m. Cap the combined displacement at .20 L and add it to the
+  point after the shoulder correction.
+* To make room inside a bent sleeve, transform the bind axis by
+  the two joints. Reverse the upper-arm direction. For these unit
+  vectors A and D use their dot product c, inward direction along
+  A + D, and transverse direction along D − A. Project the corrected
+  point relative to the posed elbow on these directions to obtain
+  x and z in units of L. With side target b = clamp(.25 u, −.10, .10),
+  add a transverse displacement only when b (b − z) is positive.
+  Use the following distance and cap the total elbow change at .20 L.
+
+```text
+flex = S(−.10,.40,c) (1 − S(.94,1,c))
+gain = S(0,.10,|u|) (1 − S(.45,.70,r)) (1 − S(.34,.50,d))
+distance = L clamp(b − z, −.125, .125) gain flex S(−.10,.18,x)
+```
+
+#### Sparse panels
+
 * For each centre take up to 32 closest points inside .24 B, including
   the centre. Require two points. Normalize weights proportional to
   `(1 − (distance / (.24 B))²)²`. Let u be the weighted mean upper-arm
@@ -305,18 +436,23 @@ point has a position morph offset, even at zero morph influence.
 and drawn vertex selection with body measurement. Use four influences
 with a weight sum within .00001 of one and at least .03 total relevant
 weight. Skip absolute position morphs. Include lower-arm-only vertices
-when a cuff exceeds .38 F at calibration. Reuse matching corners only
-when position, indices and weights agree and no position morph offsets
-the corner. Keep the individual normals. Skip the correction for the
-whole rig above 60,000 active points or 350,000 position entries across
-the buffers to be copied, including first-person duplicates.
+when a cuff exceeds .38 F at calibration. For shorter sleeves,
+include only the extra points selected for the elbow fold above.
+Reuse matching corners only when position, indices and weights agree
+and no position morph offsets the corner. Keep the individual
+normals. Skip the correction for the whole rig above 60,000 active
+points or 350,000 position entries across the buffers to be copied,
+including first-person duplicates.
 
 For a masked camera copy, check that every active corner also appears
 in the other draw with identical position, skin indices, weights, bones
 and any normals to rotate. Neither draw may have active corners with
 position morph offsets. Require the same ordered list of fold centres,
 strengths and limits, with the same neighbour indices and weights in
-the same order. Removing a panel can change the permitted correction
+the same order. For a dense field, compare the ordered support points,
+normalized coordinates and sides, grid spacing, joint choices, pin
+factors, strengths, limits and offsets. This includes points used only
+for support. Removing a panel can change the permitted correction
 at other points. Reuse the computed corners only if every relevant
 joint transform, including both binds, also agrees in this frame.
 Leave unused corners at their bind values.
