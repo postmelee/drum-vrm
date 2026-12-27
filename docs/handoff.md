@@ -1,18 +1,21 @@
 # Work entrypoint
 
-## Shoulder and torso phrasing on v73
+## Sleeve clearance on v73
 
-Rebuild WASM and replan older buffers for the [v73 comparison](verification/shoulder-phrasing.md).
-Watch the right crash at 41.704 s, the fill at 164.660 s and the
-[turn through a phrase](research/whole-body-strokes.md#3-let-the-torso-carry-a-phrase).
-The mounted right crash markers now reach their targets in this test.
-Next, trace the full right stick past the left sleeve and hand near
-98.10 and 132.475 s. Recheck the new forearm contacts across the song.
+Start with the [sixth-pass comparison](verification/sleeve-clearance.md).
+Use the existing v73 plan. Watch the two hat transfers at 56.267 and
+97.313 s and the crash returns at 98.104 and 132.479 s. Preserve the
+[shoulder and torso motion](verification/shoulder-phrasing.md) at
+41.704 and 164.660 s. Compare the full shaft, sleeve and torso separately
+from the mounted markers. The preferred rig cleared the sampled forearm
+and stick crossings. Next inspect the connected upper sleeve and the
+long overhanging cuffs near 66.75 and 172.94 s on the affected FBX.
+
 Keep the [v72 cymbal returns](verification/cymbal-strokes.md), including
 17 conservative routes, and the [v71 head strokes](verification/stroke-dynamics.md).
 Check the long inner ride reach with an intervening snare before widening
-coverage. The three missing private scores still limit the wider matrix
-for [#71](https://github.com/postmelee/drum-vrm/issues/71).
+coverage. The 5/8 take, Tunnel and Andromeda are still missing for the
+wider [#71](https://github.com/postmelee/drum-vrm/issues/71) matrix.
 
 ## v0.5.0 Pages candidate
 
