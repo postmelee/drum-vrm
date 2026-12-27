@@ -21,6 +21,14 @@ const scoreId = (score:string) => /-s(\d+)(?:t\d+)?\/?$/.exec(score)?.[1];
 export function studioRecording(score:string) {
   return bookmarks.find(item=>scoreId(item.score)===scoreId(score) && !item.recording)?.video;
 }
+export function matchingVideo(score:string, artist='', title='') {
+  const direct = studioRecording(score);
+  if (direct) return direct;
+  const query = [artist,title].filter(Boolean).join(' – ');
+  if (!query) return;
+  const videos = new Set(matchingLinks(query).filter(item=>!item.recording).map(item=>item.video));
+  if (videos.size === 1) return [...videos][0];
+}
 export const songName = (song: Pick<SongLink,'artist'|'title'>) => [song.artist,song.title].filter(Boolean).join(' – ');
 
 export function cleanSong(value:string) {

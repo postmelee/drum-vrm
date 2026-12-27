@@ -1,5 +1,4 @@
 import { mountLanguageControl } from './language-control';
-import { mountGuideVideo } from './guide-video';
 import { mcpEnabled } from './studio-link';
 import { matchSong, type LinkedSong } from './song-catalog';
 import { mountSongStart } from './song-start';
@@ -301,7 +300,7 @@ export function mountLanding({ app, stage, scene, notifications, initialize, can
       }
     };
   }
-  if (import.meta.env.BOOKMARK_STUDY) {
+  {
     const form=byId<HTMLFormElement>('start-song');
     const starter=mountSongStart(form);
     form.onsubmit=e=>{ e.preventDefault(); void starter.submit(); };
@@ -313,27 +312,12 @@ export function mountLanding({ app, stage, scene, notifications, initialize, can
     };
     window.addEventListener('hashchange', openGuide, { signal: landingEvents.signal });
     openGuide();
-  } else {
-    const guide=root.querySelector<HTMLDialogElement>('.song-guide')!;
-    const showVideo=mountGuideVideo(guide);
-    root.querySelector<HTMLButtonElement>('.song-help')!.onclick=()=>{
-      guide.showModal();
-      showVideo();
-      guide.scrollTop=0;
-    };
-    guide.querySelector<HTMLButtonElement>('.help-close')!.onclick=()=>guide.close();
   }
   updateForms('', !import.meta.env.STUDIO_BETA);
   void catalog.then(entries=>{
     if (!root.isConnected) return;
     songs = entries;
     if (forms.length) updateForms(forms[0].link.value,useVideo);
-    if (!import.meta.env.BOOKMARK_STUDY && byId('link-help') && (local || songs.length))
-      bindText(byId('link-help'),msg('Play a listed song with just a link. For other songs, find the score or video and open your drum MIDI.', '등록된 곡은 링크만으로 바로 연주할 수 있어요. 다른 곡은 악보나 영상을 찾고 드럼 MIDI를 열어 보세요.'));
-    if (!import.meta.env.BOOKMARK_STUDY && byId('link-help') && mcpEnabled)
-      bindText(byId('link-help'),msg('Paste a tab you created on Songsterr to sync it with the recording. For other songs, open a drum MIDI.', 'Songsterr에서 직접 만든 악보를 넣으면 원곡을 찾아 싱크를 맞춥니다. 다른 곡은 드럼 MIDI 파일을 여세요.'));
-    else if (!import.meta.env.BOOKMARK_STUDY && byId('link-help') && liveEnabled())
-      bindText(byId('link-help'),msg('Paste a link to play. If the score is unavailable, try an estimated part from the recording. For a specific pair, paste one link in each tab.', '링크를 넣으면 악보를 찾고, 없으면 음원에서 드럼을 추정합니다. 두 링크를 함께 쓰려면 각 탭에 하나씩 넣으세요.'));
     const list = root.querySelector('.demo-list');
     if (list) for (const song of songs) {
       const url = 'https://youtu.be/'+song.videoId;

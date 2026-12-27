@@ -4,6 +4,8 @@ import { strokeMotions } from './stroke-motion';
 import { mountArrival } from './bookmark-arrival';
 import { mcpEnabled, mountStudioLink } from './studio-link';
 import { takeBookmark, convertBookmark } from './score-bookmark';
+import { takeVideoChoice } from './song-start';
+import { matchingVideo } from './song-matches';
 import { mountCamera } from './camera-editor';
 import { rememberPortrait } from './character-thumbnail';
 import { createHelp } from './ui-help';
@@ -68,9 +70,7 @@ import { probeExport, exportVideo } from './export';
 import { DEMO_CATALOG, loadDemo, type DemoId } from './demo-catalog';
 import { MAX_FILE_BYTES, PRE_ROLL, outputDuration, type PerformancePlan, type MidiInfo, type PieceId, type KitPiece, type KitFitProposal, type PoseInspection, type RigProfile, type Vec3 } from './types';
 
-const incomingPart = import.meta.env.BOOKMARK_STUDY
-  ? takeBookmark(new URL(location.href),url=>history.replaceState(history.state,'',url))
-  : undefined;
+const incomingPart = takeBookmark(new URL(location.href),url=>history.replaceState(history.state,'',url));
 const app = document.querySelector<HTMLDivElement>('#app')!;
 app.innerHTML = studioTemplate;
 bindStaticTranslations(app);
@@ -137,10 +137,10 @@ const youtube = mountYouTube(() => audio, () => plan, () => sourceReferences.fin
   () => { controls(); refreshLoop(); }, () => openPanel(null),
   (title,action) => notifications.post('audio', 'warning', {title, action:action ?? panelAction('source','youtube-url')}),
   title => notifications.post('audio', 'success', {title}));
-const arrival=import.meta.env.BOOKMARK_STUDY ? mountArrival(app,()=>bytes,()=>audio,notifications,youtube,()=>{
+const arrival = mountArrival(app,()=>bytes,()=>audio,notifications,youtube,()=>{
   openingSong?.abort();
   if (busy) cancelPreparation();
-}) : undefined;
+});
 let buffer: AudioBuffer | null = null;
 let wav: LocalWav | null = null;
 let wavOffset = 0;
@@ -1912,14 +1912,13 @@ async function playLinkedSong(entry?: LinkedSong) {
   }
 }
 const pageParams = new URLSearchParams(location.search);
+const openLink = mountStudioLink(app,()=>!openingSong && !busy && !modelBusy && !exporting && !disposed,()=>!!plan,playUnlisted);
 if (mcpEnabled) {
   const account=await import('./songsterr-mcp');
   void account.checkConnection().catch(()=>{});
-  const openLink=mountStudioLink(app,()=>!openingSong && !busy && !modelBusy && !exporting && !disposed,()=>!!plan,playUnlisted);
   get<HTMLButtonElement>('mcp-play').onclick=()=>{
     const link=scoreUrl(get<HTMLInputElement>('youtube-url').value);
-    if (link && (plan || import.meta.env.BOOKMARK_STUDY)) openLink(link);
-    else if (link) void playUnlisted(link);
+    if (link) openLink(link);
   };
   get<HTMLButtonElement>('mcp-disconnect').onclick=async()=>{
     openingSong?.abort();
@@ -2030,13 +2029,13 @@ if (import.meta.env.DEV && import.meta.env.LOCAL_COMPARE) {
     });
     get<HTMLButtonElement>('play').click();
   });
-} else if (import.meta.env.BOOKMARK_STUDY && incomingPart!==undefined) {
+} else if (incomingPart!==undefined) {
   // A bookmark opens an independent Studio. Never start or wait for the landing demo.
   const controller=openingSong=new AbortController();
   const generation=loadGeneration;
   const part=incomingPart;
   get('stage-empty').hidden=true;
-  if (part) arrival!.begin(part);
+  if (part) arrival.begin(part);
   void (async()=>{
     let opened=false;
     try {
@@ -2045,8 +2044,18 @@ if (import.meta.env.DEV && import.meta.env.LOCAL_COMPARE) {
       if (controller.signal.aborted || generation!==loadGeneration || disposed || bytes || busy || modelBusy || exporting) return;
       if (converted.status==='rejected') throw converted.reason;
       if (!part || setup.status==='rejected') throw Error('setup');
-      arrival!.preparing();
-      const {file,warnings}=converted.value;
+      arrival.preparing();
+      const {file,warnings,artist,title}=converted.value;
+      const resolvedArtist=artist ?? (typeof part.meta.artist==='string' ? part.meta.artist : '');
+      const resolvedTitle=title ?? (typeof part.meta.title==='string' ? part.meta.title : '');
+      let initialVideo:string|undefined;
+      try { initialVideo=takeVideoChoice(part.url,resolvedArtist,resolvedTitle,localStorage); } catch { /* optional */ }
+      initialVideo??=matchingVideo(part.url,resolvedArtist,resolvedTitle);
+      if (initialVideo) {
+        const input=get<HTMLInputElement>('youtube-url');
+        input.value='https://youtu.be/'+initialVideo;
+        input.dispatchEvent(new Event('input'));
+      }
       const midi=new Uint8Array(await file.arrayBuffer());
       if (controller.signal.aborted) return;
       await loadFile(midi,file.name);
@@ -2061,7 +2070,7 @@ if (import.meta.env.DEV && import.meta.env.LOCAL_COMPARE) {
       await transport.play(undefined,()=>{}).catch(()=>{});
       if (transport!==activeTransport() || controller.signal.aborted || disposed) return;
       if (transport.playing) status(msg('Playing','연주 중'),'playing');
-      arrival!.ready(part,transport);
+      arrival.ready(part,transport,initialVideo);
       opened=true;
       controls();
     } catch (error) {
@@ -2072,7 +2081,7 @@ if (import.meta.env.DEV && import.meta.env.LOCAL_COMPARE) {
       }
     } finally {
       openingSong=undefined;
-      if (!opened) arrival!.finish();
+      if (!opened) arrival.finish();
       if (!plan) get('stage-empty').hidden=false;
     }
   })();

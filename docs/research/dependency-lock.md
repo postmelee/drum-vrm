@@ -8,6 +8,7 @@ production 의존성의 전이 폐쇄를 기록한다. `@types/` 두 패키지�
 
 | 패키지 | 버전 | 라이선스 | 정확한 소스 | lock integrity |
 |---|---|---|---|---|
+| @coderline/alphatab | 1.8.1 | MPL-2.0 | [archive](https://registry.npmjs.org/@coderline/alphatab/-/alphatab-1.8.1.tgz) | `sha512-sbhSUnuMew3k7I2ulNNunyaqOFIeELOtPAZCQkZo7tPaK/dnWzVk7XSx+nNlakbMqd5zpJZwUnOv5KexkEgz2Q==` |
 | @pixiv/three-vrm | 3.5.5 | MIT | [archive](https://registry.npmjs.org/@pixiv/three-vrm/-/three-vrm-3.5.5.tgz) | `sha512-RPXy7jYAXs704NIpZlosB0U2ENu21G9DrqGWdQgRe8dShaCo1ugpj+6BVPRCy91nt+MPMA96j5rbsSzEl0HlQA==` |
 | @pixiv/three-vrm-core | 3.5.5 | MIT | [archive](https://registry.npmjs.org/@pixiv/three-vrm-core/-/three-vrm-core-3.5.5.tgz) | `sha512-jjaXZbMVRsk2HAGVxqDLmSJyGOJqbMcJpuTHR1TY/TN1FxiKdAzSqdr/ZUcczYipNf8IL9vDT9NX2XmWj+ybRQ==` |
 | @pixiv/three-vrm-materials-hdr-emissive-multiplier | 3.5.5 | MIT | [archive](https://registry.npmjs.org/@pixiv/three-vrm-materials-hdr-emissive-multiplier/-/three-vrm-materials-hdr-emissive-multiplier-3.5.5.tgz) | `sha512-XnHEqpY4ctYMucpeRcptdphOe0RrW7V5fUvojasD8Ja4MTjjrjCNFxsAvp3+HBkPZbkTM2sDCjJBJNzxN1scrA==` |
@@ -59,7 +60,7 @@ production 의존성의 전이 폐쇄를 기록한다. `@types/` 두 패키지�
 ## 배포 조건과 범위
 
 - 원본 라이선스/저작권 문구는 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)와 배포물 `licenses.txt`에 그대로 포함한다. dual-license crate는 원본에 있는 양쪽 라이선스 모두 보존한다.
-- Mediabunny의 MPL-2.0 covered source는 수정하지 않았다. 정확한 npm archive에는 `src/`와 원본 LICENSE가 포함되며, 사용자가 별도 비용 없이 해당 버전의 대응 소스를 받을 수 있다. 자체 앱 파일은 MIT다.
+- Mediabunny와 @coderline/alphatab의 MPL-2.0 covered source는 수정하지 않았다. 정확한 npm archive와 대응 태그 소스 및 원본 LICENSE를 별도 비용 없이 받을 수 있으며, @coderline/alphatab은 북마크 워커의 악보·MIDI 모델 코드만 번들링하고 내장 사운드폰트·악보 글꼴 파일은 배포물에 포함하지 않는다. `src/songsterr-converter/`는 Songsterr Downloader(commit `d74a6d705419391502e4a1ca6c16e38473c77ad0`, Copyright 2026 Ryan Roberts, MIT)에서 드럼 MIDI 변환 모듈만 분리해 1/128·1/256 음표 길이 처리를 보강한 코드다. 자체 앱 파일은 MIT다.
 - Innerscene CC0 모델과 Batoski·smoj CC BY 3.0 모델을 도입했다. public/models/*-provenance.json의 원본 파일·라이선스 크기와 SHA-256을 검증하고 라이선스 원문을 고지에 합친다. 제목·저작자·원본 URL·라이선스·앱의 수정 사항을 함께 표기한다. 원본 GLB는 수정하지 않고 런타임에서 부품 분리·좌표 보정·역할별 병합을 수행한다. VRM 캐릭터 샘플은 public/characters/*-provenance.json의 원본 해시·내장 이용 조건·추가 약관을 검증하고 저작자와 고지를 보존한다. Seed-san과 Low-Poly Godette는 저작자 표기가 필요하다. Unity-chan · Sporty는 氷音 (@hyoune_ds) · © Unity Technologies Japan/UCL 표기와 UCL 3.0 전체 파일을 유지한다. AvatarSample_A·B·C에는 VRoid 샘플 조건이 적용되며 Vita와 Victoria Rubin은 CC0이다. 배포 파일 변환 내역은 해당 고지에 기록한다. 외부 음원 샘플·모션·데이터·ML 가중치는 도입하지 않았다. 글꼴 파일은 배포하지 않고 운영체제의 시스템 글꼴을 사용한다. 참고 조사 링크는 실행 코드 도입과 별개다.
 - 이 고지는 실제 설치 패키지와 잠금 체크섬을 근거로 한다. 확인하지 않은 Git tag/commit은 기재하지 않는다. 버전 변경 시 설치·잠금·고지를 함께 갱신한다.
 

@@ -18,6 +18,7 @@ Avoid turning this explanation into a second manually maintained lockfile.
 | Three.js | Scene graph, WebGL, transforms, materials and imported geometry | Musical event timing or automatic anatomical retargeting |
 | three-vrm | VRM loading and normalized/raw humanoid conventions | Body-to-kit reach, stick grip, contact preservation or model rights |
 | Mediabunny + WebCodecs | Timestamped frame/audio encoding and container output | A guaranteed codec on every OS/browser |
+| `@coderline/alphatab` + converter worker | Browser-worker Songsterr drum revision to SMF conversion | Hosted score fetching, soundfont synthesis or sheet-music rendering |
 | Lucide | Consistent SVG controls | Application interaction/state design |
 | TypeScript / Vite / Vitest | Browser types, static build and tests | Runtime feature or deployment evidence |
 
@@ -65,8 +66,11 @@ requires an actual encode/decode probe.
 ## Source and distribution obligations
 
 The own-code MIT license is independent of each dependency and asset. Mediabunny's
-MPL-covered source needs the applicable source-availability and notice handling in
-our distributed build. Mozilla's [MPL FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)
+and `@coderline/alphatab`'s MPL-covered sources need the applicable source-availability
+and notice handling in our distributed build; only `@coderline/alphatab`'s JavaScript
+score/MIDI model is bundled in the bookmark worker without shipping its optional
+soundfont or notation fonts, alongside the adapted MIT modules in
+`src/songsterr-converter/`. Mozilla's [MPL FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)
 explains that the obligations are file-scoped and distinguishes source from executable
 distribution. The exact included package notices and source links are generated for
 the locked version; an upstream branch URL alone is not a package identity.

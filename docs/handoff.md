@@ -1,5 +1,9 @@
 # Work entrypoint
 
+## Bookmark Studio Pages candidate
+
+Check the static build with `npm run preview` at `/drum-vrm/`. Verify the `#import` link form, the five-chapter silent [bookmark walkthrough](../public/guides/bookmark.mp4), bookmark drag registration, and Studio `#drum-part=` arrival in English, Korean and Japanese; see the [candidate verification](verification/bookmark-studio-pages.md). Confirm that paired YouTube arrivals connect `#youtube-dock` and play alongside the 3D drummer immediately, unlinked arrivals start synthesized drums and offer inline YouTube connection, and dropping an MP3 or WAV recording updates live YouTube sync anchors (or tab audio when no video is connected). Keep private recordings, local servers and experimental extensions outside `dist/`. Review the exact commit under the [release policy](release-policy.md) before publishing.
+
 ## v0.5.0 Pages candidate
 
 Check the static build with `npm run preview` at `/drum-vrm/`. Test the link form, MIDI help, camera timeline and all four lighting presets. Switch between English, Korean and Japanese in the globe menu on the home page and in the studio. Check that the paused playhead stays in place. The shipped catalog is empty. The public path uses user-provided MIDI. Keep the local converter, bookmark recording, browser extension and experimental services outside the artifact. Review the exact commit under the [release policy](release-policy.md) before publishing.

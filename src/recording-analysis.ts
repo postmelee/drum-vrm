@@ -21,9 +21,9 @@ async function decode(bytes:ArrayBuffer, videoId:string, delay:number, signal:Ab
 
 // A user-specified first strike defines a constant offset in song seconds.
 // The file is independent of any persistent YouTube clock.
-export function manualRecordingClock(first:number,firstAt:number,duration:number) {
+export function manualRecordingClock(first:number,firstAt:number,duration:number,videoId='') {
   if (!Number.isFinite(firstAt) || firstAt<0 || firstAt>=duration || !(first>=0 && Number.isFinite(first))) return;
-  return {videoId:'',offsetSeconds:firstAt-first,tempoPercent:100};
+  return {videoId,offsetSeconds:firstAt-first,tempoPercent:100};
 }
 
 export async function prepareFile(file:File,videoId:string,signal:AbortSignal) {

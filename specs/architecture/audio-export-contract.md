@@ -116,6 +116,14 @@ The local development build can look up a track with [TheAudioDB's development A
 
 The hero introduces the project and the playing model. **Play your song** scrolls to the import section. Choose Studio Groove or Transparent Girl 1 on `?demo=1`.
 
+### Songsterr bookmarks and arrival sync
+
+Both the home page and **Play from link** in Studio share [song-start.ts](../../src/song-start.ts) and the 24-second silent [bookmark walkthrough](../../public/guides/bookmark.mp4) (chapters at 0, 3.8, 9.4, 14.6 and 17 s). Submitting a YouTube link resolves its public title for up to six seconds, offers an editable Songsterr search or direct score link, and stores one 15-minute video choice locally. Once a bookmark arrival succeeds on this origin, submitting a Songsterr link opens the tab directly while keeping **How to play** available.
+
+The [bookmarklet](../../src/score-bookmark.ts) reuses [readScore](../../chrome-extension/score.js) to pass only the public tab URL and single drum-track metadata in `#drum-part=`. If client-side navigation left stale page state, it fetches the current public Songsterr path once on the same origin without credentials, query parameters or redirects (bounded to 8 s and 8 MiB). Studio consumes and clears the fragment immediately, skips the landing demo, and runs character setup concurrently with [bookmark.worker.ts](../../src/bookmark.worker.ts). The worker fetches the drum revision JSON (up to 8 MiB and 1,024 measures, trying the secondary CloudFront host only on an initial 403/404) and converts it to channel-10 MIDI (up to 10 MiB, preserving 1/128 and 1/256 drum durations).
+
+When a recent YouTube choice or built-in [video match](../../src/song-matches.ts) applies, Studio connects the YouTube preview before starting playback so the video and 3D drummer play together immediately (reusing local or optional shared timing when present, otherwise starting at zero offset). Without a matched video, synthesized drums start immediately and [bookmark-arrival.ts](../../src/bookmark-arrival.ts) offers quick YouTube linking alongside optional waveform sync. Dropping a matching MP3, WAV, M4A or FLAC file (12–420 s, up to 100 MiB) onto the stage or **Precise sync · MP3/WAV** runs browser waveform matching: when YouTube is connected it updates the live video sync anchors in place while retaining the decoded audio as backup; otherwise it plays the synced recording directly in Web Audio.
+
 ## Local WAV replacement
 
 [wav.ts](../../src/wav.ts) validates a local RIFF/WAVE file before browser decoding.

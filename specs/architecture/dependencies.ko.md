@@ -18,6 +18,7 @@
 | Three.js | 장면 그래프, WebGL, 변환, 재질과 가져온 지오메트리 | 음악적 이벤트 시각이나 자동 해부학적 리타게팅 |
 | three-vrm | VRM 로딩과 정규화·원본 휴머노이드 규약 | 체형별 키트 도달성, 스틱 그립, 접촉 보존이나 모델 권리 |
 | Mediabunny + WebCodecs | 타임스탬프가 있는 프레임·오디오 인코딩과 컨테이너 출력 | 모든 OS·브라우저에서 보장되는 코덱 |
+| `@coderline/alphatab` + 변환 워커 | 브라우저 워커 내 Songsterr 드럼 리비전→SMF 변환 | 서버 측 악보 수집, 사운드폰트 합성이나 악보 렌더링 |
 | Lucide | 일관된 SVG 조작 아이콘 | 앱의 상호작용·상태 설계 |
 | TypeScript / Vite / Vitest | 브라우저 타입, 정적 빌드와 테스트 | 실행 기능이나 배포 증거 |
 
@@ -63,8 +64,8 @@ SIMD·스레딩을 추구한다는 이유만으로 교차 출처 격리나 검�
 ## 소스와 배포 의무
 
 자체 코드의 MIT 라이선스는 각 의존성과 에셋의 라이선스와 독립적입니다.
-MPL이 적용되는 Mediabunny 소스에는 배포 빌드에 해당하는 소스 제공·고지 처리가
-필요합니다. Mozilla의 [MPL FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)는 의무가
+MPL이 적용되는 Mediabunny와 `@coderline/alphatab` 소스에는 배포 빌드에 해당하는 소스 제공·고지 처리가
+필요하며, `@coderline/alphatab`은 북마크 워커에 필요한 악보·MIDI 모델 코드만 번들링하고 선택 사운드폰트·악보 글꼴은 배포하지 않습니다. `src/songsterr-converter/`의 변환 모듈은 원본 MIT 고지를 보존합니다. Mozilla의 [MPL FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)는 의무가
 파일 단위로 적용됨을 설명하고 소스 배포와 실행물 배포를 구분합니다.
 고정된 버전을 기준으로 실제 포함된 패키지 고지와 소스 링크를 생성합니다.
 upstream 브랜치 URL만으로는 패키지의 정체성을 고정할 수 없습니다.

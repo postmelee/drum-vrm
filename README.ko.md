@@ -14,11 +14,11 @@ Drum VRM은 브라우저에서 사용하는 무료 오픈 소스 3D 드럼 스�
 
 첫 화면에서 **스튜디오 열기**를 선택한 뒤 **재생**을 누르면 30초 길이의 **Studio Groove** 데모를 볼 수 있습니다. **파일 · 오디오 → 데모**에서 [다른 데모](docs/calibration.ko.md#데모-악보-사용하기)를 골라 **불러오기**를 누르면 12초짜리 자세 검증 패턴이나 **투명소녀1** 전곡도 재생할 수 있습니다.
 
-### 링크와 탭 음원
+### 링크·북마크와 탭 음원
 
-**내 곡으로 연주하기**를 누르고 YouTube 또는 Songsterr 링크로 관련 악보나 영상을 찾으세요. 공개 버전에서 내 곡을 연주하려면 드럼 MIDI가 필요합니다. 곡 불러오기 영역에 MIDI를 끌어 놓거나 **MIDI 파일 열기**를 선택하세요. **사용 방법**에서 무음 예시를 보고 단계 제목으로 이동할 수 있습니다.
+**내 곡으로 연주하기**에서 YouTube 또는 Songsterr 링크를 붙여 넣거나 **사용 방법**을 눌러 무음 북마크 설치 예시를 단계별로 확인하세요. **Drum VRM** 버튼을 브라우저 북마크바에 한 번만 끌어 놓은 뒤, Songsterr 드럼 악보 화면에서 북마크를 클릭하면 새 탭에서 스튜디오가 열립니다. 연결된 YouTube 영상이 있으면 영상과 3D 드러머가 즉시 함께 재생되고, 영상이 없으면 기본 드럼 소리로 바로 시작합니다. 곡 불러오기 영역에 드럼 MIDI를 직접 끌어 놓거나 **MIDI 파일 열기**로 열 수도 있습니다.
 
-**파일 · 오디오 → 이 탭에서 MP3 열기**로 12초~7분, 최대 100 MiB의 음원을 미리 들을 수 있습니다. 영상에 맞추려면 먼저 YouTube를 연결한 뒤 같은 녹음으로 **음원으로 자동 보정**을 실행하세요. **탭 음원 지우기**, 새로고침 또는 탭 종료 시 음원을 해제합니다. 원본 파일은 변경하지 않습니다. 미리듣기 음원은 프로젝트와 출력 영상에 포함되지 않습니다. [싱크 저장 및 복원](docs/projects.ko.md)
+박자와 속도 변화를 더 정확하게 맞추려면 무대 위나 **정밀 싱크 · MP3/WAV** 창에 MP3, WAV, M4A, FLAC 음원(12초~7분, 최대 100 MiB)을 끌어 놓으세요. YouTube가 연결된 상태에서는 브라우저에서 파형을 분석해 영상 싱크 기준점을 즉시 갱신하고, 영상이 없을 때는 해당 탭에서 음원과 드럼을 맞춰 재생합니다. **파일 · 오디오 → 이 탭에서 MP3 열기** 및 **음원으로 자동 보정**도 함께 사용할 수 있습니다. **탭 음원 지우기**, 새로고침 또는 탭 종료 시 음원을 해제하며, 미리듣기 음원은 프로젝트와 출력 영상에 포함되지 않습니다. [싱크 저장 및 복원](docs/projects.ko.md)
 
 ### 내 곡 불러오기
 
@@ -119,7 +119,7 @@ Rust가 MIDI를 해석해 `PerformancePlan`을 만듭니다. WebAssembly(WASM)�
 
 **Keiichi Nagata의 [Yamaha DTX402 Series — Drum Score / Instruction](https://data.yamaha.com/files/download/other_assets/7/1224887/DTX_DrumScore_Instruction_eng.pdf)** (© 2018 Yamaha Corporation), 그립 교육 자료와 애니메이션 연구를 참고해 독자적인 동작 규칙을 개발합니다. [연주 원칙과 출처](docs/performance-foundations.ko.md), [연구 자료와 이용 조건](docs/research/references.md), [실제 드러머의 MIDI 연구](docs/research/drummer-midi.md)를 참고하세요. 출처 표기가 공식 보증을 뜻하지는 않습니다.
 
-- 프로젝트 자체 코드는 [MIT](LICENSE)입니다. [배포 고지](public/licenses.txt)에는 의존성, 버전, 출처, 라이선스와 Mediabunny MPL-2.0의 해당 소스 링크가 있습니다.
+- 프로젝트 자체 코드는 [MIT](LICENSE)입니다. [배포 고지](public/licenses.txt)에는 의존성, 버전, 출처, 라이선스와 Mediabunny 및 `@coderline/alphatab` MPL-2.0의 해당 소스 링크, 그리고 `src/songsterr-converter/`의 MIT 고지가 있습니다.
 - [드럼 에셋](public/models/README.ko.md)은 Innerscene CC0와 Batoski·smoj CC BY 3.0의 출처·저자·변형 정보를 유지합니다.
 - [`투명소녀1.mid`](public/demos/transparent-girl-1-provenance.json)는 이 프로젝트와 함께 배포하도록 별도 허락을 받았습니다. 곡에 MIT가 적용되지는 않습니다.
 - 첫 화면의 [정글 포켓 모델](public/characters/jungle-pocket-provenance.json)은 비상업적 용도로만 사용할 수 있습니다. [아몬드 아이의 투명소녀1 연주 영상](public/demos/transparent-girl-1-excerpt-provenance.json)과 음원에는 MIT 라이선스가 적용되지 않습니다.
