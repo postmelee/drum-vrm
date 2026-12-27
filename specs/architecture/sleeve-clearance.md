@@ -166,8 +166,8 @@ In a snare-to-tom passage the same transition on the hat side also
 delays the other hand's rise. At full extension beyond the wrist,
 reserve the early forward travel for the lift. Begin the lift at 23%
 instead of 14% of the hat-to-tom interval and fade in the extra rebound
-height between 22% and 50%. The wrist still arrives at the original
-strike time.
+height between 22% and 50%. Reduce the early forward wrist travel from
+.05 to .03 of the wrist-to-tip length. Keep the original strike time.
 
 ## Limits
 

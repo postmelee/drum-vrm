@@ -126,7 +126,7 @@ function pass(pose: Float32Array, body: RigProfile, arc: Passage, time: number, 
     tip.y += unit * (.047 + .085 * early * rise + .125 * out * rise + .185 * lift);
     tip.x -= side * unit * .095 * out;
     steer(pose, body, limb, weight * wait, tip,
-      point(-.475 + .08 * out, .165 + .022 * early, -.9 + .05 * early).lerp(point(-.365, .80, -.20), lift),
+      point(-.475 + .08 * out, .165 + .022 * early, -.9 + (.05 - .02 * cuff) * early).lerp(point(-.365, .80, -.20), lift),
       point(-.48, .49, -1.23).lerp(point(-.515, .57, -.675), lift));
 
     const release = Math.min(1.18, (arc.end - hat.time - .012) / interval);

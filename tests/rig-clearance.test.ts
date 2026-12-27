@@ -107,6 +107,8 @@ it('waits below a measured overhang on the hat side without retiming either hit'
   expect(at(hat.time, .23, 0)).toEqual(short);
   const long = at(hat.time, 0, .23);
   expect(long[10]).toBeLessThan(short[10] - .02);
+  expect(long[8]).toBeLessThan(short[8] - .004);
+  expect(long[8]).toBeLessThan(at(hat.time, 0, .15)[8]);
   expect(long[10]).toBeLessThan(at(hat.time, 0, .15)[10]);
   expect(long.slice(12, 24)).toEqual(pose.slice(12, 24));
   expect(at(low.time, 0, .23)).toEqual(pose);
