@@ -256,8 +256,8 @@ and stick. Use a 5 mm softening length in radial normalizations.
 The [seam correction](../../src/rig-seam.ts) eases the change in movement
 where a sleeve joins the jacket. It runs after the underarm and cuff
 fields, before writing the display buffer. It uses the following
-neighbourhood for each skinned draw without active position morph
-offsets.
+neighbourhood per skinned draw. Skip the seam adjustment if any active
+point has a position morph offset, even at zero morph influence.
 
 * Find each upper and lower arm in the skin skeleton. Use the nearest
   descendant in the bone hierarchy if needed. Recover the pivots from
@@ -311,8 +311,11 @@ the buffers to be copied, including first-person duplicates.
 For a masked camera copy, check that every active corner also appears
 in the other draw with identical position, skin indices, weights, bones
 and any normals to rotate. Neither draw may have active corners with
-position morph offsets. Only reuse the computed corners if every
-relevant joint transform, including both binds, agrees in this frame.
+position morph offsets. Require the same ordered list of fold centres,
+strengths and limits, with the same neighbour indices and weights in
+the same order. Removing a panel can change the permitted correction
+at other points. Reuse the computed corners only if every relevant
+joint transform, including both binds, also agrees in this frame.
 Leave unused corners at their bind values.
 
 Reconstruct each frame from the original bind positions and relative

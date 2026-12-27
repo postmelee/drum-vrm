@@ -54,10 +54,19 @@ function displayCopy(source: BufferGeometry, normals: boolean) {
   return copy;
 }
 
+// A mask can omit a neighbour, a piece of trim or an entire panel. The
+// remaining corners may have identical skin weights but different folds.
+function sameFold(a: SeamFold, b: SeamFold) {
+  return a.vertex.index === b.vertex.index && a.strength === b.strength && a.limit === b.limit
+    && a.shifts.length === b.shifts.length
+    && a.shifts.every(({ index, weight }, i) => index === b.shifts[i].index && weight === b.shifts[i].weight);
+}
+
 // First-person masking can copy a complete skin and remove some triangles.
 // Accept a subset only if each corner has the same inputs and was actually
 // drawn on the first mesh. A head or expression morph cannot be shared here.
 function matchCorners(first: Surface, next: Surface) {
+  if (first.folds.length !== next.folds.length || next.folds.some((f, i) => !sameFold(f, first.folds[i]))) return;
   for (const i of next.joints.keys()) {
     if (first.mesh.skeleton.bones[i] !== next.mesh.skeleton.bones[i] || !first.joints.has(i)) return;
   }

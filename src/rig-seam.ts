@@ -103,7 +103,7 @@ export interface SeamFold {
   vertex: SeamVertex;
   strength: number;
   limit: number;
-  shifts: { shift: Vector3; weight: number }[];
+  shifts: { index: number; shift: Vector3; weight: number }[];
   joints: Joint[];
 }
 
@@ -143,7 +143,7 @@ function patch(center: Point, points: Point[], radius: number, fade: number, lim
   const shifts = near.map(({ point, distance }) => {
     const weight = (1 - distance) ** 2 / sum;
     accumulate(point.vertex, weight);
-    return { shift: support(point.vertex).shift, weight };
+    return { index: point.vertex.index, shift: support(point.vertex).shift, weight };
   });
   support(center.vertex).deferred = true;
   const joints = Array.from(coefficients, ([matrix, weight]) => ({ matrix, weight }));

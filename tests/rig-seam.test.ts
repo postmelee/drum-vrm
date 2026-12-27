@@ -152,6 +152,27 @@ describe('shoulder seam support', () => {
     }
   });
 
+  it('evaluates a masked view separately when the omitted panel changes seam eligibility', () => {
+    const { rig, mesh, pose, source, cut } = panels({ layered: true, indexed: true });
+    const hidden = new MeshBasicMaterial({ visible: false });
+    const masked = new SkinnedMesh(source, [mesh.material[0], hidden]);
+    masked.bind(mesh.skeleton, mesh.bindMatrix);
+    const root = mesh.parent!;
+    root.add(masked);
+    const both = new FabricSkin(root, rig.humanoid, false, [.30, .30]);
+    cleanup.unshift(() => { both.dispose(); hidden.dispose(); });
+    pose(-.023);
+    both.apply({ deform() {} });
+    // The right sleeve already crosses in the full garment. In the copy
+    // only the left sleeve is drawn, so it can move just as it does alone.
+    expect(cut()).toBe(true);
+    const separate = panels({ layered: true, hidden: true, indexed: true });
+    separate.pose(-.023);
+    separate.apply();
+    expect(separate.cut()).toBe(false);
+    expect(masked.geometry.attributes.position.array).toEqual(separate.mesh.geometry.attributes.position.array);
+  });
+
   it('pins authored sleeve trim, preserving both sides if a trim corner belongs to the jacket', () => {
     for (const trim of ['sewn', 'linked'] as const) {
       const { world, pose, apply } = panels({ trim });
