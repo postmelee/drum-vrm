@@ -1,18 +1,21 @@
 # Work entrypoint
 
-## Sleeve clearance on v73
+## Underarm folds and long cuffs on v73
 
-Start with the [sixth-pass comparison](verification/sleeve-clearance.md).
-Use the existing v73 plan. Watch the two hat transfers at 56.267 and
-97.313 s and the crash returns at 98.104 and 132.479 s. Preserve the
+Start with the [seventh-pass comparison](verification/garment-folds.md).
+Use the existing v73 plan and compare deformed skin with the displayed
+targets. Check the right underarm at 110.733 s on the preferred rig.
+Separate the remaining mixed-weight seam from hair and trim. Keep the
+long-cuff margins around the handle near 10.329 s and the other stick
+near 19.40, 66.75 and 172.94 s. Check the broader shoulder seams on
+the other rigs before applying more pressure to the jacket.
+
+Keep the [sixth-pass transfers](verification/sleeve-clearance.md)
+at 56.267, 97.313, 98.104 and 132.479 s and the
 [shoulder and torso motion](verification/shoulder-phrasing.md) at
-41.704 and 164.660 s. Compare the full shaft, sleeve and torso separately
-from the mounted markers. The preferred rig cleared the sampled forearm
-and stick crossings. Next inspect the connected upper sleeve and the
-long overhanging cuffs near 66.75 and 172.94 s on the affected FBX.
-
-Keep the [v72 cymbal returns](verification/cymbal-strokes.md), including
-17 conservative routes, and the [v71 head strokes](verification/stroke-dynamics.md).
+41.704 and 164.660 s. Retain the
+[v72 cymbal returns](verification/cymbal-strokes.md), including the 17
+conservative routes, and the [v71 head strokes](verification/stroke-dynamics.md).
 Check the long inner ride reach with an intervening snare before widening
 coverage. The 5/8 take, Tunnel and Andromeda are still missing for the
 wider [#71](https://github.com/postmelee/drum-vrm/issues/71) matrix.
