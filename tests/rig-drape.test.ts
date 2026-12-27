@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Bone, BufferGeometry, Float32BufferAttribute, Group, MeshBasicMaterial, Quaternion, Skeleton,
+import { Bone, BufferGeometry, Float32BufferAttribute, Group, MeshBasicMaterial, Quaternion, Ray, Skeleton,
   SkinnedMesh, Uint16BufferAttribute, Vector3 } from 'three';
 import { DrapeField, SleeveDrape, type DrapedArm } from '../src/rig-drape';
 import { FabricSkin, type FabricWeight } from '../src/rig-skin';
@@ -79,6 +79,47 @@ describe('colliding sleeves on a measured frame', () => {
         const t = q.clone().sub(other.butt).dot(shaft) / shaft.lengthSq();
         expect(q.distanceTo(other.butt.clone().addScaledVector(shaft, Math.min(1, Math.max(0, t))))).toBeGreaterThan(.006);
         expect(q.x * outward).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it.each(['straight', 'flared'])('keeps the full handle inside a %s sleeve beside the waist', shape => {
+    // A thin cylinder and a bell with the same wrist. The shaft slopes
+    // towards the jacket, where a horizontal push would close the opening.
+    for (const [inset, drop, back] of [[.014, .052, .033], [.005, .046, .055], [.005, .057, -.012]]) {
+      const arms = [1, -1].map(sign => {
+        const wrist = new Vector3(sign * .204, .795, .317);
+        const butt = wrist.clone().sub(new Vector3(sign * inset, drop, back));
+        const tip = butt.clone().addScaledVector(new Vector3(-sign * .63, .44, .74).normalize(), .415);
+        return { shoulder: new Vector3(sign * .11, 1.046, .18), elbow: wrist.clone().setZ(.117), wrist, butt, tip };
+      });
+      const field = new DrapeField(origin, new Quaternion(), arms, body, [.24, .24]);
+      for (const [l, arm] of arms.entries()) {
+        const weights = l ? { rightLower: 1 } : { leftLower: 1 };
+        const axis = arm.tip.clone().sub(arm.butt).normalize();
+        const side = new Vector3(0, 1, 0).cross(axis).normalize(), up = axis.clone().cross(side);
+        const count = 16;
+        const bands = Array.from({ length: 19 }, (_, j) => Array.from({ length: count }, (_, i) => {
+          const angle = 2 * Math.PI * i / count, r = shape === 'straight' ? .047 : .044 + .043 * j / 18;
+          const pt = new Vector3(r * Math.cos(angle), r * Math.sin(angle), .02 * j - .12).add(arm.wrist);
+          return moved(field, pt, weights);
+        }));
+        const hit = new Vector3();
+        let crossings = 0;
+        for (let i = 0; i <= 8; i++) {
+          const angle = i * Math.PI / 4, r = i ? .006 : 0;
+          const from = arm.butt.clone().addScaledVector(side, r * Math.cos(angle)).addScaledVector(up, r * Math.sin(angle));
+          const ray = new Ray(from, axis);
+          for (let j = 1; j < bands.length; j++) {
+            for (let k = 0; k < count; k++) {
+              const next = (k + 1) % count, a = bands[j - 1], b = bands[j];
+              if ((ray.intersectTriangle(a[k], a[next], b[next], false, hit)
+                || ray.intersectTriangle(a[k], b[k], b[next], false, hit)) && hit.distanceTo(from) <= .415) crossings++;
+            }
+          }
+        }
+        expect(crossings).toBe(0);
+        expect(Math.min(...bands[6].map(p => Math.hypot(p.x, p.z - origin.z)))).toBeGreaterThan(.165);
       }
     }
   });

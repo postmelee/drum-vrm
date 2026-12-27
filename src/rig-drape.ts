@@ -30,7 +30,10 @@ class Cuff {
   readonly split: Vector3;
   readonly shield: Vector3;
   readonly blocker: Vector3;
-
+  private readonly outward: Vector3;
+  private readonly sideLoad: number;
+  private readonly handleMargin: number;
+  private readonly handle = new Vector3();
   private readonly size: number;
 
   constructor(readonly arm: DrapedArm, other: DrapedArm, readonly length: number, readonly sleeve: number,
@@ -55,11 +58,25 @@ class Cuff {
     // Gather before the open end sweeps back across the seated torso.
     const lap = ramp(Math.hypot(end.x, end.z) - rib, .078, .21);
     this.reach = Math.min(length, (.46 + .34 * room * lap) * size);
+
+    const behind = this.offset.subVectors(wrist, arm.butt).dot(this.axis);
+    this.handleMargin = .012 + .040 * ramp(behind, -.018, .064);
+    this.outward = arm.butt.clone().sub(chest).setY(0);
+    const close = 1 - ramp(this.outward.length() - rib, .095, .156);
+    // Keep the waist fold clear along the full handle, even when it
+    // points in towards the jacket. Fade out for a head-on approach.
+    this.outward.normalize();
+    const handle = this.handle.subVectors(tip, arm.butt).normalize();
+    this.outward.addScaledVector(handle, -Math.min(0, handle.dot(this.outward)));
+    this.sideLoad = close * ramp(this.outward.lengthSq(), .04, .36);
+    this.outward.normalize();
   }
 
   private readonly identity = new Quaternion();
   private readonly tangent = new Vector3();
   private readonly offset = new Vector3();
+  private readonly pocket = new Vector3();
+  private readonly rim = new Vector3();
 
   pressBody(point: Vector3, weight: number) {
     const { elbow, wrist } = this.arm;
@@ -88,11 +105,40 @@ class Cuff {
     const s = offset.subVectors(point, wrist).dot(axis);
     if (s <= -start) return;
     const t = Math.min(1, (s + start) / (this.length + start)), a = 1 - t;
-    const strength = this.weight * ramp(weight, .08, .88) * ramp(t, 0, .28);
+    const strength = this.weight * ramp(weight, .08, .88) * ramp(t, 0, .16);
     tangent.copy(axis).multiplyScalar(a * start).addScaledVector(exit, t * reach).normalize();
     turn.setFromUnitVectors(axis, tangent);
     offset.addScaledVector(axis, -s).applyQuaternion(turn);
-    offset.add(wrist).addScaledVector(axis, -start * a * a).addScaledVector(exit, reach * t * t + Math.max(0, s - this.length));
+    const rim = this.rim.copy(offset);
+    const incoming = start * a * a, outgoing = reach * t * t + Math.max(0, s - this.length);
+    // Support the fabric on the side pressed by the handle behind the grip.
+    const q = this.pocket.subVectors(this.arm.butt, wrist).addScaledVector(axis, incoming).addScaledVector(exit, -outgoing);
+    const height = q.dot(tangent);
+    q.addScaledVector(tangent, -height);
+    const width = Math.sqrt(q.lengthSq() + .000025);
+    const facing = offset.dot(q) / (width * Math.sqrt(offset.lengthSq() + .000025));
+    const allowance = positive(width + this.handleMargin - .85 * this.sleeve, .010);
+    const pocket = Math.min(.060, allowance) * ramp(facing, -.35, .66) * (1 - ramp(Math.abs(height), .021, .080));
+    offset.addScaledVector(q, pocket / width);
+    offset.add(wrist).addScaledVector(axis, -incoming).addScaledVector(exit, outgoing);
+    // The jacket flares below the chest. Press the inner edge of the
+    // pocket towards the grip as the handle sweeps past the waist.
+    if (this.sideLoad) {
+      q.subVectors(offset, this.arm.butt);
+      const close = this.sideLoad * (1 - ramp(q.lengthSq(), .066 ** 2, .135 ** 2));
+      const excess = positive(-.018 - q.dot(this.outward), .012);
+      offset.addScaledVector(this.outward, close * Math.min(.042, excess));
+    }
+    // A narrow opening needs room around the section ahead of the butt.
+    q.subVectors(offset, this.arm.butt);
+    const along = q.dot(this.handle);
+    if (along > -.004) {
+      rim.addScaledVector(this.handle, -rim.dot(this.handle));
+      const size = Math.sqrt(rim.lengthSq() + .000025);
+      const pressure = positive(.013 - q.dot(rim) / size, .005);
+      const gate = ramp(along, -.004, .022) * ramp(size, .008, .029);
+      offset.addScaledVector(rim, gate * Math.min(.032, pressure) / size);
+    }
     // Keep the opening on this wrist's side of the other sleeve and stick.
     const split = offset.dot(this.peer) - this.split.dot(this.peer);
     offset.addScaledVector(this.peer, .94 * positive(.008 - split, .018));

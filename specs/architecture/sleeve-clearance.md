@@ -225,10 +225,31 @@ fabric when the hands approach each other or the opening turns inward.
 Carry the cross-section along a quadratic curve from .62 F before the
 wrist through the wrist control point to the supported reach. Rotate
 with the tangent. Keep material beyond E along the exit tangent. Ease
-the lower-arm weights over .08–.88 and the bend over the first 28% of
-the curve. Apply 94% of each positive deficit to the wrist bisector and
-the plane facing away from the other stick, in that order, using margins
-of 8 and 14 mm with ±18 mm transitions.
+the lower-arm weights over .08–.88 and the bend over the first 16% of
+the curve. Resolve the handle and waist first, then the opposite arm
+and stick. Use a 5 mm softening length in radial normalizations.
+
+1. Project the butt of the held stick into the cross-section. Let D
+   be its distance from the centre of the section. For a forearm radius
+   R, push the facing side of the sleeve by the positive part of
+   `D + M − .85 R`, eased over ±10 mm and capped at 60 mm. M increases
+   from 12 to 52 mm as the butt goes from 18 mm ahead of the wrist to
+   64 mm behind it along the forearm. Ease the radial alignment over
+   −.35 to .66 and fade out over 21–80 mm from the section plane.
+2. At the waist, use the horizontal outward direction from chest to
+   butt. Remove its component along an inward-pointing shaft so the
+   fold cannot close directly onto the grip. Ease in over squared
+   projected direction length .04–.36 before normalizing. Fade out
+   over a horizontal gap of 95–156 mm beyond B and squared distance
+   to the butt of 66²–135² mm². Limit the inward extent to 18 mm
+   beyond the butt plane with ±12 mm easing and up to 42 mm of push.
+3. For a narrow opening project the ring's radial vector perpendicular
+   to the shaft. Allow 13 mm in this direction from the shaft axis
+   with ±5 mm easing and up to 32 mm of push. Fade in over 8–29 mm
+   of projected length and −4 to 22 mm along the shaft from the butt.
+4. Apply 94% of each positive deficit to the wrist bisector and the
+   plane facing away from the other stick, in that order, using
+   margins of 8 and 14 mm with ±18 mm transitions.
 
 ### Reversible skin buffers
 
