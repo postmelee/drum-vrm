@@ -1,14 +1,18 @@
 # Work entrypoint
 
-## Underarm folds and long cuffs on v73
+## Shoulder seams on v73
 
-Start with the [seventh-pass comparison](verification/garment-folds.md).
-Use the existing v73 plan and compare deformed skin with the displayed
-targets. Check the right underarm at 110.733 s on the preferred rig.
-Separate the remaining mixed-weight seam from hair and trim. Keep the
-long-cuff margins around the handle near 10.329 s and the other stick
-near 19.40, 66.75 and 172.94 s. Check the broader shoulder seams on
-the other rigs before applying more pressure to the jacket.
+Start with the [eighth-pass comparison](verification/shoulder-seams.md).
+Keep the shared pose and the moving cymbal targets fixed. Recheck the
+right shoulder at 110.733 s and the collar below the hair at 192.017 s
+on the preferred rig. Check the quick right elbow reach near 153.150 s
+against the native trajectory. Inspect folds within the torso and
+right sleeve separately from sleeve-to-jacket crossings. Identify
+separate panels and sewn trim on the four remaining control outfits
+before widening the correction. Retain the [underarm and cuff checks](verification/garment-folds.md).
+Recheck the long sleeves near 64.692 and 143.075 s. Keep the long-cuff
+margins around the handle near 10.329 s and the other stick near 19.40,
+66.75 and 172.94 s.
 
 Keep the [sixth-pass transfers](verification/sleeve-clearance.md)
 at 56.267, 97.313, 98.104 and 132.479 s and the
