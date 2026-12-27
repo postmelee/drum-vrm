@@ -384,14 +384,16 @@ with position morph offsets. Process each side independently.
   .50 and combined weight above .999 on the two regions. Skip the
   side above 2,400 points. A camera copy must match the ordered
   points, coefficients, joints, centre, axis and L.
-* Let f = 1 − S(.17,.38,d). Blend the forearm weight toward
+* Narrow the support along the forearm. Interpolate from
+  1 − S(.24,.46,d) to 1 − S(.17,.38,d) using S(.06,.16,u).
+  Call the result f. Blend the forearm weight toward
   `clamp(.5 + (u − .04)/1.10, 0, 1)` by f. Transform the bind point
   separately by the two posed joints. Multiply the forearm result
   minus the upper-arm result by the change of weight. In the new
-  blend restore .075 f of the radius lost relative to the upper-arm
+  blend restore .05 f of the radius lost relative to the upper-arm
   result, about the posed elbow. Skip the radius term at or below
-  10⁻⁸ m. Cap the combined displacement at .20 L and add it to the
-  point after the shoulder correction.
+  10⁻⁸ m. Limit the combined displacement to
+  L (.24 − .04 S(.06,.20,d)) and add it after the shoulder correction.
 * To make room inside a bent sleeve, transform the bind axis by
   the two joints. Reverse the upper-arm direction. For these unit
   vectors A and D use their dot product c, inward direction along
@@ -399,7 +401,8 @@ with position morph offsets. Process each side independently.
   point relative to the posed elbow on these directions to obtain
   x and z in units of L. With side target b = clamp(.25 u, −.10, .10),
   add a transverse displacement only when b (b − z) is positive.
-  Use the following distance and cap the total elbow change at .20 L.
+  Use the following distance and limit the total elbow change to
+  the same bound as above.
 
 ```text
 flex = S(−.10,.40,c) (1 − S(.94,1,c))

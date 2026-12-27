@@ -10,7 +10,7 @@ afterEach(() => { for (const dispose of cleanup.splice(0)) dispose(); });
 
 // Two parallel sheets with independent skinning. The centre corners
 // are 4 mm apart. Moving the arm 10 mm toward the chest inverts them.
-function sheets({ morph = false, repeats = 1, crossing = false, elbow = false, right = false, cuffs = false, remote = false, flat = false } = {}) {
+function sheets({ morph = false, repeats = 1, crossing = false, elbow = false, right = false, cuffs = false, remote = false, flat = false, taper = false } = {}) {
   const rig = new NativeHumanoidRigAdapter();
   type Joint = 'upperChest' | 'leftUpperArm' | 'leftLowerArm' | 'rightUpperArm' | 'rightLowerArm';
   const bone = (name: Joint) => rig.humanoid.getRawBoneNode(name)! as Bone;
@@ -54,6 +54,18 @@ function sheets({ morph = false, repeats = 1, crossing = false, elbow = false, r
       weights.push(1, 0, 0, 0);
     }
     triangles.push(52, 53, 50, 53, 52, 51, 52, 50, 54, 53, 55, 51, 54, 55, 56);
+    if (taper) {
+      // Points 58 and 59 sit the same distance from the seam. The
+      // last one lies farther along the forearm.
+      const size = joint.distanceTo(o);
+      for (const [u, d] of [[0, .22], [0, .42], [.18, .42]]) {
+        positions.push(centre.x + sign * (.026 + u * size),
+          centre.y + .045 + Math.sqrt(d * d - u * u) * size, centre.z);
+        indices.push(2, 0, 0, 0);
+        weights.push(1, 0, 0, 0);
+      }
+      triangles.push(57, 58, 59);
+    }
   }
   const source = new BufferGeometry();
   source.setAttribute('position', new Float32BufferAttribute(positions, 3));
@@ -199,12 +211,12 @@ describe('dense shoulder layers', () => {
     expect(eased).toBeGreaterThan(.001);
     expect(eased).toBeLessThan(.01);
     skin.reset();
-    pull(.16);
+    pull(.22);
     const taut = tip(full);
     apply();
     const corrected = tip(full);
     expect(corrected.x).toBeLessThan(taut.x);
-    expect(corrected.distanceTo(taut)).toBeCloseTo(.20 * .30, 6);
+    expect(corrected.distanceTo(taut)).toBeCloseTo(.24 * .30, 6);
     expect(tip(full, 51)).toEqual(corrected);
     expect(tip(copy)).toEqual(corrected);
     expect(tip(masked).distanceTo(taut)).toBeLessThan(1e-7);
@@ -212,7 +224,7 @@ describe('dense shoulder layers', () => {
     apply();
     expect(full.geometry.attributes.position.array).toEqual(original);
     expect(source.attributes.position.array).toEqual(original);
-    pull(.16);
+    pull(.22);
     apply();
     expect(tip(full)).toEqual(corrected);
     skin.reset();
@@ -221,11 +233,31 @@ describe('dense shoulder layers', () => {
 
   it('uses the right arm length even with a trace of left arm weight on a right elbow', () => {
     const { full, pull, apply } = sheets({ elbow: true, right: true });
-    pull(.16);
+    pull(.22);
     const tip = () => full.getVertexPosition(50, new Vector3());
     const before = tip();
     apply();
-    expect(tip().distanceTo(before)).toBeCloseTo(.20 * .24, 6);
+    expect(tip().distanceTo(before)).toBeCloseTo(.24 * .24, 6);
+  });
+
+  it('gives the hinge room without carrying the same displacement down the sleeve', () => {
+    const { full, pull, apply, skin } = sheets({ elbow: true, taper: true });
+    const read = () => [50, 57, 58, 59].map(i => full.getVertexPosition(i, new Vector3()));
+    const travel = (amount: number) => {
+      skin.reset();
+      pull(amount);
+      const before = read();
+      apply();
+      return read().map((p, i) => p.distanceTo(before[i]));
+    };
+    const mild = travel(.04);
+    expect(mild[2]).toBeGreaterThan(.0002);
+    expect(mild[3]).toBeLessThan(1e-7);
+    const strong = travel(.40);
+    expect(strong[0]).toBeCloseTo(.24 * .30, 6);
+    expect(strong[1]).toBeCloseTo(.20 * .30, 6);
+    expect(strong[3]).toBeLessThan(1e-7);
+    expect(travel(.04)).toEqual(mild);
   });
 
   it('keeps the inside of the folded sleeve on its own side and leaves the cuff alone', () => {

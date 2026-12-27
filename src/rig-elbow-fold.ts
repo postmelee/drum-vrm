@@ -10,6 +10,7 @@ interface BendSample {
   radius: number;
   side: number;
   mobility: number;
+  limit: number;
 }
 
 export interface Elbow {
@@ -96,13 +97,20 @@ export function elbowBends(mesh: SkinnedMesh, vertices: Vertex[], lower: Vertex[
       for (const q of edge) d = Math.min(d, p.distanceToSquared(q));
       const distance = Math.sqrt(d) / size;
       if (!(distance < .50)) return;
-      const fade = 1 - MathUtils.smoothstep(distance, .17, .38);
       const u = p.sub(centre).dot(axis) / size;
+      // Carry the fabric around the hinge. Narrow its support down
+      // the forearm so the turn does not invert the next row of cloth.
+      const fade = 1 - MathUtils.lerp(
+        MathUtils.smoothstep(distance, .24, .46),
+        MathUtils.smoothstep(distance, .17, .38),
+        MathUtils.smoothstep(u, .06, .16),
+      );
+      const limit = length * (.24 - .04 * MathUtils.smoothstep(distance, .06, .20));
       const w = MathUtils.clamp(.5 + (u - .04) / 1.10, 0, 1);
       const shift = (w - low) * fade;
       const mobility = MathUtils.smoothstep(Math.abs(u), 0, .10)
         * (1 - MathUtils.smoothstep(radial, .45, .70)) * (1 - MathUtils.smoothstep(distance, .34, .50));
-      bend.points.push({ vertex, shift, weight: low + shift, radius: .075 * fade,
+      bend.points.push({ vertex, shift, weight: low + shift, radius: .05 * fade, limit,
         side: MathUtils.clamp(.25 * u, -.10, .10), mobility });
     };
     vertices.forEach(include);
@@ -123,7 +131,7 @@ export function sameBends(a: Elbow[], b: Elbow[]) {
       && p.points.every((v, j) => {
         const w = q.points[j];
         return v.vertex.index === w.vertex.index && v.shift === w.shift && v.weight === w.weight && v.radius === w.radius
-          && v.side === w.side && v.mobility === w.mobility;
+          && v.side === w.side && v.mobility === w.mobility && v.limit === w.limit;
       });
   });
 }
@@ -152,9 +160,8 @@ export class ElbowFrame {
 
   correct(bend: Elbow, sample: BendSample, rest: Vector3, current: Vector3, skin: Matrix4, move: Vector3) {
     const { upper, lower, length } = bend;
-    const { shift, weight, radius, side, mobility } = sample;
+    const { shift, weight, radius, side, mobility, limit } = sample;
     const { target, pivot, across, inward, flex } = this;
-    const limit = .20 * length;
     // Move toward a graded blend, restoring part of the radius lost
     // where two rotations compress the same patch of cloth.
     target.copy(rest).applyMatrix4(upper.matrix);
