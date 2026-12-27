@@ -50,6 +50,43 @@ export function skeletonBodyGeometry(profile: RigProfile): BodyGeometry {
 type Region = 'torso' | `${'left' | 'right'}${'UpperArm' | 'LowerArm' | 'Hand' | 'UpperLeg' | 'LowerLeg' | 'Foot'}`;
 const REGIONS: Region[] = ['torso', ...(['left', 'right'] as const).flatMap(side => (['UpperArm', 'LowerArm', 'Hand', 'UpperLeg', 'LowerLeg', 'Foot'] as const).map(part => `${side}${part}` as Region))];
 
+type SkinRegion = Region | 'clavicle';
+
+export function skinClassifier(humanoid: VRMHumanoid) {
+  const groups = new Map<Object3D, SkinRegion | null>();
+  for (const [name, bone] of Object.entries(humanoid.rawHumanBones)) {
+    const region: SkinRegion | null = ['hips', 'spine', 'chest', 'upperChest'].includes(name) ? 'torso'
+      : name === 'leftShoulder' || name === 'rightShoulder' ? 'clavicle'
+        : REGIONS.includes(name as Region) ? name as Region
+          : /^(left|right)(Thumb|Index|Middle|Ring|Little)/.test(name) ? `${name.startsWith('left') ? 'left' : 'right'}Hand`
+            : name === 'leftToes' ? 'leftFoot' : name === 'rightToes' ? 'rightFoot' : null;
+    groups.set(bone.node, region);
+  }
+  // Extra twist bones inherit the nearest semantic parent. Explicit semantic
+  // boundaries prevent head decoration or leg garments from becoming torso.
+  return (bone: Object3D): SkinRegion | null => {
+    for (let node: Object3D | null = bone; node; node = node.parent) if (groups.has(node)) return groups.get(node)!;
+    return null;
+  };
+}
+
+// glTF primitives can share one position buffer while drawing disjoint index
+// ranges. Sampling the whole buffer measures unused outfits/accessories and
+// repeats unrelated surfaces for every material primitive.
+export function drawnSkinVertices(mesh: SkinnedMesh) {
+  const geometry = mesh.geometry, index = geometry.index;
+  const available = index?.count ?? geometry.getAttribute('position').count;
+  const begin = Math.max(0, geometry.drawRange.start), end = Math.min(available, begin + geometry.drawRange.count);
+  const drawn = new Set<number>();
+  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const ranges = Array.isArray(mesh.material) ? geometry.groups : [{ start: begin, count: end - begin, materialIndex: 0 }];
+  for (const group of ranges) {
+    if (materials[group.materialIndex ?? 0]?.visible === false) continue;
+    for (let i = Math.max(begin, group.start); i < Math.min(end, group.start + group.count); i++) drawn.add(index ? index.getX(i) : i);
+  }
+  return [...drawn].sort((a, b) => a - b);
+}
+
 /** Input vertices are world positions before the seated translation. The adapter
  * owns the native→engine reflection and supplies that single conversion here. */
 export function measureBodyGeometry(
@@ -59,39 +96,11 @@ export function measureBodyGeometry(
   cuffExtensions?: [number, number],
 ): BodyGeometry {
   if (cuffExtensions) cuffExtensions.fill(0);
-  const fallback = skeletonBodyGeometry(profile), groups = new Map<Object3D, Region | null>();
-  for (const [name, bone] of Object.entries(humanoid.rawHumanBones)) {
-    const region: Region | null = ['hips', 'spine', 'chest', 'upperChest'].includes(name) ? 'torso'
-      : REGIONS.includes(name as Region) ? name as Region
-        : /^(left|right)(Thumb|Index|Middle|Ring|Little)/.test(name) ? `${name.startsWith('left') ? 'left' : 'right'}Hand`
-          : name === 'leftToes' ? 'leftFoot' : name === 'rightToes' ? 'rightFoot' : null;
-    groups.set(bone.node, region);
-  }
-  // Extra twist bones inherit the nearest semantic parent. Explicit semantic
-  // boundaries prevent head decoration or leg garments from becoming torso.
-  const classify = (bone: Object3D): Region | null => {
-    for (let node: Object3D | null = bone; node; node = node.parent) if (groups.has(node)) return groups.get(node)!;
-    return null;
-  };
+  const fallback = skeletonBodyGeometry(profile), classify = skinClassifier(humanoid);
   const meshes: SkinnedMesh[] = [];
   source.updateMatrixWorld(true);
   source.traverse(node => { if (node instanceof SkinnedMesh && node.geometry.getAttribute('position') && node.geometry.getAttribute('skinIndex') && node.geometry.getAttribute('skinWeight')) meshes.push(node); });
-  // glTF primitives can share one position buffer while drawing disjoint index
-  // ranges. Sampling the whole buffer measures unused outfits/accessories and
-  // repeats unrelated surfaces for every material primitive.
-  const drawnVertices = meshes.map(mesh => {
-    const geometry = mesh.geometry, index = geometry.index;
-    const available = index?.count ?? geometry.getAttribute('position').count;
-    const begin = Math.max(0, geometry.drawRange.start), end = Math.min(available, begin + geometry.drawRange.count);
-    const drawn = new Set<number>();
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const ranges = Array.isArray(mesh.material) ? geometry.groups : [{ start: begin, count: end - begin, materialIndex: 0 }];
-    for (const group of ranges) {
-      if (materials[group.materialIndex ?? 0]?.visible === false) continue;
-      for (let i = Math.max(begin, group.start); i < Math.min(end, group.start + group.count); i++) drawn.add(index ? index.getX(i) : i);
-    }
-    return [...drawn].sort((a, b) => a - b);
-  });
+  const drawnVertices = meshes.map(drawnSkinVertices);
   const total = drawnVertices.reduce((sum, vertices) => sum + vertices.length, 0);
   const stride = Math.max(1, Math.ceil(total / MAX_BODY_SAMPLES));
   const points = new Map<Region, Vector3[]>(REGIONS.map(region => [region, []]));
@@ -110,7 +119,9 @@ export function measureBodyGeometry(
         const weight = weights.getComponent(i, j), index = indices.getComponent(i, j);
         if (!Number.isFinite(weight) || weight < 0 || !Number.isInteger(index) || index < 0 || index >= boneRegions.length) continue;
         totalWeight += weight;
-        const region = boneRegions[index]; if (region) votes.set(region, (votes.get(region) ?? 0) + weight);
+        const region = boneRegions[index];
+        // The display can fold the yoke. Keep it out of measured torso and arm radii.
+        if (region && region !== 'clavicle') votes.set(region, (votes.get(region) ?? 0) + weight);
       }
       if (totalWeight < .9 || totalWeight > 1.1) continue;
       const selected = [...votes].sort((a, b) => b[1] - a[1])[0];

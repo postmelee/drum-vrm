@@ -8,6 +8,7 @@ import { VRMHumanoid, VRMHumanBoneParentMap, type VRMHumanBoneName, type VRMHuma
 import type { RigAdapter, RigCalibration } from './scene';
 import { RIG_POSE_FLOATS, type KitPiece, type Quat, type RigProfile, type Vec3, type HandControlFrame, type ChokeGrab, type PerformancePlan } from './types';
 import { disposeModelSource } from './model-procedural';
+import { SleeveDrape } from './rig-drape';
 import { measureBodyGeometry } from './body-geometry';
 import type { PerformerGesture } from './performer-gesture';
 
@@ -172,6 +173,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
   protected readonly source: THREE.Object3D;
   private readonly hooks: AdapterHooks;
   private readonly chains: Chain[] = [];
+  private sleeveDrape?: SleeveDrape;
   private readonly overlayLinks: { from: THREE.Object3D; to: THREE.Object3D; mesh: THREE.Mesh; head: boolean }[] = [];
   private readonly overlayJoints: { bone: THREE.Object3D; mesh: THREE.Mesh; head: boolean }[] = [];
   private readonly boneMaterial = new THREE.MeshBasicMaterial({ color: 0x59636d, depthTest: false, transparent: true, opacity: .85 });
@@ -503,6 +505,12 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     if (this.hooks.afterPose) this.hooks.afterPose(); else this.humanoid.update();
     if (grab?.weight) this.pinchCymbal(grab);
     this.root.updateMatrixWorld(true); this.updateOverlay();
+    const body = this.profile.bodyGeometry;
+    // Resolve the garment from the final raw bones, including cymbal response and pinch.
+    if (sharedSoles && pose.length === RIG_POSE_FLOATS && body?.source === 'mesh-estimate' && this.sharedClavicles.every(Boolean)) {
+      this.sleeveDrape ??= new SleeveDrape(this.source, this.humanoid, this.sharedCuffExtensions, this.profile);
+      this.sleeveDrape.apply(new THREE.Quaternion(...legacyQuaternionToNative(pose.subarray(73, 77))), body, this.chains);
+    } else this.sleeveDrape?.reset();
   }
   getContactSamples(): RigContactSample[] {
     this.root.updateMatrixWorld(true);
@@ -543,6 +551,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
   getPlayerPosition(): Vec3 { const head = toVector(this.profile.head); return [head.x, head.y + .045, head.z + .035]; }
   dispose(): void {
     if (this.disposed) return; this.disposed = true;
+    this.sleeveDrape?.dispose();
     if (this.hooks.disposeSource) { this.hooks.disposeSource(); disposeModelSource(this.skeletonOverlay); }
     else disposeModelSource(this.root);
     this.root.removeFromParent(); this.root.clear();

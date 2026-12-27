@@ -16,7 +16,7 @@ format 11 and the original pose layout. The hand lanes come from the
 plan, sorted by score time. Each evaluation reconstructs its own pose
 without looking at a previous frame.
 
-Require a plan, 77 floats, a measured spine pivot, mesh estimates, two
+The stick and arm adjustments require a plan, 77 floats, a measured spine pivot, mesh estimates, two
 mapped clavicles and two natural grips with `shaftHeading` references.
 Use the [phrase protection window](shoulder-phrasing.md#shared-humanoid-motion).
 Write S(a,b,x) for clamped cubic smoothstep. The common weight is
@@ -32,6 +32,8 @@ Skip both corrections during a grip slide or a supported catch.
    first left then right. Finish with a separate upper-arm swivel around
    each shoulder-to-wrist line. Neither step moves the shoulders, torso,
    pelvis or feet.
+4. Fold the [underarm and cuff fabric](#garment-deformation-in-shared-mode)
+   from the final pose. This step has separate eligibility rules.
 
 ## Which stick goes first
 
@@ -169,10 +171,89 @@ instead of 14% of the hat-to-tom interval and fade in the extra rebound
 height between 22% and 50%. Reduce the early forward wrist travel from
 .05 to .03 of the wrist-to-tip length. Keep the original strike time.
 
+## Garment deformation in shared mode
+
+The [display correction](../../src/rig-drape.ts) runs after the final arm,
+clavicle and tool transforms, including the current cymbal response and
+pinch. It uses the actual raw bones. It can run at impact, during a hold
+or without a plan. It needs a shared 77-float pose, a mesh-estimated body,
+both mapped clavicles, a chest or upper chest node and both sticks.
+The grip and phrase windows above govern the motion corrections only.
+The garment never changes the skeleton, contact markers, profile, planner
+diagnostics or hit times.
+
+### Underarm fold
+
+Let L be the upper arm length and R be .83 times the measured upper arm
+radius. Approximate the chest by a vertical axis ending 32 mm above the
+upper chest or chest pivot, in the displayed torso frame. Use a radius B
+of half the sum of the horizontal half extents, clamped to .48–.72 L.
+Measure radial distance ρ to that axis and distance d to the closest point
+on the upper arm. Add .0001 and .00015 m² respectively before taking
+square roots.
+
+Use the gradient of `(ρ − B) − (d − R)` to part the two sides of the
+fold. The sleeve follows upper-arm weights. The jacket follows torso
+weights plus 65% of clavicle weights, with both influences eased over
+.18–.79. Clavicle weights stay out of body measurements. Fade in over
+−.02 to .17 L along the arm and gradient magnitude .30–.85. Skip points
+more than 45 mm beyond the chest or 43 mm beyond the arm.
+
+For an arm axis with absolute lateral component x, allow a gap in metres
+of `.017 − .0045 S(.22,.32,R/L) + .007 (1 − S(.08,.24,x))`.
+Ease positive deficits over ±10 mm. Apply .97 of the resulting pressure
+along the normal, capped at .55 R outward and max(.24 B, .55 R) inward.
+Near a broad collar, shift more of the fold into the sleeve and support
+both edges up to .048 L forward as the arm rises. The chest fabric can
+also yield by up to 22 mm per forearm, leaving 10 mm around its measured
+radius with up to 32 mm more at an extended cuff.
+
+### Cuff support
+
+Let F be elbow-to-wrist length and E the sampled extension beyond the
+wrist. Ease in over E/F of .38–.93 and a dot product of −.55 to .05
+between the forearm direction and wrist-to-tip direction. The exit
+direction is the normalized blend of 78% wrist-to-tip and 22% forearm.
+
+Use the lesser of the distance to the closest point on the opposite
+stick, including the butt, and half the wrist separation. Ease this
+clearance over 86–300 mm to get c. At .72 F along the exit direction,
+ease the horizontal clearance beyond B over 78–210 mm to get h.
+The supported reach is `min(E, (.46 + .34 c h) F)`. This gathers excess
+fabric when the hands approach each other or the opening turns inward.
+
+Carry the cross-section along a quadratic curve from .62 F before the
+wrist through the wrist control point to the supported reach. Rotate
+with the tangent. Keep material beyond E along the exit tangent. Ease
+the lower-arm weights over .08–.88 and the bend over the first 28% of
+the curve. Apply 94% of each positive deficit to the wrist bisector and
+the plane facing away from the other stick, in that order, using margins
+of 8 and 14 mm with ±18 mm transitions.
+
+### Reversible skin buffers
+
+[Skin processing](../../src/rig-skin.ts) shares the semantic bone lookup
+and drawn vertex selection with body measurement. Use four influences
+with a weight sum within .00001 of one and at least .03 total relevant
+weight. Skip absolute position morphs. Include lower-arm-only vertices
+when a cuff exceeds .38 F at calibration. Reuse matching corners only
+when position, indices and weights agree and no position morph offsets
+the corner. Keep the individual normals. Skip the correction for the
+whole rig above 60,000 active points or 350,000 position entries across
+the buffers to be copied, including first-person duplicates.
+
+Reconstruct each frame from the original bind positions and relative
+morphs. Map only the world displacement back through the inverse blended
+linear transform. With maximum axis scale s, skip s below 10⁻⁹, absolute
+determinant below 10⁻⁴ s³ or inverse amplification above 4/s. Rotate
+available cuff normals by the bend. Direct or 73-float playback restores
+the original geometry. Disposal also releases the private buffers.
+
 ## Limits
 
 These are bounded geometric adjustments. They do not simulate cloth,
 solve every sticking pattern or certify continuous clearance. Check
 the displayed skin and both complete sticks separately. A connected
-armpit seam may still intersect the torso. Keep native diagnostics and
-measure contact timing independently.
+armpit seam may still intersect the torso. The correction cannot separate
+all layers, trim, hair or the grip end hidden inside a sleeve. Keep native
+diagnostics and measure impact against the displayed cymbal tilt separately.
