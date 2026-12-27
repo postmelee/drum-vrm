@@ -1,16 +1,23 @@
 # Work entrypoint
 
-## Shoulder seams on v73
+## Folded cloth and attached trim on v73
 
-Start with the [eighth-pass comparison](verification/shoulder-seams.md).
-Keep the shared pose and the moving cymbal targets fixed. Recheck the
-right shoulder at 110.733 s and the collar below the hair at 192.017 s
-on the preferred rig. Check the quick right elbow reach near 153.150 s
-against the native trajectory. Inspect folds within the torso and
-right sleeve separately from sleeve-to-jacket crossings. Identify
-separate panels and sewn trim on the four remaining control outfits
-before widening the correction. Retain the [underarm and cuff checks](verification/garment-folds.md).
-Recheck the long sleeves near 64.692 and 143.075 s. Keep the long-cuff
+Start with the [ninth-pass comparison](verification/garment-layers.md).
+Keep the shared pose, moving cymbal targets and
+[eighth-pass shoulder checks](verification/shoulder-seams.md) fixed.
+Check the lining at 41.338 s and both elbow views at 21.125 and
+110.692 s. Separate folds within a sleeve from crossings against
+the torso. Check the remaining inner folds at 106.163 s
+and 121.679 s and the surface test at 72.167 s. Compare the 12 frames
+unique to the ninth pass, especially 152.583 s. Preserve the dense
+forearm checks at 78.48–79.40 s and 159.45–159.82 s. Distinguish
+the four persistent forearm pairs outside the correction from
+the elbow test. Recheck the four trim controls and the hooded
+outfit's left forearm margin at 106.139 s.
+
+Retain the [underarm and cuff checks](verification/garment-folds.md).
+Check the quick right elbow reach near 153.150 s against the native
+trajectory. Recheck the long sleeves near 64.692 and 143.075 s. Keep the long-cuff
 margins around the handle near 10.329 s and the other stick near 19.40,
 66.75 and 172.94 s.
 
