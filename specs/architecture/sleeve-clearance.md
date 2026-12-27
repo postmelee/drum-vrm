@@ -282,7 +282,10 @@ point has a position morph offset, even at zero morph influence.
   the centre. Require two points. Normalize weights proportional to
   `(1 − (distance / (.24 B))²)²`. Let u be the weighted mean upper-arm
   weight and r the distance from the centre to the shoulder divided
-  by B. Use strength `S(0,.15,min(u,1−u)) (1−S(.61,.88,r))`.
+  by B. For the centre’s torso weight t, exclude the clavicles. Set
+  `h = .05 + .10 S(.7,.9,t)` and use strength
+  `S(0,h,min(u,1−u)) (1−S(.61,.88,r))`. This lets a collar follow a
+  small contribution from the arm while holding the ribs more firmly.
   Multiply by `S(0,.06,d/B)` where d is the nearest preserved sleeve
   corner distance, or use one for this factor if there are no pins.
   Ignore strengths below .00001. Use at most one patch per centre,

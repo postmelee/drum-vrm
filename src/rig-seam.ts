@@ -9,6 +9,7 @@ export interface SeamVertex {
   copies: number[];
   joints: Joint[];
   trunk: number;
+  clavicle: number;
   leftUpper: number;
   rightUpper: number;
   support?: { shift: Vector3; deferred: boolean };
@@ -126,7 +127,10 @@ function patch(center: Point, points: Point[], radius: number, fade: number, lim
     arm += point.arm * w;
   }
   const fraction = arm / sum;
-  const strength = fade * MathUtils.smoothstep(Math.min(fraction, 1 - fraction), 0, .15);
+  // A collar rides with the clavicle. Keep panels anchored to the ribs
+  // from being drawn through the sleeve by a few arm-weighted points.
+  const threshold = .05 + .10 * MathUtils.smoothstep(center.vertex.trunk, .7, .9);
+  const strength = fade * MathUtils.smoothstep(Math.min(fraction, 1 - fraction), 0, threshold);
   if (near.length < 2 || strength < .00001) return;
 
   // Transport each neighbour's rotation to the centre before averaging.
@@ -162,7 +166,7 @@ export function shoulderFolds(mesh: SkinnedMesh, humanoid: VRMHumanoid, vertices
     const points: Point[] = [];
     for (const v of vertices) {
       const arm = l === 0 ? v.leftUpper : v.rightUpper;
-      if (v.trunk + arm < .94) continue;
+      if (v.trunk + v.clavicle + arm < .94) continue;
       const bind = new Vector3().fromBufferAttribute(geo.attributes.position, v.index).applyMatrix4(mesh.bindMatrix);
       if (bind.distanceToSquared(shoulder) < (1.14 * size) ** 2) points.push({ vertex: v, bind, arm });
     }

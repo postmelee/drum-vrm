@@ -121,7 +121,7 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
     const shared = new Map<string, Vertex>();
     const vertices: Vertex[] = [], joints = new Map<number, Matrix4>();
     for (const index of drawnSkinVertices(mesh)) {
-      const v: Vertex = { index, copies: [index], joints: [], trunk: 0, torso: 0, leftUpper: 0, rightUpper: 0, leftLower: 0, rightLower: 0 };
+      const v: Vertex = { index, copies: [index], joints: [], trunk: 0, clavicle: 0, torso: 0, leftUpper: 0, rightUpper: 0, leftLower: 0, rightLower: 0 };
       let sum = 0;
       for (let j = 0; j < 4; j++) {
         const k = skinIndex.getComponent(index, j), weight = skinWeight.getComponent(index, j);
@@ -135,7 +135,7 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
         sum += weight;
         switch (regions[k]) {
           // A clavicle carries both the yoke and the sleeve.
-          case 'clavicle': v.torso += .65 * weight; v.trunk += weight; break;
+          case 'clavicle': v.torso += .65 * weight; v.clavicle += weight; break;
           case 'torso': v.torso += weight; v.trunk += weight; break;
           case 'leftUpperArm': v.leftUpper += weight; break;
           case 'rightUpperArm': v.rightUpper += weight; break;

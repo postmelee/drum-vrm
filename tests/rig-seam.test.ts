@@ -11,23 +11,24 @@ afterEach(() => { for (const dispose of cleanup.splice(0)) dispose(); });
 // vertical edge can be pulled through the horizontal jacket by the pose.
 // On the right the panels can be made to cross in the authored bind itself.
 function panels(options: { layered?: boolean; hidden?: boolean; morph?: boolean; length?: number;
-  incomplete?: boolean; duplicate?: boolean; indexed?: boolean; trim?: 'sewn' | 'linked'; crowded?: boolean } = {}) {
+  sleeveX?: number; collar?: boolean; incomplete?: boolean; duplicate?: boolean;
+  indexed?: boolean; trim?: 'sewn' | 'linked'; crowded?: boolean } = {}) {
   const rig = new NativeHumanoidRigAdapter();
-  const bone = (name: 'upperChest' | 'leftUpperArm' | 'leftLowerArm' | 'rightUpperArm' | 'rightLowerArm') =>
+  const bone = (name: 'upperChest' | 'leftShoulder' | 'rightShoulder' | 'leftUpperArm' | 'leftLowerArm' | 'rightUpperArm' | 'rightLowerArm') =>
     rig.humanoid.getRawBoneNode(name)! as Bone;
   const left = bone('leftUpperArm'), right = bone('rightUpperArm');
   const chest = bone('upperChest');
   rig.root.updateMatrixWorld(true);
   const positions: number[] = [], indices: number[] = [], weights: number[] = [];
   for (const [i, upper] of [left, right].entries()) {
-    const x = i && options.layered ? .002 : .025;
+    const x = i && options.layered ? .002 : options.sleeveX ?? .025;
     const p = upper.getWorldPosition(new Vector3());
     for (const [k, [a, b, c]] of [
       [-.018, -.01, 0], [.018, -.01, 0], [0, .018, 0],
       [x, 0, -.01], [x, 0, .01], [x + .014, .012, .01],
     ].entries()) {
       positions.push(p.x + a, p.y + b, p.z + c);
-      indices.push(k < 3 ? 0 : 1 + i, 0, 0, 0);
+      indices.push(k < 3 ? (options.collar ? 5 + i : 0) : 1 + i, 0, 0, 0);
       weights.push(1, 0, 0, 0);
     }
   }
@@ -71,6 +72,7 @@ function panels(options: { layered?: boolean; hidden?: boolean; morph?: boolean;
   root.add(mesh);
   const bones = [chest, left, right];
   if (!options.incomplete) bones.push(bone('leftLowerArm'), bone('rightLowerArm'));
+  if (options.collar) bones.push(bone('leftShoulder'), bone('rightShoulder'));
   const skeleton = new Skeleton(bones);
   mesh.bind(skeleton);
   const world = (i: number) => mesh.getVertexPosition(i, new Vector3()).applyMatrix4(mesh.matrixWorld);
@@ -141,6 +143,21 @@ describe('shoulder seam support', () => {
     expect(world(0).y - a.y).toBeLessThanOrEqual(.006001);
     apply();
     expect(world(3).equals(b)).toBe(true);
+  });
+
+  it('lets weak sleeve influence guide the collar more than the rib panel', () => {
+    const travel = (sleeveX: number, collar: boolean) => {
+      const { world, pose, apply } = panels({ sleeveX, collar });
+      const initial = world(1);
+      pose(-.020);
+      apply();
+      return initial.x - world(1).x;
+    };
+    // At 5.16% arm influence the 20 mm motion carries a collar corner
+    // just over a millimetre. The same patch moves a rib corner less.
+    expect(travel(.079, true)).toBeCloseTo(.001033, 5);
+    expect(travel(.079, false)).toBeCloseTo(.000283, 5);
+    expect(travel(.092, true)).toBe(0);
   });
 
   it('preserves a layered garment as a unit and ignores hidden panels', () => {
