@@ -1,0 +1,178 @@
+# Sleeve clearance and stick crossings
+
+**English** · [한국어](sleeve-clearance.ko.md)
+
+A crossed hi-hat can put a rebounding stick in the path of the other
+sleeve. A folded forearm can also pass through a jacket while the tip
+hits the correct point. The [shared adapter](../../src/rig-shared.ts)
+addresses the free flight of the sticks and the posture around each
+tip in separate steps.
+
+## Boundary and order
+
+Use the native plan, original hit times and assignments. This is a
+display adjustment in shared mode. It keeps the v73 planner, prepared
+format 11 and the original pose layout. The hand lanes come from the
+plan, sorted by score time. Each evaluation reconstructs its own pose
+without looking at a previous frame.
+
+Require a plan, 77 floats, a measured spine pivot, mesh estimates, two
+mapped clavicles and two natural grips with `shaftHeading` references.
+Use the [phrase protection window](shoulder-phrasing.md#shared-humanoid-motion).
+Write S(a,b,x) for clamped cubic smoothstep. The common weight is
+S(.22,.48,d) for distance d in seconds to the nearest paired-tool cue,
+choke grab, bell or side stick. With no such event the weight is one.
+Skip both corrections during a grip slide or a supported catch.
+
+1. After fitting both arms, [guide a crossing](../../src/rig-passage.ts)
+   between strikes. A free hand may change its wrist, shaft and tip
+   while the opposite hand strikes.
+2. Apply the existing [elbow and cuff adjustments](rig-contract.md).
+3. [Move the sleeve](../../src/rig-sleeve.ts) around the fixed tip,
+   first left then right. Finish with a separate upper-arm swivel around
+   each shoulder-to-wrist line. Neither step moves the shoulders, torso,
+   pelvis or feet.
+
+## Which stick goes first
+
+Cache passages with the plan. Split the assigned hands into two time
+series. At each open or closed hat stroke, locate the preceding and next
+hits of the opposite hand, allowing a simultaneous next hit. Use adjacent
+hits on each hand so an intervening hand stroke breaks the pattern.
+Either hand may play the snare. Skip a side-stick snare and a neighboring
+hat-hand stroke with side-stick or bell articulation.
+
+| Travel | Required order | Time weights in seconds |
+| --- | --- | --- |
+| Snare to high or mid tom | Snare, hat, tom, then the next stroke of the hat hand | Snare to hat fades in at .10–.15 and out at .36–.48. Hat to tom fades in at .10–.15 and out at .20–.30. |
+| Crash to simultaneous snare and hat | Previous stroke of the hat hand, outside crash, then the chord | Crash to chord fades in at .23–.31 and out at .39–.54. Start the hat-hand guide no earlier than the previous stroke or .72 before the chord, whichever is later. |
+
+In the first pattern also fade in at 1.10–1.38 for the ratio of the
+hat-hand interval to the hat-to-tom interval. Multiply the weights.
+The chord uses exact equality of the planned times. Neither pattern
+changes a hand's own strike.
+
+Place the origin at the snare target. Use the snare hand's calibrated
+wrist-to-tip length as unit and skip lengths under .08 m. Mirror the
+lateral axis so the hat is on the negative side. Require the following
+smoothsteps in these units.
+
+| Measurement | Fade-in range |
+| --- | ---: |
+| Horizontal distance across to the hat | .50–.85 |
+| Height of the tom or crash above the snare | .32–.65 |
+| Tom travel forward, or crash travel across toward the hat side | .32–.65 |
+| Offset of the hat from its playing shoulder toward the opposite side | .65–1.10 |
+
+On the way out, hold the low rebound near the snare until the hat stick
+starts to lift. Release the snare-hand guide by 95% of the hat-to-tom
+interval. The hat-hand guide ends by 118% of that interval or 12 ms
+before its next hit, whichever is earlier. On the way back, bring the
+crash arm down on the near side. Let the other hand approach in front
+of the cuff. Release their guides by 7% and 3% of the crash-to-chord
+interval before the chord respectively.
+
+The [guide curves](../../src/rig-passage.ts) give a wrist goal, aim
+point and elbow pole. Blend the wrist and pole, then solve a fixed-length
+two-link arm, clamping unreachable wrist goals. Swing the original
+wrist-to-tip vector and grip together by the shortest rotation toward
+the aim direction. Reduce the weight near opposite directions with
+S(−.95,−.45,dot). Preserve the original reach and roll of the tool.
+At evaluation search for hat times from .36 before to .72 after the
+current time and apply only active intervals in hat order.
+
+## Forearm and cuff
+
+Transform the torso centre by the displayed turn about the spine pivot
+and the pelvis displacement. In that moving frame let X, Y, Z be torso
+half extents, r the measured forearm radius and u the upper-arm radius.
+Ignore a nonpositive r. Divide the horizontal coordinates by X+r and
+Z+r. Find the closest point of the projected elbow-to-wrist segment to
+the origin and its fraction t from the elbow. The following lengths use
+metres.
+
+```text
+c = .024 + min(.012, max(0, r − u)) S(.36,.70,t)
+p = scaled closest point in the horizontal plane
+ρ = length(p)
+n = (p.x / (X+r), 0, p.z / (Z+r))
+deficit = c + (1 − ρ) ρ / length(n)
+```
+
+The extra allowance for a wider cuff grows toward the wrist. Skip
+ρ below .1 or at least 1 + c/min(X+r,Z+r), and nonpositive deficits.
+Fade out from Y to Y+r in absolute height. Normalize n and rotate it
+back into the displayed frame.
+
+Use the hand after its first hit only if it has at least two strikes.
+Fade in at 10–34 ms from the nearest own hit. Suppress the turn in
+long waits over .36–.60 s. After the last hand hit, phase out this
+suppression over .08–.32 s. Fade out for outward wrist displacement at
+.28–.35 of arm length, grip flexion at .53–.86 rad and arm extension
+at .73–.91 of reach. During the final release the extension range
+moves to .84–.97.
+
+Limit the outward request by 75 mm, the space left to 98% extension and
+the distance to the tightest fold less a 10 mm reserve. With positive
+limit L, deficit D and combined weight w, request
+`w L tanh(1.24 D² / (L hypot(D,.014)))`. A low crossed wrist can also
+rise by up to .085 of reach during the final release. Reject a combined
+request of at least half the wrist-to-tip length.
+
+Turn the wrist and calibrated grip around the same tip. Use the complete
+[shaft through the butt](../../shared/stick-profile.json) and preserve
+a separating plane against the other shaft. Reduce the turn if the
+measured hands, opposite shaft or conservative wrist-to-tip lines
+would lose clearance. Use the measured hand capsule or its sphere
+fallback. Reject a final wrist within 1 µm of either reach limit.
+Reconstruct the elbow with the original segment lengths.
+
+## Upper arm
+
+Sample 65% of the way from shoulder to elbow. Expand the torso half
+extents by max(u,r), scale the vertical component by .60 and start
+opening below normalized distance 1.01. Use the sign of the outward
+slope around the shoulder-to-wrist axis. Fade the swivel for a small
+slope, high elbow, bent wrist or extended lateral reach. Allow more
+motion for an elbow tucked close to the chest. Cap the turn at .36 rad.
+The wrist and tool stay fixed even at contact.
+
+## Sleeves extending past the wrist
+
+During [skin sampling](../../src/body-geometry.ts), project each
+forearm-weighted point from the wrist along the elbow-to-wrist axis.
+Use the nonnegative 98th percentile in metres on each side. Require a
+valid torso estimate, both endpoints, at least 24 forearm samples and
+a segment of at least 30 mm. Missing measurements give zero. Keep
+these lengths on the adapter, outside the saved planning profile.
+
+When the elbow moves down about a fixed wrist, material beyond the
+wrist swings up. Blend from the ordinary swivel to this lift as the
+extension grows from .45 to 1 forearm length. The lift limit decreases
+from .38 to .24 rad as the local sleeve deficit rises from 0 to 30 mm.
+Use the common protection weight. Multiply by the following smoothsteps.
+Measure wrist translations in units of shoulder-to-wrist reach at full
+extension.
+
+| Measurement | Fade in | Fade out |
+| --- | ---: | ---: |
+| Wrist offset inward from its shoulder | −.18 to .34 | — |
+| Distance between wrists | — | .74 to 1.32 |
+| Height above the other wrist | −.36 to .02 | .24 to .68 |
+| Grip flexion in radians | — | .58 to 1 |
+| Absolute vertical elbow slope per radian in upper arm lengths | .10 to .32 | — |
+
+In a snare-to-tom passage the same transition on the hat side also
+delays the other hand's rise. At full extension beyond the wrist,
+reserve the early forward travel for the lift. Begin the lift at 23%
+instead of 14% of the hat-to-tom interval and fade in the extra rebound
+height between 22% and 50%. The wrist still arrives at the original
+strike time.
+
+## Limits
+
+These are bounded geometric adjustments. They do not simulate cloth,
+solve every sticking pattern or certify continuous clearance. Check
+the displayed skin and both complete sticks separately. A connected
+armpit seam may still intersect the torso. Keep native diagnostics and
+measure contact timing independently.

@@ -147,19 +147,27 @@ function wave(time: number, span: number) {
   return Math.max(0, 1 - x * x) ** 3;
 }
 
+/** Share the same contact protection between phrase motion and the
+ * displayed arm corrections, including both sides of a regrip. */
+export function armFreedom(body: RigProfile, levers: Levers, plan: PerformancePlan,
+  hands: readonly Hit[], time: number) {
+  if (!body.torsoPivot || !levers[0] || !levers[1] || body.bodyGeometry?.source !== 'mesh-estimate'
+    || !body.handFrames?.every(frame => frame.palmReference === 'shaftHeading')) return 0;
+  const { protectedTimes } = prepare(body, levers, plan, hands);
+  const index = lowerBound(protectedTimes, time);
+  const distance = Math.min(time - (protectedTimes[index - 1]?.time ?? -Infinity),
+    (protectedTimes[index]?.time ?? Infinity) - time);
+  return MathUtils.smoothstep(distance, .22, .48);
+}
+
 /** Look across the next group of strokes, then let the weight settle
  * after the turn. Return any longer reach to blend after the common
  * inclination limit. Every sample is a function of score time alone. */
 export function followPhrase(body: RigProfile, levers: Levers, plan: PerformancePlan, hands: readonly Hit[],
   time: number, turn: Vector3, offsets: Vector3[], rest = 0) {
-  if (!body.torsoPivot || !levers[0] || !levers[1] || body.bodyGeometry?.source !== 'mesh-estimate'
-    || !body.handFrames?.every(frame => frame.palmReference === 'shaftHeading')) return;
-  const { cues, reaches, protectedTimes } = prepare(body, levers, plan, hands);
-  const index = lowerBound(protectedTimes, time);
-  const distance = Math.min(time - (protectedTimes[index - 1]?.time ?? -Infinity),
-    (protectedTimes[index]?.time ?? Infinity) - time);
-  const mix = (1 - rest) * MathUtils.smoothstep(distance, .22, .48);
-  if (!mix) return;
+  const mix = (1 - rest) * armFreedom(body, levers, plan, hands, time);
+  if (!mix || !body.torsoPivot) return;
+  const { cues, reaches } = prepare(body, levers, plan, hands);
   const lift = [0, 0], push = [0, 0], dip = [0, 0], sweep = [0, 0];
   let heading = 0, mass = 0, side = 0, support = 0, lean = 0, twist = 0;
   for (let i = lowerBound(cues, time - .74); i < cues.length && cues[i].time <= time + .74; i++) {

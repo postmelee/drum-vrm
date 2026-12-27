@@ -22,6 +22,7 @@
 | 주법과 향후 동작 표현 | [연주 표현](architecture/performance-expression.ko.md) |
 | 복귀 높이, 손목 속도와 스틱 교차 | [하이햇과 라이드 연타](architecture/cymbal-strokes.ko.md) |
 | 연속 회전과 높은 타점 | [어깨와 몸통 움직임](architecture/shoulder-phrasing.ko.md) |
+| 팔과 몸통의 간격, 교차 연주 | [소매 간격과 스틱 교차](architecture/sleeve-clearance.ko.md) |
 | 실행 환경 구성과 의존성 선택 | [의존성 설계](architecture/dependencies.ko.md) |
 
 [아키텍처 목차](architecture/README.ko.md)는 계약과 상세 설명을 나누어 안내합니다.

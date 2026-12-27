@@ -56,7 +56,9 @@ export function measureBodyGeometry(
   source: Object3D, humanoid: VRMHumanoid, profile: RigProfile,
   toProfile: (world: Vector3) => Vector3,
   handToolRotations?: [Quat, Quat],
+  cuffExtensions?: [number, number],
 ): BodyGeometry {
+  if (cuffExtensions) cuffExtensions.fill(0);
   const fallback = skeletonBodyGeometry(profile), groups = new Map<Object3D, Region | null>();
   for (const [name, bone] of Object.entries(humanoid.rawHumanBones)) {
     const region: Region | null = ['hips', 'spine', 'chest', 'upperChest'].includes(name) ? 'torso'
@@ -199,6 +201,16 @@ export function measureBodyGeometry(
       if (radius !== null) result.armRadii[limb][segment] = radius;
     }
     const hand = rawPoint(`${side}Hand`), vertices = points.get(`${side}Hand`)!;
+    // A long sleeve may be weighted to the forearm even past the wrist.
+    // Keep this display-only length out of the serialized planning profile.
+    if (hand && cuffExtensions) {
+      const elbow = rawPoint(`${side}LowerArm`), sleeve = points.get(`${side}LowerArm`)!;
+      if (elbow && hand.distanceTo(elbow) >= .03 && sleeve.length >= MIN_REGION_SAMPLES) {
+        const axis = hand.clone().sub(elbow).normalize();
+        const offsets = sleeve.map(p => p.clone().sub(hand).dot(axis));
+        cuffExtensions[limb] = Math.max(0, percentile(offsets, .98));
+      }
+    }
     if (!hand || !handToolRotations || vertices.length < MIN_REGION_SAMPLES) continue;
     // A hand is not a large sphere centered on its wrist. Fit an offset sphere
     // to the prepared palm/fingers, then express its center in the tool frame

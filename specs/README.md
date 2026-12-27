@@ -23,6 +23,7 @@ for the public app and quick start.
 | Technique and future movement expression | [Performance expression](architecture/performance-expression.md) |
 | Return height, wrist speed and stick crossings | [Repeated hi-hat and ride strokes](architecture/cymbal-strokes.md) |
 | Continuous turns and high reaches | [Shoulder and torso motion](architecture/shoulder-phrasing.md) |
+| Arm-to-torso space and crossed strokes | [Sleeve clearance and stick crossings](architecture/sleeve-clearance.md) |
 | Runtime stack and adoption tradeoffs | [Dependency design](architecture/dependencies.md) |
 
 The [architecture index](architecture/README.md) groups these contracts and explanations.

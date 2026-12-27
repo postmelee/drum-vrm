@@ -3,10 +3,12 @@ import { resolveContactEvent, stickSurfaceOffset } from './contact-events';
 import type { PerformerGesture } from './performer-gesture';
 import { STICK_PROFILE } from './stick-geometry';
 import { guideSideStroke, lowerElbows } from './rig-elbow';
+import { guidePassage, stickPassages } from './rig-passage';
 import { handBreaks, restGrip, restMotion } from './rig-rest';
-import { followPhrase, reachSwing } from './rig-phrase';
+import { armFreedom, followPhrase, reachSwing } from './rig-phrase';
 import { sharedModelSeat } from './rig-seat';
 import { shoulderReach } from './rig-shoulder';
+import { easeSleeves } from './rig-sleeve';
 import { easeWrist, freeCuff, freeTurn, settleFold } from './rig-wrist';
 import { carryBeadPitch, carryRimPitch, snareRollAt, snareRolls } from './rig-snare';
 import {
@@ -221,7 +223,7 @@ function accommodateGrip(target: Vector3, offset: Vector3, rotation: Quaternion,
 interface HeadStroke { hit: Hit; alternating: boolean; next?: Hit }
 const gripLanes = new WeakMap<PerformancePlan, {
   hands: Hit[]; heads: HeadStroke[]; breaks: [number, number][]; spans: [number, number][]; bells: boolean;
-  rolls: ReturnType<typeof snareRolls>;
+  rolls: ReturnType<typeof snareRolls>; passages: ReturnType<typeof stickPassages>;
 }>();
 const GRIP_WINDOW = .20;
 const CUFF_RELEASE = .10;
@@ -250,7 +252,7 @@ function gripHits(plan: PerformancePlan) {
       if (alternating) pending[limb] = head;
       heads.push(head);
     }
-    lanes = { hands, heads, spans, breaks: handBreaks(plan, hands), rolls: snareRolls(hands),
+    lanes = { hands, heads, spans, breaks: handBreaks(plan, hands), rolls: snareRolls(hands), passages: stickPassages(hands),
       bells: hands.some(hit => hit.articulation === 'bell') };
     gripLanes.set(plan, lanes);
   }
@@ -735,7 +737,8 @@ function catchTarget(pose: Float32Array, body: RigProfile, { grab, reach }: Acti
 /** Adapt the presentation only. Physical anchors remain fixed even if
  * the chain saturates, so attached-marker inspection reports the residual. */
 function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, leans: Vector3[], cross?: Vector3,
-  plan?: PerformancePlan | null, time = 0, clavicles?: readonly (Vec3 | null)[], grab?: ActiveGrab) {
+  plan?: PerformancePlan | null, time = 0, clavicles?: readonly (Vec3 | null)[], grab?: ActiveGrab,
+  cuffExtensions?: readonly [number, number]) {
   if (![73, RIG_POSE_FLOATS].includes(pose.length) || !pose.every(Number.isFinite)) throw new Error('Humanoid pose requires 73 or 77 finite floats.');
   const result = pose.slice();
   const torso = pose.length === 77 ? new Quaternion().fromArray(pose, 73) : new Quaternion();
@@ -934,10 +937,14 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
     root.toArray(result, i); middle.toArray(result, i + 3); end.toArray(result, i + 6);
     tool.toArray(result, q);
   }
+  const freedom = lanes && plan && clavicles && !sliding && !catchPose
+    ? armFreedom(body, clavicles, plan, lanes.hands, time) : 0;
+  if (lanes && freedom) guidePassage(result, body, lanes.passages, time, freedom, cuffExtensions);
   lowerElbows(result, body, torso, shoulders?.offsets, rest?.weight, roll?.weight ? roll : undefined);
   if (lanes) for (let limb = 0; limb < 2; limb++) {
     if (!(sliding & (1 << limb))) freeCuff(result, body, limb, torso, lanes.hands, time, gap, shaftGap);
   }
+  if (lanes && freedom) easeSleeves(result, body, torso, lanes.hands, lanes.spans, time, freedom, cuffExtensions);
   if (catchPose) {
     const { limbId, reach, catchWrist } = catchPose;
     const i = limbId * 12, q = 57 + limbId * 4;
@@ -1002,7 +1009,8 @@ export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
     if (!this.body) this.setCalibration(this.getCalibration());
     const reach = plan ? handReach(this.body!, plan, songTime) : undefined;
     const grab = activeGrab(plan, songTime);
-    const attached = attachPose(pose, this.reference.profile, this.body!, this.leans, reach, plan, songTime, this.model.sharedClavicles, grab);
+    const attached = attachPose(pose, this.reference.profile, this.body!, this.leans, reach, plan, songTime,
+      this.model.sharedClavicles, grab, this.model.sharedCuffExtensions);
     this.model.applyPose(present ? present(attached) : attached, true, gesture, grab);
   }
   getContactSamples() { return this.model.getContactSamples(); }

@@ -100,7 +100,9 @@ clavicle rotation, turn its lever a further `−.31 s p` about torso up
 using s = −1 for left and +1 for right. This preserves length. The
 shoulder can lead by .52 and settle after the chord. The extra opening
 o of the lower grip ends at impact. Use b to guide the upper stick
-[over the lower grip](cymbal-strokes.md). Both tools keep their tip targets.
+[over the lower grip](cymbal-strokes.md). Both tools keep their tip targets
+at this stage. Later [sleeve clearance](sleeve-clearance.md) can change a free
+tip between its own strikes.
 
 ### Where the torso turns
 

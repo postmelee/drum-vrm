@@ -66,6 +66,8 @@ export interface RigContactSample {
 export interface HumanoidRigAdapter extends RigAdapter {
   /** Rest vector from each mapped clavicle pivot to the upper-arm root, in planning axes. */
   readonly sharedClavicles?: readonly (Vec3 | null)[];
+  /** Forearm-weighted skin beyond each wrist, in metres, for shared posing. */
+  readonly sharedCuffExtensions?: readonly [number, number];
   /** Shared mode can use a toe-aware sole on skeletons without shoe geometry. */
   readonly sharedSoleDepths?: readonly [number, number];
   applyPose(pose: Float32Array, sharedSoles?: boolean, gesture?: PerformerGesture, grab?: ActiveGrab): void;
@@ -164,6 +166,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
   readonly root = new THREE.Group();
   readonly humanoid: VRMHumanoid;
   readonly profile: RigProfile;
+  readonly sharedCuffExtensions: readonly [number, number];
   readonly sharedSoleDepths: readonly [number, number];
   readonly skeletonOverlay = new THREE.Group();
   protected readonly source: THREE.Object3D;
@@ -296,8 +299,10 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     this.applyGrip(0, 0); this.applyGrip(1, 0); humanoid.update(); source.updateMatrixWorld(true);
     const measurementRotations = (['left', 'right'] as const).map((side, limb) => legacyQuaternionToNative(
       required(`${side}Hand`).getWorldQuaternion(new THREE.Quaternion()).multiply(this.handMounts[limb]).toArray())) as [Quat, Quat];
+    const cuffExtensions: [number, number] = [0, 0];
     this.profile.bodyGeometry = measureBodyGeometry(source, humanoid, this.profile,
-      world => new THREE.Vector3(...legacyPositionToNative(world.clone().add(translation).toArray())), measurementRotations);
+      world => new THREE.Vector3(...legacyPositionToNative(world.clone().add(translation).toArray())), measurementRotations, cuffExtensions);
+    this.sharedCuffExtensions = cuffExtensions;
     // A foot bone is an ankle, not the sole. Use the sampled shoe bottom in the
     // same neutral tool frame as the collision envelope; its 3 mm inflation is
     // clearance, not visible sole thickness. Updating the shared grips before
