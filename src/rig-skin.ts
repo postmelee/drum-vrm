@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Matrix3, Matrix4, Me
   SkinnedMesh, Vector3, type Object3D } from 'three';
 import type { VRMHumanoid } from '@pixiv/three-vrm';
 import { elbowBends, ElbowFrame, sameBends, type Elbow } from './rig-elbow-fold';
+import { headLocks, type HairDrape } from './rig-hair';
 import { collectLayers, relaxLayer, sameLayers, type LayerField } from './rig-layers';
 import { relaxFold, shoulderFolds, type SeamFold, type SeamVertex } from './rig-seam';
 import { drawnSkinVertices, skinClassifier } from './body-geometry';
@@ -29,6 +30,8 @@ interface Surface {
   bends: Elbow[];
   drapeCount: number;
   layers?: LayerField;
+  hair?: HairDrape;
+  reused?: boolean;
   twin?: { first: Surface; offsets: Uint32Array };
 }
 
@@ -114,10 +117,12 @@ function copyTwin(surface: Surface) {
 const MAX_VERTICES = 60000;
 const MAX_BUFFER_POINTS = 350000;
 
-function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, lengths?: number[]) {
+function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, lengths?: number[], springs?: ReadonlySet<Object3D>) {
   const classify = skinClassifier(humanoid), surfaces: Surface[] = [];
   const lower = new WeakMap<Surface, FabricVertex[]>();
-  let active = 0, budget = 0;
+  const locks = new Map<SkinnedMesh, { hair: HairDrape; joints: Map<number, Matrix4> }>();
+  // Separately bound candidate storage, including rejected head draws.
+  let active = 0, budget = 0, headBudget = 0;
   source.traverse(mesh => {
     if (!(mesh instanceof SkinnedMesh) || active > MAX_VERTICES || budget > MAX_BUFFER_POINTS) return;
     const geo: BufferGeometry = mesh.geometry, { position, skinWeight, skinIndex } = geo.attributes;
@@ -127,6 +132,7 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
     if (position.count > MAX_BUFFER_POINTS) { budget = Infinity; return; }
     const regions = mesh.skeleton.bones.map(classify);
     const shared = new Map<string, FabricVertex>(), pending: FabricVertex[] = [];
+    const head: SeamVertex[] = [];
     const vertices: FabricVertex[] = [], joints = new Map<number, Matrix4>();
     for (const index of drawnSkinVertices(mesh)) {
       const v: FabricVertex = { index, copies: [index], joints: [], trunk: 0, clavicle: 0, torso: 0, leftUpper: 0, rightUpper: 0, leftLower: 0, rightLower: 0 };
@@ -154,7 +160,14 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
       if (Math.abs(sum - 1) > .00001) continue;
       const forearm = v.leftLower + v.rightLower;
       const passive = v.torso + v.leftUpper + v.rightUpper + (cuffs ? forearm : 0) < .03;
-      if (passive && (cuffs || !lengths || Math.max(v.leftUpper + v.leftLower, v.rightUpper + v.rightLower) <= .999)) continue;
+      if (passive && (cuffs || !lengths || Math.max(v.leftUpper + v.leftLower, v.rightUpper + v.rightLower) <= .999)) {
+        if (springs?.size && lengths && headBudget <= MAX_BUFFER_POINTS && v.joints.every(j => !regions[j.bone])
+          && !geo.morphAttributes.position?.some(p => p.getX(index) || p.getY(index) || p.getZ(index))) {
+          head.push(v);
+          headBudget++;
+        }
+        continue;
+      }
       // Non-indexed triangle corners often describe one physical point.
       // Keep morphing corners separate and retain each authored normal.
       if (!geo.morphAttributes.position?.some(p => p.getX(index) || p.getY(index) || p.getZ(index))) {
@@ -167,6 +180,10 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
       } else if (passive) continue;
       vertices.push(v);
       if (++active > MAX_VERTICES) return;
+    }
+    if (head.length && springs && headBudget <= MAX_BUFFER_POINTS) {
+      const hair = headLocks(mesh, humanoid, springs, head);
+      if (hair) locks.set(mesh, { hair, joints });
     }
     if (!vertices.length) return;
     budget += position.count;
@@ -198,6 +215,24 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
     if (first) s.twin = matchCorners(first, s);
     else seen.set(key, s);
   }
+  // Hair is optional. Reserve its buffers only after the complete
+  // garment has fitted, and never evict the garment to make room.
+  if (!locks.size || headBudget > MAX_BUFFER_POINTS || !surfaces.some(s => s.layers)) return surfaces;
+  const clothes = new Map(surfaces.map(s => [s.mesh, s]));
+  for (const [mesh, { hair }] of locks) {
+    active += hair.points.length;
+    if (!clothes.has(mesh)) budget += mesh.geometry.attributes.position.count;
+  }
+  if (active > MAX_VERTICES || budget > MAX_BUFFER_POINTS) return surfaces;
+  for (const [mesh, { hair, joints }] of locks) {
+    const existing = clothes.get(mesh);
+    if (existing) existing.hair = hair;
+    else {
+      const source = mesh.geometry, display = displayCopy(source, false);
+      surfaces.push({ mesh, source, display, vertices: [], joints, hair, hasMorph: false,
+        rest: new Float32Array(display.attributes.position.array), folds: [], bends: [], drapeCount: 0 });
+    }
+  }
   return surfaces;
 }
 
@@ -214,19 +249,33 @@ function blended(v: SeamVertex, mixed: Matrix4) {
   return skin;
 }
 
+function bindShift(point: Vector3, skin: Matrix4, inverse: Matrix3) {
+  const distanceSq = point.lengthSq();
+  if (!Number.isFinite(distanceSq) || distanceSq < 1e-16) return false;
+  inverse.setFromMatrix4(skin);
+  // Opposite twists can collapse a blended axis. Do not amplify a
+  // tiny world correction into a spike in the bind-space buffer.
+  const scale = skin.getMaxScaleOnAxis();
+  if (scale < 1e-9 || Math.abs(inverse.determinant()) < 1e-4 * scale ** 3) return false;
+  const limit = 16 * distanceSq;
+  point.applyMatrix3(inverse.invert());
+  return point.lengthSq() * scale ** 2 <= limit;
+}
+
 /** A reversible position correction after ordinary linear blend skinning.
  * Evaluate in metres and convert only the displacement back into the
  * private bind buffer. Never feed a previous frame into the next solve. */
 export class FabricSkin {
   private readonly surfaces: Surface[];
   private readonly crease = new ElbowFrame();
-  constructor(root: Object3D, humanoid: VRMHumanoid, cuffs: boolean, lengths?: number[]) {
-    this.surfaces = prepare(root, humanoid, cuffs, lengths);
+  constructor(root: Object3D, humanoid: VRMHumanoid, cuffs: boolean, lengths?: number[], springs?: ReadonlySet<Object3D>) {
+    this.surfaces = prepare(root, humanoid, cuffs, lengths, springs);
   }
 
   apply(field: FabricField) {
     const frame = new Matrix4(), mixed = new Matrix4(), inverse = new Matrix3();
     const point = new Vector3(), input = new Vector3(), n = new Vector3(), target = new Vector3(), turn = new Quaternion();
+    let load = 0;
     for (const surface of this.surfaces) {
       const { mesh, source, display, joints, vertices, rest, normals } = surface;
       mesh.geometry = display;
@@ -239,19 +288,11 @@ export class FabricSkin {
       if (normals) normal.array.set(normals);
       pos.needsUpdate = true;
       if (normals) normal.needsUpdate = true;
-      if (copyTwin(surface)) continue;
+      surface.reused = copyTwin(surface);
+      if (surface.reused) continue;
       const morph = surface.hasMorph && mesh.morphTargetInfluences?.some(w => w !== 0);
       const write = (v: SeamVertex, skin: Matrix4, x: number, y: number, z: number) => {
-        const distanceSq = point.lengthSq();
-        if (!Number.isFinite(distanceSq) || distanceSq < 1e-16) return;
-        inverse.setFromMatrix4(skin);
-        // Opposite twists can collapse a blended axis. Do not amplify a
-        // tiny world correction into a spike in the bind-space buffer.
-        const scale = skin.getMaxScaleOnAxis();
-        if (scale < 1e-9 || Math.abs(inverse.determinant()) < 1e-4 * scale ** 3) return;
-        const limit = 16 * distanceSq;
-        point.applyMatrix3(inverse.invert());
-        if (!(point.lengthSq() * scale ** 2 <= limit)) return;
+        if (!bindShift(point, skin, inverse)) return;
         for (const k of v.copies) {
           pos.setXYZ(k, x + point.x, y + point.y, z + point.z);
           if (normals && turn.w !== 1) {
@@ -280,6 +321,7 @@ export class FabricSkin {
       // Eligible upper-body points are below the cuff rotation threshold.
       if (surface.layers) {
         const amount = collectLayers(surface.layers);
+        load = Math.max(load, amount);
         for (const fold of surface.layers.folds) {
           const v = fold.vertex, skin = blended(v, mixed);
           input.fromBufferAttribute(original, v.index);
@@ -304,6 +346,28 @@ export class FabricSkin {
           this.crease.correct(bend, sample, input, target, skin, point);
           write(v, skin, target.x, target.y, target.z);
         }
+      }
+    }
+    if (!load) return;
+    // Measure the finished cloth, irrespective of which primitive was
+    // visited first. No hair position participates in the measurement.
+    for (const { mesh, hair, display, source } of this.surfaces) {
+      if (!hair?.begin(mesh)) continue;
+      for (const cloth of this.surfaces) {
+        if (!cloth.layers || cloth.reused) continue;
+        const pos = cloth.display.attributes.position;
+        for (const { vertex } of cloth.layers.samples) {
+          input.fromBufferAttribute(pos, vertex.index).applyMatrix4(blended(vertex, mixed));
+          hair.sample(input, vertex);
+        }
+      }
+      for (const lock of hair.points) {
+        const v = lock.vertex, skin = blended(v, mixed);
+        input.fromBufferAttribute(source.attributes.position, v.index);
+        hair.offset(lock, point.copy(input).applyMatrix4(skin), load);
+        if (!bindShift(point, skin, inverse)) continue;
+        target.addVectors(input, point);
+        for (const k of v.copies) display.attributes.position.setXYZ(k, target.x, target.y, target.z);
       }
     }
   }

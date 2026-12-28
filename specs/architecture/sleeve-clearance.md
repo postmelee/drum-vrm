@@ -33,7 +33,9 @@ Skip both corrections during a grip slide or a supported catch.
    each shoulder-to-wrist line. Neither step moves the shoulders, torso,
    pelvis or feet.
 4. Adjust the [underarm, cuff and shoulder fabric](#garment-deformation-in-shared-mode)
-   from the final pose. This step has separate eligibility rules.
+   from the final pose, then shape eligible sleeves at the elbows.
+5. Support eligible [hair at the collar](elbow-and-hair.md#hair-selection)
+   on the finished shoulder surfaces. Each step has separate eligibility rules.
 
 ## Which stick goes first
 
@@ -366,49 +368,11 @@ out at bind and on a common rigid turn. Never carry it between poses.
 
 #### Elbow folds
 
-The [elbow correction](../../src/rig-elbow-fold.ts) runs on dense
-draws without the long cuff correction. Look for nondegenerate
-triangles with more than .999 weight on one forearm at one corner
-and more than .999 on the corresponding upper arm at the other two.
-Count helper joints in the same region. Exclude extra forearm points
-with position morph offsets. Process each side independently.
-
-* Use at most 96 distinct anchor points on these triangles. For
-  each region take the largest single joint influence on its anchors.
-  Use their nonsingular inverse binds for the shoulder, elbow and
-  local bind length B. Require finite B above 10⁻⁸, positive finite
-  measured L and all anchors within .50 B of the elbow.
-* In units of B let r be distance to the elbow, d distance to the
-  nearest anchor and u the signed projection from the elbow along
-  the shoulder-to-elbow axis. Keep points with r below .70, d below
-  .50 and combined weight above .999 on the two regions. Skip the
-  side above 2,400 points. A camera copy must match the ordered
-  points, coefficients, joints, centre, axis and L.
-* Narrow the support along the forearm. Interpolate from
-  1 − S(.24,.46,d) to 1 − S(.17,.38,d) using S(.06,.16,u).
-  Call the result f. Blend the forearm weight toward
-  `clamp(.5 + (u − .04)/1.10, 0, 1)` by f. Transform the bind point
-  separately by the two posed joints. Multiply the forearm result
-  minus the upper-arm result by the change of weight. In the new
-  blend restore .05 f of the radius lost relative to the upper-arm
-  result, about the posed elbow. Skip the radius term at or below
-  10⁻⁸ m. Limit the combined displacement to
-  L (.24 − .04 S(.06,.20,d)) and add it after the shoulder correction.
-* To make room inside a bent sleeve, transform the bind axis by
-  the two joints. Reverse the upper-arm direction. For these unit
-  vectors A and D use their dot product c, inward direction along
-  A + D, and transverse direction along D − A. Project the corrected
-  point relative to the posed elbow on these directions to obtain
-  x and z in units of L. With side target b = clamp(.25 u, −.10, .10),
-  add a transverse displacement only when b (b − z) is positive.
-  Use the following distance and limit the total elbow change to
-  the same bound as above.
-
-```text
-flex = S(−.10,.40,c) (1 − S(.94,1,c))
-gain = S(0,.10,|u|) (1 − S(.45,.70,r)) (1 − S(.34,.50,d))
-distance = L clamp(b − z, −.125, .125) gain flex S(−.10,.18,x)
-```
+On a dense draw without long cuffs, find a hard seam between the
+upper arm and forearm. [Turn the outer sleeve around the elbow](elbow-and-hair.md#turning-the-sleeve-around-the-elbow)
+and use a local fold near the axis or when the two transforms have
+different pivots. The [selection and limits](elbow-and-hair.md#elbow-selection-and-local-fold)
+apply independently to each arm.
 
 #### Sparse panels
 
@@ -437,15 +401,17 @@ distance = L clamp(b − z, −.125, .125) gain flex S(−.10,.18,x)
 
 [Skin processing](../../src/rig-skin.ts) shares the semantic bone lookup
 and drawn vertex selection with body measurement. Use four influences
-with a weight sum within .00001 of one and at least .03 total relevant
-weight. Skip absolute position morphs. Include lower-arm-only vertices
+with a weight sum within .00001 of one. The initial clothing selection
+requires at least .03 total relevant weight. Skip absolute position morphs. Include lower-arm-only vertices
 when a cuff exceeds .38 F at calibration. For shorter sleeves,
 include only the extra points selected for the elbow fold above.
 Reuse matching corners only when position, indices and weights agree
 and no position morph offsets the corner. Keep the individual
 normals. Skip the correction for the whole rig above 60,000 active
 points or 350,000 position entries across the buffers to be copied,
-including first-person duplicates.
+including first-person duplicates. Optional hair draws fit in the
+remaining budget. Evaluate hair after all garments, even on a draw
+that shares an earlier clothing result.
 
 For a masked camera copy, check that every active corner also appears
 in the other draw with identical position, skin indices, weights, bones

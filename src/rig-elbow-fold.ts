@@ -11,6 +11,8 @@ interface BendSample {
   side: number;
   mobility: number;
   limit: number;
+  along: number;
+  arc: number;
 }
 
 export interface Elbow {
@@ -92,15 +94,19 @@ export function elbowBends(mesh: SkinnedMesh, vertices: Vertex[], lower: Vertex[
       if (low + upperArm(vertex) <= .999) return;
       const p = bind(vertex);
       const radial = p.distanceTo(centre) / size;
-      if (!(radial < .70)) return;
+      if (!(radial < .91)) return;
       let d = Infinity;
       for (const q of edge) d = Math.min(d, p.distanceToSquared(q));
       const distance = Math.sqrt(d) / size;
-      if (!(distance < .50)) return;
       const u = p.sub(centre).dot(axis) / size;
+      // Interpolate around the outside of the sleeve. Keep the inner
+      // arm and the cap inside a hollow sleeve out of the turn.
+      const width = p.addScaledVector(axis, -u * size).length() / size;
+      const arc = MathUtils.smoothstep(width, .09, .15) * (1 - MathUtils.smoothstep(radial, .55, .91));
+      if (!arc && (distance >= .50 || radial >= .70)) return;
       // Carry the fabric around the hinge. Narrow its support down
       // the forearm so the turn does not invert the next row of cloth.
-      const fade = 1 - MathUtils.lerp(
+      const fade = radial >= .70 ? 0 : 1 - MathUtils.lerp(
         MathUtils.smoothstep(distance, .24, .46),
         MathUtils.smoothstep(distance, .17, .38),
         MathUtils.smoothstep(u, .06, .16),
@@ -110,7 +116,7 @@ export function elbowBends(mesh: SkinnedMesh, vertices: Vertex[], lower: Vertex[
       const shift = (w - low) * fade;
       const mobility = MathUtils.smoothstep(Math.abs(u), 0, .10)
         * (1 - MathUtils.smoothstep(radial, .45, .70)) * (1 - MathUtils.smoothstep(distance, .34, .50));
-      bend.points.push({ vertex, shift, weight: low + shift, radius: .05 * fade, limit,
+      bend.points.push({ vertex, shift, weight: low + shift, radius: .05 * fade, limit, along: u, arc,
         side: MathUtils.clamp(.25 * u, -.10, .10), mobility });
     };
     vertices.forEach(include);
@@ -131,7 +137,7 @@ export function sameBends(a: Elbow[], b: Elbow[]) {
       && p.points.every((v, j) => {
         const w = q.points[j];
         return v.vertex.index === w.vertex.index && v.shift === w.shift && v.weight === w.weight && v.radius === w.radius
-          && v.side === w.side && v.mobility === w.mobility && v.limit === w.limit;
+          && v.along === w.along && v.arc === w.arc && v.side === w.side && v.mobility === w.mobility && v.limit === w.limit;
       });
   });
 }
@@ -143,9 +149,16 @@ export class ElbowFrame {
   private readonly across = new Vector3();
   private readonly inward = new Vector3();
   private readonly target = new Vector3();
+  private readonly lateral = new Vector3();
+  private readonly tip = new Vector3();
+  private readonly base = new Vector3();
+  private readonly shift = new Vector3();
+  private sine = 0;
+  private cosine = 0;
+  private arc = 0;
   private flex = 0;
 
-  pose({ upper, lower, centre, axis }: Elbow) {
+  pose({ upper, lower, centre, axis, length }: Elbow) {
     const { pivot, across, inward } = this;
     pivot.copy(centre).applyMatrix4(upper.matrix);
     // The bisector points into the crook. Use the perpendicular to
@@ -154,11 +167,59 @@ export class ElbowFrame {
     const down = this.target.copy(axis).transformDirection(lower.matrix);
     const cosine = up.dot(down);
     this.flex = MathUtils.smoothstep(cosine, -.10, .40) * (1 - MathUtils.smoothstep(cosine, .94, 1));
+    // A helper bone can translate independently of the real elbow.
+    // Keep the local fold where the transforms no longer share a hinge.
+    const mismatch = this.base.copy(centre).applyMatrix4(lower.matrix).distanceTo(pivot) / length;
+    this.arc = MathUtils.smoothstep(cosine, -.995, -.965) * (1 - MathUtils.smoothstep(cosine, .94, 1))
+      * (1 - MathUtils.smoothstep(mismatch, .01, .06));
+    this.sine = Math.sqrt(Math.max(0, (1 + cosine) / 2));
+    this.cosine = Math.sqrt(Math.max(0, (1 - cosine) / 2));
     inward.addVectors(down, up).normalize();
     across.subVectors(down, up).normalize();
+    this.lateral.crossVectors(inward, across).normalize();
   }
 
   correct(bend: Elbow, sample: BendSample, rest: Vector3, current: Vector3, skin: Matrix4, move: Vector3) {
+    const mix = this.arc * sample.arc;
+    if (mix < 1) this.ease(bend, sample, rest, current, skin, move);
+    else move.set(0, 0, 0);
+    if (mix) move.lerp(this.round(bend, sample, rest), mix);
+  }
+
+  // In the bend plane the two arm axes are mirror images about
+  // "across". Undo each half turn before blending the twist of the
+  // two radial vectors. Otherwise the inside of the tube turns back
+  // through itself long before the two bones touch.
+  private round(bend: Elbow, sample: BendSample, rest: Vector3) {
+    const { along: u, weight, shift } = sample;
+    const { upper, lower, length } = bend;
+    const { pivot, base, tip, lateral, inward, across, cosine: c, sine: s } = this;
+    base.copy(rest).applyMatrix4(upper.matrix).sub(pivot);
+    tip.copy(rest).applyMatrix4(lower.matrix).sub(pivot);
+    const t = MathUtils.smoothstep(u, -.47, .47);
+    const r0 = base.dot(inward) * c + base.dot(across) * s;
+    const r1 = tip.dot(inward) * c - tip.dot(across) * s;
+    const h0 = base.dot(lateral), h1 = tip.dot(lateral);
+    let r = MathUtils.lerp(r0, r1, t), h = MathUtils.lerp(h0, h1, t);
+    const radius = Math.sqrt(r * r + h * h);
+    const restore = MathUtils.lerp(1, Math.min(2.5, Math.sqrt(r0 * r0 + h0 * h0) / Math.max(1e-10, radius)), .60);
+    r *= restore;
+    h *= restore;
+    // Slow the turn at the inside seam so consecutive rows keep
+    // their order even with a strong twist about the forearm axis.
+    const v = MathUtils.clamp(u / .47, -1, 1);
+    const q = v * (.8 + .2 * v * v);
+    const along = c * base.dot(across) - s * base.dot(inward);
+    const x = along * q * s + r * (c + .60 * (1 - c) * (1 - q * q));
+    const z = along * c - q * r * s;
+    // Preserve ordering along the sleeve even in the deepest folds.
+    const gap = Math.sign(u) * Math.max(.11 * Math.abs(along), Math.sign(u) * z);
+    const posed = base.lerp(tip, weight - shift);
+    return this.shift.copy(inward).multiplyScalar(x).addScaledVector(lateral, h)
+      .addScaledVector(across, gap).sub(posed).clampLength(0, .28 * length);
+  }
+
+  private ease(bend: Elbow, sample: BendSample, rest: Vector3, current: Vector3, skin: Matrix4, move: Vector3) {
     const { upper, lower, length } = bend;
     const { shift, weight, radius, side, mobility, limit } = sample;
     const { target, pivot, across, inward, flex } = this;

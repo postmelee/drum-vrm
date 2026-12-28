@@ -109,6 +109,7 @@ const pedalTargets = (kit?: readonly KitPiece[]): [Vec3, Vec3] => {
   }) as [Vec3, Vec3];
 };
 interface AdapterHooks {
+  springs?: ReadonlySet<THREE.Object3D>;
   beforePose?(gesture?: PerformerGesture): void;
   afterPose?(): void;
   disposeSource?(): void;
@@ -508,7 +509,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     const body = this.profile.bodyGeometry;
     // Resolve the garment from the final raw bones, including cymbal response and pinch.
     if (sharedSoles && pose.length === RIG_POSE_FLOATS && body?.source === 'mesh-estimate' && this.sharedClavicles.every(Boolean)) {
-      this.sleeveDrape ??= new SleeveDrape(this.source, this.humanoid, this.sharedCuffExtensions, this.profile);
+      this.sleeveDrape ??= new SleeveDrape(this.source, this.humanoid, this.sharedCuffExtensions, this.profile, this.hooks.springs);
       this.sleeveDrape.apply(new THREE.Quaternion(...legacyQuaternionToNative(pose.subarray(73, 77))), body, this.chains);
     } else this.sleeveDrape?.reset();
   }

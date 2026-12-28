@@ -24,6 +24,7 @@ for the public app and quick start.
 | Return height, wrist speed and stick crossings | [Repeated hi-hat and ride strokes](architecture/cymbal-strokes.md) |
 | Continuous turns and high reaches | [Shoulder and torso motion](architecture/shoulder-phrasing.md) |
 | Arm-to-torso space and crossed strokes | [Sleeve clearance and stick crossings](architecture/sleeve-clearance.md) |
+| Deep bends and the collar | [Elbow folds and hair](architecture/elbow-and-hair.md) |
 | Runtime stack and adoption tradeoffs | [Dependency design](architecture/dependencies.md) |
 
 The [architecture index](architecture/README.md) groups these contracts and explanations.

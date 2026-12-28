@@ -288,6 +288,61 @@ describe('dense shoulder layers', () => {
     }
   });
 
+  it('turns both sides of a hard seam around a deep hinge without losing the inside radius', () => {
+    for (const right of [false, true]) {
+      const { full, joint, sign, skin, bend, apply, copy, masked, frame, source } = sheets({ elbow: true, right });
+      const point = (i: number) => full.getVertexPosition(i, new Vector3());
+      for (const angle of [1.95, 2.28, 2.40]) {
+        skin.reset();
+        bend(angle);
+        const raw = point(50);
+        apply();
+        const through = new Vector3(sign * Math.cos(angle / 2), Math.sin(angle / 2), 0);
+        const inside = new Vector3(-sign * Math.sin(angle / 2), Math.cos(angle / 2), 0);
+        const projected = [52, 50].map(i => point(i).sub(joint));
+        expect(projected[0].dot(through)).toBeLessThan(0);
+        expect(projected[1].dot(through)).toBeGreaterThan(0);
+        // The 45 mm inside radius must survive the turn. A direct
+        // average of the two transforms shrinks it below 25 mm.
+        for (const p of projected) expect(p.dot(inside)).toBeGreaterThan(.031);
+        expect(point(50).distanceTo(raw)).toBeLessThanOrEqual(.28 * (right ? .24 : .30) + 1e-7);
+        expect(copy.getVertexPosition(51, new Vector3())).toEqual(point(50));
+        expect(masked.getVertexPosition(50, new Vector3()).distanceTo(raw)).toBeLessThan(1e-7);
+      }
+      const poses = [50, 51, 52, 53, 54, 55].map(point);
+      frame.position.set(.6, -.22, -.37);
+      frame.rotation.set(.19, -.45, .91);
+      bend(2.40);
+      apply();
+      poses.forEach((p, i) => expect(p.applyMatrix4(frame.matrixWorld).distanceTo(point(i + 50))).toBeLessThan(1e-6));
+      skin.reset();
+      expect(full.geometry).toBe(source);
+    }
+  });
+
+  it('fades the turn near both singular poses and reconstructs a twisted fold after a seek', () => {
+    const { full, source, pose, bend, apply } = sheets({ elbow: true });
+    const draw = (angle: number) => {
+      bend(angle);
+      pose(0, .43);
+      apply();
+      const row = [50, 51, 52, 53, 54, 55, 56].map(i =>
+        new Vector3().fromBufferAttribute(full.geometry.attributes.position, i));
+      expect(row.every(p => Number.isFinite(p.lengthSq()))).toBe(true);
+      expect(row[0]).toEqual(row[1]);
+      expect(row[6]).toEqual(new Vector3().fromBufferAttribute(source.attributes.position, 56));
+      return row;
+    };
+    const reference = draw(2.16);
+    for (const angle of [0, Math.PI]) {
+      const edge = draw(angle);
+      for (const offset of [-1e-6, 1e-6]) {
+        draw(angle + offset).forEach((p, i) => expect(p.distanceTo(edge[i])).toBeLessThan(1e-5));
+      }
+    }
+    expect(draw(2.16)).toEqual(reference);
+  });
+
   it('ignores distant or collapsed elbow faces and keeps a common rigid turn intact', () => {
     for (const options of [{ remote: true }, { flat: true }, { morph: true }]) {
       const { full, source, apply, pull } = sheets({ elbow: true, ...options });
