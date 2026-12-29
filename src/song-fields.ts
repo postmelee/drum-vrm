@@ -1,9 +1,10 @@
-import { CircleHelp, FileMusic, Headphones, Link2, X, createElement, type IconNode } from 'lucide';
+import { CircleHelp, FileMusic, Headphones, Link2, X, type IconNode } from 'lucide';
 import { msg } from './i18n';
 
-const icon = (node:IconNode, size=18) => createElement(node,{
-  width:size, height:size, 'stroke-width':1.75, 'aria-hidden':'true',
-}).outerHTML;
+const icon = (node: IconNode, size = 18) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${node
+    .map(([tag, attrs]) => `<${tag}${Object.entries(attrs).filter(([, v]) => v !== undefined).map(([k, v]) => ` ${k}="${String(v).replaceAll('"', '&quot;')}"`).join('')}/>`)
+    .join('')}</svg>`;
 
 export const songFields = (prefix:string) => `
     <div class="choices" role="group" aria-label="${msg('Choose a link type', '링크 종류 선택')}">

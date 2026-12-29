@@ -37,7 +37,7 @@ export function songStartMarkup(studio=false) {
           <span>${msg('Keep the drum tab open. Studio opens in a new tab.', '드럼 악보를 보고 있을 때 누르면 새 탭에서 스튜디오가 열려요.')}</span>
         </li>
         <li><button type="button" class="guide-step">${msg('Watch in Studio', '스튜디오에서 연주 보기')}</button>
-          <span>${msg('Start with drums or add your own recording.', '드럼부터 들어 보세요. 원곡도 함께 들으려면 음원 파일을 추가하세요.')}</span>
+          <span>${msg('Plays along with YouTube or drums. Drop MP3 or WAV for precise beat sync.', 'YouTube 영상이나 드럼이 바로 재생돼요. MP3·WAV를 놓으면 박자를 더 정밀하게 분석해요.')}</span>
         </li>
       </ol>
       <p class="touch-hint">${msg('On mobile, open a drum MIDI instead.','모바일에서는 드럼 MIDI 파일을 열어 보세요.')}

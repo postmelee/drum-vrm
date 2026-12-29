@@ -1,9 +1,7 @@
 import { languageControl } from './language-control';
-import { guideVideo } from './guide-video';
-import { songFields, songActions, helpClose } from './song-fields';
 import { songStartMarkup } from './song-start';
 import { ArrowRight, ArrowUpRight, BookOpen, CircleHelp, ChevronDown, Heart,
-  House, Import, Pause, Play, RotateCcw, Volume2, VolumeX, ZoomIn, ZoomOut, createElement, type IconNode } from 'lucide';
+  House, Import, Pause, Play, RotateCcw, Volume2, VolumeX, ZoomIn, ZoomOut, type IconNode } from 'lucide';
 import { getLocale, msg } from './i18n';
 import { version } from '../package.json';
 import coffeeIcon from './landing-assets/buy-me-a-coffee.png';
@@ -12,9 +10,10 @@ import brandSources from './landing-assets/brand-sources.txt?url&no-inline';
 import fontLicense from './landing-assets/Geist-LICENSE.txt?url';
 
 const appIcon = import.meta.env.BASE_URL + 'icons/headphones.png';
-export const icon = (node: IconNode, size = 18) => createElement(node, {
-  width: size, height: size, 'stroke-width': 1.65, 'aria-hidden': 'true',
-}).outerHTML;
+export const icon = (node: IconNode, size = 18) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${node
+    .map(([tag, attrs]) => `<${tag}${Object.entries(attrs).filter(([, v]) => v !== undefined).map(([k, v]) => ` ${k}="${String(v).replaceAll('"', '&quot;')}"`).join('')}/>`)
+    .join('')}</svg>`;
 export const transportIcons = { Play, Pause, Volume2, VolumeX };
 const repository = 'https://github.com/postmelee/drum-vrm';
 const github = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 1a11 11 0 0 0-3.48 21.44c.55.1.75-.24.75-.53v-2.05c-3.06.66-3.71-1.3-3.71-1.3-.5-1.27-1.22-1.61-1.22-1.61-1-.68.08-.67.08-.67 1.1.08 1.68 1.13 1.68 1.13.98 1.68 2.57 1.2 3.2.92.1-.7.38-1.2.7-1.47-2.44-.28-5.01-1.22-5.01-5.44 0-1.2.43-2.18 1.13-2.95-.12-.28-.49-1.4.11-2.91 0 0 .93-.3 3.03 1.13a10.6 10.6 0 0 1 5.5 0c2.1-1.43 3.02-1.13 3.02-1.13.6 1.51.23 2.63.11 2.91.71.77 1.13 1.75 1.13 2.95 0 4.23-2.57 5.16-5.02 5.43.4.34.75 1.01.75 2.04v3.02c0 .29.2.64.76.53A11 11 0 0 0 12 1Z"/></svg>';
@@ -48,13 +47,8 @@ const actions = `<div class="actions">
   <button class="enter solid"><span>${studioLabel}</span><small>v${version}</small></button>
   <a class="secondary" href="#guide">${msg('Read the guide','가이드 보기')}</a>
 </div>`;
-const demoPage = new URLSearchParams(location.search).get('demo') === '1';
+const demoPage = typeof location !== 'undefined' && new URLSearchParams(location.search).get('demo') === '1';
 const localSong = import.meta.env.DEV && import.meta.env.LOCAL_SONGS;
-const songForm = (prefix:string) => `
-  <form id="${prefix}song-form" class="song-form">
-    ${songFields(prefix)}
-    <button type="button" class="text-link" id="${prefix}pair" hidden>${msg('Play both links together', '두 링크로 함께 연주하기')} ${icon(ArrowRight,16)}</button>
-  </form>`;
 const hero = demoPage ? `
   <h1>${msg('Play a demo.', '데모 연주')}</h1>
   <p>${msg('Choose a song, then drag the stage to look around.', '곡을 선택한 뒤 무대를 드래그해 연주를 둘러보세요.')}</p>
@@ -128,23 +122,7 @@ ${languageControl('landing-language')}
   <section id="import">
     <h2>${msg('Play your song.', '내 곡으로 연주하세요.')}</h2>
     <div class="intro">
-      ${import.meta.env.BOOKMARK_STUDY ? `<form id="start-song" novalidate>${songStartMarkup()}</form>` : `
-        ${songForm('import-')}
-        ${songActions(false)}
-        <dialog class="song-guide" aria-labelledby="link-guide-title">
-          ${helpClose()}
-          <h3 id="link-guide-title">${msg('How to play','사용 방법')}</h3>
-          ${guideVideo('midi')}
-          <div class="guide-steps">
-            <p id="link-help">${msg('Paste a YouTube or Songsterr link and check the matching score or video in Studio.', 'YouTube 또는 Songsterr 링크를 넣고 스튜디오에서 악보나 영상을 확인하세요.')}</p>
-            <ol>
-              <li><button type="button" class="guide-step">${msg('Open a drum MIDI','드럼 MIDI 열기')}</button>
-                ${msg('Drop your MIDI on the link section or choose Open MIDI.', '링크 입력 영역에 MIDI 파일을 끌어 놓거나 MIDI 파일 열기를 누르세요.')}</li>
-              <li><button type="button" class="guide-step">${msg('Start playing', '연주 시작')}</button>
-                ${msg('Press Play in Studio.', '스튜디오에서 재생을 누르세요.')}</li>
-            </ol>
-          </div>
-        </dialog>`}
+      <form id="start-song" novalidate>${songStartMarkup()}</form>
       <p id="file-error" role="alert" hidden>${msg('Choose a .mid or .midi file up to 10 MiB.', '10 MiB 이하의 .mid 또는 .midi 파일을 선택하세요.')}</p>
       <input hidden type="file" id="midi" accept=".mid,.midi,audio/midi">
     </div>
@@ -171,9 +149,9 @@ ${languageControl('landing-language')}
     <h2>${msg('Common questions.', '자주 묻는 질문.')}</h2>
     ${faq(msg('Do I need a character model?', '캐릭터 파일이 꼭 필요한가요?'),msg('No. Try a built-in character or the reference skeleton with the demo first.', '기본 캐릭터나 기본 스켈레톤으로 데모를 바로 연주할 수 있습니다.'))}
     ${faq(msg('Where do my files go?', '내 파일은 어디에 저장되나요?'),msg('Studio reads local files in your browser. Save a project and keep the files to reopen it.', '스튜디오는 내 파일을 브라우저에서 처리합니다. 다시 열려면 프로젝트를 저장하고 원본 파일도 보관하세요.'))}
-    ${import.meta.env.BOOKMARK_STUDY ? faq(msg('How do I play a song from Songsterr?', 'Songsterr에서 어떻게 연주를 시작하나요?'),
-      msg('Drag Drum VRM to the bookmarks bar once. On a drum tab you can export, click that bookmark. The studio opens with drums. Choose Add recording to sync an audio file.', 'Drum VRM을 북마크바에 한 번만 끌어 놓으세요. 내보낼 수 있는 드럼 악보를 열고 저장한 북마크를 누르면 새 탭에서 드럼을 연주합니다. 원곡 추가를 눌러 음원을 넣으면 자동으로 박자를 맞춰요.'))
-      : import.meta.env.STUDIO_BETA ? faq(msg('How does Songsterr work?', 'Songsterr는 어떻게 연결하나요?'),msg('Songsterr limits note access to tabs you created. Approve the connection in a new tab and return here. If timing is uncertain, only the drums play. You can adjust sync in Files / Audio.', 'Songsterr는 직접 만든 악보의 음표만 앱에 제공합니다. 처음에는 새 탭에서 승인한 뒤 돌아오세요. 싱크가 불확실하면 드럼만 연주합니다. 파일 · 오디오에서 싱크를 조절할 수 있어요.')) : ''}
+    ${import.meta.env.STUDIO_BETA ? faq(msg('How does Songsterr work?', 'Songsterr는 어떻게 연결하나요?'),msg('Songsterr limits note access to tabs you created. Approve the connection in a new tab and return here. If timing is uncertain, only the drums play. You can adjust sync in Files / Audio.', 'Songsterr는 직접 만든 악보의 음표만 앱에 제공합니다. 처음에는 새 탭에서 승인한 뒤 돌아오세요. 싱크가 불확실하면 드럼만 연주합니다. 파일 · 오디오에서 싱크를 조절할 수 있어요.'))
+      : faq(msg('How do I play a song from Songsterr?', 'Songsterr에서 어떻게 연주를 시작하나요?'),
+        msg('Drag Drum VRM to the bookmarks bar once. Click that bookmark on a Songsterr drum tab to play in Studio with YouTube or drums. Drop an MP3 or WAV file anytime for precise waveform sync.', 'Drum VRM을 북마크바에 한 번만 끌어 놓으세요. Songsterr 드럼 악보에서 북마크를 누르면 새 탭에서 YouTube 영상이나 드럼과 함께 바로 재생됩니다. MP3나 WAV 파일을 끌어 놓으면 파형을 분석해 더 정밀하게 박자를 맞춰요.'))}
     ${faq(msg('Which files can I open?', '어떤 파일을 열 수 있나요?'),msg('MIDI up to 10 MiB and seven minutes, VRM (including ZIP) up to 256 MiB if optimized to 50 MiB, rigged FBX up to 50 MiB, and WAV up to 100 MiB and five minutes.', 'MIDI는 최대 10 MiB와 7분, VRM(ZIP 지원)은 최적화 후 50 MiB 이하일 때 최대 256 MiB, 뼈대가 있는 FBX는 최대 50 MiB, WAV는 최대 100 MiB와 5분까지 지원합니다.'))}
   </section>
   <section class="outro">

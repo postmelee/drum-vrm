@@ -217,30 +217,50 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
       if (task===analysis) { analysis=undefined; refresh(); }
     }
   };
-  // A dropped recording has its own clock. Do not publish or serialize its
-  // alignment as the timing for a video that may be a different edit.
-  async function attachFile(file:File,signal:AbortSignal,firstAt?:number) {
+  // A dropped recording updates or connects YouTube sync anchors when a video ID is paired,
+  // or drives Web Audio directly when playing without a paired video.
+  async function attachFile(file:File,signal:AbortSignal,firstAt?:number,preferredVideoId?:string,autoPlay=false) {
     const transport=audio(), score=plan();
     if (!score || !transport || analysis) throw msg('Finish the current operation first.', '진행 중인 작업을 먼저 마쳐 주세요.');
     const task=analysis=new AbortController();
     const combined=AbortSignal.any([signal,task.signal]);
     refresh();
     try {
-      const loaded=await prepareFile(file,'',combined);
+      const activeSync=preview && sync ? sync : undefined;
+      const pairedId=preferredVideoId && videoId('https://youtu.be/'+preferredVideoId);
+      const targetVideoId=activeSync?.videoId || pairedId || videoId(url.value) || '';
+      const loaded=await prepareFile(file,targetVideoId,combined);
       const points=firstAt===undefined ? await analyseRecording(loaded,score,combined) : null;
       combined.throwIfAborted();
       if (transport!==audio() || score!==plan() || !score.hits.length) throw Error('stale');
       const first=score.hits[0].time, duration=loaded.recording.buffer.duration;
-      const clock=firstAt===undefined ? validatedTiming('',points,score.duration)
-        : manualRecordingClock(first,firstAt,duration);
+      const clock=firstAt===undefined ? validatedTiming(targetVideoId,points,score.duration)
+        : manualRecordingClock(first,firstAt,duration,targetVideoId);
       if (!clock) return {first,duration};
+      if (targetVideoId) {
+        if (activeSync && preview && sync===activeSync) {
+          beforeAnalysis=structuredClone(activeSync);
+          shared?.reset();
+          replaceTiming(clock,loaded);
+          if (autoPlay && !preview.playing) preview.play();
+          return {anchors:points?.length ?? 0,youtubeSynced:true};
+        }
+        const wasPlaying=transport.playing;
+        const position=transport.pause();
+        if (analysis===task) analysis=undefined;
+        restore(clock,loaded);
+        transport.seek(position);
+        connectCurrent();
+        if (preview && (wasPlaying || autoPlay)) preview.play();
+        return {anchors:points?.length ?? 0,youtubeSynced:true};
+      }
       const position=transport.currentTime;
-      const resume=transport.playing;
+      const resume=transport.playing || autoPlay;
       restore(undefined,loaded);
       fileClock=clock;
       startRecording(position);
       if (resume && position<transport.buffer.duration) resumeRecording();
-      return {anchors:points?.length ?? 0};
+      return {anchors:points?.length ?? 0,youtubeSynced:false};
     } finally {
       if (analysis===task) analysis=undefined;
       refresh();
@@ -312,7 +332,7 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
     if (!audio() || scoreUrl(url.value)) document.getElementById('song-find')!.click();
     else button('connect').click();
   } };
-  button('connect').onclick = () => {
+  function connectCurrent() {
     const id = videoId(url.value), current = audio();
     if (!current) return;
     if (scoreUrl(url.value)) { document.getElementById('song-find')!.click(); return; }
@@ -397,6 +417,7 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
     if (matchMedia('(max-width: 790px)').matches) collapse();
     refresh();
   };
+  button('connect').onclick = connectCurrent;
   button('stop').onclick = () => { disconnect(); refresh(); };
   button('clear').onclick = () => { restore(); refresh(); };
   function setOffset(value: number) {
@@ -482,12 +503,34 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
     timingChanged();
     success(insert ? msg('Anchor added','싱크 기준점을 추가했습니다') : msg('Two-point sync applied','두 지점으로 싱크를 보정했습니다'));
   };
+  function connectVideo(id: string, autoPlay = false) {
+    if (!videoId('https://youtu.be/' + id) || !audio()) return false;
+    url.value = 'https://youtu.be/' + id;
+    url.setCustomValidity('');
+    connectCurrent();
+    if (autoPlay && preview) preview.play();
+    return !!preview;
+  }
+  function hasSavedTiming(id: string) {
+    return !!lookupTiming(midiHash(), id, plan()?.duration ?? 0);
+  }
   document.addEventListener('visibilitychange', () => { if (document.hidden && preview) preview.pause(); });
-  return {restore, update, attachFile, disconnect, releaseRecording, startRecording, findShared:shared?.findPair, attach: (transport: StudioTransport) => {
+  return {restore, update, attachFile, connectVideo, hasSavedTiming, disconnect, releaseRecording, startRecording,
+    rememberTiming: () => storeTiming(false),
+    findShared:shared?.findPair, attach: (transport: StudioTransport) => {
       if (continuous && prepared) transport.useRecording({recording:prepared.recording,sync:sync ?? fileClock});
       else transport.usePreview(preview);
     },
+    get canRememberTiming() {
+      const key = storageKey();
+      if (!key || (sync?.points?.length ?? 0) < 2) return false;
+      try { return localStorage.getItem(key) !== JSON.stringify(sync?.points); }
+      catch { return false; }
+    },
     get tabAudio() { return continuous; },
+    get videoConnected() { return !!preview; },
+    get videoId() { return sync?.videoId; },
+    get hasSyncPoints() { return (sync?.points?.length ?? 0) >= 2 || (!!sync && (sync.offsetSeconds !== 0 || sync.tempoPercent !== 100)); },
     get preparedAudio() { return prepared; },
     get waiting() { return preview?.waiting ?? false; },
     get settings() { return sync; }};

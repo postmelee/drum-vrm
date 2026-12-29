@@ -34,7 +34,7 @@ export function scoreBookmark(home: URL, failure: string, choose = failure) {
         html+=decoder.decode();
         const template=document.createElement('template');
         template.innerHTML=html;
-        score=readScore(expected,null,template.content);
+        score=readScore(expected,null,template.content,false,document);
       }catch{score={error:'blocked'}}
     }
     if(score.error){tab?.close();alert(score.error==='choose' ? ${JSON.stringify(choose)} : failed);return}
@@ -84,7 +84,7 @@ export type BookmarkPart = NonNullable<ReturnType<typeof bookmarkedScore>>;
 export function convertBookmark(score:BookmarkPart,signal:AbortSignal): Promise<ImportedDrums> {
   return new Promise((resolve,reject)=>{
     signal.throwIfAborted();
-    const worker=new Worker(import.meta.env.BASE_URL+'bookmark-worker.js',{type:'module'});
+    const worker=new Worker(new URL('./bookmark.worker.ts',import.meta.url),{type:'module'});
     const timeout=setTimeout(()=>fail('timeout'),30000);
     const cancel=()=>{stop();reject(signal.reason);};
     signal.addEventListener('abort',cancel,{once:true});

@@ -14,11 +14,11 @@ Drum VRM is a free, open-source 3D drum studio that runs in your browser. Open a
 
 Choose **Open studio** on the home page, then press **Play** to watch the 30-second **Studio Groove** demo. For a shorter exercise or a full song, go to **Files / Audio → Demo**, select **Posture study** (12 seconds) or **Transparent Girl 1** and press **Load**. [About the demos](docs/calibration.md#try-a-demo-score)
 
-### Start with a link or tab audio
+### Start with a link, bookmark or tab audio
 
-Choose **Play your song** and paste a YouTube or Songsterr link to find a related score or video. To play your own song on the public site, drop a drum MIDI on the import section or choose **Open MIDI**. Select **How to play** for a silent walkthrough and click a step to replay it.
+Choose **Play your song** and paste a YouTube or Songsterr link, or select **How to play** to watch the silent bookmark walkthrough and jump between steps. Drag **Drum VRM** to your browser's bookmarks bar once. When viewing a Songsterr drum tab, click the **Drum VRM** bookmark to open Studio in a new tab with a non-blocking bottom-left sync dock (leaving the 3D camera and controls usable while loading) and automatic detection of any linked YouTube video. If saved sync timing exists—or if you drop an audio file while loading—Studio plays the YouTube video and 3D drummer together immediately; otherwise it starts with built-in drums while keeping the bottom-left sync dock ready. You can also drop a drum MIDI directly on the import section or choose **Open MIDI**.
 
-Use **Files / Audio → Open MP3 in this tab** to preview a file of 12 seconds to 7 minutes, up to 100 MiB. To align a video, connect YouTube first and choose **Auto-sync from audio** with the same recording. Remove tab audio, reload or close the tab to release it. The original file stays unchanged. Projects and video exports exclude this preview. [Save and restore timing](docs/projects.md)
+To play in sync with YouTube or refine beat and tempo alignment, drop an MP3, WAV, M4A or FLAC recording (12 seconds to 7 minutes, up to 100 MiB) onto the bottom-left sync dock or stage, or choose **YouTube sync** / **Precise sync · MP3/WAV**. Studio analyzes the waveform in your browser and switches in place to synced YouTube co-playback (with one-click **Save sync**), or plays the synced audio in this tab when no video is linked. You can also manage audio in **Files / Audio → Open MP3 in this tab** or **Auto-sync from audio**. Remove tab audio, reload or close the tab to release it. Projects and video exports exclude this preview. [Save and restore timing](docs/projects.md)
 
 ### Open your own music
 
@@ -119,7 +119,7 @@ See the [architecture diagram](specs/architecture/overview.md), [MIDI interpreta
 
 The project develops its own motion rules using **Keiichi Nagata’s [Yamaha DTX402 Series — Drum Score / Instruction](https://data.yamaha.com/files/download/other_assets/7/1224887/DTX_DrumScore_Instruction_eng.pdf)** (© 2018 Yamaha Corporation), grip instruction and animation research. See [performance foundations](docs/performance-foundations.md), the [research sources and terms of use](docs/research/references.md) and [recorded drummer MIDI studies](docs/research/drummer-midi.md). Citation does not imply endorsement.
 
-- Original code is [MIT](LICENSE). [Distribution notices](public/licenses.txt) list dependencies, versions, sources, licenses and the Mediabunny MPL-2.0 corresponding-source link.
+- Original code is [MIT](LICENSE). [Distribution notices](public/licenses.txt) list dependencies, versions, sources, licenses, the Mediabunny and `@coderline/alphatab` MPL-2.0 corresponding-source links, and the adapted MIT `src/songsterr-converter/` notice.
 - [Drum assets](public/models/README.md) retain Innerscene’s CC0 and Batoski and smoj’s CC BY 3.0 provenance, credits and adaptations.
 - [`투명소녀1.mid`](public/demos/transparent-girl-1-provenance.json) has separate permission for distribution with this project. MIT does not cover the song.
 - The [Jungle Pocket model](public/characters/jungle-pocket-provenance.json) on the home page is for noncommercial use only. The [Almond Eye performance excerpt](public/demos/transparent-girl-1-excerpt-provenance.json) and its soundtrack are outside the MIT license.

@@ -40,7 +40,9 @@ export function songsterrError(error: unknown) {
     case 'blocked': return msg('Songsterr denied access. Use a MIDI file you can export.', 'Songsterr에서 접근을 거절했습니다. 내보내기 권한이 있는 MIDI 파일을 여세요.');
     case 'timeout': return msg('The request timed out. Try again later.', '요청 시간이 초과됐습니다. 잠시 후 다시 시도하세요.');
     case 'busy': return import.meta.env.STUDIO_BETA ? msg('Server busy. Try again shortly.', '서버가 바쁩니다. 잠시 후 다시 시도하세요.') : msg('Another tab is converting a score. Try again shortly.', '다른 탭에서 악보를 변환하고 있습니다. 잠시 후 다시 시도하세요.');
-    case 'setup': return msg('Run node scripts/prepare-songsterr.mjs to install the local converter.', 'node scripts/prepare-songsterr.mjs로 로컬 변환기를 설치하세요.');
+    case 'setup': return import.meta.env.DEV
+      ? msg('Run node scripts/prepare-songsterr.mjs to install the local converter.', 'node scripts/prepare-songsterr.mjs로 로컬 변환기를 설치하세요.')
+      : msg('Could not start the score converter. Reload and try again.', '악보 변환기를 시작하지 못했습니다. 새로고침 후 다시 시도해 주세요.');
     case 'large': return msg('This arrangement is too large. Open a shorter MIDI.', '악보가 너무 큽니다. 더 짧은 MIDI를 여세요.');
     default: return msg('Check the Songsterr tab link or open a local MIDI.', 'Songsterr 악보 링크를 확인하거나 로컬 MIDI를 여세요.');
   }
