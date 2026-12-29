@@ -33,12 +33,6 @@ export const strokeSource=`
   <input hidden type="file" id="stroke-file" accept="audio/*,.wav,.mp3,.flac,.m4a">
   <button id="stroke-release" hidden>${msg('Remove reference audio','참고 음원 제거')}</button>`;
 
-export const strokeResult=`
-  <dialog id="stroke-result" aria-labelledby="stroke-message"><form method="dialog">
-    <strong id="stroke-message"></strong>
-    <button value="ok" autofocus>${msg('OK','확인')}</button>
-  </form></dialog>`;
-
 const choices:Record<StrokeChoice,string>={
   original:msg('Original','원본'),flam:msg('Flam','플램'),double:msg('Double','더블'),
 };
@@ -139,7 +133,7 @@ export function mountStrokeReview(host:ReviewHost){
   const get=<T extends HTMLElement=HTMLButtonElement>(id:string)=>document.getElementById('stroke-'+id) as T;
   const bar=get<HTMLElement>('bar'), markers=get<HTMLElement>('markers'), toggle=get('toggle');
   const release=get('release');
-  const input=get<HTMLInputElement>('file'), load=get('import'), dialog=get<HTMLDialogElement>('result');
+  const input=get<HTMLInputElement>('file'), load=get('import');
   const analyzeWav=get('wav'),quick=get<HTMLElement>('quick'),recommend=get('recommend'),picks=get('picks');
   let featured:Entry[]=[],reliable=false,receipt:Recommendation|undefined;
   const manualLevels=new Set<string>();
@@ -868,10 +862,6 @@ export function mountStrokeReview(host:ReviewHost){
     const kept=restoreReview(plan,edits(),correction());
     populate(kept.entries,kept.levels);
   };
-  dialog.onclose=()=>{
-    const target=quick.hidden?toggle:!recommend.hidden?recommend:!picks.hidden?picks:get('more');
-    target.focus({preventScroll:true});
-  };
   function analysisControls(){
     const available=!!host.wav(),running=!!controller;
     analyzeWav.hidden=!available;
@@ -933,9 +923,14 @@ export function mountStrokeReview(host:ReviewHost){
         populate(next,results.levels,mono);
       }
       host.reveal();
-      bindText(get('message'),reliable?msg('Drum analysis complete.','드럼 분석을 마쳤습니다.'):
-        msg('Check the timing on the timeline.','타임라인에서 싱크를 확인하세요.'));
-      dialog.showModal();
+      if (reliable) host.done(msg('Drum analysis complete.','드럼 분석을 마쳤습니다.'));
+      else host.warn(msg('Check the timing on the timeline.','타임라인에서 싱크를 확인하세요.'));
+      // The source panel closed. Focus the next control once it is enabled.
+      queueMicrotask(()=>{
+        if (plan!==current || signal.aborted) return;
+        const target=quick.hidden?toggle:!recommend.hidden?recommend:!picks.hidden?picks:get('more');
+        target.focus({preventScroll:true});
+      });
     }catch(error){
       if(!signal.aborted)host.warn(typeof error==='string'?error:msg('Check the drum recording.','드럼 음원을 확인해 주세요.'));
     }finally{

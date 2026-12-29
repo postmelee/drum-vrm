@@ -1,5 +1,5 @@
 import { languageControl } from './language-control';
-import { strokeBar, strokeSource, strokeResult } from './stroke-review';
+import { strokeBar, strokeSource } from './stroke-review';
 import { mcpEnabled, linkButton, linkDialog } from './studio-link';
 import { playerMarkup } from './viewing-player';
 import { cameraMarkup } from './camera-editor';
@@ -78,7 +78,6 @@ export const studioTemplate = `  <header class="toolbar">
     </div>
   </header>
   ${linkDialog}
-  ${strokeResult}
   <div id="song-file" dir="auto" popover></div>
   <main class="workspace">
     <nav class="menus" aria-label="${msg("Settings menus", "설정 메뉴")}">

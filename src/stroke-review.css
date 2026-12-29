@@ -1,6 +1,3 @@
-#stroke-result {background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:18px}
-#stroke-result form {display:flex;align-items:center;gap:18px}
-#stroke-result::backdrop {background:#10152255}
 #stroke-quick:not([hidden]) {
   display:flex;align-items:center;justify-content:center;flex-wrap:wrap;
   gap:6px;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--bg)
@@ -9,7 +6,6 @@
 #stroke-recommend,#stroke-wav {background:var(--focus);color:white;border-color:transparent}
 #stroke-recommend[aria-pressed=true] {background:var(--active);border-color:var(--accent);color:var(--accent)}
 #stroke-picks {color:var(--accent)}
-#stroke-result strong {font-size:15px;word-break:keep-all}
 @media(max-width:520px){
   #stroke-quick:not([hidden]) {gap:4px;padding:6px}
   #stroke-quick button {font-size:12px;padding-inline:6px;min-height:36px}

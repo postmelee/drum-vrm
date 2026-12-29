@@ -1033,7 +1033,7 @@ async function prepare(generation: number,restoreTime=0) {
   const selection:DrumProject['selection']={tracks,channel:selected==='all'?null:Number(selected),mappingProfile:get<HTMLSelectElement>('mapping-profile').value as NonNullable<DrumProject['selection']['mappingProfile']>,countInNote75:get<HTMLInputElement>('count-in-75').checked,hihatPolicy:get<HTMLInputElement>('hihat-policy').checked?'shortOpenClose':'literal',hihatOpenness:get<HTMLInputElement>('hihat-openness').valueAsNumber/100,...structuredClone(arrangement)};
   return prepareSelection(bytes!,selection,generation,restoreTime);
 }
-async function prepareSelection(data: Uint8Array, selection: DrumProject['selection'], generation: number, restoreTime=0, autoplay=false, quickStart=autoplay,
+async function prepareSelection(data: Uint8Array, selection: DrumProject['selection'], generation: number, restoreTime=0, autoplay=false,
   incoming?: {client:EngineClient; commit:()=>void}) {
   const client = incoming?.client ?? engine;
   if (!openingSong) message(msg("Preparing strikes and limb motion…", "타격과 손발 동작을 준비하고 있습니다…"));
@@ -1048,7 +1048,7 @@ async function prepareSelection(data: Uint8Array, selection: DrumProject['select
   }
   let fast: OpeningPlayback | undefined;
   try {
-    if (quickStart && !wav && (!plan || incoming)) fast = await client.opening(data,selection);
+    if (autoplay && !wav && (!plan || incoming)) fast = await client.opening(data,selection);
     const prepared=await preparePerformanceInSetup({setup:{profile:scene.getRigProfile(),kit:scene.getKitLayout()},
       candidate:()=>fast ? Promise.resolve(fast.plan) : client.plan(data,selection,false,draft=>{
         if(!wav && generation===loadGeneration){
@@ -1222,9 +1222,9 @@ async function loadFile(data: Uint8Array, name: string, fromDock = false) {
   notifications.invalidate('midi-start');
   const pendingVideo = !fromDock && !plan ? videoId(get<HTMLInputElement>('youtube-url').value) : undefined;
   notifications.invalidate('audio'); notifications.invalidate('review'); notifications.invalidate('project'); notifications.invalidate('project-save');
-  if (fromDock) await loadFileWork(data,name,true,true);
-  else await feedback.run('performance', msg('Importing MIDI…', 'MIDI를 불러오는 중…'), msg('MIDI ready', 'MIDI를 불러왔습니다'), panelAction('source', 'mapping-profile'), () => loadFileWork(data,name,false,false));
-  if (bytes!==data || !plan || disposed || fromDock) return;
+  if (fromDock) return loadFileWork(data,name,true);
+  await feedback.run('performance', msg('Importing MIDI…', 'MIDI를 불러오는 중…'), msg('MIDI ready', 'MIDI를 불러왔습니다'), panelAction('source', 'mapping-profile'), () => loadFileWork(data,name,false));
+  if (bytes!==data || !plan || disposed) return;
   arrival.localMidi(data,name);
   if (pendingVideo && pendingVideo===videoId(get<HTMLInputElement>('youtube-url').value)) youtube.connectVideo(pendingVideo);
 }
@@ -1257,7 +1257,15 @@ function commitMidiSource(data:Uint8Array, file:File, reference:ProjectAsset, in
   if(info.mappingAnalysis.ambiguous){openPanel('source');get<HTMLDetailsElement>('midi-settings').open=true;}
 }
 
-async function loadFileWork(data: Uint8Array, name: string, autoplay: boolean, quickStart: boolean) {
+function midiStartError(detail: string) {
+  // The landing form owns its visible validation until Studio takes over.
+  if (document.getElementById('landing')) return;
+  notifications.post('midi-start','error',{
+    title:msg('Could not prepare the performance','연주를 준비하지 못했습니다'),
+    detail,action:panelAction('source','upload'),
+  });
+}
+async function loadFileWork(data: Uint8Array, name: string, fromDock: boolean) {
   if (busy || exporting || modelBusy) return;
   const generation = ++loadGeneration;
   const current = () => !disposed && generation===loadGeneration;
@@ -1277,12 +1285,14 @@ async function loadFileWork(data: Uint8Array, name: string, autoplay: boolean, q
     const [info,reference]=await Promise.all([client.inspect(data),fileReference('midi',file)]);
     if(!current())return;
     const selection=automaticImportSelection(info);
-    await prepareSelection(data,selection,generation,0,autoplay,quickStart,{
+    await prepareSelection(data,selection,generation,0,fromDock,{
       client,commit:()=>commitMidiSource(data,file,reference,info,selection),
     });
   } catch(error) {
     if(!current())return;
-    message(msg("{0}{1}", "{0}{1}", uiError(error), plan?msg(" The previous performance and settings are preserved.", " 기존 연주와 설정은 유지됩니다."):''),true);
+    const detail=msg("{0}{1}", "{0}{1}", uiError(error), plan?msg(" The previous performance and settings are preserved.", " 기존 연주와 설정은 유지됩니다."):'');
+    if (fromDock) midiStartError(detail);
+    else message(detail,true);
     status(plan?msg("Paused","일시정지"):msg("Needs attention", "확인 필요"),plan?'':'error');
   } finally {
     if(client!==engine && stagedEngine===client) { stagedEngine=undefined; client.dispose(); }
@@ -1660,7 +1670,7 @@ get('review-scan').onclick=async()=>{
   finally{if(generation===reviewGeneration){reviewRunning=false;busy=false;status(msg("Paused", "일시정지"));controls();updateFrame(restoreTime);}}
 };
 get('review-download').onclick=async()=>{
-  if(!plan||!preparedSelection||busy||exporting||modelBusy)return;
+  if(!plan||opening||!preparedSelection||busy||exporting||modelBusy)return;
   const measurement=await currentReviewMeasurement();
   if (!measurement) return;
   const report=createReviewSnapshot(plan,scene.getRigProfile(),preparedSelection,{
@@ -1678,7 +1688,7 @@ function downloadJson(blob:Blob,name:string) {
   const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 get('project-save').onclick=async()=>{
-  if(!plan||!preparedSelection||busy||exporting||modelBusy)return;
+  if(!plan||opening||!preparedSelection||busy||exporting||modelBusy)return;
   const current=plan,selection=structuredClone(preparedSelection),outputTime=audio?.pause()??0;
   busy=true;projectBusy=true;controls();
   try {
@@ -1887,7 +1897,7 @@ async function openUserMidi(file: File, enter?: () => void) {
     arrival.finishMidi();
     controls();
   } catch (error) {
-    if (!controller.signal.aborted && !disposed) message(uiError(error),true);
+    if (!controller.signal.aborted && !disposed) midiStartError(uiError(error));
   } finally {
     if (openingSong === controller) openingSong = undefined;
     if (!completed) arrival.finish();
