@@ -159,6 +159,11 @@ npm run band:render -- take --label Live
 npm run band:render -- take --view boards --label Fretboards
 ```
 
+**악기**에서 기타와 베이스, 드럼 세트를 바꾸세요. 기타 두 대와 베이스 순서라면
+렌더 명령에 `--instruments tl62b,jazzmaster,4001 --kit tama`를 추가할 수 있습니다.
+곡 없이 3D 뷰어를 사용하려면 `npm run band:instruments`를 실행한 뒤 Chrome에서
+`.local/band.noindex/Instruments.html`을 여세요. 악기를 돌려 보고 지판 마감을
+비교하거나 헤드머신을 확대하고 정적 GLB를 저장할 수 있습니다.
 `band:audit`는 Chrome에서 손가락과 현의 간격을 측정하고 접촉 결과와 드럼
 진단을 비공개 JSON 파일에 기록합니다.
 60fps의 모든 프레임을 검사하려면 `npm run band:audit -- take --frames`를 실행하세요.

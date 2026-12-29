@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite --host localhost",
     "band:prepare": "node scripts/band-prepare.mjs",
+    "band:instruments": "node scripts/band-instruments.mjs",
     "band:studio": "node scripts/band-studio.mjs",
     "band:render": "node scripts/band-render.mjs",
     "band:audit": "node scripts/band-render.mjs --audit-only",

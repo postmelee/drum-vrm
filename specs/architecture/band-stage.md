@@ -29,6 +29,52 @@ The HTML embeds the mix, score-derived data, kit, characters, notices and
 engine. Keep it and the films private. The ordinary site build has no
 dependency on a prepared take.
 
+## Instruments
+
+Band Studio resolves the [catalogue](../../src/band/gear/catalog.ts) in string
+part order. Each choice changes the stage geometry, arm fit, strap pins and
+lead exit. Playback and video always use the supplied recording. In
+**Instruments**, **Apply & refit** reloads the page paused at the same time
+and restores the selected view and edited cuts. A cut file contains only
+camera choices. Give the renderer its own model selection.
+
+| ID | Model | Scale | Strings × frets | Default board |
+| --- | --- | --- | --- | --- |
+| `tl62b` | Fender Japan TL62B-75TX | 648 mm | 6 × 21 | Uncoated rosewood |
+| `jazzmaster` | Fender Jazzmaster | 648 mm | 6 × 21 | Uncoated rosewood |
+| `4001` | Rickenbacker 4001 | 845 mm | 4 × 20 | Finished rosewood |
+
+The renderer and audit accept `--instruments` with one comma-separated ID per
+part. `auto` alternates the two guitars in the order above and uses the 4001
+for bass. This is the default. A mismatch in instrument family, string count
+or highest fret including the capo selects `original` in auto mode.
+Explicit incompatible choices fail. The original model fits up to 36 frets.
+The 4001 keeps its pick on the bridge side of the pickup cover, maintaining
+the string taper and stroke timing.
+
+`--kit` selects `ludwig` (default), `gretsch`, `tama` or `original`.
+The [three shell sets](../../docs/research/kit-models.md) use the same
+five-piece layout, contact surfaces, supports and cymbal positions.
+Their finishes, hoops, lugs and heads vary. Substitution keeps the prepared
+drum plan, including any diagnostic warnings.
+
+```sh
+npm run band:render -- take --instruments tl62b,jazzmaster,4001 --kit gretsch --label Custom
+npm run band:instruments
+```
+
+The second command builds `.local/band.noindex/Instruments.html` with the
+same geometry, materials, embedded kit and WASM, independent of a take.
+Open in Chrome, drag to orbit, scroll to zoom or use the named views.
+The guitar selector compares rosewood with a custom gloss maple board.
+This option applies to the viewer and its static GLB export. The stage
+uses the listed boards. GLB files use metres and exclude the light rig,
+performers, moving leads, animation and sound. Surface highlights depend
+on the viewing environment and support for glTF materials. Outlines,
+transfers and material values are visual estimates. Across the board,
+surface normals approximate the radius while all strings retain the
+[shared contact geometry](../../docs/research/band-gear.md).
+
 ## Score and timing
 
 1. The [score adapter](../../src/band/score.ts) uses the locked alphaTab

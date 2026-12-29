@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { highestFret, type InstrumentId } from './gear/catalog';
+import { createModel, pickingFor } from './gear/model-instrument';
 import { collectPalm } from './palm';
 import { gatherSleeves } from './sleeves';
 import { blankGrip, fitPads, collectPads, padGap } from './skin-fit';
@@ -6,7 +8,7 @@ import { solveBentChain } from '../rig-humanoid';
 import { beatAt, mix, ease, sat, type Show, type TabPart } from './model';
 import { createAmp, createCable, createInstrument } from './gear';
 import { FLOOR, PlayerRig, enableShadows } from './human';
-import { timeIn, dampSkipped, pickLane, fretting, supportCurve } from './motion';
+import { timeIn, dampSkipped, pickLane as planPick, fretting, supportCurve } from './motion';
 import { basis, turn, v, type V } from './space';
 
 // A continuous ribbon along both buttons, the shoulder and the back.
@@ -68,14 +70,18 @@ export function stringPlayer(
   index: number,
   show: Show,
   ampPos: number,
+  instrument: InstrumentId = 'original',
 ) {
   const bass = part.kind === 'bass',
     seed = rig.seed;
   const sleeves = gatherSleeves(rig.vrm);
   const last = part.frames.at(-1)!;
-  const frets = Math.max(22, ...part.frames.map(f => Math.max(...f.notes.map(n => n.fret + part.capo))));
-  const gear = createInstrument(part.kind, index, part.strings, frets);
-  const { root, scale } = gear;
+  const pickLane = pickingFor(instrument, planPick);
+  const minFrets = Math.max(22, highestFret(part));
+  const gear = instrument === 'original'
+    ? { ...createInstrument(part.kind, index, part.strings, minFrets), frets: minFrets }
+    : createModel(instrument);
+  const { root, scale, frets } = gear;
   const attach = strap(rig.root),
     pick = plectrum();
   root.add(pick);

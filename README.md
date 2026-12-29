@@ -159,6 +159,12 @@ npm run band:render -- take --label Live
 npm run band:render -- take --view boards --label Fretboards
 ```
 
+Choose **Instruments** to change the guitar, bass and kit. For two guitars
+and a bass in that order, try adding `--instruments tl62b,jazzmaster,4001 --kit tama`
+to a render command. For a separate 3D viewer without a take, run
+`npm run band:instruments` and open `.local/band.noindex/Instruments.html`
+in Chrome. Rotate the models, compare fingerboard finishes, inspect the
+tuners or save a static GLB.
 `band:audit` measures the posed fingers against the wires in Chrome and
 writes contact and drum diagnostics to a private JSON file.
 For a full 60 fps contact check, run `npm run band:audit -- take --frames`.

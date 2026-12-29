@@ -525,3 +525,48 @@ summary {
     animation: none !important;
   }
 }
+
+#gearFields {
+  display: grid;
+  gap: 12px;
+  margin: 18px 0;
+}
+#gearFields label {
+  display: grid;
+  gap: 5px;
+}
+#gearFields select {
+  width: 100%;
+  min-width: 0;
+}
+#gearDialog {
+  width: min(500px, 92vw);
+}
+#gearDialog form {
+  display: block;
+}
+#gearDialog .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+#gearDialog button[value='apply'] {
+  color: #131415;
+  background: #ffab78;
+}
+
+#gearFields small {
+  color: #c4c7cd;
+  font-size: 12px;
+}
+@media (max-width: 480px) {
+  #gearDialog {
+    padding: 16px;
+  }
+  #gearFields {
+    gap: 10px;
+  }
+  #gearFields select {
+    font-size: 12px;
+  }
+}

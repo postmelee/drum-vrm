@@ -16,6 +16,8 @@ import { singer } from './vocal';
 import { cutList, direct, type View } from './director';
 import { createVenue } from './venue';
 import { v } from './space';
+import { applyKitModel } from './kits';
+import { selectGear } from './selection';
 import { parseBackline } from './backline';
 import { createMonitor, neckCamera } from './monitor';
 import { lineup } from './lineup';
@@ -34,14 +36,26 @@ export function stored(id: string) {
   return new TextDecoder().decode(bytes(id));
 }
 
-export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNames: string[]) {
+export async function prepareStage(
+  canvas: HTMLCanvasElement,
+  show: Show,
+  partNames: string[],
+  params = new URLSearchParams(),
+) {
+  const gear = selectGear(show, params);
   await initializeWasm(await WebAssembly.compile(bytes('wasm')));
   const drum = new DrumScene(canvas);
-  const perf = Performance.from_prepared_json(stored('prepared'), show.midiHash, JSON.stringify(show.profile));
+  const perf = Performance.from_prepared_json(
+    stored('prepared'),
+    show.midiHash,
+    JSON.stringify(show.profile),
+  );
   const plan: PerformancePlan = JSON.parse(perf.plan_json());
   const models = await Promise.all(show.models.map((_, i) => actor(bytes('actor' + i))));
   const names = models.map((m, i) => show.labels?.[i] || m.name || `Performer ${i + 1}`);
-  await drum.setKitPreset('library', await parseBackline(bytes('kit').buffer));
+  const kit = await parseBackline(bytes('kit').buffer);
+  if (gear.kit !== 'original') applyKitModel(kit, gear.kit);
+  await drum.setKitPreset('library', kit);
   drum.setPlan(plan);
   const body = new VRMHumanoidRigAdapter(models[0].vrm, 'band-drummer');
   const shared = new SharedHumanoidRigAdapter(body);
@@ -61,7 +75,7 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
   const venue = createVenue(scene, drum.renderer, [...placements, ...(show.voice.length ? [front] : [])]);
   const players = show.parts.map((part, index) => {
     const rig = new PlayerRig(models[index + 1].vrm, placements[index], index * 1.73 + 0.31);
-    return stringPlayer(scene, rig, part, index, show, amps[index]);
+    return stringPlayer(scene, rig, part, index, show, amps[index], gear.strings[index]);
   });
   const vocals = show.voice.length
     ? singer(scene, new PlayerRig(models.at(-1)!.vrm, front, 4.34), show)
@@ -196,6 +210,7 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
     monitor: monitor.canvas,
     shots,
     original,
+    gear,
     players,
     vocals,
     names,

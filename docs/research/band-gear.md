@@ -16,7 +16,7 @@ simulation choices. No manufacturer artwork, CAD, sample audio or solver code is
   [StewMac's fret calculator](https://www.stewmac.com/fretcalculator/).
 - [Fender's 25.5-inch example](https://eu.fender.com/products/american-professional-ii-stratocaster?variant=49498527858975)
   and [34-inch example](https://www.fender.com/products/standard-precision-bass)
-  give nominal scales of 648 and 864 mm. The model uses these rounded lengths.
+  give nominal scales of 648 and 864 mm. The original models use these rounded lengths.
   At the nut the modeled six-string neck is 42.6 mm wide and the four-string neck
   42.3 mm wide, including the fingerboard margins. Adjacent strings there are
   7.0 and 11.5 mm apart. Those spacings are design choices.
@@ -26,7 +26,7 @@ simulation choices. No manufacturer artwork, CAD, sample audio or solver code is
   These sheets cover other string counts. We use only the pitch as a guide,
   with 10.6 and 19.0 mm at the saddles.
 - Two carved silhouettes, an offset pickguard, split bass pickups, independent
-  bridge saddles, string ends and tuners distinguish the three instruments.
+  bridge saddles, string ends and tuners distinguish the original models.
   String gauges taper by course. Wound ends pass to the inner sides of
   their tuning posts. The open segment spans the saddle and nut at rest.
   A stopped string rests on the sounding fret, deflects beneath the pad and
@@ -41,6 +41,75 @@ simulation choices. No manufacturer artwork, CAD, sample audio or solver code is
   separate head. The [Neutrik 1/4-inch connector specification](https://www.neutrik.com/en/product/NP2X)
   gives a 14.5 mm shell and 4–7 mm cable range. The modeled elbows use
   14.4 mm barrels and 6.9 mm leads. Both pins sit at the strain-relief exits.
+
+## Historical instrument studies
+
+See the [TL62B-75TX body](telecaster.md), [Jazzmaster and vibrato arm](jazzmaster.md)
+and [drum families](kit-models.md). The [builders](../../src/band/gear/model-instrument.ts)
+generate all string instruments locally, with no embedded product images or
+downloaded meshes. Marks identify the studies. Lettering is drawn with paths
+and local fonts. The references below are for observation. No manufacturer
+approval or rights to redistribute their photos or marks are implied.
+
+### Pegheads and tuners
+
+- For the two Japanese Telecaster views compare the [TL62B-75TX in the
+  Dolphin Guitars archive](https://www.dolphin-gt.co.jp/stock/7712/fen_tl62b_7712_h.jpg)
+  with the [rear view of the Japanese reissue](https://www.someneckguitars.com/products/fender-custom-62-reissue-telecaster-cij-2008)
+  and the [TL62B-TX machines](https://www.rockin.co.jp/shop/archives/134557.html).
+  The first example has modified hardware. Use the standard six inline
+  tuners from the latter two. The reference shows a narrow blade,
+  an extended swell on the treble side, a short reverse curve, a rounded
+  end, a rosewood lip, a string retainer and separate script and model text.
+- [Premier Guitars](https://www.premierguitars.com.au/products/vintage-fender-jazzmaster-usa-1963)
+  and [Andy Baxter](https://www.andybaxterbass.com/products/1962-fender-jazzmaster-sunburst-slab-board)
+  show the Jazzmaster's much steeper lower shoulder, broad circular
+  tip, head face below the nut and period scrolls. The head shape follows
+  the front photo normalized by the spacing between the first and last
+  posts. The estimates allow for foreshortening.
+- The [vintage machine specification](https://www.amplifiedparts.com/node/2125/ask)
+  gives a 15/16 inch pitch. The [machine drawing code](../../src/band/gear/tuning-machines.ts)
+  projects that distance onto the sloping line using the 7 mm step
+  between strings. Ferrules, post slots, wound turns, shared screws, ribbed
+  backs, shafts and individually angled buttons follow the photographs.
+  The turns illustrate attachment and do not change tension.
+
+### 4001
+
+The [Equipboard example](https://equipboard.com/items/rickenbacker-4001)
+sets the black Jetglo finish, contrasting guard, binding and triangular
+markers. The [1976 description](https://vintagebassworld.com/description.php?manufacturer=Rickenbacker&product=4001&year=1976)
+informs the paired pickups, raised hand rest, tailpiece, heptagonal controls
+and dual outputs. Compare the [front nameplate](https://www.oscarguitars.se/en/archive/5702-1974-rickenbacker-4001-jetglo.html)
+with the [1976](https://www.imperialvintageguitars.com/products/1976-rickenbacker-4001-bass-jetglo-finish-w-ohsc)
+and [1978](https://www.chicagomusicexchange.com/products/rickenbacker-4001-jetglo-1978-940124)
+backs. The open gears have staggered centres and tapered plates.
+The clover shafts sit toward the crest, beyond the gear centres.
+Six degrees of head pitch is a visual estimate. Hardware, pitch and
+inlay configurations changed between years.
+
+The scale uses the rounded 845 mm speaking length from
+[John Hall's account](https://www.rickresource.com/rrp/JHanswersbass.html)
+and the [historical comparison](https://www.rickenbacker101.com/p/timeline-the-evolution-of-the-4001).
+This affects wire, fret, hand and picking coordinates. It does not rewrite
+the score or repeat the Rust choice of fingers. The bridge-side pick
+position varies less near the raised cover to avoid passing through it.
+
+### Finishes
+
+[Fender's rosewood discussion](https://www.fender.com/articles/instruments/the-return-of-rosewood-player-ii-series)
+and [tonewood notes](https://support.fender.com/hc/en-gb/articles/42507705344667-A-Description-of-Tonewoods)
+inform the contrast between open pores and a hard coat. The 4001 follows
+a [1976 example with a finished board](https://archive.12fret.com/sold/rickenbacker-4001-bass-1976-consignment/).
+This is one documented treatment. The optional gloss maple viewer swap is a
+custom comparison. It also changes the dots and the lip behind the nut.
+
+The [grain generator](../../src/band/gear/timber.ts) assigns longitudinal
+colour, pore relief and roughness, with a separate clear layer on sealed
+wood. Reflectance, grain spacing and wear are approximate. The fingerboard
+uses optical curvature while the solver retains a common bearing plane.
+The GLB keeps the baked colour and roughness maps. The viewer's fine bump
+relief, scene lights and animated wire solver do not travel with it.
 
 ## Flexible leads
 

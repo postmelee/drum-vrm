@@ -23,6 +23,8 @@ const {
     'audit-only': { type: 'boolean' },
     frames: { type: 'boolean' },
     cuts: { type: 'string' },
+    instruments: { type: 'string' },
+    kit: { type: 'string' },
     view: { type: 'string' },
     player: { type: 'string', default: '1' },
   },
@@ -67,9 +69,13 @@ try {
   page.on('pageerror', e => console.error(e.message));
   await page.exposeFunction('saveFrames', (bytes, n) => {
     appendFileSync(stream, Buffer.from(bytes, 'base64'));
-    if (n % 300 === 0 || n === frames) console.log(n + '/' + frames, ((Date.now() - then) / 1000).toFixed(1) + 's');
+    if (n % 300 === 0 || n === frames)
+      console.log(n + '/' + frames, ((Date.now() - then) / 1000).toFixed(1) + 's');
   });
-  await page.goto(pathToFileURL(file).href + '?render', { timeout: 120000, waitUntil: 'domcontentloaded' });
+  const studio = pathToFileURL(file);
+  studio.searchParams.set('render', '1');
+  for (const key of ['kit', 'instruments']) if (o[key]) studio.searchParams.set(key, o[key]);
+  await page.goto(studio.href, { timeout: 120000, waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.band || window.err, null, { timeout: 120000 });
   const roster = await page.evaluate(() => {
     if (window.err) throw Error(window.err);
@@ -79,6 +85,7 @@ try {
       revision,
       models: show.models,
       names: stage.names,
+      gear: stage.gear,
       midi: show.midiHash,
       audio: show.audioHash,
       wasm: show.wasm,
@@ -92,7 +99,8 @@ try {
     JSON.stringify(show.models) !== JSON.stringify(roster.models)
   )
     throw Error('Stale studio. Run band:studio again.');
-  console.log('Shared drummer and players', roster.names);
+  if (!roster.gear) throw Error('Rebuild Band Studio for instrument selection.');
+  console.log('Shared drummer and players', roster.names, roster.gear);
   if (inspect) {
     const result = await page.evaluate(() => {
       const { stage } = window.band;
@@ -144,7 +152,8 @@ async function encode(page, roster) {
         hardwareAcceleration: 'prefer-hardware',
         avc: { format: 'annexb' },
       };
-      if (!(await VideoEncoder.isConfigSupported(config)).supported) config.hardwareAcceleration = 'no-preference';
+      if (!(await VideoEncoder.isConfigSupported(config)).supported)
+        config.hardwareAcceleration = 'no-preference';
       if (!(await VideoEncoder.isConfigSupported(config)).supported)
         throw Error('Chrome does not offer the requested AVC profile.');
       let failed = null,

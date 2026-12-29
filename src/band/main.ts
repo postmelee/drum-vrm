@@ -9,6 +9,7 @@ import { tempoTime } from '../tempo-sync';
 import { bytes, prepareStage, stored, type BandStage } from './stage';
 import { before, type Show } from './model';
 import { viewsFor, restoreCuts, saveCuts, type View, type Shot } from './director';
+import { gearPicker, shotCode, reapplyShots } from './selection';
 import { tabStrip } from './tab';
 import { studioMovie } from './movie';
 import { EXPORT_WIDTH, EXPORT_HEIGHT } from '../export';
@@ -82,11 +83,19 @@ shell.innerHTML = `
 <footer>
   <span class="xs"><kbd>Space</kbd> ${tr('Play', '재생')} &nbsp; <kbd>←</kbd> <kbd>→</kbd> ${tr('Frame', '프레임')}</span>
   <span class="optional">${tr('Click a tab number to scrub', '타브 숫자를 누르면 해당 음으로 이동합니다')}</span>
-  <button class="push" id="movie" aria-haspopup="dialog">${tr('Export video', '영상 저장')}</button>
+  <button class="push" id="gear" aria-haspopup="dialog">${tr('Instruments', '악기')}</button>
+  <button id="movie" aria-haspopup="dialog">${tr('Export video', '영상 저장')}</button>
   <button class="link" id="cancelMovie" hidden>${tr('Cancel export', '저장 취소')}</button>
   <button class="link" id="info">${tr('Analysis & credits', '분석 및 출처')}</button>
   <button class="link" id="lang">${ko ? 'English' : '한국어'}</button>
 </footer>
+<dialog id="gearDialog">
+  <h2>${tr('Instruments', '악기 선택')}</h2>
+  <form method="dialog"><div id="gearFields"></div>
+   <div class="actions"><button value="cancel">${tr('Cancel', '취소')}</button>
+   <button value="apply">${tr('Apply & refit', '적용 및 자세 보정')}</button></div>
+  </form>
+</dialog>
 <dialog id="movieDialog">
   <h2>${tr('Export video', '영상 저장')}</h2>
   <p id="movieView"></p>
@@ -178,12 +187,7 @@ const color = (s: View) =>
 const setPressed = (id: string, on: boolean) => button(id).setAttribute('aria-pressed', String(on));
 const analysis = el<HTMLDialogElement>('analysis');
 button('info').onclick = () => analysis.showModal();
-button('lang').onclick = () => {
-  const url = new URL(location.href);
-  url.searchParams.set('lang', ko ? 'en' : 'ko');
-  url.searchParams.set('time', String(media.currentTime));
-  location.href = url.href;
-};
+
 media.volume = Number(input('volume').value);
 for (const c of shell.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(
   'button,select,input',
@@ -348,7 +352,9 @@ function start(stage: BandStage) {
     }
   };
   media.onerror = () =>
-    feedback.fail(media.error?.message || tr('Cannot decode this recording.', '이 음원을 재생할 수 없습니다.'));
+    feedback.fail(
+      media.error?.message || tr('Cannot decode this recording.', '이 음원을 재생할 수 없습니다.'),
+    );
   function step(by: number) {
     media.pause();
     jump((Math.round(now * 60) + by) / 60);
@@ -368,6 +374,24 @@ function start(stage: BandStage) {
     updateCuts();
     changeView('auto');
   }
+  function reopen(options: Record<string, string>) {
+    const url = new URL(location.href);
+    url.searchParams.set('time', String(now));
+    url.searchParams.set('view', lens.value);
+    url.searchParams.delete('edits');
+    if (shotCode(show, shots) !== shotCode(show, original))
+      url.searchParams.set('edits', shotCode(show, shots));
+    for (const [k, v] of Object.entries(options)) url.searchParams.set(k, v);
+    location.href = url.href;
+  }
+  const pickModels = gearPicker(show, partNames, stage.gear, tr, (strings, kit) =>
+    reopen({ instruments: strings.join(','), kit }),
+  );
+  button('gear').onclick = () => {
+    media.pause();
+    pickModels();
+  };
+  button('lang').onclick = () => reopen({ lang: ko ? 'en' : 'ko' });
   button('play').onclick = toggle;
   button('previous').onclick = () => cut(-1);
   button('next').onclick = () => cut(1);
@@ -488,7 +512,9 @@ function start(stage: BandStage) {
   movie.onclick = () => {
     media.pause();
     el('movieView').textContent =
-      lens.selectedOptions[0].text + ' · 1280 × 720 · 30 fps · ' + tr('Original audio at 1×', '원본 음원 1배속');
+      lens.selectedOptions[0].text +
+      ' · 1280 × 720 · 30 fps · ' +
+      tr('Original audio at 1×', '원본 음원 1배속');
     el('movieCut').textContent = tr('Cut #', '현재 컷 #') + (index + 1);
     movieDialog.returnValue = 'cancel';
     movieDialog.showModal();
@@ -578,11 +604,21 @@ function start(stage: BandStage) {
   } else {
     if (now > 0) media.currentTime = now;
     resize();
+    const edits = params.get('edits'),
+      view = params.get('view');
+    if (edits) {
+      try {
+        restore(reapplyShots(edits, show, original));
+      } catch (e) {
+        feedback.fail(String(e));
+      }
+    }
+    if (view && Array.from(lens.options).some(o => o.value === view)) changeView(view);
     new ResizeObserver(resize).observe(frame);
   }
   Object.assign(window, { band: { show, stage, restore, jump } });
 }
-prepareStage(screen, show, partNames)
+prepareStage(screen, show, partNames, params)
   .then(start)
   .catch(e => {
     el('open').hidden = true;
