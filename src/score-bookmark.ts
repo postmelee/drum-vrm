@@ -34,7 +34,7 @@ export function scoreBookmark(home: URL, failure: string, choose = failure) {
         html+=decoder.decode();
         const template=document.createElement('template');
         template.innerHTML=html;
-        score=readScore(expected,null,template.content);
+        score=readScore(expected,null,template.content,false,document);
       }catch{score={error:'blocked'}}
     }
     if(score.error){tab?.close();alert(score.error==='choose' ? ${JSON.stringify(choose)} : failed);return}

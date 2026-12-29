@@ -82,6 +82,54 @@ it('matches known videos by score ID or unambiguous artist and title and preserv
   });
 });
 
+it('extracts a linked YouTube video ID from Songsterr DOM or state when present', () => {
+  const pageUrl = 'https://www.songsterr.com/a/wsa/number-girl-omoide-in-my-head-drum-tab-s500t2';
+  const readerSource = readFileSync('chrome-extension/score.js', 'utf8');
+  const readScoreFn = readerSource.slice(readerSource.indexOf('function readScore('));
+  const baseSong = {
+    title: 'Omoide in my Head',
+    artist: 'NUMBER GIRL',
+    songId: 500,
+    image: 'omoide',
+    revisionId: 9,
+    tracks: [{ partId: 2, instrumentId: 1024, isDrums: true, title: 'Drums' }],
+  };
+
+  const fromState = structuredClone(
+    runInNewContext('(' + readScoreFn + ')(expected, null, document, true)', {
+      location: new URL(pageUrl),
+      expected: pageUrl,
+      document: {
+        querySelector: () => ({
+          textContent: JSON.stringify({
+            meta: { current: baseSong },
+            videoPoints: [
+              { videoId: 'BACKING1234', feature: 'backing', status: 'done' },
+              { videoId: 'FULLMIX5678', feature: null, status: 'done' },
+            ],
+          }),
+        }),
+      },
+    }),
+  );
+  expect(fromState.meta.video).toBe('FULLMIX5678');
+
+  const fromDom = structuredClone(
+    runInNewContext('(' + readScoreFn + ')(expected, null, document, true)', {
+      location: new URL(pageUrl),
+      expected: pageUrl,
+      document: {
+        querySelector: () => ({ textContent: JSON.stringify({ meta: { current: baseSong } }) }),
+        querySelectorAll: (selector: string) =>
+          selector.includes('ytimg.com/vi')
+            ? [{ getAttribute: (attr: string) => (attr === 'src' ? 'https://i.ytimg.com/vi/DOMVID_9012/hqdefault.jpg' : '') }]
+            : [],
+      },
+    }),
+  );
+  expect(fromDom.meta.video).toBe('DOMVID_9012');
+});
+
 it('reads a Songsterr drum state, converts revision JSON with CDN fallback and plans hits in WASM', async () => {
   const pageUrl = 'https://www.songsterr.com/a/wsa/drum-vrm-study-drum-tab-s123';
   const stateJson = JSON.stringify({

@@ -883,14 +883,16 @@ function message(text: string, error = false) { if (error) feedback.fail(text); 
 function controls() {
   strokes.sync(plan,busy||exporting||modelBusy||activePanel==='drums');
   camera.disable(busy || exporting || modelBusy || activePanel==='drums');
+  const loadingSong = busy || exporting || modelBusy || !!openingSong;
   for (const id of ['play','reset','seek','export','loop','loop-start','loop-end','loop-clear']) (get(id) as HTMLButtonElement).disabled = !plan || busy || exporting || modelBusy;
-  for (const id of ['upload','demo-select','demo-load','replan','channel','mapping-profile','wav-import','wav-remove','wav-offset','wav-suggest','wav-ending','wav-apply','mute-export','motion-blur','space-preset','lighting','background']) (get(id) as HTMLInputElement).disabled = busy || exporting || modelBusy;
+  for (const id of ['upload','demo-select','demo-load']) (get(id) as HTMLInputElement).disabled = loadingSong;
+  for (const id of ['replan','channel','mapping-profile','wav-import','wav-remove','wav-offset','wav-suggest','wav-ending','wav-apply','mute-export','motion-blur','space-preset','lighting','background']) (get(id) as HTMLInputElement).disabled = busy || exporting || modelBusy;
   for (const el of document.querySelectorAll<HTMLInputElement>('#tracks input')) el.disabled = busy || exporting || modelBusy;
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-camera]')) el.disabled = exporting || activePanel==='drums';
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-panel], #close-panel, #theme, #character-visible')) el.disabled=exporting || modelBusy;
   for (const el of document.querySelectorAll<HTMLInputElement>('#panel-drums input, #panel-drums select, #panel-drums button')) el.disabled=busy || exporting || modelBusy;
-  for (const button of app.querySelectorAll<HTMLButtonElement>('.open-link')) button.disabled=busy || exporting || modelBusy;
-  for (const id of ['start-upload','start-demo']) get<HTMLButtonElement>(id).disabled=busy || exporting || modelBusy;
+  for (const button of app.querySelectorAll<HTMLButtonElement>('.open-link')) button.disabled=loadingSong;
+  for (const id of ['start-upload','start-demo']) get<HTMLButtonElement>(id).disabled=loadingSong;
   for (const el of document.querySelectorAll<HTMLInputElement>('#panel-character input, #panel-character select, #panel-character button')) el.disabled=busy || exporting || modelBusy;
   get<HTMLButtonElement>('character-cancel').disabled=!characterDownload;get('character-cancel').hidden=!characterDownload;
   gestures.disabled = exporting || modelBusy || reducedMotion.matches;
@@ -909,7 +911,7 @@ function controls() {
   updateArrangementControls();
   for(const id of ['project-open','project-relink'])get<HTMLButtonElement>(id).disabled=busy||exporting||modelBusy;
   get<HTMLButtonElement>('project-save').disabled=!plan||!preparedSelection||busy||exporting||modelBusy;
-  get('cancel-analysis').hidden = !busy||projectBusy;
+  get('cancel-analysis').hidden = !busy||projectBusy||!!openingSong;
   get('cancel-fit').hidden = !fitRunning&&!setupRunning;
   bindText(get('cancel-fit'), setupRunning?msg("Cancel preparation", "준비 취소"):msg("Cancel fitting", "맞춤 취소"));
   get('export-progress').hidden = !exporting;
@@ -962,8 +964,8 @@ async function prepare(generation: number,restoreTime=0) {
   const selection:DrumProject['selection']={tracks,channel:selected==='all'?null:Number(selected),mappingProfile:get<HTMLSelectElement>('mapping-profile').value as NonNullable<DrumProject['selection']['mappingProfile']>,countInNote75:get<HTMLInputElement>('count-in-75').checked,hihatPolicy:get<HTMLInputElement>('hihat-policy').checked?'shortOpenClose':'literal',hihatOpenness:get<HTMLInputElement>('hihat-openness').valueAsNumber/100,...structuredClone(arrangement)};
   return prepareSelection(bytes!,selection,generation,restoreTime);
 }
-async function prepareSelection(data: Uint8Array, selection: DrumProject['selection'], generation: number, restoreTime=0) {
-  message(msg("Preparing strikes and limb motion…", "타격과 손발 동작을 준비하고 있습니다…"));
+async function prepareSelection(data: Uint8Array, selection: DrumProject['selection'], generation: number, restoreTime=0, silent=false) {
+  if (!silent) message(msg("Preparing strikes and limb motion…", "타격과 손발 동작을 준비하고 있습니다…"));
   let preview: ReturnType<SynthesisClient['prefetch']> | undefined;
   const prepared=await preparePerformanceInSetup({setup:{profile:scene.getRigProfile(),kit:scene.getKitLayout()},
     candidate:()=>engine.plan(data,selection,false,draft=>{
@@ -972,7 +974,7 @@ async function prepareSelection(data: Uint8Array, selection: DrumProject['select
         return preview.started;
       }
     }),
-    audio:async candidate=>{message(wav?msg("Aligning WAV to the performance…", "WAV를 연주 시간에 맞추고 있습니다…"):msg("Preparing synthesized drum audio…", "합성 드럼 오디오를 준비하고 있습니다…"));
+    audio:async candidate=>{if (!silent) message(wav?msg("Aligning WAV to the performance…", "WAV를 연주 시간에 맞추고 있습니다…"):msg("Preparing synthesized drum audio…", "합성 드럼 오디오를 준비하고 있습니다…"));
       const aligned=wav?alignWavToPlan(wav.buffer,candidate,wavOffset,keepWavEnding):null;
       return {buffer:aligned?.buffer??await (preview?.forPlan(candidate)??synthesis.run(candidate)),alignment:aligned?.info};},
     commit:(candidate,profile,kit)=>engine.restorePlan(candidate,profile,kit),current:()=>generation===loadGeneration,
@@ -1042,24 +1044,25 @@ function clearPerformance() {
   engine.clearPerformance(); scene.clearPlan();void refreshIdlePose(); wavAlignmentInfo=undefined;showWavInfo();
   for (const id of ['metric-duration','metric-hits','metric-tempos','plan-label']) bindText(get(id), '—');
   for (const id of ['duration','current-time']) bindText(get(id), '00:00');
-  get('stage-empty').hidden=false; showSongTitle(''); refreshLoop(); get('diagnostics').hidden=true; bindText(get('interpretation-summary'), '');
+  get('stage-empty').hidden=!!openingSong; showSongTitle(''); refreshLoop(); get('diagnostics').hidden=true; bindText(get('interpretation-summary'), '');
   bindText(get('analysis-summary'), msg("Load MIDI to see analysis results.", "MIDI를 불러오면 분석 결과를 확인할 수 있습니다."));get('analysis-badge').hidden=true;bindText(get('source-summary'), '');get('source-analysis').hidden=true;
   get<HTMLInputElement>('seek').value='0'; timeline.setPlan(null);
   setButtonIcon(get('play'), 'play'); bindAttribute(get('play'), 'aria-label', msg("Play", "재생"));
   invalidateVideo();
   timeline.resize();
 }
-async function loadFile(data: Uint8Array, name: string) {
+async function loadFile(data: Uint8Array, name: string, silent = false) {
   if (busy || exporting || modelBusy) return;
   const pendingVideo = !plan && videoId(get<HTMLInputElement>('youtube-url').value);
   notifications.invalidate('audio'); notifications.invalidate('review'); notifications.invalidate('project'); notifications.invalidate('project-save');
-  await feedback.run('performance', msg('Importing MIDI…', 'MIDI를 불러오는 중…'), msg('MIDI ready', 'MIDI를 불러왔습니다'), panelAction('source', 'mapping-profile'), () => loadFileWork(data, name));
-  if (bytes===data && plan) arrival?.localMidi(data,name);
+  if (silent) await loadFileWork(data, name, true);
+  else await feedback.run('performance', msg('Importing MIDI…', 'MIDI를 불러오는 중…'), msg('MIDI ready', 'MIDI를 불러왔습니다'), panelAction('source', 'mapping-profile'), () => loadFileWork(data, name));
+  if (!silent && bytes===data && plan) arrival?.localMidi(data,name);
   if (pendingVideo && bytes === data && plan && pendingVideo === videoId(get<HTMLInputElement>('youtube-url').value)) {
     get<HTMLButtonElement>('youtube-connect').click();
   }
 }
-async function loadFileWork(data: Uint8Array, name: string) {
+async function loadFileWork(data: Uint8Array, name: string, silent = false) {
   if (busy || exporting || modelBusy) return;
   pendingProject=null;get('project-relink').hidden=true;bindText(get('project-message'),'');
   arrangement={omittedSourceEventIds:[],handOverrides:{}};
@@ -1072,7 +1075,7 @@ async function loadFileWork(data: Uint8Array, name: string) {
   try {
     if(data.byteLength>MAX_FILE_BYTES)throw new Error(msg("The file exceeds 10 MiB. Export a shorter section.", "파일이 10 MiB를 초과합니다. 더 짧은 구간으로 내보내 주세요."));
     await rememberProjectFile('midi',new File([Uint8Array.from(data)],name,{type:'audio/midi'}));
-    message(msg("Reading MIDI tracks and tempo…", "MIDI의 트랙과 템포를 읽고 있습니다…"));
+    if (!silent) message(msg("Reading MIDI tracks and tempo…", "MIDI의 트랙과 템포를 읽고 있습니다…"));
     const info = await engine.inspect(data);
     if(generation!==loadGeneration)return;
     fillSelection(info);
@@ -1088,10 +1091,10 @@ async function loadFileWork(data: Uint8Array, name: string) {
     get('mapping-table').hidden=false;
     get('mapping-provisional').hidden=!info.mappingAnalysis.ambiguous;
     if(info.mappingAnalysis.ambiguous)feedback.warn(msg('Choose the drum mapping', '드럼 매핑을 확인해 주세요'), panelAction('source', 'mapping-profile'), true);
-    else feedback.success(msg('MIDI ready · {0}', 'MIDI 준비 완료 · {0}', mappingLabel(selection.mappingProfile!)));
+    else if (!silent) feedback.success(msg('MIDI ready · {0}', 'MIDI 준비 완료 · {0}', mappingLabel(selection.mappingProfile!)));
     get('automatic-mapping').hidden=false;
     if(info.mappingAnalysis.ambiguous){openPanel('source');get<HTMLDetailsElement>('midi-settings').open=true;}
-    controls(); await prepareSelection(data,selection,generation);
+    controls(); await prepareSelection(data,selection,generation,0,silent);
   } catch(error) {
     if(generation!==loadGeneration)return;
     if(!get('selection').hidden){openPanel('source');get<HTMLDetailsElement>('midi-settings').open=true;}
@@ -1556,15 +1559,79 @@ function mappingEdited(){bindText(get('mapping-pending'),msg('Apply settings to 
 get('tracks').addEventListener('change',mappingEdited);
 get('channel').addEventListener('change',mappingEdited);
 get<HTMLSelectElement>('mapping-profile').onchange=()=>{bindText(get('mapping-pending'), msg('Apply settings to update the performance.', '설정을 적용하면 연주가 갱신됩니다.'));controls();};
+async function connectVerifiedTiming(video: string | undefined, signal: AbortSignal) {
+  if (!video) return false;
+  const input = get<HTMLInputElement>('youtube-url');
+  input.value = 'https://youtu.be/' + video;
+  input.dispatchEvent(new Event('input'));
+  if (youtube.hasSavedTiming(video)) {
+    return youtube.connectVideo(video, false);
+  }
+  const hash = sourceReferences.find(ref => ref.kind === 'midi')?.sha256;
+  if (hash && plan && youtube.findShared) {
+    const sharedSync = await youtube.findShared(hash, video, plan.duration, signal).catch(() => undefined);
+    if (signal.aborted || disposed) return false;
+    if (sharedSync) {
+      youtube.restore(sharedSync, undefined, true);
+      return youtube.connectVideo(video, false);
+    }
+  }
+  return false;
+}
+
+async function openUserMidi(file: File, autoPlay = false) {
+  if (busy || exporting || modelBusy || openingSong) return;
+  if (file.size > MAX_FILE_BYTES) {
+    message(msg("Choose a MIDI file no larger than 10 MiB.", "10 MiB 이하의 MIDI 파일을 선택해 주세요."), true);
+    return;
+  }
+  const controller = (openingSong = new AbortController());
+  const stem = file.name.replace(/\.midi?$/i, '');
+  const parts = stem.split(/\s+[–-]\s+/, 2);
+  const artist = parts.length === 2 ? parts[0].trim() : '';
+  const title = (parts.length === 2 ? parts[1] : stem).trim();
+  let candidateVideo = (!plan && videoId(get<HTMLInputElement>('youtube-url').value)) || undefined;
+  if (!candidateVideo) {
+    try { candidateVideo = takeVideoChoice('', artist, title, localStorage); } catch { /* optional */ }
+  }
+  candidateVideo ??= matchingVideo('', artist, title);
+  if (!plan) get<HTMLInputElement>('youtube-url').value = '';
+  get('stage-empty').hidden = true;
+  arrival.beginMidi(file.name, candidateVideo);
+  let completed = false;
+  try {
+    const data = new Uint8Array(await file.arrayBuffer());
+    if (controller.signal.aborted || disposed) return;
+    await loadFile(data, file.name, true);
+    if (controller.signal.aborted || disposed || bytes !== data || !plan || !audio) return;
+    const finalVideo = arrival.takeQueuedVideo() ?? candidateVideo;
+    const verified = await connectVerifiedTiming(finalVideo, controller.signal);
+    if (controller.signal.aborted || disposed || bytes !== data || !audio) return;
+    const { syncedAudio } = await arrival.completeLoad(data, file.name, finalVideo);
+    if (controller.signal.aborted || disposed || bytes !== data || !audio) return;
+    completed = true;
+    if (autoPlay || syncedAudio || verified) {
+      await audio.play(undefined, () => {}).catch(() => {});
+      if (audio.playing) status(msg('Playing', '연주 중'), 'playing');
+    }
+    arrival.finishMidi();
+    controls();
+  } finally {
+    if (openingSong === controller) openingSong = undefined;
+    if (!completed) arrival.finish();
+    if (!plan) get('stage-empty').hidden = false;
+    controls();
+  }
+}
 get('upload').onclick=()=>get<HTMLInputElement>('file').click();
-get<HTMLInputElement>('file').onchange=async(event)=>{const input=event.target as HTMLInputElement;const file=input.files?.[0]; if(file){if(file.size>MAX_FILE_BYTES){message(msg("Choose a MIDI file no larger than 10 MiB.", "10 MiB 이하의 MIDI 파일을 선택해 주세요."),true);}else await loadFile(new Uint8Array(await file.arrayBuffer()),file.name);}input.value='';};
+get<HTMLInputElement>('file').onchange=async(event)=>{const input=event.target as HTMLInputElement;const file=input.files?.[0];input.value='';if(file)await openUserMidi(file);};
 for(const demo of DEMO_CATALOG)get<HTMLSelectElement>('demo-select').add(uiOption(demo.label,demo.id));
 get<HTMLAnchorElement>('demo-notice').href=`${import.meta.env.BASE_URL}demos/NOTICE.txt`;
 get('demo-load').onclick=()=>void loadSelectedDemo(get<HTMLSelectElement>('demo-select').value as DemoId);
 const dropzone=get('dropzone');
 dropzone.ondragover=e=>{e.preventDefault();if(!busy&&!exporting)dropzone.classList.add('dragging');};
 dropzone.ondragleave=()=>dropzone.classList.remove('dragging');
-dropzone.ondrop=async(e)=>{e.preventDefault();dropzone.classList.remove('dragging');if(busy||exporting||modelBusy)return;const file=e.dataTransfer?.files[0];if(file){if(file.size>MAX_FILE_BYTES){message(msg("Choose a MIDI file no larger than 10 MiB.", "10 MiB 이하의 MIDI 파일을 선택해 주세요."),true);return;}await loadFile(new Uint8Array(await file.arrayBuffer()),file.name);}};
+dropzone.ondrop=async(e)=>{e.preventDefault();dropzone.classList.remove('dragging');const file=e.dataTransfer?.files[0];if(file)await openUserMidi(file);};
 function cancelPreparation() {
   feedback.cancel();
   const wasReview=reviewRunning;++loadGeneration;++reviewGeneration;reviewRunning=false;
@@ -2035,7 +2102,15 @@ if (import.meta.env.DEV && import.meta.env.LOCAL_COMPARE) {
   const generation=loadGeneration;
   const part=incomingPart;
   get('stage-empty').hidden=true;
-  if (part) arrival.begin(part);
+  let initialVideo:string|undefined;
+  if (part) {
+    const earlyArtist=typeof part.meta.artist==='string' ? part.meta.artist : '';
+    const earlyTitle=typeof part.meta.title==='string' ? part.meta.title : '';
+    try { initialVideo=takeVideoChoice(part.url,earlyArtist,earlyTitle,localStorage); } catch { /* optional */ }
+    const tabVideo=typeof part.meta.video==='string' && /^[\w-]{11}$/.test(part.meta.video) ? part.meta.video : undefined;
+    initialVideo??=tabVideo ?? matchingVideo(part.url,earlyArtist,earlyTitle);
+    arrival.begin(part,initialVideo);
+  }
   void (async()=>{
     let opened=false;
     try {
@@ -2048,29 +2123,31 @@ if (import.meta.env.DEV && import.meta.env.LOCAL_COMPARE) {
       const {file,warnings,artist,title}=converted.value;
       const resolvedArtist=artist ?? (typeof part.meta.artist==='string' ? part.meta.artist : '');
       const resolvedTitle=title ?? (typeof part.meta.title==='string' ? part.meta.title : '');
-      let initialVideo:string|undefined;
-      try { initialVideo=takeVideoChoice(part.url,resolvedArtist,resolvedTitle,localStorage); } catch { /* optional */ }
-      initialVideo??=matchingVideo(part.url,resolvedArtist,resolvedTitle);
-      if (initialVideo) {
-        const input=get<HTMLInputElement>('youtube-url');
-        input.value='https://youtu.be/'+initialVideo;
-        input.dispatchEvent(new Event('input'));
+      if (!initialVideo) {
+        try { initialVideo=takeVideoChoice(part.url,resolvedArtist,resolvedTitle,localStorage); } catch { /* optional */ }
+        initialVideo??=matchingVideo(part.url,resolvedArtist,resolvedTitle);
       }
+      const chosenVideo=arrival.takeQueuedVideo() ?? initialVideo;
       const midi=new Uint8Array(await file.arrayBuffer());
       if (controller.signal.aborted) return;
-      await loadFile(midi,file.name);
+      await loadFile(midi,file.name,true);
       const activeTransport=():StudioTransport|null=>audio;
       const transport=activeTransport();
       if (!transport || !plan || bytes!==midi || controller.signal.aborted || disposed) return;
+      const finalVideo=arrival.takeQueuedVideo() ?? chosenVideo;
+      await connectVerifiedTiming(finalVideo,controller.signal);
+      if (transport!==activeTransport() || controller.signal.aborted || disposed) return;
       if (!notifications.unresolved.some(n=>n.scope==='performance')) notifications.invalidate('performance');
       if (warnings) notifications.post('conversion','warning',{
         title:msg('Check the converted rhythm against the score.', '변환한 리듬을 악보와 대조해 주세요.'),
         detail:msg('Conversion warnings: {0}', '변환 경고 {0}건',warnings),
       });
+      await arrival.completeLoad(midi,file.name,finalVideo);
+      if (transport!==activeTransport() || controller.signal.aborted || disposed) return;
       await transport.play(undefined,()=>{}).catch(()=>{});
       if (transport!==activeTransport() || controller.signal.aborted || disposed) return;
       if (transport.playing) status(msg('Playing','연주 중'),'playing');
-      arrival.ready(part,transport,initialVideo);
+      arrival.ready(part,transport,youtube.videoId ?? finalVideo);
       opened=true;
       controls();
     } catch (error) {
@@ -2160,7 +2237,7 @@ if (import.meta.env.DEV && import.meta.env.LOCAL_COMPARE) {
         return audio;
       },
       async importMidi(file) {
-        await loadFile(new Uint8Array(await file.arrayBuffer()), file.name);
+        await openUserMidi(file, true);
       },
       restore() {
         advanceLanding = undefined;

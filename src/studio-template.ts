@@ -90,7 +90,7 @@ export const studioTemplate = `  <header class="toolbar">
     <section class="studio" aria-label="${msg("3D drum performance", "3D 드럼 연주")}">
       <div class="stage-bar">
         <span id="recording-badge" hidden>${msg('Tab audio','탭 음원')}</span>
-        <button id="add-recording" hidden aria-haspopup="dialog">${msg('Precise sync · MP3/WAV','정밀 싱크 · MP3/WAV')}</button>
+        <button id="add-recording" hidden>${msg('YouTube sync','YouTube 싱크')}</button>
         <span id="status">${msg("Idle", "대기")}</span>
         <button id="camera-views" class="camera-mobile" aria-haspopup="dialog" data-glyph="dropdown">${msg('Views','시점')}</button>
         <div id="camera-context" hidden>
