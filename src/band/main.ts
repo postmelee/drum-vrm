@@ -1,0 +1,591 @@
+import './band.css';
+import { createElement, Maximize, Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { msg, setLocale, translate } from '../i18n';
+import { NotificationStore } from '../notification-store';
+import { NotificationFeedback } from '../notification-feedback';
+import { mountNotifications } from '../notifications';
+import { tempoTime } from '../tempo-sync';
+import { bytes, prepareStage, stored, type BandStage } from './stage';
+import { before, type Show } from './model';
+import { viewsFor, restoreCuts, saveCuts, type View, type Shot } from './director';
+import { tabStrip } from './tab';
+import { studioMovie } from './movie';
+import { EXPORT_WIDTH, EXPORT_HEIGHT } from '../export';
+
+const params = new URL(location.href).searchParams;
+const ko = params.get('lang') !== 'en';
+setLocale(ko ? 'ko' : 'en', { persist: false, updateUrl: false });
+const tr = (en: string, kr: string) => translate(msg(en, kr));
+const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id)! as T;
+const button = (id: string) => el<HTMLButtonElement>(id);
+const select = (id: string) => el<HTMLSelectElement>(id);
+const input = (id: string) => el<HTMLInputElement>(id);
+const show: Show = JSON.parse(stored('project'));
+const notices = stored('notices');
+const mix = new Blob([bytes('mix')], { type: show.audioType });
+const media = new Audio(URL.createObjectURL(mix));
+media.preload = 'auto';
+document.title = show.title + ' · Band Studio';
+const shell = el('app');
+shell.innerHTML = `
+<header class="top">
+  <div class="brand" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <h1></h1><small class="optional">BAND STUDIO</small>
+  <label class="push" for="lens">${tr('Camera', '카메라')}</label>
+  <select id="lens"></select>
+  <button id="tab" aria-pressed="false" aria-controls="tabPanel">${tr('TAB', '타브')}</button>
+  <button id="edit" aria-expanded="false" aria-controls="editPanel">${tr('Edit cuts', '컷 편집')}</button>
+  <button id="bell" class="link notification-bell"></button>
+</header>
+<section id="stage" class="stage">
+  <canvas id="screen" tabindex="0" aria-label="${tr('Band stage', '밴드 무대')}"></canvas>
+  <div id="open"><i></i>${tr('Preparing the stage', '무대 준비 중')}</div>
+</section>
+<section class="bottom">
+  <div class="lane" id="timeline">
+    <div id="marker"></div>
+    <input id="seek" aria-label="${tr('Recording time in seconds', '음원 위치 (초)')}" type="range" value="0" min="0" step="any">
+  </div>
+  <div class="row transport">
+    <button id="play"></button><time id="clock"></time>
+    <button id="previous" class="link"></button><button id="next" class="link"></button>
+    <span id="current"></span><span id="bar" class="dim mono"></span>
+    <button id="back" class="link optional push"></button><button id="step" class="link optional"></button>
+    <label class="optional" for="rate">${tr('Speed', '속도')}</label>
+    <select id="rate" aria-label="${tr('Playback speed', '재생 속도')}">
+      <option value=".25">0.25×</option><option value=".5">0.5×</option>
+      <option value=".75">0.75×</option><option value="1" selected>1×</option>
+    </select>
+    <label class="optional" for="volume">${tr('Volume', '음량')}</label>
+    <input id="volume" aria-label="${tr('Volume', '음량')}" type="range" min="0" max="1" value=".7" step=".01">
+    <button id="fullscreen" class="link"></button>
+  </div>
+</section>
+<section id="editPanel" class="row" hidden>
+  <label id="shotTime" class="mono" for="editor"></label><select id="editor"></select>
+  <button id="flip">${tr('Reverse move', '이동 반전')}</button>
+  <button id="undo">${tr('Reset cut', '이 컷 복원')}</button>
+  <button id="loop" aria-pressed="false">${tr('Loop cut', '이 컷 반복')}</button>
+  <button id="save" class="push">${tr('Save cuts', '컷 저장')}</button>
+  <button id="load">${tr('Load cuts', '컷 열기')}</button><input type="file" id="cuts" accept=".json" hidden>
+</section>
+<section id="tabPanel" hidden>
+  <div class="tabs" id="parts">
+    <small id="partInfo"></small>
+    <span id="fingers" class="mono"></span>
+    <span id="technique" class="mono"></span>
+    <button id="follow" class="push" aria-pressed="false">${tr('Follow fretboard', '지판 따라가기')}</button>
+  </div>
+  <canvas id="notation" role="img"></canvas>
+</section>
+<footer>
+  <span class="xs"><kbd>Space</kbd> ${tr('Play', '재생')} &nbsp; <kbd>←</kbd> <kbd>→</kbd> ${tr('Frame', '프레임')}</span>
+  <span class="optional">${tr('Click a tab number to scrub', '타브 숫자를 누르면 해당 음으로 이동합니다')}</span>
+  <button class="push" id="movie" aria-haspopup="dialog">${tr('Export video', '영상 저장')}</button>
+  <button class="link" id="cancelMovie" hidden>${tr('Cancel export', '저장 취소')}</button>
+  <button class="link" id="info">${tr('Analysis & credits', '분석 및 출처')}</button>
+  <button class="link" id="lang">${ko ? 'English' : '한국어'}</button>
+</footer>
+<dialog id="movieDialog">
+  <h2>${tr('Export video', '영상 저장')}</h2>
+  <p id="movieView"></p>
+  <form method="dialog">
+    <button value="cancel">${tr('Cancel', '취소')}</button>
+    <button value="cut" id="movieCut"></button>
+    <button value="all" id="movieAll">${tr('Full song', '전곡')}</button>
+  </form>
+</dialog>
+<dialog id="analysis">
+  <h2>${tr('Performance analysis', '연주 분석')}</h2><p id="facts"></p>
+  <details><summary>${tr('TAB key', '타브 읽기')}</summary><p id="key"></p></details>
+  <details><summary>${tr('Model & software credits', '모델과 소프트웨어 출처')}</summary><pre id="credits"></pre></details>
+  <form method="dialog"><button>${tr('Close', '닫기')}</button></form>
+</dialog>
+<dialog id="errorDialog"><p id="errorText"></p><form method="dialog"><button>${tr('Close', '닫기')}</button></form></dialog>`;
+shell.querySelector('h1')!.textContent = show.title;
+el('credits').textContent = notices;
+const frame = el('stage'),
+  screen = el<HTMLCanvasElement>('screen');
+const store = new NotificationStore();
+mountNotifications(store, frame, button('bell'));
+const feedback = new NotificationFeedback(store, detail => ({
+  label: msg('Details', '상세 보기'),
+  run() {
+    el('errorText').textContent = detail;
+    el<HTMLDialogElement>('errorDialog').showModal();
+  },
+}));
+const viewOptions = viewsFor(show);
+const key = ({ lens, player }: View) => lens + '-' + player;
+const partNames = show.parts.map((p, i) => {
+  const name = p.kind === 'bass' ? tr('Bass', '베이스') : tr('Guitar', '기타');
+  if (show.parts.filter(q => q.kind === p.kind).length === 1) return name;
+  return name + ' ' + show.parts.slice(0, i + 1).filter(q => q.kind === p.kind).length;
+});
+const shotName = ({ lens, player }: View) =>
+  ({
+    wide: tr('Full band', '전체 무대'),
+    room: tr('Side view', '사이드'),
+    drums: tr('Drums', '드럼'),
+    hands: tr('Snare & hats', '스네어 · 하이햇'),
+    pedal: tr('Bass drum pedal', '킥 페달'),
+    pair: tr('Two-shot', '두 연주자'),
+    overhead: tr('Overhead', '드럼 위'),
+    vocal: tr('Vocal', '보컬'),
+    portrait: partNames[player],
+    fret: partNames[player] + tr(' · Frets', ' · 지판'),
+    pick: partNames[player] + tr(' · Picking', ' · 피킹'),
+  })[lens];
+const lens = select('lens'),
+  editor = select('editor');
+lens.add(new Option(tr('Director', '자동 연출'), 'auto'));
+for (const v of viewOptions) for (const menu of [lens, editor]) menu.add(new Option(shotName(v), key(v)));
+lens.add(new Option(tr('All fretboards', '지판 모아보기'), 'boards'));
+lens.add(new Option(tr('Orbit · drag', '자유 시점 · 드래그'), 'orbit'));
+function icon(id: string, art: Parameters<typeof createElement>[0], label: string) {
+  const b = button(id);
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  b.replaceChildren(createElement(art, { 'aria-hidden': 'true' }));
+}
+icon('previous', SkipBack, tr('Previous cut', '이전 컷'));
+icon('next', SkipForward, tr('Next cut', '다음 컷'));
+icon('back', StepBack, tr('Previous frame', '이전 프레임'));
+icon('step', StepForward, tr('Next frame', '다음 프레임'));
+icon('fullscreen', Maximize, tr('Fullscreen', '전체 화면'));
+icon('play', Play, tr('Play', '재생'));
+const clock = (t: number, precise = false) => {
+  const ticks = Math.floor(Math.max(0, t) * 1000 + 0.00001);
+  const two = (n: number) => String(Math.floor(n)).padStart(2, '0');
+  return (
+    two(ticks / 60000) +
+    ':' +
+    two((ticks / 1000) % 60) +
+    (precise ? '.' + String(ticks % 1000).padStart(3, '0') : '')
+  );
+};
+const videoTime = (t: number) => Math.min(show.duration, Math.max(0, tempoTime(t, show.sync, 'midi')));
+const activeView = (value: string) => viewOptions.find(v => key(v) === value);
+const color = (s: View) =>
+  s.lens === 'vocal'
+    ? '#c16c83'
+    : ['drums', 'overhead', 'hands', 'pedal'].includes(s.lens)
+      ? '#577eb9'
+      : ['room', 'wide', 'pair'].includes(s.lens)
+        ? '#738092'
+        : ['#bc794f', '#4c998a', '#9c7fbb'][s.player];
+const setPressed = (id: string, on: boolean) => button(id).setAttribute('aria-pressed', String(on));
+const analysis = el<HTMLDialogElement>('analysis');
+button('info').onclick = () => analysis.showModal();
+button('lang').onclick = () => {
+  const url = new URL(location.href);
+  url.searchParams.set('lang', ko ? 'en' : 'ko');
+  url.searchParams.set('time', String(media.currentTime));
+  location.href = url.href;
+};
+media.volume = Number(input('volume').value);
+for (const c of shell.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(
+  'button,select,input',
+)) {
+  if (!['lang', 'info', 'bell'].includes(c.id) && !c.closest('dialog')) c.disabled = true;
+}
+
+function start(stage: BandStage) {
+  const { shots, original } = stage;
+  const orbit = new OrbitControls(stage.camera, screen);
+  orbit.enabled = false;
+  orbit.minDistance = 0.12;
+  orbit.maxDistance = 12;
+  orbit.addEventListener('change', () => {
+    if (orbit.enabled) stage.draw();
+  });
+  const strip = tabStrip(el<HTMLCanvasElement>('notation'), show);
+  const seek = input('seek');
+  seek.max = String(show.duration);
+  let part = 0,
+    follow = false,
+    loop = -1;
+  let index = -1,
+    now = Math.min(show.duration, Math.max(0, Number(params.get('time')) || 0)),
+    animation = 0;
+  const end = clock(show.duration);
+  const markers = shots.map(() => {
+    const mark = document.createElement('span');
+    el('timeline').insertBefore(mark, el('marker'));
+    return mark;
+  });
+  function updateCuts() {
+    shots.forEach((s, i) => {
+      const marker = markers[i],
+        start = i === 0 ? 0 : videoTime(s.time);
+      const end = i + 1 === shots.length ? show.duration : videoTime(shots[i + 1].time);
+      marker.style.left = (100 * start) / show.duration + '%';
+      marker.style.width = (100 * (end - start)) / show.duration + '%';
+      marker.style.backgroundColor = color(s);
+      marker.classList.toggle('now', index === i);
+    });
+    index = -1;
+  }
+  updateCuts();
+  const tabs = partNames.map((name, i) => {
+    const node = document.createElement('button');
+    node.textContent = name;
+    node.value = String(i);
+    node.onclick = () => {
+      part = i;
+      refreshPart();
+      if (follow) changeView('fret-' + i);
+      else render();
+    };
+    el('parts').insertBefore(node, el('partInfo'));
+    return node;
+  });
+  function refreshPart() {
+    tabs.forEach((n, i) => n.setAttribute('aria-pressed', String(i === part)));
+    el('partInfo').textContent = tr('String·fret(finger)', '줄·프렛(손가락)');
+  }
+  refreshPart();
+  function paintTab(t: number) {
+    if (el('tabPanel').hidden) return;
+    const result = strip.draw(show.parts[part], t);
+    if (result) {
+      el('fingers').textContent = result.summary;
+      el('technique').textContent = result.technique;
+    }
+  }
+  let encoding: AbortController | undefined;
+  function render() {
+    const { t, shot, aim } = stage.render(now);
+    const current = shots[shot];
+    if (index !== shot) {
+      index = shot;
+      markers.forEach((m, i) => m.classList.toggle('now', i === index));
+      el('shotTime').textContent =
+        '#' + (index + 1) + '  ' + clock(videoTime(current.time)) + ' – ' + clock(videoTime(current.end));
+      editor.value = key(current);
+    }
+    const visibleView = lens.value === 'auto' ? shotName(current) : lens.selectedOptions[0].text;
+    el('current').textContent = '#' + (index + 1) + '  ' + visibleView;
+    const bar = Math.max(
+      0,
+      before(show.bars, t, x => x),
+    );
+    el('bar').textContent = tr('Bar ', '마디 ') + (bar + 1) + '/' + show.bars.length;
+    const caption = clock(now, true) + ' / ' + end;
+    el('clock').textContent = caption;
+    seek.value = String(now);
+    seek.setAttribute('aria-valuetext', caption);
+    el('marker').style.left = (100 * now) / show.duration + '%';
+    paintTab(t);
+    return aim;
+  }
+  function changeView(value: string) {
+    lens.value = value;
+    const view = activeView(value);
+    if (value === 'orbit') {
+      if (stage.canvas === stage.monitor) stage.setView();
+      orbit.target.copy(render());
+      orbit.enabled = true;
+      stage.setOrbit(true);
+      orbit.update();
+    } else {
+      orbit.enabled = false;
+      stage.setView(view, value === 'boards');
+    }
+    if (view && ['portrait', 'pick', 'fret'].includes(view.lens)) {
+      part = view.player;
+      refreshPart();
+    }
+    follow = follow && view?.lens === 'fret';
+    setPressed('follow', follow);
+    render();
+  }
+  function loopCut(id: number) {
+    loop = id;
+    setPressed('loop', loop !== -1);
+  }
+  function jump(sec: number) {
+    const t = Math.min(show.duration, Math.max(0, sec));
+    if (loop !== -1 && (t < videoTime(shots[loop].time) || t >= videoTime(shots[loop].end))) loopCut(-1);
+    media.currentTime = now = t;
+    render();
+  }
+  function tick() {
+    now = Math.min(show.duration, media.currentTime);
+    if (loop !== -1 && now >= videoTime(shots[loop].end)) jump(videoTime(shots[loop].time));
+    else render();
+    if (!media.paused) animation = requestAnimationFrame(tick);
+  }
+  const toggle = async () => {
+    if (!media.paused) {
+      media.pause();
+      return;
+    }
+    if (now >= show.duration - 0.005) jump(0);
+    try {
+      await media.play();
+    } catch (e) {
+      feedback.fail(String(e));
+    }
+  };
+  media.onplay = () => {
+    icon('play', Pause, tr('Pause', '일시 정지'));
+    cancelAnimationFrame(animation);
+    tick();
+  };
+  media.onpause = () => {
+    icon('play', Play, tr('Play', '재생'));
+    cancelAnimationFrame(animation);
+  };
+  media.onended = () => {
+    if (loop !== -1) {
+      jump(videoTime(shots[loop].time));
+      void toggle();
+    } else {
+      now = show.duration;
+      render();
+    }
+  };
+  media.onerror = () =>
+    feedback.fail(media.error?.message || tr('Cannot decode this recording.', '이 음원을 재생할 수 없습니다.'));
+  function step(by: number) {
+    media.pause();
+    jump((Math.round(now * 60) + by) / 60);
+  }
+  function cut(by: number) {
+    const next = Math.max(0, Math.min(shots.length - 1, index + by));
+    jump(videoTime(shots[next].time) + 0.00001);
+  }
+  function change(edit: Partial<Shot>) {
+    Object.assign(shots[index], edit);
+    updateCuts();
+    changeView('auto');
+  }
+  function restore(doc: unknown) {
+    const changed = restoreCuts(doc, show, original);
+    shots.splice(0, shots.length, ...changed);
+    updateCuts();
+    changeView('auto');
+  }
+  button('play').onclick = toggle;
+  button('previous').onclick = () => cut(-1);
+  button('next').onclick = () => cut(1);
+  button('back').onclick = () => step(-1);
+  button('step').onclick = () => step(1);
+  button('fullscreen').onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await frame.requestFullscreen();
+    } catch (e) {
+      feedback.fail(String(e));
+    }
+  };
+  screen.ondblclick = stage.monitor.ondblclick = () => button('fullscreen').click();
+  button('loop').onclick = () => loopCut(loop === -1 ? index : -1);
+  seek.oninput = () => jump(seek.valueAsNumber);
+  input('volume').oninput = () => {
+    media.volume = input('volume').valueAsNumber;
+  };
+  select('rate').onchange = () => {
+    media.playbackRate = Number(select('rate').value);
+  };
+  lens.onchange = () => changeView(lens.value);
+  el('timeline').onpointermove = e => {
+    const r = el('timeline').getBoundingClientRect(),
+      t = ((e.clientX - r.left) / r.width) * show.duration;
+    const i = Math.max(
+      0,
+      before(shots, tempoTime(t, show.sync, 'video'), s => s.time),
+    );
+    seek.title = clock(t) + ' · ' + shotName(shots[i]);
+  };
+  button('tab').onclick = () => {
+    const visible = !!el('tabPanel').hidden;
+    el('tabPanel').hidden = !visible;
+    document.body.dataset.tab = visible ? 'yes' : 'no';
+    setPressed('tab', visible);
+    if (visible) render();
+  };
+  button('follow').onclick = () => {
+    follow = !follow;
+    changeView(follow ? 'fret-' + part : 'auto');
+  };
+  el('notation').onclick = e => {
+    const at = strip.closest(e.clientX - el('notation').getBoundingClientRect().left);
+    if (at !== undefined) {
+      media.pause();
+      jump(videoTime(at) + 0.000001);
+    }
+  };
+  button('edit').onclick = () => {
+    const visible = !!el('editPanel').hidden;
+    el('editPanel').hidden = !visible;
+    button('edit').setAttribute('aria-expanded', String(visible));
+    document.body.dataset.edit = visible ? 'yes' : 'no';
+  };
+  editor.onchange = () => change(activeView(editor.value)!);
+  button('flip').onclick = () => change({ side: -shots[index].side });
+  button('undo').onclick = () => change(original[index]);
+  button('save').onclick = () => {
+    const blob = new Blob([JSON.stringify(saveCuts(show, shots), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'band-cuts-' + show.midiHash.slice(0, 8) + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  };
+  button('load').onclick = () => input('cuts').click();
+  input('cuts').onchange = async () => {
+    const file = input('cuts').files?.[0];
+    if (!file) return;
+    input('cuts').value = '';
+    await feedback.run(
+      'project',
+      msg('Reading cuts', '컷 읽는 중'),
+      msg('Loaded cuts', '컷을 불러왔습니다'),
+      { label: msg('Review', '확인'), run: () => editor.focus() },
+      async () => {
+        if (file.size > 512 * 1024)
+          throw Error(tr('Choose a cuts file smaller than 512 KiB.', '512 KiB 이하의 컷 파일을 선택하세요.'));
+        restore(JSON.parse(await file.text()));
+      },
+    );
+  };
+  document.addEventListener('keydown', e => {
+    if (encoding) {
+      if (e.key === 'Escape') encoding.abort();
+      return;
+    }
+    const node = e.target as Element;
+    if (e.altKey || e.ctrlKey || e.metaKey || node.closest('dialog,select,input,textarea')) return;
+    if (e.code === 'Space' && !node.closest('button')) {
+      e.preventDefault();
+      void toggle();
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const by = e.key === 'ArrowRight' ? 1 : -1;
+      if (e.shiftKey) cut(by);
+      else step(by);
+    }
+  });
+  function resize() {
+    if (encoding) return;
+    const w = Math.max(16, Math.min(frame.clientWidth, (frame.clientHeight * 16) / 9));
+    const scale = Math.min(2, devicePixelRatio || 1);
+    const units = Math.max(1, Math.min(120, Math.round((w * scale) / 16)));
+    for (const panel of [screen, stage.monitor]) {
+      panel.style.width = w + 'px';
+      panel.style.height = (w * 9) / 16 + 'px';
+    }
+    stage.resize(units * 16, units * 9);
+    render();
+  }
+  const movieDialog = el<HTMLDialogElement>('movieDialog');
+  const movie = button('movie'),
+    cancelMovie = button('cancelMovie');
+  movie.onclick = () => {
+    media.pause();
+    el('movieView').textContent =
+      lens.selectedOptions[0].text + ' · 1280 × 720 · 30 fps · ' + tr('Original audio at 1×', '원본 음원 1배속');
+    el('movieCut').textContent = tr('Cut #', '현재 컷 #') + (index + 1);
+    movieDialog.returnValue = 'cancel';
+    movieDialog.showModal();
+  };
+  cancelMovie.onclick = () => encoding?.abort();
+  movieDialog.onclose = async () => {
+    const action = movieDialog.returnValue;
+    if (encoding || !['cut', 'all'].includes(action)) return;
+    const single = action === 'cut';
+    const start = single && index > 0 ? videoTime(shots[index].time) : 0;
+    const end = single && index < shots.length - 1 ? videoTime(shots[index + 1].time) : show.duration;
+    const cancel = new AbortController();
+    encoding = cancel;
+    const wasOrbit = orbit.enabled;
+    orbit.enabled = false;
+    movie.hidden = true;
+    cancelMovie.hidden = false;
+    cancelMovie.focus();
+    const controls = shell.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(
+      'button:not(#cancelMovie):not(#bell):not(dialog *):not(.notification *),select,input',
+    );
+    for (const node of controls) node.disabled = true;
+    stage.resize(EXPORT_WIDTH, EXPORT_HEIGHT);
+    let file: Blob, filename: string;
+    const save = () => {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(file);
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    };
+    try {
+      await feedback.run(
+        'export',
+        tr('Checking encoders', '인코더 확인 중'),
+        tr('Video ready', '영상 준비 완료'),
+        { label: tr('Save again', '다시 저장'), run: save },
+        async () => {
+          try {
+            const result = await studioMovie(stage, mix, start, end, cancel.signal, n =>
+              feedback.progress(tr('Rendering', '영상 만드는 중') + ' ' + n + '%'),
+            );
+            file = result.blob;
+            filename = 'Band-' + (single ? 'cut-' + (index + 1) : 'Live') + '.' + result.extension;
+            save();
+          } catch (error) {
+            if (cancel.signal.aborted) feedback.cancel();
+            else throw error;
+          }
+        },
+      );
+    } finally {
+      encoding = undefined;
+      orbit.enabled = wasOrbit;
+      for (const node of controls) node.disabled = false;
+      movie.hidden = false;
+      cancelMovie.hidden = true;
+      resize();
+      movie.focus();
+    }
+  };
+  for (const control of shell.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>(
+    ':disabled',
+  ))
+    control.disabled = false;
+  el('facts').textContent = [
+    show.title + ' · ' + show.bars.length + tr(' bars', '마디') + ' · ' + shots.length + tr(' cuts', '컷'),
+    ...show.parts.map(
+      (p, i) => partNames[i] + ' · ' + p.frames.length + tr(' grips', '개 운지') + ' · ' + stage.names[i + 1],
+    ),
+    tr('Drums', '드럼') + ' · ' + stage.plan.hits.length + tr(' hits', '회') + ' · ' + stage.names[0],
+    ...(show.voice.length ? [tr('Vocal', '보컬') + ' · ' + stage.names.at(-1)] : []),
+    '',
+    tr('Mix attacks within ±25 ms', '±25ms 안의 음원 어택') + '   ' + show.coverage + ' / ' + show.groups,
+    tr('These peaks can come from any instrument.', '다른 악기의 소리도 검출될 수 있습니다.'),
+    ...stage.plan.diagnostics.map(d => d.code),
+    ...show.parts.flatMap(p => p.warnings),
+  ].join('\n');
+  el('key').textContent = tr(
+    'Rows run high to low. Open strings show 0. × means muted. The values in parentheses are the proposed fingers, from index (1) to little finger (4). The arrows indicate picking direction. Shift + ← / → jumps between cuts.',
+    '위에서 아래로 가는 줄부터 굵은 줄 순입니다. 0은 개방현, ×는 뮤트입니다. 괄호는 검지(1)부터 새끼손가락(4)까지 추정한 운지입니다. 화살표는 피킹 방향입니다. Shift + ← / → 로 컷을 이동합니다.',
+  );
+  el('open').hidden = true;
+  if (params.has('render')) {
+    stage.resize(1280, 720);
+    stage.render(0);
+  } else {
+    if (now > 0) media.currentTime = now;
+    resize();
+    new ResizeObserver(resize).observe(frame);
+  }
+  Object.assign(window, { band: { show, stage, restore, jump } });
+}
+prepareStage(screen, show, partNames)
+  .then(start)
+  .catch(e => {
+    el('open').hidden = true;
+    feedback.fail(String(e));
+    Object.assign(window, { err: String(e) });
+  });

@@ -9,6 +9,10 @@
   },
   "scripts": {
     "dev": "vite --host localhost",
+    "band:prepare": "node scripts/band-prepare.mjs",
+    "band:studio": "node scripts/band-studio.mjs",
+    "band:render": "node scripts/band-render.mjs",
+    "band:audit": "node scripts/band-render.mjs --audit-only",
     "sync:server": "node scripts/sync-server.ts",
     "build:wasm": "wasm-pack build crates/drum-engine --target web --out-dir ../../src/wasm --out-name drum_engine --release",
     "typecheck": "tsc --noEmit",
@@ -29,6 +33,7 @@
   "devDependencies": {
     "@types/node": "24.19.2",
     "@types/three": "0.186.0",
+    "playwright-core": "1.63.0",
     "typescript": "7.0.2",
     "vite": "8.3.5",
     "vitest": "5.0.5"

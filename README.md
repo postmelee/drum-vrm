@@ -143,6 +143,33 @@ npm run preview
 
 `npm run licenses` generates license notices from installed npm packages, the Rust packages listed in `Cargo.lock` and the original licenses. Run `cargo fetch --locked` or build the Rust code first. Production output is `dist/`, with Vite base path `/drum-vrm/`.
 
+## Band Studio on your computer
+
+Build WASM and install the packages as above. This separate local workflow
+also uses FFmpeg, ffprobe and desktop Chrome. Supply your own Guitar Pro
+score with percussion and one to three picked guitar or bass parts, and
+a matching MP3 or WAV. A vocal staff can drive the singer. Omit
+`--midi score.mid` to use the score's own playback events.
+
+```sh
+npm run band:prepare -- --tab score.gp --audio mix.mp3 --midi score.mid --name take
+npm run band:studio -- take
+npm run band:audit -- take
+npm run band:render -- take --label Live
+npm run band:render -- take --view boards --label Fretboards
+```
+
+`band:audit` measures the posed fingers against the wires in Chrome and
+writes contact and drum diagnostics to a private JSON file.
+For a full 60 fps contact check, run `npm run band:audit -- take --frames`.
+Open `.local/band.noindex/take/Band Studio.html` in Chrome. **All fretboards**
+compares the hands with scrolling TAB. **Follow fretboard** tracks one
+player. Edit the cuts, then use **Export video** to save a cut or the full
+performance at 720p30. For a 1080p60 MP4 with your edits, add
+`--cuts path/to/cuts.json` to the first render command and choose a new
+label. The take directory and standalone page include the local recording
+and models. Keep them private. [Inputs, shortcuts and limitations](specs/architecture/band-stage.md)
+
 ## How it works
 
 Rust interprets MIDI and builds a `PerformancePlan`. The WASM evaluator computes the pose at a requested song time, so playback, seeking and video export can follow the same motion. In Three.js, a `RigAdapter` adapts the pose to the built-in skeleton or a VRM or FBX character. The selected WAV or synthesized drums use the same playback position.

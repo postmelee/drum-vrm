@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/drum-engine"]
+members = ["crates/drum-engine", "crates/fret-engine"]
 resolver = "2"
 
 [profile.release]

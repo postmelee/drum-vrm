@@ -65,6 +65,12 @@ pub fn inspect_midi(bytes: &[u8]) -> Result<String, JsValue> {
         .map_err(|e| JsValue::from_str(&e))
 }
 
+/// Assign the fingers and picking of an independent, authored tab part.
+#[wasm_bindgen]
+pub fn plan_frets(json: &str) -> Result<String, JsValue> {
+    fret_engine::plan_frets(json).map_err(|error| JsValue::from_str(&error))
+}
+
 /// Parse and assign source events without constructing body or equipment motion tracks.
 #[wasm_bindgen]
 pub fn plan_midi(bytes: &[u8], selection_json: &str) -> Result<String, JsValue> {

@@ -1,0 +1,279 @@
+import { PerspectiveCamera, Vector3 } from 'three';
+import type { Hit } from '../types';
+import { at, before, ease, sat, type Show } from './model';
+import { v } from './space';
+import type { stringPlayer } from './players';
+import type { singer } from './vocal';
+
+type Strings = ReturnType<typeof stringPlayer>;
+type Vocals = ReturnType<typeof singer>;
+export type Lens =
+  | 'wide'
+  | 'room'
+  | 'drums'
+  | 'overhead'
+  | 'vocal'
+  | 'portrait'
+  | 'fret'
+  | 'pick'
+  | 'hands'
+  | 'pedal'
+  | 'pair';
+export type View = { lens: Lens; player: number };
+export type Shot = View & { time: number; end: number; side: number };
+
+function activity<T extends { time: number }>(events: T[], time: number, end: number) {
+  return events.slice(before(events, time - 0.0001, at) + 1, before(events, end - 0.0001, at) + 1);
+}
+
+// Generate an edit once, from bars and local activity. Let a new voice,
+// fill, lead line or isolated passage take priority over the rotation.
+export function cutList(show: Pick<Show, 'bars' | 'voice' | 'parts'>, hits: Hit[]) {
+  const shots: Shot[] = [];
+  const end = show.bars.at(-1)!;
+  const seen = new Map<string, number>();
+  const identity = ({ lens, player }: View) =>
+    ['fret', 'pick', 'portrait'].includes(lens)
+      ? 'part' + player
+      : ['overhead', 'hands', 'pedal'].includes(lens)
+        ? 'drums'
+        : ['room', 'pair'].includes(lens)
+          ? 'wide'
+          : lens;
+  for (let i = 0; i < show.bars.length; ) {
+    const time = show.bars[i];
+    let count = shots.length % 7 === 3 ? 3 : 2;
+    if (show.bars[i + count] && show.bars[i + count] - time < 2.95) count++;
+    // If the front line drops out before the coda, show the exposed
+    // drum fill. Keep the last bar and the recorded tail in the room.
+    const nextBar = show.bars[i + 1];
+    if (
+      i > 0 &&
+      shots.at(-1)?.lens !== 'drums' &&
+      end - time < 6 &&
+      nextBar &&
+      end - nextBar >= 1.4 &&
+      !activity(show.voice, time, nextBar).length &&
+      show.parts.every(p => !activity(p.frames, time, nextBar).some(f => f.pick)) &&
+      activity(hits, time, nextBar).length >= 5
+    ) {
+      shots.push({ lens: 'drums', player: 0, time, end: nextBar, side: -1 });
+      i++;
+      continue;
+    }
+    if (end - time < 6 || i === 0) {
+      shots.push({
+        lens: 'wide',
+        player: 0,
+        time: i === 0 ? -1 : time,
+        end: i === 0 ? (show.bars[count] ?? end) : end + 6,
+        side: i === 0 ? -1 : 1,
+      });
+      if (i > 0) break;
+      seen.set('wide', time);
+      i += count;
+      continue;
+    }
+    const stop = show.bars[i + count] ?? end;
+    let choice: View = { lens: 'room', player: 0 },
+      best = -Infinity;
+    function offer(lens: Lens, value: number, player = 0) {
+      const view = { lens, player },
+        id = identity(view);
+      const dt = time - (seen.get(id) ?? -16);
+      const score = value + 0.16 * Math.min(dt, 26) - (identity(shots.at(-1)!) === id ? 6 : 0);
+      if (score > best) {
+        best = score;
+        choice = view;
+      }
+    }
+    const voices = activity(show.voice, time, stop);
+    const drums = activity(hits, time, stop);
+    const toms = drums.filter(h => h.instrument.startsWith('tom')).length;
+    const fills = toms + drums.filter(h => h.instrument === 'crash').length;
+    if (voices.length) {
+      const prev = show.voice[before(show.voice, time - 0.0001, at)];
+      offer('vocal', 2.6 + sat(voices.length / 7) + (prev && prev.end > time - 1 ? 0 : 3));
+    }
+    if (drums.length) {
+      const count = shots.filter(s => identity(s) === 'drums').length;
+      const kick = drums.filter(h => h.instrument === 'kick').length;
+      const view = (
+        ['drums', 'overhead', 'hands', 'drums', 'overhead', kick >= 5 && fills <= 2 ? 'pedal' : 'hands'] as const
+      )[count % 6];
+      offer(view, 1.7 + Math.min(2.2, fills * 0.64) + sat(drums.length / 30));
+    }
+    const rooms = shots.filter(s => identity(s) === 'wide').length;
+    const pair = show.parts.length >= 2 && rooms % 3 !== 1;
+    const lastFull = shots.filter(s => s.lens === 'wide' || s.lens === 'room').at(-1)!;
+    const away = time - lastFull.time;
+    const establish = away > 26;
+    const nextFull = lastFull.lens === 'wide' ? 'room' : 'wide';
+    offer(
+      pair && !establish ? 'pair' : nextFull,
+      1.48 + Math.min(1, drums.length / 22) + Math.min(6, Math.max(0, (away - 25) * 0.47)),
+    );
+    show.parts.forEach((p, j) => {
+      const notes = activity(p.frames, time, stop);
+      if (!notes.length) return;
+      const gestures = notes.filter(f =>
+        f.notes.some(n => n.bend.length || n.slide || n.hammer || n.vibrato),
+      ).length;
+      const lead = p.kind === 'guitar' && notes.some(f => f.notes.length === 1 && f.notes.some(n => n.fret > 7));
+      const repeat = shots.filter(s => s.player === j && ['portrait', 'fret', 'pick'].includes(s.lens)).length;
+      const lens =
+        gestures && repeat % 2 === 0 ? 'fret' : (['portrait', 'fret', 'portrait', 'pick'] as const)[repeat % 4];
+      offer(
+        lens,
+        1.1 +
+          (p.kind === 'bass' ? 0.28 : 0) +
+          sat(notes.length / 12) +
+          Math.min(1.5, 0.35 * gestures) +
+          (lead ? 1.85 : 0) +
+          (!voices.length ? 0.68 : 0),
+        j,
+      );
+    });
+    seen.set(identity(choice), time);
+    shots.push({ ...choice, time, end: stop, side: shots.length % 2 ? -1 : 1 });
+    i += count;
+  }
+  return shots;
+}
+
+export function direct(
+  camera: PerspectiveCamera,
+  shots: Shot[],
+  players: Strings[],
+  vocals: Vocals | undefined,
+  t: number,
+  manual?: View,
+  kit?: readonly { id: string; position: readonly number[] }[],
+) {
+  const i = Math.max(0, before(shots, t, at));
+  const shot = shots[i],
+    { lens, player } = manual ?? shot;
+  const u = manual ? 0.5 : ease((t - shot.time) / Math.max(0.1, shot.end - shot.time));
+  const sign = manual ? 1 : shot.side,
+    drift = sign * (u - 0.5);
+  let aim: Vector3, eye: Vector3, fov: number;
+  function center(id: string, fallback: Vector3) {
+    const p = kit?.find(k => k.id === id)?.position;
+    return p ? v(-p[0], p[1], p[2]) : fallback;
+  }
+  if (lens === 'vocal' && vocals) {
+    const { rig } = vocals;
+    const head = rig.head.getWorldPosition(v());
+    aim = rig.world(v(0.04, rig.hipHeight + 0.201, 0.071)).lerp(head, 0.39);
+    const close = !manual && i % 3 === 1;
+    if (close) aim.lerp(head, 0.36);
+    eye = aim.clone().add(v(sign * 0.64 + drift * 0.59, 0.05 - drift * 0.33, 1.67 + 0.28 * drift));
+    fov = close ? 24 : 31;
+  } else if (lens === 'hands') {
+    aim = center('hihat', v(0.49, 0.955, 0.43)).lerp(center('snare', v(0.076, 0.825, 0.631)), 0.73);
+    aim.y += 0.1;
+    eye = aim.clone().add(v(0.52 + 0.34 * drift, 1.16 + 0.33 * drift, -0.33 - 0.29 * drift));
+    fov = 33;
+  } else if (lens === 'pedal') {
+    aim = center('kick', v(-0.2, 0.08, 0.62)).add(v(0, 0.105, -0.04));
+    eye = aim.clone().add(v(-0.96 + 0.14 * drift, 0.18 - 0.085 * drift, -0.43 - 0.32 * drift));
+    fov = 30;
+  } else if (lens === 'pair' && players.length > 1) {
+    const left = sign < 0 && vocals;
+    const first = left ? players[0] : players.at(-2)!;
+    const second = left ? vocals : players.at(-1)!;
+    const a = first.rig.world(v(0.08, first.rig.hipHeight + 0.14, 0.06));
+    const b = second.rig.world(v(0.08, second.rig.hipHeight + 0.14, 0.06));
+    const across = players.length === 2 && !left;
+    aim = a.clone().lerp(b, 0.5 + drift * (across ? 0.048 : 0.12));
+    if (across) aim.x += 0.22;
+    eye = aim.clone().add(v(sign * (0.68 + drift * 0.86), 0.13 - drift * 0.75, 2.42 + a.distanceTo(b) * 0.61));
+    fov = across ? 35 : 31;
+  } else if (lens === 'drums') {
+    aim = v(0.013, 1.088, 0.33);
+    eye = v(-sign * (1.12 + 0.47 * drift), 1.96 + 0.29 * u, 1.89 - 0.28 * u);
+    fov = 37;
+  } else if (lens === 'overhead') {
+    aim = v(0.02, 0.97, 0.47);
+    eye = v(0.43 * drift, 3.15, 0.94 + 0.4 * drift);
+    fov = 43;
+  } else if (['fret', 'portrait', 'pick'].includes(lens) && players[player]) {
+    const p = players[player],
+      rig = p.rig;
+    if (lens === 'portrait') {
+      aim = rig.world(v(0.082, rig.hipHeight + 0.15, 0.04));
+      eye = rig.world(v(sign * 0.48 + drift * 0.51, rig.hipHeight + 0.06 + drift * 0.5, 2.09 - 0.26 * u));
+      fov = 35;
+    } else {
+      const fret = lens === 'fret';
+      // Follow the instrument more than the hand. Avoid punching in or
+      // jerking the lens back and forth on fast position changes.
+      aim = p.cameraTarget(t, fret);
+      const relative = fret
+        ? v(0.16 * sign + drift * 0.27, 0.063 + 0.11 * u, 0.69 - 0.1 * u)
+        : v(-0.23 + drift * 0.31, 0.093, 0.78);
+      eye = aim.clone().add(relative.applyQuaternion(p.root.getWorldQuaternion(p.root.quaternion.clone())));
+      fov = fret ? 28 : 30;
+    }
+  } else if (lens === 'room') {
+    aim = v(sign > 0 ? 0.26 : -0.06, 0.69, 1.68);
+    eye = v(sign * (3.18 + 1.26 * drift), 1.65 - 0.82 * drift, 7.06 - 0.56 * drift);
+    fov = sign > 0 ? 40 : 38;
+  } else {
+    aim = v(0.11, 0.65, 1.63);
+    eye = v(0.23 + drift * 1.8, 1.51 + 0.95 * drift, 8.63 + 0.58 * drift);
+    fov = 33;
+    if (players.length === 1) {
+      aim.x = vocals ? -0.19 : -0.6;
+      eye.x += aim.x;
+      fov = 26;
+    }
+  }
+  camera.position.copy(eye);
+  camera.fov = fov;
+  camera.up.set(0, 1, 0);
+  camera.lookAt(aim);
+  camera.updateProjectionMatrix();
+  return { i, aim, focus: eye.distanceTo(aim), lens, player };
+}
+export function viewsFor(show: Pick<Show, 'parts' | 'voice'>) {
+  const all: View[] = [
+    { lens: 'wide', player: 0 },
+    { lens: 'room', player: 0 },
+    { lens: 'drums', player: 0 },
+    { lens: 'overhead', player: 0 },
+  ];
+  all.push({ lens: 'hands', player: 0 }, { lens: 'pedal', player: 0 });
+  if (show.parts.length > 1) all.push({ lens: 'pair', player: 0 });
+  if (show.voice.length) all.push({ lens: 'vocal', player: 0 });
+  show.parts.forEach((_, player) => {
+    for (const lens of ['portrait', 'fret', 'pick'] as const) all.push({ lens, player });
+  });
+  return all;
+}
+
+export function saveCuts(show: Pick<Show, 'midiHash'>, shots: Shot[]) {
+  return {
+    version: 1,
+    midiHash: show.midiHash,
+    cuts: shots.map(({ time, lens, player, side }) => ({ time, lens, player, side })),
+  };
+}
+
+export function restoreCuts(data: unknown, show: Pick<Show, 'midiHash' | 'voice' | 'parts'>, original: Shot[]) {
+  const doc = data as ReturnType<typeof saveCuts>;
+  if (
+    doc?.version !== 1 ||
+    doc.midiHash !== show.midiHash ||
+    !Array.isArray(doc.cuts) ||
+    doc.cuts.length !== original.length
+  )
+    throw Error('Choose a cut list from this score.');
+  const views = viewsFor(show);
+  return original.map((s, i) => {
+    const c = doc.cuts[i];
+    const view = views.find(v => v.lens === c?.lens && v.player === c?.player);
+    if (!view || s.time !== c.time || ![1, -1].includes(c.side)) throw Error('Invalid camera cut ' + (i + 1));
+    return { ...s, ...view, side: c.side };
+  });
+}

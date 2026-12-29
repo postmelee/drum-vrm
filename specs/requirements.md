@@ -48,6 +48,10 @@ The local v0.4.0 candidate turns MIDI into a drum performance and an automatic
 camera sequence that users can edit on the timeline. Review the full output
 through the final fade before extending this workflow to an ensemble.
 
+A separate [offline ensemble](architecture/band-stage.md) exercises these
+principles with authored TAB and a recorded mix. Keep production integration
+and DAW support as separate decisions.
+
 1. Drive camera cuts and keyframes from the same song time as the drummer.
    Keep free orbit available for inspection. Editing a shot must leave prepared
    motion intact. Compare identical times during playback, seeking and export.

@@ -143,6 +143,33 @@ npm run preview
 
 `npm run licenses`는 설치한 npm 패키지와 `Cargo.lock`에 기록된 Rust 패키지, 원본 라이선스를 바탕으로 라이선스 고지문을 생성합니다. 먼저 `cargo fetch --locked`를 실행하거나 Rust 코드를 빌드하세요. 빌드 결과물은 `dist/`이고 Vite 기본 경로는 `/drum-vrm/`입니다.
 
+## 내 컴퓨터에서 밴드 스튜디오 사용하기
+
+위 방법으로 패키지를 설치하고 WASM을 빌드합니다. 로컬 합주 작업에는 FFmpeg,
+ffprobe와 데스크톱 Chrome도 필요합니다. 드럼과 피크로 연주할 기타·베이스
+합계 1~3파트가 있는 Guitar Pro 악보, 같은 편곡의 MP3 또는 WAV를 준비하세요.
+보컬 파트가 있으면 가수도 등장합니다. `--midi score.mid`를 생략하면 악보
+자체의 재생 이벤트를 사용합니다.
+
+```sh
+npm run band:prepare -- --tab score.gp --audio mix.mp3 --midi score.mid --name take
+npm run band:studio -- take
+npm run band:audit -- take
+npm run band:render -- take --label Live
+npm run band:render -- take --view boards --label Fretboards
+```
+
+`band:audit`는 Chrome에서 손가락과 현의 간격을 측정하고 접촉 결과와 드럼
+진단을 비공개 JSON 파일에 기록합니다.
+60fps의 모든 프레임을 검사하려면 `npm run band:audit -- take --frames`를 실행하세요.
+Chrome에서 `.local/band.noindex/take/Band Studio.html`을 여세요.
+**지판 모아보기**에서 여러 연주자의 손과 움직이는 타브를 비교하고
+**지판 따라가기**에서 한 연주자의 손을 가까이 볼 수 있습니다. 컷을 편집한 뒤
+**영상 저장**에서 한 컷 또는 전곡을 720p 30fps로 저장하세요. 편집본을
+1080p 60fps MP4로 만들려면 첫 번째 렌더 명령에 `--cuts path/to/cuts.json`을
+추가하고 새 이름을 지정합니다. 작업 폴더와 독립 실행 HTML에 음원과 모델이
+들어가므로 비공개로 보관하세요. [입력 형식과 단축키, 한계](specs/architecture/band-stage.ko.md)
+
 ## 동작 구조
 
 Rust가 MIDI를 해석해 `PerformancePlan`을 만듭니다. WebAssembly(WASM)는 재생 위치를 기준으로 자세를 계산합니다. 같은 시점이라면 재생, 탐색, 영상 내보내기에서 같은 동작을 볼 수 있습니다. Three.js에서는 `RigAdapter`가 기본 스켈레톤이나 VRM·FBX 캐릭터의 체형에 맞춰 자세를 적용합니다. WAV 음원이나 합성 드럼 소리도 같은 시간축을 따릅니다.

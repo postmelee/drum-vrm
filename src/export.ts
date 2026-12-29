@@ -197,6 +197,8 @@ export interface ExportOptions {
   plan: { duration: number };
   audio: AudioBuffer;
   keepWavEnding?: boolean;
+  /** A pre-trimmed recording owns both ends of the output. No MIDI count-in. */
+  clock?: 'song' | 'recording';
   profile: ExportProfile;
   signal?: AbortSignal;
   onProgress?: (progress: number) => void;
@@ -262,7 +264,9 @@ export async function exportVideo(options: ExportOptions): Promise<ExportResult>
   if (canvas.width !== EXPORT_WIDTH || canvas.height !== EXPORT_HEIGHT) {
     throw new Error(msg("The export canvas must be 1280 × 720 pixels.", "내보내기 캔버스는 1280 × 720 픽셀이어야 합니다."));
   }
-  const frames = outputFrameCount(plan, options.keepWavEnding ? audio.length : 0);
+  const frames = options.clock === 'recording'
+    ? Math.ceil(plan.duration * FPS)
+    : outputFrameCount(plan, options.keepWavEnding ? audio.length : 0);
   const duration = frames / FPS;
   const samples = Math.round(duration * SAMPLE_RATE);
   if (audio.numberOfChannels !== 2 || audio.sampleRate !== SAMPLE_RATE || audio.length !== samples) {
@@ -300,8 +304,9 @@ export async function exportVideo(options: ExportOptions): Promise<ExportResult>
         if (start + length >= samples) audioSource.close();
       }
       const timing = frameTiming(frame);
-      if (exposure) await exposure.render(timing.songTime);
-      else await renderFrame(timing.songTime);
+      const seconds = options.clock === 'recording' ? timing.timestamp : timing.songTime;
+      if (exposure) await exposure.render(seconds);
+      else await renderFrame(seconds);
       if (signal?.aborted) throw aborted();
       await video.add(timing.timestamp, timing.duration);
       onProgress?.((frame + 1) / frames * 0.98);

@@ -56,7 +56,9 @@ motion preparation and audio intact. At each stage sample the drummer applies
 the pose and moving contact corrections before the camera sets the view.
 Studio uses that same posed performer for the seat, garment and shadow passes.
 The camera never changes the common rig profile or strike targets.
-Additional instruments are future work.
+[Band Studio](band-stage.md) also uses StudioStage to draw a local ensemble
+of picked guitars, bass, drums and a vocalist. It has a separate director,
+recording clock and offline entry point.
 
 The director uses tempo and meter changes, bar and four-bar starts, velocity,
 gaps and upcoming runs. It reserves lead time for fills, alternates angles and

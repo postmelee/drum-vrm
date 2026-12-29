@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 wasm-opt = ["-O4", "--converge"]
 
 [dependencies]
+fret-engine = { path = "../fret-engine" }
 midly = { version = "=0.5.3", default-features = false, features = ["std", "strict"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }

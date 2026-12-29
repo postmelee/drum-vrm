@@ -1,5 +1,15 @@
 # Work entrypoint
 
+## Check a local band take
+
+Use [Band Studio](../specs/architecture/band-stage.md) for local GP, SMF
+and recording work. Build WASM, then run `band:prepare`, `band:studio`,
+`band:audit` and `band:render` as in the [quick start](../README.md#band-studio-on-your-computer).
+Keep the HTML, take and rendered films private. Review the
+[measurement limits](verification/band-stage.md) before comparing a new rig.
+Check same-time seeks, string contacts, paths between hits and the decoded
+movie. The production drum workflow below remains independent.
+
 ## Test the complete performance
 
 Start with [the integrated studio](verification/studio-0.6-candidate.md)

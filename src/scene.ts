@@ -362,6 +362,18 @@ export class DrumScene {
     this.reducedMotion.addEventListener('change', this.motionPreferenceChanged);
   }
 
+  /** A separate local ensemble owns its room, lighting, lens and draw clock.
+   * Keep the existing posed kit, shared rig, cymbal and pedal mechanisms. */
+  ensembleScene() {
+    this.setExportMode(true);
+    this.setSkeletonVisible(false);
+    this.setGridVisible(false);
+    this.rig.setVisualOptions({ studio: true });
+    this.visuals.forEach(v => v.ring.layers.set(31));
+    this.scene.children.filter(n => n instanceof THREE.Light).forEach(n => n.removeFromParent());
+    return this.scene;
+  }
+
   setPlan(plan: PerformancePlan): void {
     this.setStickTrace(null);
     this.rig.calibrate(plan.kit); this.plan = plan;
@@ -584,11 +596,11 @@ export class DrumScene {
     }
     this.rig.setFirstPerson?.(!enabled && this.cameraView === 'player'); this.refreshResponsePose(); this.updateSelection();
   }
-  async setKitPreset(preset: KitPresetId): Promise<void> {
+  async setKitPreset(preset: KitPresetId, embeddedKit?: import('./model-library').LibraryKit): Promise<void> {
     if (!['studio', 'vintage', 'electronic', 'library', 'batoski', 'smoj'].includes(preset)) throw new Error(msg("Unsupported drum kit.", "지원하지 않는 드럼 키트입니다."));
     const generation = ++this.loadGeneration;
     if (isLibraryPreset(preset)) {
-      if (!this.libraryPromises.has(preset)) this.libraryPromises.set(preset, import('./model-library').then(module => module.loadLibraryKit(preset)).then(library => {
+      if (!this.libraryPromises.has(preset)) this.libraryPromises.set(preset, (embeddedKit ? Promise.resolve(embeddedKit) : import('./model-library').then(module => module.loadLibraryKit(preset))).then(library => {
         if (this.disposed) this.disposeLibrary(library); else this.libraries.set(preset, library);
         return library;
       }));

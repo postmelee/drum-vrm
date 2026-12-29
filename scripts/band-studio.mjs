@@ -1,0 +1,73 @@
+import { readFileSync as read, writeFileSync as write, renameSync, mkdirSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { build } from 'vite';
+
+const name = process.argv[2] ?? 'take';
+if (!/^[\w-]{1,64}$/.test(name)) throw Error('Use the same take name as band:prepare.');
+const dir = resolve('.local/band.noindex', name);
+const source = read(join(dir, 'project.json'));
+const project = JSON.parse(source);
+const hash = b => createHash('sha256').update(b).digest('hex');
+const wasm = read('src/wasm/drum_engine_bg.wasm');
+if (hash(wasm) !== project.wasm) throw Error('Engine changed. Run band:prepare again.');
+// Independent one-file build. It never calls the production Vite config or
+// writes the public directory. Inline bytes also work with file:// offline.
+const result = await build({
+  configFile: false,
+  publicDir: false,
+  cacheDir: '.local/band.noindex/cache',
+  define: {
+    'import.meta.env.SEARCH_SCORES': 'false',
+    'import.meta.env.SEARCH_VIDEOS': 'false',
+    'import.meta.env.STUDIO_BETA': 'false',
+  },
+  build: {
+    target: 'es2022',
+    write: false,
+    cssCodeSplit: false,
+    cssMinify: false,
+    reportCompressedSize: false,
+    lib: { entry: resolve('src/band/main.ts'), formats: ['es'], name: 'BandStudio' },
+    rolldownOptions: { output: { codeSplitting: false } },
+  },
+});
+const assets = [result].flat().flatMap(r => r.output);
+const code = assets.find(x => x.type === 'chunk' && x.isEntry).code;
+const css = assets
+  .filter(x => x.fileName.endsWith('.css'))
+  .map(x => x.source)
+  .join('\n');
+const files = [];
+function add(id, bytes, digest) {
+  if (digest && hash(bytes) !== digest) throw Error('Private asset changed. Prepare again.');
+  files.push('<script id="' + id + '" type="application/octet-stream">' + bytes.toString('base64') + '</script>');
+}
+add('wasm', wasm);
+add('kit', read('public/models/innerscene-drum-kit.glb'), project.kitHash);
+add('project', source);
+add('prepared', read(join(dir, 'drums')), project.drumHash);
+add(
+  'notices',
+  Buffer.from([read(join(dir, 'model-credits'), 'utf8'), read('public/licenses.txt', 'utf8')].join('\n\n')),
+);
+add('mix', read(join(dir, 'recording')), project.audioHash);
+project.models.forEach((digest, i) => add('actor' + i, read(join(dir, 'actor-' + i + '.vrm')), digest));
+const destination = join(dir, 'Band Studio.html');
+const html =
+  '<!doctype html><html lang="ko" data-theme="dark"><head><meta charset="utf-8">' +
+  '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">' +
+  '<meta name="project-sha256" content="' +
+  hash(source) +
+  '">' +
+  '<title>Band Studio</title><style>' +
+  css +
+  '</style></head><body><main id="app"></main>' +
+  files.join('') +
+  '<script type="module">' +
+  code.replace(/<\/script/gi, '<\\/script') +
+  '</script></body></html>';
+mkdirSync(dir, { recursive: true });
+write(destination + '.partial', html);
+renameSync(destination + '.partial', destination);
+console.log('Private studio', destination);

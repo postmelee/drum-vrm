@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import {
+  Bone,
+  BufferGeometry,
+  Float32BufferAttribute,
+  Group,
+  Skeleton,
+  SkinnedMesh,
+  Uint16BufferAttribute,
+  Vector3,
+} from 'three';
+import type { VRM } from '@pixiv/three-vrm';
+import { gatherSleeves } from '../src/band/sleeves';
+
+function tube(arm: Bone, hand: Bone, radius: number, cap: number) {
+  const points: number[] = [],
+    indices: number[] = [],
+    weights: number[] = [];
+  for (const x of [-0.129, -0.044, -0.015, 0.009, 0.033, cap]) {
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8;
+      points.push(x, Math.cos(a) * radius, Math.sin(a) * radius);
+      indices.push(x > 0 ? 1 : 0, 0, 0, 0);
+      weights.push(1, 0, 0, 0);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(points, 3));
+  g.setAttribute('skinIndex', new Uint16BufferAttribute(indices, 4));
+  g.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4));
+  const mesh = new SkinnedMesh(g);
+  mesh.bind(new Skeleton([arm, hand]));
+  return mesh;
+}
+
+function figure(inner: boolean, radius = 0.045, cap = 0.062) {
+  const scene = new Group();
+  const arm = new Bone(),
+    hand = new Bone();
+  scene.add(arm);
+  arm.add(hand);
+  arm.position.x = -0.23;
+  hand.position.x = 0.23;
+  scene.updateMatrixWorld(true);
+  const sleeve = tube(arm, hand, radius, cap);
+  const skin = tube(arm, hand, 0.017, 0.062);
+  scene.add(sleeve);
+  if (inner) scene.add(skin);
+  const far = new Bone();
+  far.position.y = 1;
+  scene.add(far);
+  scene.rotation.y = 0.3;
+  scene.position.set(-2, 0.3, 1);
+  const getRawBoneNode = (name: string) => (name === 'rightHand' ? hand : name === 'rightLowerArm' ? arm : far);
+  const vrm = { scene, humanoid: { getRawBoneNode } } as unknown as VRM;
+  return { vrm, sleeve, skin, arm, hand };
+}
+
+describe('sleeve fit for the strumming and fretting hands', () => {
+  it('gathers loose fabric in bind space while preserving the arm and the input mesh', () => {
+    const { vrm, sleeve, skin, arm, hand } = figure(true);
+    const initial = sleeve.geometry;
+    const body = skin.geometry;
+    expect(gatherSleeves(vrm).map(c => c.side)).toEqual(['right']);
+    expect(sleeve.geometry).not.toBe(initial);
+    expect(skin.geometry).toBe(body);
+    expect(initial.attributes.position.getX(95)).toBeCloseTo(0.062);
+    expect(sleeve.geometry.attributes.position.getX(95)).toBeCloseTo(-0.023);
+    expect(sleeve.geometry.attributes.position.getX(0)).toBeCloseTo(-0.129);
+    const before = arm.position.distanceTo(new Vector3());
+    hand.rotation.z = 1;
+    vrm.scene.updateMatrixWorld(true);
+    sleeve.skeleton.update();
+    expect(sleeve.getVertexPosition(95, new Vector3()).x).toBeCloseTo(-0.023);
+    expect(arm.position.length()).toEqual(before);
+    expect(gatherSleeves(vrm)).toEqual([]);
+  });
+  it('leaves a wrist without a separate inner layer and narrow gloves alone', () => {
+    for (const { vrm, sleeve } of [figure(false), figure(true, 0.021)]) {
+      const original = sleeve.geometry;
+      expect(gatherSleeves(vrm)).toEqual([]);
+      expect(sleeve.geometry).toBe(original);
+    }
+  });
+});
