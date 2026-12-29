@@ -148,7 +148,7 @@ subtract it from the second. Use three stages.
    in the denominator. Apply the average times turn. Multiply accumulated
    displacement from the starting point by .97 and cap it at .07 D turn.
 2. On each arm find the pinned point with F = 0 and the largest a > .5.
-   Include stitched trim even on separate components of the draw.
+   Include stitched trim even on separate components of the mesh.
    For points on that side with a > .5, move toward the original position
    transformed by that anchor's posed skin matrix. Limit to .08 D before
    scaling by (1 − F)^.81. Leave the join alone without an anchor.
@@ -227,9 +227,10 @@ flank  = S(.18,.43,|x|) rear
 head frame. Require max(−Y front) > .30 and a rear weight above .5
 somewhere on the draw. Keep at most 12,000 welded points and 24,000
 unique complete faces with distinct corners. Count a face toward
-that limit before excluding squared cross products below 10⁻¹⁸. A sheet is an outer cover if none of its selected
-points has Z > −.20. Sweep bounding boxes along X. Skip this spacing
-pass above 2,000,000 candidate pairs or 200,000 overlapping boxes.
+that limit before excluding squared cross products below 10⁻¹⁸.
+A sheet is an outer cover if none of its selected points has Z > −.20.
+Sweep bounding boxes along X. Skip this spacing pass above
+2,000,000 candidate pairs or 200,000 overlapping boxes.
 
 Skip pairs with corners closer than 10⁻⁵. Require separating-axis
 overlap ≥ 10⁻⁶. For an adjacent fold within one edge, depth ≤ .007

@@ -1,24 +1,25 @@
 # Work entrypoint
 
-## Deep elbow folds and hair at the collar on v73
+## Sleeve strain, fasteners and spacing between locks on v73
 
-Start with the [tenth-pass comparison](verification/elbow-and-hair.md).
+Start with the [eleventh-pass comparison](verification/sleeve-strain.md).
 Keep the shared pose, moving cymbal targets and the
-[ninth-pass controls](verification/garment-layers.md) fixed.
-Check the left elbow from both sides at 106.163 s and the right at
-121.679 s. Compare sleeve edge strain as well as intersections.
-Inspect the three remaining torso and upper sleeve surface flags
-at 21.250, 61.567 and 72.167 s. Separate existing forearm pairs
-from new crossings through an elbow. Preserve the dense checks
-at 78.48–79.40 s and 159.45–159.82 s.
+[tenth-pass controls](verification/elbow-and-hair.md) fixed.
+Replay the three collar frames at 21.250, 61.567 and 72.167 s.
+Keep fixed shirt seams separate from moving sleeve crossings.
+Inspect compression at 75.404 s and stretch at 34.013, 75.113 and
+106.133 s. Preserve both elbow views, the right sleeve at 121.679 s
+and the dense intervals at 78.48–79.40 s and 159.45–159.82 s.
 
-Follow the front curl at 21.250 s and the nape at 153.317 s. Check
-the short locks near 42.55 s and the other jacket at 110.69 s.
-Recheck the fast tip movement at 121.733 s with the cuff in front.
-Separate hair against clothing from the face, neighbouring locks and
-accessories. Keep the [shoulder checks](verification/shoulder-seams.md),
-the lining at 41.338 s, all four trim controls and the hooded outfit's
-left forearm margin at 106.139 s.
+Check the outer locks and the nape near 21.250 and 153.317 s.
+Measure hair compression as well as crossings. Replay the
+near-surface changes at 10.800, 75.950 and 106.667 s of video.
+Separate rigid joins around ears and scalp from locks that move. Keep the
+fast tip test at 121.733 s, the short locks at 42.55 s and the other
+jacket near 10.43, 110.69, 156.40 and 165.11 s. Preserve the
+[shoulder checks](verification/shoulder-seams.md), the lining at
+41.338 s, all four trim controls and the hooded outfit's left
+forearm margin at 106.139 s.
 
 Retain the [underarm and cuff checks](verification/garment-folds.md).
 Check the quick right elbow reach near 153.150 s against the native
