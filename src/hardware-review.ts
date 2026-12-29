@@ -1,7 +1,8 @@
 import type { PathFailures } from './engine-protocol';
 import { reviewTimes } from './performance-review';
 import { POSE_CLEARANCE_TOLERANCE_METERS as tolerance } from './review-clearance';
-import type { Hit, PerformancePlan, PoseInspection } from './types';
+import { RIG_POSE_FLOATS, type Hit, type PerformancePlan, type PoseInspection } from './types';
+import type { ExactFrame } from './worker-performance';
 
 export const pathCodes = {
   posture: 'POSTURE_LIMIT', anatomy: 'POSTURE_LIMIT', palm: 'POSTURE_LIMIT',
@@ -21,6 +22,7 @@ export interface HardwareReview {
   samples: number;
   changedHands: number;
   firstHandChange?: number;
+  wrist?: { limb: 0 | 1; meters: number; time: number };
   contactCode?: string;
   movedTargets: number;
   newHits: number;
@@ -31,7 +33,7 @@ export interface HardwareReview {
 interface Evidence {
   plan: PerformancePlan;
   failures?: PathFailures;
-  inspect: (times: number[]) => Promise<PoseInspection[]>;
+  inspect: (times: number[]) => Promise<ExactFrame[]>;
 }
 
 function sourceHit(hit: Hit) {
@@ -169,10 +171,26 @@ export async function compareHardware(old: Evidence, next: Evidence, yieldContro
     const batch = times.slice(offset,offset+128);
     const [before, after] = await Promise.all([old.inspect(batch),next.inspect(batch)]);
     for (const [index,time] of batch.entries()) {
+      const aFrame = before[index], bFrame = after[index];
+      if (aFrame?.pose?.length !== RIG_POSE_FLOATS || bFrame?.pose?.length !== RIG_POSE_FLOATS
+        || !aFrame.pose.every(Number.isFinite) || !bFrame.pose.every(Number.isFinite)) {
+        if (review.decision !== 'blocked') { review.decision = 'incomplete'; review.reason = 'missing'; }
+      } else {
+        // The third point of each arm is the wrist in the pre-retarget rig.
+        // A change between contacts can be invisible in the hit comparison.
+        for (const limb of [0, 1] as const) {
+          const k = limb * 12 + 6, a = aFrame.pose, b = bFrame.pose;
+          const meters = Math.hypot(b[k] - a[k], b[k+1] - a[k+1], b[k+2] - a[k+2]);
+          if (meters <= (review.wrist?.meters ?? tolerance)) continue;
+          review.wrist = { limb, meters, time };
+          if (review.decision === 'apply') review.decision = 'review';
+        }
+      }
       let newFailure = false;
       for (const key of measuredKeys) {
         if (key === 'impact' && !impacts.has(time)) continue;
-        const a = before[index] && measured[key](before[index]), b = after[index] && measured[key](after[index]);
+        const a = aFrame?.inspection && measured[key](aFrame.inspection);
+        const b = bFrame?.inspection && measured[key](bFrame.inspection);
         if (a === undefined || b === undefined || !Number.isFinite(a) || !Number.isFinite(b)) {
           if (review.decision !== 'blocked') { review.decision = 'incomplete'; review.reason = 'missing'; }
           continue;

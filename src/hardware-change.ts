@@ -5,6 +5,29 @@ import type { HumanoidCalibration } from './rig-humanoid';
 import type { KitFitProposal, KitPiece, RigProfile } from './types';
 
 export interface DrumSetup { seat: HumanoidCalibration; kit: KitPiece[] }
+export interface LayoutDelta {
+  piece: KitPiece | null;
+  position: number[];
+  radius: number;
+}
+
+/** Report physical changes even if the score never strikes the displaced
+ * instrument. Support type and tripod orientation alone are the requested edit. */
+export function layoutDeltas(before: DrumSetup, after: DrumSetup): LayoutDelta[] {
+  const changes: LayoutDelta[] = [];
+  const add = (piece: KitPiece | null, position: number[], radius = 0) => {
+    if (position.some(d => Math.abs(d) > 1e-10) || Math.abs(radius) > 1e-10)
+      changes.push({ piece, position, radius });
+  };
+  add(null, [0, after.seat.seatHeight - before.seat.seatHeight, after.seat.seatForward - before.seat.seatForward]);
+  for (const piece of after.kit) {
+    if (piece.id === 'openHat') continue; // Same physical cymbals as hihat.
+    const prior = before.kit.find(p => p.id === piece.id)!;
+    add(piece, piece.position.map((value, i) => value - prior.position[i]), piece.radius - prior.radius);
+  }
+  return changes;
+}
+
 export interface HardwareSnapshot extends DrumSetup {
   baseline: KitPiece[];
   undoFit: DrumSetup | null;

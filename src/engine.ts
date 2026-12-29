@@ -4,15 +4,19 @@ import { WorkerPerformance, type ExactFrame } from './worker-performance';
 import { OpeningPlayback, scoreKey } from './opening-playback';
 import { OpeningPlayer, Performance, plan_midi, ready_pose } from './wasm/drum_engine';
 import { initializeWasm, startWorkerJob } from './wasm-runtime';
-import type { KitPiece, KitFitProposal, MidiInfo, PerformancePlan, PoseInspection, RigProfile, Selection } from './types';
+import type { KitPiece, KitFitProposal, MidiInfo, PerformancePlan, RigProfile, Selection } from './types';
 import { applyKitLayout, sameKitLayout, validateKitLayout } from './kit-calibration';
+import type { MountFit } from './kit-layout-presets';
 import { FitClient } from './fit-client';
 import type { EngineRequest, PreparedResponse, PathFailures } from './engine-protocol';
 
 type Evaluator = Performance | WorkerPerformance;
-async function inspectPlayer(player: Evaluator, times: number[]): Promise<PoseInspection[]> {
-  if (player instanceof WorkerPerformance) return (await player.exact(times, true)).map(frame => frame.inspection!);
-  return times.map(time => JSON.parse(player.inspect_pose_at(time)));
+async function inspectPlayer(player: Evaluator, times: number[]): Promise<ExactFrame[]> {
+  if (player instanceof WorkerPerformance) return player.exact(times, true);
+  return times.map(time => ({
+    pose: player.evaluate_rig_at(time),
+    inspection: JSON.parse(player.inspect_pose_at(time)),
+  }));
 }
 
 interface EditorTransfer { planJson: string; prepared: string; sameAudio: boolean; failures?: PathFailures }
@@ -86,7 +90,7 @@ export class EngineClient {
     return next;
   }
 
-  async fitKit(profile: RigProfile, kit: readonly KitPiece[], mounting = false): Promise<KitFitProposal> { return this.fitter.fit(profile,validateKitLayout(kit),mounting); }
+  async fitKit(profile: RigProfile, kit: readonly KitPiece[], mounting?: MountFit): Promise<KitFitProposal> { return this.fitter.fit(profile,validateKitLayout(kit),mounting); }
   cancelFit() { this.fitter.cancel(); }
   private async initialize() {
     await initializeWasm();
@@ -216,7 +220,7 @@ export class EngineClient {
       plan,
       assertReady,
       failures: returning?.failures ?? prepared?.cache.failures,
-      inspect: async (times: number[]): Promise<PoseInspection[]> => {
+      inspect: async (times: number[]): Promise<ExactFrame[]> => {
         assertReady();
         const player = prepared?.candidate;
         if (!player) throw new Error('No staged performance');

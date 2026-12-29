@@ -83,6 +83,18 @@ pub fn fit_kit(profile_json: &str, kit_json: &str) -> Result<String, JsValue> {
     fit::fit_kit_json(profile_json, kit_json).map_err(|error| JsValue::from_str(&error))
 }
 
+/// Mount-only alternatives use the same static certificate and candidate limit.
+#[wasm_bindgen]
+pub fn fit_hardware(
+    profile_json: &str,
+    kit_json: &str,
+    prefer_ride: bool,
+    previous_clear: bool,
+) -> Result<String, JsValue> {
+    fit::fit_hardware_json(profile_json, kit_json, prefer_ride, previous_clear)
+        .map_err(|error| JsValue::from_str(&error))
+}
+
 /// Shared bodies, mounting hardware and pedal envelopes in world coordinates.
 #[wasm_bindgen]
 pub fn kit_geometry(kit_json: &str) -> Result<String, JsValue> {

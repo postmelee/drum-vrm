@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { compareHardware } from '../src/hardware-review';
 import type { PathFailures } from '../src/engine-protocol';
-import type { PerformancePlan, PoseInspection } from '../src/types';
+import { RIG_POSE_FLOATS, type PerformancePlan, type PoseInspection } from '../src/types';
+import type { ExactFrame } from '../src/worker-performance';
 
 const pause = async () => {};
 const score = (): PerformancePlan => ({
@@ -11,13 +12,16 @@ const score = (): PerformancePlan => ({
     sourceEventId: '0:'+i, channel: 9, note: 38, velocity: 82, instrument: 'snare', limb: i, target: [0,.8,.6],
   })),
 });
-const evidence = (plan = score(), failures: PathFailures = {}, values: (time: number) => Partial<PoseInspection> = () => ({})) => ({
+const evidence = (plan = score(), failures: PathFailures = {}, values: (time: number) => Partial<PoseInspection> = () => ({}),
+  pose: (time: number) => Float32Array = () => new Float32Array(RIG_POSE_FLOATS)) => ({
   plan, failures,
-  inspect: vi.fn(async (times: number[]): Promise<PoseInspection[]> => times.map(time => ({
-    scope: 'skeletal-proxies', poseFloats: 96, boneLengthErrorMeters: 0, torsoClearanceMeters: .01, armClearanceMeters: .01,
-    stickClearanceMeters: .01, crossClearanceMeters: .01, toolEquipmentClearanceMeters: .01,
-    toolPairClearanceMeters: .01, upperBodyCoreClearanceMeters: .01, equipmentClearanceMeters: .01,
-    ...values(time),
+  inspect: vi.fn(async (times: number[]): Promise<ExactFrame[]> => times.map(time => ({
+    pose: pose(time), inspection: {
+      scope: 'skeletal-proxies', poseFloats: RIG_POSE_FLOATS, boneLengthErrorMeters: 0, torsoClearanceMeters: .01, armClearanceMeters: .01,
+      stickClearanceMeters: .01, crossClearanceMeters: .01, toolEquipmentClearanceMeters: .01,
+      toolPairClearanceMeters: .01, upperBodyCoreClearanceMeters: .01, equipmentClearanceMeters: .01,
+      ...values(time),
+    },
   }))),
 });
 
@@ -85,6 +89,31 @@ it('reports the longest contiguous overlap across batches and releases cancellat
   expect(check.paired.torso?.after).toMatchObject({ longest:3, worst:.023 });
   expect(check.decision).toBe('review');
   await expect(compareHardware(a,b,async()=>{throw new DOMException('canceled','AbortError');})).rejects.toMatchObject({name:'AbortError'});
+});
+
+it('finds the peak wrist change between identical hits and keeps the earliest equal peak across batches', async () => {
+  const plan = score(); plan.duration = 10;
+  const next = evidence(plan, {}, undefined, time => {
+    const pose = new Float32Array(RIG_POSE_FLOATS);
+    pose[6] = .03; // A smaller left wrist change
+    pose[9] = 1; // A tip is not a wrist
+    if (time === 6 || time === 7) pose.set([0, .03, -.04], 18);
+    return pose;
+  });
+  const review = await compareHardware(evidence(plan), next, pause);
+  expect(review).toMatchObject({decision:'review', movedTargets:0, changedHands:0, wrist:{limb:1, time:6}});
+  expect(review.wrist?.meters).toBeCloseTo(.05, 7);
+  expect(next.inspect.mock.calls.length).toBeGreaterThan(1);
+});
+
+it('keeps numerical noise distinct from a missing or broken exact pose', async () => {
+  const check = (f: Float32Array) => compareHardware(evidence(), evidence(score(), {}, undefined, () => f), pause);
+  const low = new Float32Array(RIG_POSE_FLOATS);
+  low[8] = .0000009;
+  expect((await check(low)).decision).toBe('apply');
+  low[8] = NaN;
+  expect((await check(low)).decision).toBe('incomplete');
+  expect((await check(new Float32Array(57))).decision).toBe('incomplete');
 });
 
 it('never turns missing data or an invalid clearance into an automatic pass', async () => {

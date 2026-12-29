@@ -1,5 +1,5 @@
 import { validateKitLayout } from './kit-calibration';
-import type { KitPiece } from './types';
+import type { KitPiece, PerformancePlan } from './types';
 
 /** Physical support choice, independent of shell appearance or accepted fit. */
 export type KitHardwarePresetId = 'floor-legs' | 'suspended-floor';
@@ -20,20 +20,18 @@ export function applyKitHardwarePreset(kit: readonly KitPiece[], preset: KitHard
   return validateKitLayout(next);
 }
 
-/** Pick a mounting orientation before asking Rust to fit the entire kit.
- * Only try the existing phase grid on an unpinned, newly loaded tripod.
- * Rust remains the authority for both the support and the complete fit. */
-export function orientClampSupport(kit: KitPiece[], unresolved: (layout: KitPiece[]) => readonly string[]) {
-  const floor = kit.find(piece => piece.id === 'tomLow');
-  if (floor?.mount?.kind !== 'standClamp') return kit;
-  const support = kit.find(piece => piece.id === floor.mount!.supportPieceId);
-  if (!support || support.standRotation !== undefined) return kit;
-  const rejected = unresolved(kit);
-  if (!rejected.length || rejected.some(id => id !== support.id && id !== floor.id)) return kit;
-  for (let i = 0; i < 24; i++) {
-    const step = i % 2 ? (i + 1) / 2 : -i / 2;
-    const candidate = kit.map(piece => piece === support ? { ...piece, standRotation: step * Math.PI / 12 } : piece);
-    if (!unresolved(candidate).length) return candidate;
+/** Only the active arrangement guides ties. Send no score or file to
+ * the fit worker. Rust validates each actual physical alternative. */
+export interface MountFit {
+  previousKitJson: string;
+  preferRide: boolean;
+}
+
+export function mountFit(kit: readonly KitPiece[], plan: PerformancePlan | null): MountFit {
+  let floor = 0, ride = 0;
+  for (const hit of plan?.hits ?? []) {
+    if (hit.pieceId === 'tomLow') floor++;
+    if (hit.pieceId === 'ride') ride++;
   }
-  return kit;
+  return { previousKitJson: JSON.stringify(kit), preferRide: ride < floor };
 }

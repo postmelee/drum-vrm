@@ -76,12 +76,12 @@ clearance or the complete route of a fast fill; these remain separate checks.
 
 ## Bounded kit fitting
 
-[fit.rs](../../crates/drum-engine/src/fit.rs) gives the current reference layout priority over a new
-per-character arrangement. It first searches posture/tool solutions and the bounded seat offsets below
-**without moving or resizing any kit piece**. The original seat is tried first, then the remaining offsets
-by displacement. Each accepted result passes the same final certificate as a changed layout. A successful
-fixed-layout result has `scale: 1`, zero kit translation, no `pieceAdjustments` and only the selected
-`seatOffset`.
+[Mount changes](project-format.md#hardware-changes) can try a small horizontal adjustment at the current seat first.
+Ordinary [fitting](../../crates/drum-engine/src/fit.rs) prioritizes the reference layout.
+It tests posture, tools and bounded seat offsets **without moving or resizing any kit piece**.
+It tries the current seat first, then offsets by distance. Both fixed and adjusted layouts
+must pass the same final checks. A fixed result has `scale: 1`, zero kit translation,
+no `pieceAdjustments` and only the selected `seatOffset`.
 
 If this pass finds no complete result, the following bounded layout/shell fallback uses the snare posture as
 its first reference. This order avoids moving equipment merely because a greedy local repair was found

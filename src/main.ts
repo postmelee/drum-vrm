@@ -46,8 +46,8 @@ import { NativeHumanoidRigAdapter, type HumanoidCalibration } from './rig-humano
 import { moveKitTarget } from './kit-calibration';
 import { compareHardware, type HardwareReview } from './hardware-review';
 import { renderHardwareReport } from './hardware-report';
-import { HardwareHistory, prepareHardwareChange, type HardwareSnapshot } from './hardware-change';
-import { kitHardwarePreset, type KitHardwarePresetId } from './kit-layout-presets';
+import { HardwareHistory, layoutDeltas, prepareHardwareChange, type HardwareSnapshot, type LayoutDelta } from './hardware-change';
+import { kitHardwarePreset, mountFit, type MountFit, type KitHardwarePresetId } from './kit-layout-presets';
 import { VRMHumanoidRigAdapter } from './rig-vrm';
 import { loadLocalVRM, type VRMInspection } from './vrm-import';
 import { CHARACTER_PRESETS, LANDING_CHARACTER, characterAssetUrl, type CharacterPreset } from './character-presets';
@@ -425,7 +425,7 @@ function showFitResult(result: Awaited<ReturnType<typeof prepareAutomaticFit>>) 
   refreshFitState();
   if(!result.applied)feedback.warn(msg('Automatic fit needs attention', '자동 맞춤 확인 필요'), panelAction('analysis'), true);
 }
-async function fitInBackground(profile: RigProfile, kit: readonly KitPiece[], mounting = false) {
+async function fitInBackground(profile: RigProfile, kit: readonly KitPiece[], mounting?: MountFit) {
   fitRunning=true;controls();status(msg("Fitting to character…", "체형에 맞추는 중…"),'working');
   try { return await engine.fitKit(profile,kit,mounting); }
   finally { fitRunning=false;controls(); }
@@ -903,7 +903,7 @@ const hardwareSnapshot = (): HardwareSnapshot => ({
 
 type HardwareTarget = Awaited<ReturnType<typeof prepareHardwareChange>>;
 interface PendingHardware {
-  target: HardwareTarget; previous: HardwareSnapshot; staged: StagedSetup; review: HardwareReview;
+  target: HardwareTarget; previous: HardwareSnapshot; staged: StagedSetup; review: HardwareReview | null;
 }
 function clearHardwareReport() {
   if (!get('hardware-review').hidden) notifications.invalidate('hardware');
@@ -914,10 +914,10 @@ function clearHardwareReport() {
   get('hardware-summary').replaceChildren();
   get('hardware-results').replaceChildren();
 }
-function showHardwareReport(review: HardwareReview | null, applied: boolean, origin: HumanoidCalibration, target: HumanoidCalibration) {
+function showHardwareReport(review: HardwareReview | null, applied: boolean, origin: HumanoidCalibration, target: HumanoidCalibration, changes: LayoutDelta[]) {
   const panel = get<HTMLDetailsElement>('hardware-review');
   renderHardwareReport(get('hardware-summary'), get('hardware-results'), review, applied,
-    [origin.seatHeight, target.seatHeight], preciseClockText, time => {
+    [origin.seatHeight, target.seatHeight], changes, preciseClockText, time => {
     if (!plan || busy || modelBusy || exporting) return;
     audio?.pause(); seekScore(outputAtSong(time));
   });
@@ -959,16 +959,18 @@ async function changeHardware(preset?: KitHardwarePresetId, approved?: PendingHa
         try {
           const target = approved?.target ?? restored ?? await prepareHardwareChange(previous, preset!,
             kit => scene.measureKitLayout(kit), (seat, kit) => scene.measureCalibration(seat, kit),
-            (profile, kit) => fitInBackground(profile, kit, true));
+            (profile, kit) => fitInBackground(profile, kit, mountFit(previous.kit, plan)));
           const { seat, kit } = target;
           staged ??= await prepareSetupInBackground(scene.measureCalibration(seat, kit), kit, restored ? 'restore' : 'change');
-          const review = approved?.review ?? (restored ? null : await reviewHardware(staged));
-          if ('result' in target && !approved && review && review.decision !== 'apply') {
-            if (review.decision === 'review') {
+          const review = approved ? approved.review : restored ? null : await reviewHardware(staged);
+          const changes = layoutDeltas(previous, target);
+          const decision = review?.decision ?? 'apply';
+          if ('result' in target && !approved && (decision !== 'apply' || changes.length)) {
+            if (decision === 'review' || decision === 'apply') {
               pendingHardware = { target, previous, staged, review };
               staged = undefined; // Ownership moves to the explicit decision in Analysis.
             }
-            showHardwareReport(review, false, previous.seat, seat);
+            showHardwareReport(review, false, previous.seat, seat, changes);
             feedback.warn(pendingHardware ? msg("Review the layout before applying", "적용 전 배치를 검토해 주세요") : msg("Previous layout kept", "기존 배치를 유지했습니다"),
               panelAction('analysis','hardware-review'), true);
             reveal = true;
@@ -981,7 +983,7 @@ async function changeHardware(preset?: KitHardwarePresetId, approved?: PendingHa
             hardwareHistory.remember(previous);
             preFitSetup = null;
             showFitResult(target.result);
-            showHardwareReport(review, true, previous.seat, seat);
+            showHardwareReport(review, true, previous.seat, seat, changes);
           } else {
             clearHardwareHistory();
             preFitSetup = target.undoFit; fitProposal = target.proposal; fitState = target.state;

@@ -108,6 +108,7 @@ Unsupported notes and supported-but-unassigned hits are different diagnostics.
 | `inspect_midi(bytes)` | Return inspection/track metadata as JSON |
 | `plan_midi(bytes, selectionJson)` | Interpret and assign a source plan without constructing runtime motion tracks |
 | `fit_kit(profileJson, kitJson)` | Return a bounded static kit-fit proposal without changing source events |
+| `fit_hardware(profileJson, kitJson, preferRide, previousClear)` | Return the same proposal type with [mount alternatives](project-format.md#hardware-changes). The flags select the less played piece and report whether the previous supports were clear. |
 | `ready_pose(profileJson, kitJson)` | Return a validated dual-snare reference pose without a score |
 | `Performance(bytes, selectionJson)` | Build the retained legacy performance path |
 | `Performance.from_json(planJson)` | Load the legacy primitive comparison path |
@@ -135,9 +136,8 @@ for the common target-dependent wrist solver. Older profiles without them retain
 the fixed-orientation behavior. Optional `torsoPivot` supplies the measured spine
 pivot for coordinated facing; without it, torso yaw remains zero. Both fields keep
 schema 1 compatible. The profile is supplied separately from the plan.
-A plan's `calibrationId` alone cannot
-reconstruct the profile. The [rig contract](rig-contract.md) defines coordinate and
-attachment semantics.
+A plan's `calibrationId` alone cannot reconstruct the profile.
+The [rig contract](rig-contract.md) defines coordinates and attachments.
 
 `fit_kit` also returns `seatOffset` (metres in profile coordinates) and bounded
 `searchFailures` entries `{stage, pieceId, branches}`. Apply a nonzero seat offset

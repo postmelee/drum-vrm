@@ -1,5 +1,6 @@
 import { diagnosticTitle } from './engine-messages';
-import { bindText, msg } from './i18n';
+import type { LayoutDelta } from './hardware-change';
+import { bindText, msg, raw } from './i18n';
 import { categories, type Category, type HardwareReview, type Interval } from './hardware-review';
 
 const names: Record<Category, string> = {
@@ -9,12 +10,23 @@ const names: Record<Category, string> = {
 };
 
 export function renderHardwareReport(summary: HTMLElement, root: HTMLElement, review: HardwareReview | null, applied: boolean,
-  seats: [number, number], clock: (time: number) => string, seek: (time: number) => void) {
+  seats: [number, number], changes: LayoutDelta[], clock: (time: number) => string, seek: (time: number) => void) {
   summary.replaceChildren(); root.replaceChildren();
   let section = summary;
   const note = (text: string) => {
     const p = document.createElement('p'); p.className = 'hint'; bindText(p,text); section.append(p);
   };
+  if (changes.length) {
+    note(applied ? msg("Applied adjustments", "적용한 조정") : msg("Proposed adjustments", "조정 제안"));
+    const mm = (delta: number) => (delta > 0 ? '+' : '−') + Number((Math.abs(delta) * 1000).toFixed(2)) + ' mm';
+    const axes = ['X', 'Y', 'Z'];
+    for (const { piece, position, radius } of changes) {
+      const shifts = position.flatMap((d, i) => Math.abs(d) > 1e-10 ? [axes[i] + ' ' + mm(d)] : []);
+      const label = piece ? raw(piece.label) : msg("Seat", "좌석");
+      if (shifts.length) note(msg("{0} · {1}", "{0} · {1}", label, raw(shifts.join(' / '))));
+      if (Math.abs(radius) > 1e-10) note(msg("{0} radius · {1}", "{0} 반지름 · {1}", label, raw(mm(radius))));
+    }
+  }
   if (!review) { note(msg("No song loaded. Only the supports, reach and pedals were checked.", "곡이 없어 지지대·도달 범위·페달만 검사했습니다.")); return; }
   if (!applied) note(review.reason ? {
     source: msg("The source notes or edits changed.", "원본 음표나 편집 내용이 달라졌습니다."),
@@ -32,6 +44,13 @@ export function renderHardwareReport(summary: HTMLElement, root: HTMLElement, re
     bindText(button, label); button.onclick = () => seek(time); summary.append(button);
   };
   if (review.firstHandChange !== undefined) marker(review.firstHandChange, msg("Hand change at {0}", "{0} 손 배정 변경", clock(review.firstHandChange)));
+  if (review.wrist && review.decision !== 'incomplete') {
+    const { meters, time, limb } = review.wrist;
+    const distance = meters < .0001 ? '<0.1' : (meters * 1000).toFixed(1);
+    marker(time, limb === 0
+      ? msg("Rig · peak left wrist change {0} mm at {1}", "뼈대 · 왼쪽 손목 최대 차이 {0} mm · {1}", distance, clock(time))
+      : msg("Rig · peak right wrist change {0} mm at {1}", "뼈대 · 오른쪽 손목 최대 차이 {0} mm · {1}", distance, clock(time)));
+  }
   section = root;
   note(msg("Supports and both pedals passed the fit check. Compared {0} matching times.", "지지대와 양발의 페달 맞춤을 통과했습니다. 같은 시각 {0}곳을 비교했습니다.", review.samples));
   const jumps = new Set<number>();
@@ -68,5 +87,5 @@ export function renderHardwareReport(summary: HTMLElement, root: HTMLElement, re
   if (categories.some(k => k !== 'impact' && review.paired[k]?.after.count && !review.paired[k]?.after.longest))
     note(msg("A single affected sample spans 0 ms.", "한 표본에만 나타난 겹침은 0 ms로 표시합니다."));
   for (const time of [...jumps].sort((a,b) => a-b))
-    if (time !== review.firstHandChange) marker(time, msg("Inspect at {0}", "{0}에서 확인", clock(time)));
+    if (time !== review.firstHandChange && time !== review.wrist?.time) marker(time, msg("Inspect at {0}", "{0}에서 확인", clock(time)));
 }

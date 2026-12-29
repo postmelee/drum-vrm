@@ -240,6 +240,11 @@ it('checks the proposed playhead pose without replacing the active performance',
     const staged=await engine.prepareSetup(profile,kit);
     try{
       expect(staged.evaluate(.5)).toEqual(before);
+      const [active, proposed] = await Promise.all([engine.inspectLayout([.5]), staged.inspect([.5])]);
+      expect(active[0].pose).toEqual(before);
+      expect(proposed[0].pose).toEqual(before);
+      expect(proposed[0].inspection).toEqual(active[0].inspection);
+      expect(active[0].inspection?.scope).toBe('skeletal-proxies');
       engine.evaluate(.8);
       expect(staged.evaluate(.5)).toEqual(before);
     }finally{staged.dispose();}

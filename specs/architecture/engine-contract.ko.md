@@ -105,6 +105,7 @@ SMPTE 시간 분할은 이유를 표시하고 거부합니다. 모든 트랙의 
 | `inspect_midi(bytes)` | 검사·트랙 메타데이터를 JSON으로 반환 |
 | `plan_midi(bytes, selectionJson)` | 런타임 동작 곡선을 만들지 않고 원본 계획 해석·배정 |
 | `fit_kit(profileJson, kitJson)` | 원본 이벤트를 바꾸지 않고 제한된 정적 키트 맞춤 제안 반환 |
+| `fit_hardware(profileJson, kitJson, preferRide, previousClear)` | [장착 대안](project-format.ko.md#하드웨어-변경)을 포함해 같은 형식의 제안 반환. 두 플래그는 적게 치는 악기 우선순위와 기존 지지대의 문제 유무를 전달 |
 | `ready_pose(profileJson, kitJson)` | 악보 없이 검증된 양손 스네어 기준 자세 반환 |
 | `Performance(bytes, selectionJson)` | 유지 중인 기존 연주 경로 생성 |
 | `Performance.from_json(planJson)` | 기존 기본 리그 비교 경로 불러오기 |
@@ -130,8 +131,7 @@ SMPTE 시간 분할은 이유를 표시하고 거부합니다. 모든 트랙의 
 공통 타점별 손목 솔버에 측정한 전완·손바닥 축과 원하는 손바닥 방향을 제공합니다.
 이 필드가 없는 기존 프로필은 고정 방향 동작을 유지합니다. 선택적 `torsoPivot`은
 협응 회전에 필요한 측정된 척추 피벗을 제공하며, 없으면 몸통 yaw는 0입니다.
-두 필드 모두 스키마 1의 호환성을 유지합니다. 프로필은 계획과 별도로 전달합니다.
-계획의 `calibrationId`만으로 프로필을 복원할 수 없습니다.
+두 필드는 스키마 1과 호환됩니다. `calibrationId`만으로 복원할 수 없어 프로필을 계획과 별도로 전달합니다.
 [리그 계약](rig-contract.ko.md)이 좌표와 부착의 의미를 정의합니다.
 
 `fit_kit`은 프로필 좌표계의 미터 단위 `seatOffset`과 제한된

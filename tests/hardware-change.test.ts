@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_KIT, NATIVE_REFERENCE_SEAT } from '../src/kit-default';
-import { applyKitHardwarePreset, orientClampSupport } from '../src/kit-layout-presets';
-import { HardwareHistory, prepareHardwareChange, type HardwareSnapshot } from '../src/hardware-change';
-import type { KitFitProposal, KitPiece, RigProfile } from '../src/types';
+import { applyKitHardwarePreset, mountFit } from '../src/kit-layout-presets';
+import { HardwareHistory, layoutDeltas, prepareHardwareChange, type HardwareSnapshot } from '../src/hardware-change';
+import type { KitFitProposal, KitPiece, PerformancePlan, RigProfile } from '../src/types';
 
 function snapshot(): HardwareSnapshot {
   const seat = { ...NATIVE_REFERENCE_SEAT, seatHeight: .76 };
@@ -64,17 +64,31 @@ describe('one-step hardware history', () => {
   });
 });
 
-describe('suspended floor tom', () => {
-  it('respects authored orientations and does not turn an unrelated support or widen a failed search', () => {
-    const kit = applyKitHardwarePreset(DEFAULT_KIT, 'suspended-floor');
-    const always = vi.fn(() => ['ride']);
-    expect(orientClampSupport(kit, always)).toBe(kit);
-    expect(always).toHaveBeenCalledTimes(25);
-    expect(orientClampSupport(kit, () => ['ride','snare'])).toBe(kit);
-    expect(orientClampSupport(kit, () => [])).toBe(kit);
-    kit.find(p => p.id === 'ride')!.standRotation = .6;
-    expect(orientClampSupport(kit, always)).toBe(kit);
-    expect(orientClampSupport(DEFAULT_KIT, always)).toBe(DEFAULT_KIT);
-    expect(always).toHaveBeenCalledTimes(25);
+describe('mount fit input and review', () => {
+  it('prefers moving the less played surface and only sends the tie break with the prior setup', () => {
+    const plan = (...pieces: string[]) => ({ hits: pieces.map(pieceId => ({pieceId})) } as PerformancePlan);
+    expect(mountFit(DEFAULT_KIT, null).preferRide).toBe(false);
+    expect(mountFit(DEFAULT_KIT, plan('tomLow','ride')).preferRide).toBe(false);
+    expect(mountFit(DEFAULT_KIT, plan('ride','tomLow','ride')).preferRide).toBe(false);
+    expect(mountFit(DEFAULT_KIT, plan('snare','tomLow','ride','tomLow'))).toEqual({
+      preferRide: true, previousKitJson: JSON.stringify(DEFAULT_KIT),
+    });
+  });
+
+  it('reports seat depth, resized shells and unplayed instruments independently of support changes', () => {
+    const initial = snapshot(), next = structuredClone(initial);
+    next.kit = applyKitHardwarePreset(next.kit, 'suspended-floor');
+    const ride = next.kit.find(p => p.id === 'ride')!;
+    ride.standRotation = Math.PI / 12;
+    expect(layoutDeltas(initial, next)).toEqual([]);
+    ride.position[0] += .005;
+    next.seat.seatForward -= .08;
+    next.kit.find(p => p.id === 'snare')!.radius -= .01;
+    const delta = layoutDeltas(initial, next);
+    expect(delta).toHaveLength(3);
+    expect(delta[0].piece).toBeNull();
+    expect(delta[0].position[2]).toBeCloseTo(-.08);
+    expect(delta.find(d => d.piece?.id === 'ride')!.position[0]).toBeCloseTo(.005);
+    expect(delta.find(d => d.piece?.id === 'snare')!.radius).toBeCloseTo(-.01);
   });
 });

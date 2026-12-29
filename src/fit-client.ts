@@ -1,8 +1,9 @@
+import type { MountFit } from './kit-layout-presets';
 import { engineMessage } from './engine-messages';
 import { msg } from './i18n';
 import type { KitFitProposal, KitPiece, RigProfile } from './types';
 
-export interface FitRequest { requestId: number; profileJson: string; kitJson: string; mounting?: boolean }
+export interface FitRequest { requestId: number; profileJson: string; kitJson: string; mounting?: MountFit }
 export type FitResponse = { requestId: number; ok: true; json: string } | { requestId: number; ok: false; error: string };
 
 /** Reuse the initialized WASM worker between fits. A running Rust search cannot
@@ -15,7 +16,7 @@ export class FitClient {
 
   constructor(private readonly createWorker = () => new Worker(new URL('./fit.worker.ts', import.meta.url), { type: 'module' })) {}
 
-  async fit(profile: RigProfile, kit: readonly KitPiece[], mounting = false): Promise<KitFitProposal> {
+  async fit(profile: RigProfile, kit: readonly KitPiece[], mounting?: MountFit): Promise<KitFitProposal> {
     if (this.disposed) throw new Error('The fit engine has been disposed.');
     // Capture inputs before yielding; subsequent scene edits cannot change them.
     const request: FitRequest = { requestId: ++this.nextId, profileJson: JSON.stringify(profile), kitJson: JSON.stringify(kit), mounting };
