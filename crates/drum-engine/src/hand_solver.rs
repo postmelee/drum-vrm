@@ -1915,6 +1915,7 @@ impl WristContext {
             swivel: (swivel * 0.5).sin_cos(),
         }
     }
+    #[inline(always)]
     fn solve(&self, target: Vec3, rotation: Quat) -> HandSolution {
         self.frame(target, rotation).solve(self.swivel)
     }

@@ -629,3 +629,50 @@ fn abrupt_plane_turn_retries_wrist_flex_without_moving_the_impact_or_breaking_cl
         }
     }
 }
+
+#[test]
+fn indexed_source_windows_preserve_exact_and_nearby_boundaries() {
+    let times: Vec<f64> = (0..3000).map(|i| i as f64 * 0.125).collect();
+    for source in [-1., 0., 0.125, 3.25, 374.875, 400.] {
+        for delta in [-1.1e-9, -1e-9, -0.9e-9, 0., 0.9e-9, 1e-9, 1.1e-9] {
+            let time = source + delta;
+            assert_eq!(
+                source_at(&times, time),
+                times.iter().any(|t| (*t - time).abs() < 1e-9)
+            );
+            let end = time + 0.125;
+            assert_eq!(
+                source_inside(&times, time, end),
+                times.iter().any(|&t| t > time && t < end)
+            );
+        }
+    }
+    assert!(!source_at(&[], 0.));
+    assert!(!source_inside(&[], -1., 1.));
+}
+
+#[test]
+fn curve_replay_ignores_only_disjoint_segments_in_both_hands() {
+    use slices::Work;
+    let mut selected: Vec<_> = (0..2)
+        .flat_map(|limb| {
+            (-2..4).map(move |i| segment(limb, i as f64 / 2., (i + 1) as f64 / 2., false))
+        })
+        .collect();
+    let scope = [0., 1.];
+    let key = (1, 0, 2);
+    let mut first = Work::slice(0, 2).unwrap();
+    first.record(key, scope, &selected, false, None);
+    let parts = vec![
+        first.result(7).unwrap(),
+        Work::slice(1, 2).unwrap().result(7).unwrap(),
+    ];
+    let work = Work::replay(7, parts).unwrap();
+    for i in 0..selected.len() {
+        let outside = selected[i].end < scope[0] || selected[i].start > scope[1];
+        let value = selected[i].parameters[0];
+        selected[i].parameters[0] = 0.;
+        assert_eq!(work.replay_fit(key, scope, &selected).is_some(), outside);
+        selected[i].parameters[0] = value;
+    }
+}

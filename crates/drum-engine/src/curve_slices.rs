@@ -134,9 +134,15 @@ impl Work {
 fn dependencies(selected: &[Segment], [a, b]: [f64; 2]) -> Vec<Dependency> {
     // The immutable input determines the endpoint keys for each limb and
     // interval. The fit only changes its eight coefficients.
-    selected
-        .iter()
-        .filter(|s| s.start <= b && s.end >= a)
+    // Per limb the selected segments are ordered and non-overlapping.
+    // Keep both touching endpoints and the original limb order in the key.
+    (0..2)
+        .flat_map(|limb| {
+            let first = selected.partition_point(|s| s.limb < limb || s.limb == limb && s.end < a);
+            selected[first..]
+                .iter()
+                .take_while(move |s| s.limb == limb && s.start <= b)
+        })
         .map(|s| {
             (
                 s.limb,

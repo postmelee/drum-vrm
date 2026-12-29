@@ -132,6 +132,36 @@ fn initialize_grip(
     )
 }
 
+/// A temporary player has no prepared transfer, project or inspection API.
+/// Its clock is the original MIDI clock, including the normal pre-roll.
+#[wasm_bindgen]
+pub struct OpeningPlayer {
+    motion: Motion,
+}
+
+#[wasm_bindgen]
+impl OpeningPlayer {
+    #[wasm_bindgen(constructor)]
+    pub fn new(plan_json: &str, profile_json: &str) -> Result<OpeningPlayer, JsValue> {
+        initialize_grip(plan_json, profile_json, false)
+            .and_then(Motion::opening_player)
+            .map(|motion| Self { motion })
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    pub fn plan_json(&self) -> String {
+        serde_json::to_string(&self.motion.plan).expect("validated MIDI plan")
+    }
+
+    pub fn transition_at(&self, song_time: f64, next: &[f32], weight: f64) -> Vec<f32> {
+        self.motion.transition_at(song_time, next, weight)
+    }
+
+    pub fn evaluate_rig_at(&self, song_time: f64) -> Vec<f32> {
+        self.motion.evaluate_rig(song_time)
+    }
+}
+
 #[wasm_bindgen]
 impl Performance {
     /// Only the planning workers split a long performance. Both candidates

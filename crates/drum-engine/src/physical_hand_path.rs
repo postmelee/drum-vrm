@@ -448,9 +448,13 @@ fn selected_hands(s: &Sample, selected: &[Segment]) -> Option<[HandSolution; 2]>
     Some(h)
 }
 fn physical_valid(s: &Sample, hands: &[HandSolution; 2], limb: usize) -> bool {
-    let p = &s.input.profile;
+    valid_pose(&s.input, hands, limb)
+}
+
+fn valid_pose(input: &HandCoordinationInput, hands: &[HandSolution; 2], limb: usize) -> bool {
+    let p = &input.profile;
     let h = &hands[limb];
-    let margin = if s.input.close_tool_approach {
+    let margin = if input.close_tool_approach {
         0.
     } else {
         posture::MARGIN
@@ -462,13 +466,13 @@ fn physical_valid(s: &Sample, hands: &[HandSolution; 2], limb: usize) -> bool {
         && 10. * (margin - clearance::tool_pair_clearance(p, &hands[0], &hands[1]))
             <= NUMERIC_TOLERANCE
         && 10. * clearance::core_penetration(p, limb, h) <= NUMERIC_TOLERANCE
-        && s.input.equipment.as_ref().is_none_or(|ctx| {
+        && input.equipment.as_ref().is_none_or(|ctx| {
             let clear = equipment_motion::tool_clearance_to_margin(
                 p,
                 limb,
                 h,
                 ctx,
-                s.input.intended_pieces[limb].as_deref(),
+                input.intended_pieces[limb].as_deref(),
             );
             10. * (posture::MARGIN - clear) <= NUMERIC_TOLERANCE
         })
@@ -1046,7 +1050,17 @@ fn certified_seed(
     seed_from_hand(segment, s, &hand)
 }
 fn source_at(times: &[f64], time: f64) -> bool {
-    times.iter().any(|t| (*t - time).abs() < 1e-9)
+    // Sorted impact times and held cue boundaries. Check both neighbours
+    // with the original subtraction, including exact tolerance boundaries.
+    let i = times.partition_point(|&t| t < time);
+    times[i.saturating_sub(1)..(i + 1).min(times.len())]
+        .iter()
+        .any(|t| (*t - time).abs() < 1e-9)
+}
+fn source_inside(times: &[f64], start: f64, end: f64) -> bool {
+    times
+        .get(times.partition_point(|&t| t <= start))
+        .is_some_and(|&t| t < end)
 }
 fn outward_tangent(at: f64, near: f64, far: f64) -> bool {
     // A compact ordinary-join correction has zero first derivative. Reject
@@ -1147,7 +1161,8 @@ fn canonical(
                     .copied()
                     .filter(|t| *t < start)
                     .fold(previous, f64::max);
-                let Some(k) = swivels.iter().rev().find(|k| {
+                let last = swivels.partition_point(|k| k.time <= start);
+                let Some(k) = swivels[..last].iter().rev().find(|k| {
                     k.time <= start
                         && k.time >= lower
                         && (source_at(&source_times[limb], k.time)
@@ -1169,7 +1184,8 @@ fn canonical(
                     .copied()
                     .filter(|t| *t > end)
                     .fold(next, f64::min);
-                let Some(k) = swivels.iter().find(|k| {
+                let first = swivels.partition_point(|k| k.time < end);
+                let Some(k) = swivels[first..].iter().find(|k| {
                     k.time >= end
                         && k.time <= upper
                         && (source_at(&source_times[limb], k.time)
@@ -1190,11 +1206,18 @@ fn canonical(
         let mut protected = source_times[limb].clone();
         protected.extend(held_boundaries);
         out = merged_phase_coverage(out, &protected);
+        // Both sets are ordered disjoint intervals. Appended gaps cannot
+        // overlap any later pair, so scan the original coverage only once.
+        let covered = out.len();
+        let mut cursor = 0;
         for pair in swivels.windows(2) {
             let a = pair[0].time;
             let b = pair[1].time;
-            if !out.iter().any(|s| a < s[1] && b > s[0])
-                && !source_times[limb].iter().any(|t| *t > a && *t < b)
+            while cursor < covered && out[cursor][1] <= a {
+                cursor += 1;
+            }
+            if (cursor == covered || out[cursor][0] >= b)
+                && !source_inside(&source_times[limb], a, b)
             {
                 out.push([a, b]);
             }
@@ -1239,8 +1262,7 @@ fn coalesced_span(spans: &[[f64; 2]], index: usize, sources: &[f64]) -> Option<[
             }
         }
     }
-    ([start, end] != spans[index] && !sources.iter().any(|t| *t > start && *t < end))
-        .then_some([start, end])
+    ([start, end] != spans[index] && !source_inside(sources, start, end)).then_some([start, end])
 }
 fn make_segment(
     limb: usize,
@@ -1309,10 +1331,7 @@ pub(crate) fn plan(
                 }) {
                     continue;
                 }
-                if selected
-                    .iter()
-                    .any(|s: &Segment| s.limb == limb && s.start <= start && s.end >= end)
-                {
+                if active_segment(&selected, limb, start).is_some_and(|s| s.end >= end) {
                     continue;
                 }
                 // Include closed endpoints and the entire possible merge, even
@@ -1383,11 +1402,15 @@ pub(crate) fn plan(
                     Some((accepted.len(), if merged { scope } else { [start, end] }));
                 if let Some(segment) = fitted {
                     accepted.push((limb, segment.start, segment.end));
-                    selected.retain(|s| {
-                        !(s.limb == limb && s.start < segment.end && s.end > segment.start)
+                    // Only a contiguous range of this limb can overlap.
+                    // Adjoining endpoints belong to both closed intervals.
+                    let first = selected.partition_point(|s| {
+                        s.limb < limb || s.limb == limb && s.end <= segment.start
                     });
-                    selected.push(segment);
-                    selected.sort_by(|a, b| a.limb.cmp(&b.limb).then(a.start.total_cmp(&b.start)));
+                    let last = selected.partition_point(|s| {
+                        s.limb < limb || s.limb == limb && s.start < segment.end
+                    });
+                    selected.splice(first..last, [segment]);
                 }
             }
         }
@@ -1409,7 +1432,7 @@ pub(crate) fn validate(
     orientations: &[OrientationSample],
     spans: &[Vec<[f64; 2]>; 2],
     source_times: &[Vec<f64>; 2],
-    check_times: &[f64],
+    check_times: Option<&[f64]>,
     input: impl Fn(f64) -> HandCoordinationInput,
 ) -> Result<(), String> {
     let error = || "준비된 연주의 물리 팔 경로가 유효하지 않습니다.".to_owned();
@@ -1438,11 +1461,13 @@ pub(crate) fn validate(
         return Err(error());
     }
     for s in segments {
-        if !canonical[s.limb].contains(&[s.start, s.end])
-            && !(0..canonical[s.limb].len()).any(|i| {
-                coalesced_span(&canonical[s.limb], i, &source_times[s.limb])
-                    == Some([s.start, s.end])
-            })
+        // A merged interval starts either at its own knot or one
+        // knot earlier. Verify the same endpoints without scanning the song.
+        let spans = &canonical[s.limb];
+        let first = spans.partition_point(|phase| phase[0] < s.start);
+        if spans.get(first) != Some(&[s.start, s.end])
+            && !(first..(first + 2).min(spans.len()))
+                .any(|i| coalesced_span(spans, i, &source_times[s.limb]) == Some([s.start, s.end]))
         {
             return Err(error());
         }
@@ -1472,36 +1497,76 @@ pub(crate) fn validate(
             return Err(error());
         }
     }
-    let mut checks = check_times.to_vec();
-    checks.extend(spans.iter().flatten().flatten().copied());
-    let shared_times = shared_sample_times(&canonical, swivels, &checks);
-    let valid = |s: &Sample, hands: &[HandSolution; 2], limb: usize| {
-        physical_valid(s, hands, limb) && distance(hands[limb].tip, s.targets[limb]) < 1e-8
+    let valid = |row: &HandCoordinationInput,
+                 targets: &[Vec3; 2],
+                 hands: &[HandSolution; 2],
+                 limb: usize| {
+        valid_pose(row, hands, limb) && distance(hands[limb].tip, targets[limb]) < 1e-8
     };
     // At an exact join each adjacent curve must supply its own endpoint.
     for segment in segments {
         for time in [segment.start, segment.end] {
             let s = sample(time, swivels, orientations, &input);
             let hands = candidate_hands(&s, segment, segments).ok_or_else(error)?;
-            if !valid(&s, &hands, segment.limb) {
+            if !valid(&s.input, &s.targets, &hands, segment.limb) {
                 return Err(error());
             }
         }
     }
+    // A fresh owner may already have certified these exact interiors.
+    // Shape, canonical spans, keys and both endpoints are always rechecked.
+    let Some(check_times) = check_times else {
+        return Ok(());
+    };
+    let mut checks = check_times.to_vec();
+    checks.extend(spans.iter().flatten().flatten().copied());
+    let shared_times = shared_sample_times(&canonical, swivels, &checks);
     // Non-overlap above guarantees that an interior belongs to one curve
     // per limb. Replay both hands once per tick on the same lattice used by
     // samples(), including the same endpoint exclusion on each side.
     for time in shared_times {
-        let interior = [0, 1].map(|l| {
-            active_segment(segments, l, time)
-                .is_some_and(|seg| time > seg.start + 1e-9 && time < seg.end - 1e-9)
-        });
+        let active = [0, 1].map(|limb| active_segment(segments, limb, time));
+        let interior =
+            active.map(|seg| seg.is_some_and(|s| time > s.start + 1e-9 && time < s.end - 1e-9));
         if !interior[0] && !interior[1] {
             continue;
         }
-        let s = sample(time, swivels, orientations, &input);
-        let hands = selected_hands(&s, segments).ok_or_else(error)?;
-        if held_cue(&s) || (0..2).any(|l| interior[l] && !valid(&s, &hands, l)) {
+        let row = input(time);
+        if row.intended_stick_contact || row.cue_orientation.is_some_and(|c| c.weight >= 1.) {
+            return Err(error());
+        }
+        // Outside cues, both physical curves use the routed tips directly.
+        // Solving the ordinary controls first would discard both hands.
+        let (targets, hands) = match (active, row.cue_orientation) {
+            ([Some(left), Some(right)], None) => {
+                let solve = |s: &Segment| {
+                    s.basis(&row.profile, time, row.tips[s.limb])?
+                        .solve(&row.profile, s)
+                };
+                (
+                    row.tips,
+                    [
+                        solve(left).ok_or_else(error)?,
+                        solve(right).ok_or_else(error)?,
+                    ],
+                )
+            }
+            _ => {
+                let (mut hands, angles) = original(&row, swivels, orientations);
+                let targets = [0, 1].map(|i| {
+                    effective_target(row.tips[i], row.cue_orientation.is_some(), &hands[i])
+                });
+                for (i, curve) in active.iter().enumerate() {
+                    if let Some(s) = curve {
+                        hands[i] = s
+                            .at(&row.profile, time, angles[i], targets[i])
+                            .ok_or_else(error)?;
+                    }
+                }
+                (targets, hands)
+            }
+        };
+        if (0..2).any(|l| interior[l] && !valid(&row, &targets, &hands, l)) {
             return Err(error());
         }
     }

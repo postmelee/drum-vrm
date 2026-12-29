@@ -1174,6 +1174,9 @@ pub struct Motion {
     hand_swivels: Vec<crate::hand_coordination::SwivelSample>,
     hand_orientations: Vec<crate::hand_coordination::OrientationSample>,
     hand_pose_segments: Vec<crate::physical_hand_path::Segment>,
+    // Only a successful full grid check on this grip may populate this.
+    // Never persisted in a project or the ordinary prepared transfer.
+    validated_lattice: Option<String>,
     equipment: Option<std::sync::Arc<crate::equipment_motion::EquipmentContext>>,
     equipment_path: Vec<crate::equipment_motion::PathSample>,
     count_in: crate::count_in::CountInTrack,
@@ -1496,6 +1499,7 @@ impl Motion {
             hand_swivels: Vec::new(),
             hand_orientations: Vec::new(),
             hand_pose_segments: Vec::new(),
+            validated_lattice: None,
             equipment,
             equipment_path: Vec::new(),
             count_in,
@@ -1511,6 +1515,134 @@ impl Motion {
             }
         }
         Ok(motion)
+    }
+
+    /// Blend the tool orientation and contact, then solve the wrist and
+    /// elbow for the actual bone lengths. A direct joint crossfade would
+    /// shorten both the forearm and the stick even at a coincident impact.
+    pub(crate) fn transition_at(&self, time: f64, next: &[f32], weight: f64) -> Vec<f32> {
+        let mut pose = self.evaluate_rig(time);
+        let Some(profile) = self.profile.as_ref() else {
+            return pose;
+        };
+        if next.len() != RIG_POSE_FLOATS
+            || !weight.is_finite()
+            || weight <= 0.
+            || next.iter().any(|x| !x.is_finite())
+        {
+            return pose;
+        }
+        if weight >= 1. {
+            return next.to_vec();
+        }
+        let t = smooth(weight);
+        let yaw = 2. * f64::from(next[74]).atan2(f64::from(next[76])) * t;
+        let body = profile.turned(yaw);
+        let point = |v: &[f32], i: usize| -> Vec3 { std::array::from_fn(|k| f64::from(v[i + k])) };
+        for limb in 0..2 {
+            let i = 12 * limb;
+            let q = 57 + limb * 4;
+            let flip = pose[q..q + 4]
+                .iter()
+                .zip(&next[q..q + 4])
+                .map(|(a, b)| a * b)
+                .sum::<f32>()
+                < 0.;
+            let rotation: crate::rig::Quat = std::array::from_fn(|j| {
+                let b = f64::from(next[q + j]);
+                f64::from(pose[q + j]) * (1. - t) + if flip { -b * t } else { b * t }
+            });
+            let norm = rotation.iter().map(|v| v * v).sum::<f64>().sqrt();
+            if norm < 1e-9 {
+                continue;
+            }
+            let rotation = rotation.map(|v| v / norm);
+            let offset = profile.offset(limb, rotation);
+            let root = body.roots[limb];
+            let tip = lerp(point(&pose, i + 9), point(next, i + 9), t);
+            let pole = sub(lerp(point(&pose, i + 3), point(next, i + 3), t), root);
+            let (elbow, wrist) =
+                two_bone_lengths(root, sub(tip, offset), pole, profile.lengths[limb]);
+            for (j, v) in [root, elbow, wrist, add(wrist, offset)]
+                .into_iter()
+                .enumerate()
+            {
+                pose[i + 3 * j..i + 3 * j + 3].copy_from_slice(&v.map(|x| x as f32));
+            }
+            pose[q..q + 4].copy_from_slice(&rotation.map(|v| v as f32));
+        }
+        for (i, v) in pose[48..57].iter_mut().enumerate() {
+            *v += (next[48 + i] - *v) * t as f32;
+        }
+        pose[73..77].copy_from_slice(&[0., (yaw * 0.5).sin() as f32, 0., (yaw * 0.5).cos() as f32]);
+        pose
+    }
+
+    /// Prepare only contact controls. The player solves the current stroke
+    /// on demand, using the same assignment, ready poses, IK and pedal path.
+    /// A grip is selected once per distinct hand/target, never per frame.
+    /// Full trajectory planning and diagnostics remain a separate transaction.
+    pub(crate) fn opening_player(mut self) -> Result<Self, String> {
+        use crate::hand_coordination::{at_with_orientations, OrientationSample};
+        let profile = self.profile.as_ref().ok_or("Missing opening rig")?;
+        let mut hands: [Vec<OrientationSample>; 2] = Default::default();
+        for (limb, track) in hands.iter_mut().enumerate() {
+            if profile
+                .hand_frames
+                .as_ref()
+                .is_none_or(|frames| frames[limb].palm_roll_range.is_none())
+            {
+                continue;
+            }
+            let mut grips = std::collections::BTreeMap::new();
+            let targets = std::iter::once((-PRE_ROLL, profile.rest_tips[limb], None)).chain(
+                self.limbs[limb].iter().map(|&i| {
+                    let h = &self.plan.hits[i];
+                    (h.time, h.target, Some(h.piece_id.as_str()))
+                }),
+            );
+            for (time, tip, piece) in targets {
+                let grip = grips
+                    .entry((piece, tip.map(f64::to_bits)))
+                    .or_insert_with(|| {
+                        let hand = crate::contact_feasibility::at_pitch(
+                            profile,
+                            limb,
+                            tip,
+                            0.,
+                            self.equipment.as_deref(),
+                            piece,
+                        )
+                        .or_else(|| profile.solve_hand_with_swivel(limb, tip, 0., 0.))?;
+                        profile.encode_hand_orientation(limb, tip, 0., 0., hand.rotation)
+                    });
+                let mut orientations = [None; 2];
+                orientations[limb] = Some(grip.ok_or("Missing opening grip")?);
+                track.push(OrientationSample { time, orientations });
+            }
+        }
+        for time in std::iter::once(-PRE_ROLL).chain(
+            self.plan
+                .hits
+                .iter()
+                .filter(|hit| hit.limb.is_some_and(|l| l < 2))
+                .map(|hit| hit.time),
+        ) {
+            if self
+                .hand_orientations
+                .last()
+                .is_some_and(|p| p.time >= time)
+            {
+                continue;
+            }
+            self.hand_orientations.push(OrientationSample {
+                time,
+                orientations: std::array::from_fn(|l| {
+                    at_with_orientations(&[], &hands[l], time).orientations[l]
+                }),
+            });
+        }
+        Ok(self)
     }
 
     pub(crate) fn finish_planning(self, choices: Option<&[u8]>) -> Result<Self, String> {
@@ -1665,9 +1797,10 @@ impl Motion {
                     &self.hand_orientations,
                     &self.hand_path_spans(),
                     &self.hand_source_times(),
-                    &self.inspection_times(),
+                    Some(&self.inspection_times()),
                     |time| self.hand_coordination_input(time),
                 )?;
+                self.validated_lattice = Some(self.lattice_key(&self.hand_pose_segments));
             }
         }
         let mut motion = self;
@@ -1730,7 +1863,19 @@ impl Motion {
         &self,
         time: f64,
     ) -> crate::hand_coordination::HandCoordinationInput {
-        let samples = [self.stroke_at(0, time), self.stroke_at(1, time)];
+        // Outside count-ins the routed tip and intended surface share the
+        // same stroke window. Evaluate each window once, including its guide.
+        let cue = self.count_in.is_active(time);
+        let samples = [0, 1].map(|limb| {
+            if cue {
+                let (tip, pitch) = self.stroke_at(limb, time);
+                return (tip, pitch, None);
+            }
+            let (mut tip, pitch, surface) = self.raw_stroke_with_piece(limb, time);
+            let (lift, offset) = crate::equipment_motion::sample(&self.equipment_path, time, limb);
+            tip[1] += lift;
+            (tip, pitch - offset, surface.piece())
+        });
         crate::hand_coordination::HandCoordinationInput {
             time,
             cue_orientation: self.count_in.orientation(time),
@@ -1742,14 +1887,13 @@ impl Motion {
             tips: samples.map(|s| s.0),
             pitches: samples.map(|s| -s.1),
             equipment: self.equipment.clone(),
-            intended_pieces: std::array::from_fn(|limb| {
-                self.contact_piece_at(limb, time).map(str::to_owned)
-            }),
-            close_tool_approach: self.count_in.is_active(time),
-            intended_stick_contact: self
-                .count_in
-                .sample(time, samples.map(|s| s.0), samples.map(|s| -s.1))
-                .intended_stick_contact,
+            intended_pieces: samples.map(|s| s.2.map(str::to_owned)),
+            close_tool_approach: cue,
+            intended_stick_contact: cue
+                && self
+                    .count_in
+                    .sample(time, samples.map(|s| s.0), samples.map(|s| -s.1))
+                    .intended_stick_contact,
         }
     }
 

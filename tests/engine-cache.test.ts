@@ -5,7 +5,7 @@ import { LocalWorker, workerFixture, WASM_SHORT_PLAN_MS } from './wasm-integrati
 import type { EngineRequest } from '../src/engine-protocol';
 import { makeDemo } from '../src/demo';
 import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
-import { initSync, Performance, plan_midi } from '../src/wasm/drum_engine';
+import { initSync, OpeningPlayer, Performance, plan_midi } from '../src/wasm/drum_engine';
 import type { PerformancePlan, Selection } from '../src/types';
 
 let execute:ReturnType<typeof workerFixture>;
@@ -279,3 +279,145 @@ it('captures restore source directives before async installation and later setup
     finally{next.dispose();}
   }finally{engine.dispose();rig.dispose();}
 });
+
+it('reopens identical MIDI without exposing old poses before the audio commit',async()=>{
+  const {requests,rig,profile,bytes,selection,kit,engine}=fixture();
+  const restore=vi.spyOn(Performance,'from_prepared_json');
+  try {
+    await engine.setSetup(profile,kit);
+    const first=await engine.plan(bytes,selection);
+    const pose=engine.evaluate(.5);
+    const free=vi.spyOn(restore.mock.results[0].value,'free');
+    engine.beginMidiImport(bytes.slice());
+    expect(engine.evaluate(.5)).toBeUndefined();
+    await engine.inspect(bytes);
+    const draft=await engine.plan(bytes.slice(),selection,false);
+    expect(draft).toEqual(first);
+    expect(engine.evaluate(.5)).toBeUndefined();
+    expect(await engine.restorePlan(draft,profile,kit)).toEqual(first);
+    expect(engine.evaluate(.5)).toEqual(pose);
+    expect(requests).toEqual(['plan','inspect']);
+    expect(restore).toHaveBeenCalledOnce();
+    expect(free).not.toHaveBeenCalled();
+    engine.beginMidiImport(bytes);
+    engine.cancel();
+    expect(free).toHaveBeenCalledOnce();
+  } finally {restore.mockRestore();engine.dispose();rig.dispose();}
+});
+
+it('drops detached motion on a different input or a changed selection',async()=>{
+  const {requests,rig,profile,bytes,selection,kit,engine}=fixture();
+  try {
+    await engine.setSetup(profile,kit);
+    await engine.plan(bytes,selection);
+    engine.beginMidiImport(bytes);
+    await engine.plan(bytes,{...selection,countInNote75:true});
+    const different=bytes.slice();
+    different[different.length-1]^=1;
+    engine.beginMidiImport(different);
+    await engine.plan(bytes,{...selection,countInNote75:true});
+    expect(requests).toEqual(['plan','plan','plan']);
+  } finally {engine.dispose();rig.dispose();}
+});
+
+it('evaluates a new dense score on demand without publishing it to the cache or an editor', async () => {
+  const {rig,profile,kit,selection,engine,bytes,requests}=fixture();
+  try {
+    await engine.setSetup(profile,kit);
+    expect(await engine.opening(bytes,selection)).toBeUndefined();
+    const long = makeDemo(112);
+    const live = (await engine.opening(long,selection))!;
+    try {
+      const raw = JSON.parse(plan_midi(long,JSON.stringify(selection))) as PerformancePlan;
+      expect(live.plan.hits.map(h=>h.time)).toEqual(raw.hits.map(h=>h.time));
+      expect(requests).toEqual([]);
+      expect(engine.snapshotDemo()).toBeUndefined();
+      expect(engine.evaluate(0)).toBeUndefined();
+      const times = [-.5,0,.4,5,31.3,110.5];
+      const samples = times.map(t=>live.evaluate(t));
+      for (const i of [5,2,1,4,0,3]) {
+        expect(samples[i]).toHaveLength(77);
+        expect(samples[i].every(Number.isFinite)).toBe(true);
+        expect(live.evaluate(times[i])).toEqual(samples[i]);
+      }
+    } finally { live.dispose(); }
+  } finally { engine.dispose(); rig.dispose(); }
+},WASM_SHORT_PLAN_MS);
+
+it('cancels a background installation on replacement, keeping the new worker usable', async () => {
+  const {rig,profile,kit,selection,engine,bytes}=fixture();
+  try {
+    await engine.setSetup(profile,kit);
+    const live = (await engine.opening(makeDemo(112),selection))!;
+    const result = engine.refine(makeDemo(112),selection,live);
+    expect(engine.evaluate(1)).toBeUndefined();
+    engine.beginMidiImport(bytes);
+    live.dispose();
+    await expect(result).rejects.toMatchObject({name:'AbortError'});
+    expect(engine.snapshotDemo()).toBeUndefined();
+    await engine.plan(bytes,selection);
+    expect(engine.evaluate(1)).toHaveLength(77);
+  } finally { engine.dispose(); rig.dispose(); }
+},WASM_SHORT_PLAN_MS);
+
+it('solves rigid arms and sticks during the display transition, including exact endpoints', async () => {
+  const {rig,profile,bytes,selection,engine,kit}=fixture();
+  const live = new OpeningPlayer(plan_midi(bytes, JSON.stringify(selection)), JSON.stringify(profile));
+  const difference = (pose:Float32Array, a:number, b:number) =>
+    Math.hypot(...[0,1,2].map(axis=>pose[a+axis]-pose[b+axis]));
+  try {
+    await engine.setSetup(profile,kit);
+    await engine.plan(bytes,selection);
+    for (const t of [.5,1.13,1.25,1.88]) {
+      const a = live.evaluate_rig_at(t), b = engine.evaluate(t)!;
+      expect(live.transition_at(t,b,0)).toEqual(a);
+      expect(live.transition_at(t,b,1)).toEqual(b);
+      for (const weight of [.15,.5,.9]) {
+        const mixed = live.transition_at(t,b,weight);
+        for (const side of [0,1]) {
+          const j=12*side;
+          expect(difference(mixed,j,j+3)).toBeCloseTo(profile.lengths[side][0],5);
+          expect(difference(mixed,j+3,j+6)).toBeCloseTo(profile.lengths[side][1],5);
+          expect(difference(mixed,j+6,j+9)).toBeCloseTo(difference(a,j+6,j+9),5);
+        }
+        expect(mixed).toEqual(live.transition_at(t,b,weight));
+      }
+    }
+  } finally {live.free();engine.dispose();rig.dispose();}
+},WASM_SHORT_PLAN_MS);
+
+it('does not promote incomplete display data or a different score into an editable plan', async () => {
+  const {rig,profile,kit,selection}=inputs();
+  const bytes=makeDemo(112);
+  const workers:LocalWorker[]=[];
+  const engine=new EngineClient(()=>{
+    const worker=new LocalWorker();
+    workers.push(worker);
+    worker.postMessage=vi.fn();
+    return worker as unknown as Worker;
+  });
+  try {
+    await engine.setSetup(profile,kit);
+    const opening=(await engine.opening(bytes,selection))!;
+    try {
+      for (const mismatch of [false,true]) {
+        const pending=engine.refine(bytes,selection,opening);
+        const worker=workers.at(-1)!;
+        const [{requestId}]=vi.mocked(worker.postMessage).mock.calls[0];
+        const plan=structuredClone(opening.plan);
+        if (mismatch) {
+          plan.midiHash+='-other';
+          opening.append({times:Float64Array.of(-.5,plan.duration+10),poses:new Float32Array(2*77)});
+          expect(opening.track.complete(plan)).toBe(true);
+        }
+        const editor={planJson:JSON.stringify(plan),prepared:'unusable',sameAudio:true};
+        worker.onmessage!({data:{requestId,ok:true,editor}} as MessageEvent);
+        await expect(pending).rejects.toThrow('Invalid editor transfer');
+        expect(worker.terminated).toBe(true);
+        expect(engine.workerBacked).toBe(false);
+        expect(engine.snapshotDemo()).toBeUndefined();
+        expect(engine.evaluate(1)).toBeUndefined();
+      }
+    } finally { opening.dispose(); }
+  } finally { engine.dispose();rig.dispose(); }
+},WASM_SHORT_PLAN_MS);

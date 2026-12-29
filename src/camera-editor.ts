@@ -112,7 +112,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   const stage = document.getElementById('stage')!;
   const roll = document.getElementById('roll-toggle')!;
   const outputPanel = document.getElementById('panel-export')!;
-  let watching = false, exploring = false;
+  let watching = false, exploring = false, previewOnly = false;
   let fixedView: SceneViewState | undefined;
   let draft: Shot | undefined;
   let track: CameraTrack | undefined, score: PerformancePlan | undefined;
@@ -157,7 +157,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     if (draft !== shot) draft = undefined;
     // Directed and fixed video use the same frame, including during inspection.
     const framed = !!track && !scene.editingKit && inStudio();
-    const watch = framed && !tools.disabled && outputPanel.hidden
+    const watch = framed && (!tools.disabled || previewOnly) && outputPanel.hidden
       && (fullscreen || (mobile.matches && roll.getAttribute('aria-expanded') === 'false'));
     if (watch !== watching || stage.classList.contains('directed') !== framed) {
       returnToTrack();
@@ -586,7 +586,8 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     shutter:(center:number,sample:number)=>shutterTime(track,center,sample),
     setTime(output:number) { time = songAtOutput(output); select(); },
     focusMobile,
-    disable(value:boolean) {
+    disable(value:boolean, allowViewing=false) {
+      previewOnly=allowViewing;
       if (value) sheet.close();
       get('views').disabled = value;
       auto.disabled = value || !track;
