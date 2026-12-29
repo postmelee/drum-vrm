@@ -33,10 +33,15 @@ as the pedals rise. A fitted layout can still allow body or clothing overlap dur
 **Drums → Hardware layout** switches between a floor tom on **Floor tom · three legs** and
 **Suspended floor tom · ride stand** mounting. This is independent of the kit's appearance.
 The suspended version removes the floor legs and uses a bounded clamp/rod
-assembly on the ride stand; fitting can reject a setup that cannot support that
-connection. [Save a project](projects.md) before switching mounts. Changing hardware can refit
-the seat and contact points. Returning to the original mount may keep those adjustments.
-Reopen the saved project to compare with the entire original setup.
+assembly on the ride stand. The studio first tries to keep the current seat, pedals
+and playing surfaces. If the support cannot be fitted, the old setup stays active.
+
+**Undo hardware change** restores the preceding seat, palm setting, targets, pedals,
+stand angles and **Undo fit** state at the current playhead. Reselecting the previous
+mount does the same until you adjust the layout. After an adjustment, changing the
+mount uses your edits. **Undo hardware and later setup edits** explicitly discards them.
+Only one step is available. Replacing the song, arrangement, rig, project or instrument
+dimensions clears it. [Save a project](projects.md) to keep a layout across sessions.
 
 Loading another MIDI/demo, preparing it again, or seeking retains the accepted
 kit and seat. Fitted character changes, physical equipment changes and explicit fitting/manual

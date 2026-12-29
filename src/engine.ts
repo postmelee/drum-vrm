@@ -5,7 +5,7 @@ import { OpeningPlayback, scoreKey } from './opening-playback';
 import { OpeningPlayer, Performance, plan_midi, ready_pose } from './wasm/drum_engine';
 import { initializeWasm, startWorkerJob } from './wasm-runtime';
 import type { KitPiece, KitFitProposal, MidiInfo, PerformancePlan, RigProfile, Selection } from './types';
-import { applyKitLayout, validateKitLayout } from './kit-calibration';
+import { applyKitLayout, sameKitLayout, validateKitLayout } from './kit-calibration';
 import { FitClient } from './fit-client';
 import type { EngineRequest, PreparedResponse } from './engine-protocol';
 
@@ -57,6 +57,13 @@ export class EngineClient {
   private profile: RigProfile | null = null;
   private layout: KitPiece[] | null = null;
   private cache: PreparedCache | null = null;
+  // Only a committed hardware change may park a previous player. It is never
+  // transferred to another project or used by the ordinary prepared cache.
+  private hardwareUndo?: { player: Evaluator; source: PerformancePlan; profile: RigProfile; kit: KitPiece[] };
+  releaseHardwareUndo() {
+    this.hardwareUndo?.player.free();
+    this.hardwareUndo = undefined;
+  }
   constructor(private readonly createWorker=()=>new Worker(new URL('./engine.worker.ts',import.meta.url),{type:'module'})) {}
 
   /** Reopening in this tab still validates the original assets and builds an
@@ -71,7 +78,7 @@ export class EngineClient {
     return next;
   }
 
-  async fitKit(profile: RigProfile, kit: readonly KitPiece[]): Promise<KitFitProposal> { return this.fitter.fit(profile,validateKitLayout(kit)); }
+  async fitKit(profile: RigProfile, kit: readonly KitPiece[], mounting = false): Promise<KitFitProposal> { return this.fitter.fit(profile,validateKitLayout(kit),mounting); }
   cancelFit() { this.fitter.cancel(); }
   private async initialize() {
     await initializeWasm();
@@ -175,27 +182,47 @@ export class EngineClient {
   }
   /** Expensive planning completes in a worker before the scene is changed.
    * Commit is synchronous and rejects a canceled/superseded candidate. */
-  async prepareSetup(profile:RigProfile,layout:readonly KitPiece[]|null) {
+  async prepareSetup(profile:RigProfile,layout:readonly KitPiece[]|null, hardware?: 'change' | 'restore') {
     const generation=this.begin(),validated=layout?validateKitLayout(layout):null,nextProfile=structuredClone(profile);
-    const source=this.sourcePlan&&validated?applyKitLayout(this.sourcePlan,validated):this.sourcePlan;
+    const saved = this.hardwareUndo;
+    const returning = hardware === 'restore' && saved && saved.source === this.sourcePlan && validated
+      && sameKitLayout(saved.kit, validated) && JSON.stringify(saved.profile) === JSON.stringify(nextProfile) ? saved : undefined;
+    const source = returning ? null : this.sourcePlan && validated ? applyKitLayout(this.sourcePlan,validated) : this.sourcePlan;
     const prepared=source?await this.prepareEvaluator(source,nextProfile,generation):null;
     try{this.assertCurrent(generation);}catch(error){prepared?.candidate.free();throw error;}
     let pending=true;
     const dispose=()=>{if(pending){pending=false;prepared?.candidate.free();}};
+    const assertReady = () => {
+      if(!pending)throw new Error('Prepared setup already consumed');
+      this.assertCurrent(generation);
+      if (returning && returning !== this.hardwareUndo) throw new DOMException('Expired setup', 'AbortError');
+    };
+    const plan: PerformancePlan | null = returning ? JSON.parse(returning.player.plan_json()) : prepared?.plan ?? null;
     return {
-      plan:prepared?.plan??null,
+      plan,
       // Test the proposed rig at the paused playhead before releasing the old one.
       evaluate:(time:number)=>{
-        if(!pending)throw new Error('Prepared setup already consumed');
-        this.assertCurrent(generation);
-        return prepared?.candidate.evaluate_rig_at(time);
+        assertReady();
+        return (returning?.player ?? prepared?.candidate)?.evaluate_rig_at(time);
       },
       commit:()=>{
-        if(!pending)throw new Error('Prepared setup already consumed');
-        try{this.assertCurrent(generation);}catch(error){dispose();throw error;}
-        pending=false;this.profile=nextProfile;this.layout=validated;
-        if(prepared)this.install(prepared.candidate,prepared.cache);
-        return prepared?.plan??null;
+        try{assertReady();}catch(error){dispose();throw error;}
+        pending = false;
+        if (returning) {
+          this.clearCache();
+          this.performance?.free();
+          this.performance = returning.player;
+          this.hardwareUndo = undefined;
+        } else {
+          if (hardware) this.releaseHardwareUndo();
+          if (hardware === 'change' && prepared && this.performance && this.sourcePlan && this.profile && this.layout) {
+            this.hardwareUndo = { player: this.performance, source: this.sourcePlan, profile: this.profile, kit: this.layout };
+            this.performance = null;
+          }
+          if(prepared)this.install(prepared.candidate,prepared.cache);
+        }
+        this.profile=nextProfile;this.layout=validated;
+        return plan;
       },dispose,
     };
   }
@@ -415,6 +442,6 @@ export class EngineClient {
     this.performance=null;
     this.sourcePlan=null;
   }
-  clearPerformance(){this.cancel();this.performance?.free();this.performance=null;this.sourcePlan=null;}
+  clearPerformance(){this.releaseHardwareUndo();this.cancel();this.performance?.free();this.performance=null;this.sourcePlan=null;}
   dispose(){this.cancel();this.fitter.dispose();this.clearPerformance();}
 }

@@ -44,7 +44,8 @@ import { DrumScene, type CameraView } from './scene';
 import { setButtonIcon } from './icons';
 import { NativeHumanoidRigAdapter, type HumanoidCalibration } from './rig-humanoid';
 import { moveKitTarget } from './kit-calibration';
-import { applyKitHardwarePreset, kitHardwarePreset, type KitHardwarePresetId } from './kit-layout-presets';
+import { HardwareHistory, prepareHardwareChange, type HardwareSnapshot } from './hardware-change';
+import { kitHardwarePreset, type KitHardwarePresetId } from './kit-layout-presets';
 import { VRMHumanoidRigAdapter } from './rig-vrm';
 import { loadLocalVRM, type VRMInspection } from './vrm-import';
 import { CHARACTER_PRESETS, LANDING_CHARACTER, characterAssetUrl, type CharacterPreset } from './character-presets';
@@ -175,6 +176,7 @@ let wavAlignmentInfo: WavAlignmentInfo | undefined;
 let fitProposal: KitFitProposal | null = null;
 // Explicit manual/restored layout; automatic fits never feed their output back here.
 let fitBaseline = structuredClone(defaultKit);
+const hardwareHistory = new HardwareHistory();
 let preFitSetup: { seat: HumanoidCalibration; kit: KitPiece[] } | null = null;
 let fitState = msg("Reference layout", "기준 배치");
 let poseReview: PoseReview | null = null;
@@ -333,27 +335,48 @@ async function applyCalibration(seat: HumanoidCalibration, kit: KitPiece[], feed
   if (busy || exporting || modelBusy) return false;
   return feedback.run('layout', msg('Applying layout…', '배치 적용 중…'), msg('Layout applied', '배치를 적용했습니다'), panelAction('analysis'), () => applyCalibrationWork(seat, kit, feedbackId));
 }
+type StagedSetup = Awaited<ReturnType<EngineClient['prepareSetup']>>;
+
+async function installSetup(staged: StagedSetup, seat: HumanoidCalibration, kit: KitPiece[], time: number, requireSupport = false) {
+  const oldSeat = scene.getCalibration(), oldKit = scene.getKitLayout();
+  let next: PerformancePlan | null;
+  try {
+    scene.setKitLayout(kit); scene.setCalibration(seat);
+    const geometry = await scene.whenEquipmentReady();
+    if (requireSupport && geometry.unresolvedPieceIds.length) {
+      throw new Error(msg('Hardware layout was not applied. The previous setup is restored.', '하드웨어 배치를 적용하지 못했습니다. 이전 설정으로 복원합니다.'));
+    }
+    next = staged.commit();
+  } catch (error) {
+    scene.setKitLayout(oldKit); scene.setCalibration(oldSeat);
+    await scene.whenEquipmentReady();
+    if (plan) updateFrame(time); else await refreshIdlePose();
+    throw error;
+  }
+  if (next && plan) {
+    plan = next; scene.setPlan(plan); camera.reframe();
+    timeline.setPlan(plan, buffer ? timelineDuration(buffer.duration) : undefined);
+    renderDiagnostics(); updateFrame(time);
+  }
+}
 async function applyCalibrationWork(seat: HumanoidCalibration, kit: KitPiece[], feedbackId: string, automatic=false) {
   if(busy||exporting||(modelBusy&&!automatic))return false;
-  const oldSeat=scene.getCalibration(), oldKit=scene.getKitLayout();
-  let applied=false,sceneChanged=false;
-  let staged:Awaited<ReturnType<EngineClient['prepareSetup']>>|null=null;
+  let applied=false;
+  let staged:StagedSetup|null=null;
   const time=audio?.pause()??0;
   if(!automatic){modelBusy=true;controls();}
   try {
     kit=scene.measureKitLayout(kit);
     const profile=scene.measureCalibration(seat,kit);
     staged=await prepareSetupInBackground(profile,kit);
-    sceneChanged=true;scene.setKitLayout(kit);scene.setCalibration(seat);await scene.whenEquipmentReady();
-    const next=staged.commit();
-    if(next&&plan){plan=next;scene.setPlan(plan);camera.reframe();timeline.setPlan(plan,buffer?timelineDuration(buffer.duration):undefined);renderDiagnostics();updateFrame(time);}
+    await installSetup(staged, seat, kit, time);
+    hardwareHistory.adjusted();
     if(!automatic){fitBaseline=structuredClone(kit);preFitSetup=null;}
     fitProposal=null;invalidateReview();fitState=msg("Manual calibration · current layout", "수동 보정 · 현재 배치");refreshFitState();invalidateVideo();
     const unavailable=plan?.hits.filter(h=>h.limb===null).length??0;
     bindText(get(feedbackId), ''); if(unavailable)feedback.warn(msg('{0} hits need motion review', '타격 {0}개의 동작 확인이 필요합니다', unavailable), panelAction('analysis'));
     applied=true;
   } catch(error) {
-    if(sceneChanged){scene.setKitLayout(oldKit);scene.setCalibration(oldSeat);updateFrame(time);}
     reportError(error, feedbackId);
   }finally{
     staged?.dispose();if(!automatic){modelBusy=false;controls();status(plan?msg("Paused", "일시정지"):msg("Idle", "대기"));}
@@ -394,14 +417,14 @@ function showFitResult(result: Awaited<ReturnType<typeof prepareAutomaticFit>>) 
   refreshFitState();
   if(!result.applied)feedback.warn(msg('Automatic fit needs attention', '자동 맞춤 확인 필요'), panelAction('analysis'), true);
 }
-async function fitInBackground(profile: RigProfile, kit: readonly KitPiece[]) {
+async function fitInBackground(profile: RigProfile, kit: readonly KitPiece[], mounting = false) {
   fitRunning=true;controls();status(msg("Fitting to character…", "체형에 맞추는 중…"),'working');
-  try { return await engine.fitKit(profile,kit); }
+  try { return await engine.fitKit(profile,kit,mounting); }
   finally { fitRunning=false;controls(); }
 }
-async function prepareSetupInBackground(profile: RigProfile, kit: readonly KitPiece[]) {
+async function prepareSetupInBackground(profile: RigProfile, kit: readonly KitPiece[], hardware?: 'change' | 'restore') {
   setupRunning=true;controls();status(msg("Preparing performance poses…", "연주 자세를 준비하는 중…"),'working');
-  try{return await engine.prepareSetup(profile,kit);}
+  try{return await engine.prepareSetup(profile,kit,hardware);}
   finally{setupRunning=false;controls();}
 }
 get('cancel-fit').onclick=()=>{feedback.cancel();if(fitRunning)engine.cancelFit();if(setupRunning)engine.cancel();};
@@ -546,6 +569,7 @@ async function adoptRig(model: HumanoidRigAdapter, mode: MotionMode = motionMode
     throw error;
   }
   const next=staged?.commit();
+  clearHardwareHistory();
   motionMode=mode;
   if(plan && !next)camera.reframe();
   if(next&&plan){plan=next;scene.setPlan(plan);camera.reframe();timeline.setPlan(plan,buffer?timelineDuration(buffer.duration):undefined);renderDiagnostics();updateFrame(time);}
@@ -815,12 +839,12 @@ get<HTMLSelectElement>('character-preset').onchange=e=>{
   else if(id==='saved'&&savedCharacter?.kind==='vrm')void importCharacter(savedCharacter.file);
   else {const preset=CHARACTER_PRESETS.find(entry=>entry.id===id)??localPresets.find(entry=>entry.id===id)??hubPresets.find(entry=>entry.id===id);if(preset)void importCharacter(preset);else refreshCharacterPreset();}
 };
-async function synchronizeEquipmentAppearance(requireCompleteFit=false) {
+async function synchronizeEquipmentAppearance() {
   await scene.whenEquipmentReady();
   const measured=scene.getKitLayout();
   const baseline=scene.measureKitLayout(fitBaseline);
   const seat={...scene.rig.getAutomaticCalibration(baseline),palmOrientation:scene.getCalibration().palmOrientation};
-  const result=await prepareAutomaticFit(scene.measureCalibration(seat,baseline),baseline,measured,fitInBackground,{requireComplete:requireCompleteFit});
+  const result=await prepareAutomaticFit(scene.measureCalibration(seat,baseline),baseline,measured,fitInBackground);
   const chosenSeat=result.applied?fittedCalibration(seat,result):scene.getCalibration();
   if(!await applyCalibration(chosenSeat,result.kit,'model-message',true))throw new Error(msg("Could not prepare the performance with the new instrument dimensions.", "새 악기 치수로 연주를 다시 준비하지 못했습니다."));
   await scene.whenEquipmentReady();
@@ -829,12 +853,12 @@ async function synchronizeEquipmentAppearance(requireCompleteFit=false) {
   const unresolved=scene.getEquipmentDiagnostics();
   if(unresolved.length)feedback.warn(msg('Drum layout needs attention', '드럼 배치 확인이 필요합니다'), panelAction('analysis'), true);
 }
-async function changeEquipment(change:()=>void|Promise<unknown>, commit:()=>void=()=>{}, options:{requireCompleteFit?:boolean}={}) {
+async function changeEquipment(change:()=>void|Promise<unknown>, commit:()=>void=()=>{}) {
   if (busy || exporting || modelBusy) return;
 
-  return feedback.run('equipment', msg('Preparing drums…', '드럼 준비 중…'), msg('Drums updated', '드럼을 변경했습니다'), panelAction('drums'), () => changeEquipmentWork(change, commit, options));
+  return feedback.run('equipment', msg('Preparing drums…', '드럼 준비 중…'), msg('Drums updated', '드럼을 변경했습니다'), panelAction('drums'), () => changeEquipmentWork(change, commit));
 }
-async function changeEquipmentWork(change:()=>void|Promise<unknown>, commit:()=>void=()=>{}, options:{requireCompleteFit?:boolean}={}) {
+async function changeEquipmentWork(change:()=>void|Promise<unknown>, commit:()=>void=()=>{}) {
   if(busy||exporting||modelBusy)return false;
   bindText(get('model-message'), '');
   audio?.pause();modelBusy=true;controls();
@@ -843,7 +867,7 @@ async function changeEquipmentWork(change:()=>void|Promise<unknown>, commit:()=>
   try {
     const parts=new Map<PieceId,File>();for(const ref of sourceReferences)if(ref.kind==='drumPart'){const file=projectFiles.get(ref.sha256);if(file)parts.set(ref.pieceId!,file);}
     rollback=await scene.prepareProjectAppearance(committedPreset as KitPresetId,previous.kit.filter(piece=>!['openHat','pedalHat'].includes(piece.id)).map(piece=>({id:piece.id,settings:scene.getPieceVisual(piece.id)})),parts);
-    changed=true;await change();await synchronizeEquipmentAppearance(options.requireCompleteFit);commit();refreshPiece();return true;
+    changed=true;await change();await synchronizeEquipmentAppearance();commit();clearHardwareHistory();refreshPiece();return true;
   }
   catch(error){
     if(changed&&rollback){rollback.apply(previous.kit);scene.setCalibration(previous.seat);await scene.whenEquipmentReady();fitBaseline=previous.baseline;preFitSetup=previous.undo;fitProposal=previous.proposal;fitState=previous.state;refreshFitState();refreshCalibration();refreshTarget();refreshPiece();if(plan)updateFrame(audio?.currentTime??0);else await refreshIdlePose();}
@@ -858,12 +882,62 @@ get<HTMLSelectElement>('kit-preset').onchange=async e=>{
   input.value=committedPreset;
 };
 get<HTMLSelectElement>('piece').onchange=()=>{scene.selectPiece(selectedPiece());get<HTMLSelectElement>('target-piece').value=selectedPiece();refreshPiece();refreshTarget();};
-get<HTMLSelectElement>('kit-hardware').onchange=async e=>{
-  const preset=(e.target as HTMLSelectElement).value as KitHardwarePresetId;
-  bindText(get('model-message'),msg("Preparing hardware layout…", "하드웨어 배치를 준비하고 있습니다…"));
-  await changeEquipment(()=>{fitBaseline=applyKitHardwarePreset(fitBaseline,preset);scene.setKitHardwarePreset(preset);},undefined,{requireCompleteFit:true});
+function clearHardwareHistory() {
+  hardwareHistory.clear();
+  engine.releaseHardwareUndo();
+}
+
+const hardwareSnapshot = (): HardwareSnapshot => ({
+  seat: scene.getCalibration(), kit: scene.getKitLayout(), baseline: fitBaseline,
+  undoFit: preFitSetup, proposal: fitProposal, state: fitState,
+  details: boundText(get('fit-details')), calibrationMessage: boundText(get('calibration-message')),
+});
+
+async function changeHardware(preset?: KitHardwarePresetId) {
   refreshPiece();
-};
+  if (busy || exporting || modelBusy || opening || projectBusy) return;
+  const restored = hardwareHistory.restore(preset);
+  if (!restored && (!preset || kitHardwarePreset(scene.getKitLayout()) === preset)) return;
+  const previous = hardwareSnapshot();
+  const time = audio?.pause() ?? 0;
+  modelBusy = true; controls();
+  try {
+    await feedback.run('equipment', msg('Preparing drums…', '드럼 준비 중…'),
+      restored ? msg('Previous drum setup restored', '이전 드럼 배치를 복원했습니다') : msg('Drums updated', '드럼을 변경했습니다'),
+      panelAction('analysis'), async () => {
+        let staged: StagedSetup | undefined;
+        try {
+          const target = restored ?? await prepareHardwareChange(previous, preset!,
+            kit => scene.measureKitLayout(kit), (seat, kit) => scene.measureCalibration(seat, kit),
+            (profile, kit) => fitInBackground(profile, kit, true));
+          const { seat, kit } = target;
+          staged = await prepareSetupInBackground(scene.measureCalibration(seat, kit), kit, restored ? 'restore' : 'change');
+          await installSetup(staged, seat, kit, time, !restored);
+          fitBaseline = target.baseline;
+          if ('result' in target) {
+            hardwareHistory.remember(previous);
+            preFitSetup = null;
+            showFitResult(target.result);
+          } else {
+            clearHardwareHistory();
+            preFitSetup = target.undoFit; fitProposal = target.proposal; fitState = target.state;
+            bindText(get('fit-details'), target.details);
+            bindText(get('calibration-message'), target.calibrationMessage);
+            refreshFitState();
+          }
+          invalidateReview(); invalidateVideo();
+          await refreshIdlePose();
+        } catch (error) { reportError(error); }
+        finally { staged?.dispose(); }
+      });
+  } finally {
+    modelBusy = false;
+    refreshCalibration(); refreshTarget(); refreshPiece(); controls();
+    status(plan ? msg('Paused', '일시정지') : msg('Idle', '대기'));
+  }
+}
+get<HTMLSelectElement>('kit-hardware').onchange = e => void changeHardware((e.target as HTMLSelectElement).value as KitHardwarePresetId);
+get('kit-hardware-restore').onclick = () => void changeHardware();
 scene.onPieceSelect=id=>{if(!id)return;get<HTMLSelectElement>('piece').value=id==='openHat'||id==='pedalHat'?'hihat':id;get<HTMLSelectElement>('target-piece').value=id==='openHat'?'hihat':id;refreshPiece();refreshTarget();};
 get<HTMLSelectElement>('piece-model').onchange=e=>{const id=selectedPiece(),model=(e.target as HTMLSelectElement).value as 'standard'|'deep'|'compact';void changeEquipment(()=>scene.setPieceVisual(id,{model}),()=>{sourceReferences=sourceReferences.filter(ref=>ref.kind!=='drumPart'||ref.pieceId!==id);});};
 get<HTMLInputElement>('piece-finish').oninput=e=>scene.setPieceVisual(selectedPiece(),{finish:(e.target as HTMLInputElement).value});
@@ -956,6 +1030,12 @@ function controls() {
   get<HTMLInputElement>('hihat-policy').disabled=locked||exporting||modelBusy;
   get<HTMLInputElement>('hihat-openness').disabled=locked||exporting||modelBusy||!get<HTMLInputElement>('hihat-policy').checked;
   get('hihat-openness-field').hidden = !get<HTMLInputElement>('hihat-policy').checked;
+  const restoreHardware = get<HTMLButtonElement>('kit-hardware-restore');
+  restoreHardware.hidden = !hardwareHistory.available;
+  restoreHardware.disabled = locked || exporting || modelBusy || !hardwareHistory.available;
+  bindText(restoreHardware, hardwareHistory.includesEdits
+    ? msg('Undo hardware and later setup edits', '장착 변경과 이후 배치 조정 되돌리기')
+    : msg('Undo hardware change', '장착 변경 되돌리기'));
   get<HTMLButtonElement>('kit-fit-restore').disabled=locked||exporting||modelBusy||!preFitSetup;
   for(const el of document.querySelectorAll<HTMLInputElement>('#performance-review input, #performance-review select, #performance-review button'))el.disabled=!plan||locked||exporting||modelBusy;
   for(const el of document.querySelectorAll<HTMLInputElement>('#arrangement-editor input, #arrangement-editor select, #arrangement-editor button'))el.disabled=!plan||locked||exporting||modelBusy;
@@ -1080,6 +1160,7 @@ async function prepareSelection(data: Uint8Array, selection: DrumProject['select
     if (plan && bytes !== data) youtube.restore();
     bindText(get('mapping-pending'), '');
     strokes.setEnding();wavTempo=undefined;
+    clearHardwareHistory();
     plan = prepared.plan;preparedSelection=selection;arrangement=arrangementOf(plan);
     if(prepared.audio.alignment)showWavInfo(prepared.audio.alignment);
     buffer = prepared.audio.buffer;
@@ -1203,6 +1284,7 @@ function clearPerformance(replacement?:Uint8Array) {
   notifications.invalidate('bookmark-play');
   if (plan) youtube.restore();
   strokes.setEnding();wavTempo=undefined;
+  clearHardwareHistory();
   preparedSelection=null;audio?.dispose(); audio=null; buffer=null; plan=null;invalidateReview();
   camera.load();
   if (replacement) engine.beginMidiImport(replacement);
@@ -1539,6 +1621,7 @@ async function applyArrangementWork(next:Arrangement) {
     const nextBuffer=aligned?.buffer??await synthesis.run(candidate);
     const restored=await engine.restorePlan(candidate,scene.getRigProfile(),scene.getKitLayout());
     if(oldPlan.hits.at(-1)?.time!==restored.hits.at(-1)?.time)strokes.setEnding();
+    clearHardwareHistory();
     plan=restored;preparedSelection=selection;arrangement=arrangementOf(restored);invalidateReview();
     scene.setPlan(plan);camera.replan(plan);replaceAudio(nextBuffer,time);showWavInfo(aligned?.info);invalidateVideo();
     bindText(get('metric-hits'), plan.hits.length.toLocaleString());renderDiagnostics();
@@ -1795,6 +1878,7 @@ async function restorePendingProject() {
     if(setMaterialMode)showFBXInfo(project.assets.find(a=>a.kind==='fbx')!.name,setMaterialMode);
     bindText(get('character-message'), project.rig==='fbx'?msg("Project FBX", "프로젝트 FBX"):project.rig==='vrm'?msg("Project VRM", "프로젝트 VRM"):msg("Default skeleton", "기본 스켈레톤"));
     bindText(get('metric-duration'), clockText(plan.duration));bindText(get('metric-hits'), plan.hits.length.toLocaleString());bindText(get('metric-tempos'), String(plan.tempoCount));bindText(get('plan-label'), 'READY');get('stage-empty').hidden=true;
+    clearHardwareHistory();
     fitProposal=null;preFitSetup=null;fitBaseline=structuredClone(project.kit);fitState=msg("Saved layout restored", "저장한 배치 복원");invalidateReview();refreshCalibration();refreshTarget();refreshPiece();renderDiagnostics();
     pendingProject=null;get('project-relink').hidden=true;bindText(get('project-message'), '');
   } finally {if(nextEngine!==engine)nextEngine.dispose();adapter?.dispose();preparedAppearance?.dispose();}

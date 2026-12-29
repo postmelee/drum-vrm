@@ -19,3 +19,21 @@ export function applyKitHardwarePreset(kit: readonly KitPiece[], preset: KitHard
   else delete floor.mount;
   return validateKitLayout(next);
 }
+
+/** Pick a mounting orientation before asking Rust to fit the entire kit.
+ * Only try the existing phase grid on an unpinned, newly loaded tripod.
+ * Rust remains the authority for both the support and the complete fit. */
+export function orientClampSupport(kit: KitPiece[], unresolved: (layout: KitPiece[]) => readonly string[]) {
+  const floor = kit.find(piece => piece.id === 'tomLow');
+  if (floor?.mount?.kind !== 'standClamp') return kit;
+  const support = kit.find(piece => piece.id === floor.mount!.supportPieceId);
+  if (!support || support.standRotation !== undefined) return kit;
+  const rejected = unresolved(kit);
+  if (!rejected.length || rejected.some(id => id !== support.id && id !== floor.id)) return kit;
+  for (let i = 0; i < 24; i++) {
+    const step = i % 2 ? (i + 1) / 2 : -i / 2;
+    const candidate = kit.map(piece => piece === support ? { ...piece, standRotation: step * Math.PI / 12 } : piece);
+    if (!unresolved(candidate).length) return candidate;
+  }
+  return kit;
+}

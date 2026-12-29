@@ -224,6 +224,31 @@ the entire calibrated **planning** profile on restore. In shared mode, the
 profile's body envelopes describe the native skeleton. They cannot certify
 clearance for the character's hands, footwear or clothing.
 
+## Hardware changes
+
+The [hardware history](../../src/hardware-change.ts) belongs to one open editor.
+Neither its undo state nor an uncommitted proposal enters the project. The active
+setup and existing appearance references remain authoritative. Replacing the
+song, arrangement, project, rig or measured appearance invalidates history.
+A cosmetic finish change stays independent.
+
+Start with the accepted seat and measured kit. If only the loaded host or suspended
+tom has unresolved support, the [mount preset](../../src/kit-layout-presets.ts)
+tries at most 24 phases of an unpinned host on the existing 15° grid, nearest
+zero first. Rust checks each orientation. The first structurally routed seed
+(or the requested layout if none routes) must still pass the complete Rust fit,
+including seated leg checks, and retain the requested mount. The manual fit
+reference learns the support choice separately from any fit offset.
+
+Stage the new player before changing the scene. Commit only after the scene
+resolves its supports. On failure or cancellation discard the candidate and
+retain the accepted player and previous undo. A successful switch retains at
+most one prior player for the same source, profile and layout. Undo restores
+the calibration, measured kit, manual reference and prior automatic-fit undo
+at the current playhead. If the player cannot be reused, prepare the stored
+layout without fitting. Reselecting the previous mount is an undo only until
+the next manual or automatic adjustment. The explicit undo includes those edits.
+
 ## Restore transaction
 
 The browser checks schema/version, finite bounded settings, required piece identities,

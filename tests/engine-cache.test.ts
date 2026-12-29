@@ -204,6 +204,33 @@ it('installs the same finalized candidate without repeating planning after audio
   }finally{engine.dispose();rig.dispose();}
 });
 
+it('parks one player for an exact hardware undo, survives canceled commits, and releases it on invalidation', async () => {
+  const { requests, rig, profile, bytes, selection, kit, engine } = fixture();
+  try {
+    await engine.setSetup(profile, kit);
+    const original = await engine.plan(bytes, selection);
+    const pose = engine.evaluate(.5);
+    const next = await engine.prepareSetup(profile, kit, 'change');
+    next.commit();
+    const count = requests.length;
+    const stale = await engine.prepareSetup(profile, kit, 'restore');
+    engine.cancel();
+    expect(() => stale.commit()).toThrow();
+    stale.dispose();
+    const undo = await engine.prepareSetup(profile, kit, 'restore');
+    expect(undo.evaluate(.5)).toEqual(pose);
+    expect(undo.commit()).toEqual(original);
+    expect(requests).toHaveLength(count);
+    expect(engine.evaluate(.5)).toEqual(pose);
+    const again = await engine.prepareSetup(profile, kit, 'change');
+    again.commit();
+    const expired = await engine.prepareSetup(profile, kit, 'restore');
+    engine.releaseHardwareUndo();
+    expect(() => expired.commit()).toThrow();
+    expect(engine.evaluate(.5)).toEqual(pose);
+  } finally { engine.dispose(); rig.dispose(); }
+}, WASM_SHORT_PLAN_MS);
+
 it('checks the proposed playhead pose without replacing the active performance',async()=>{
   const {rig,profile,bytes,selection,kit,engine}=fixture();
   try{

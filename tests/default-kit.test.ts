@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
 import { initSync, plan_midi, Performance } from '../src/wasm/drum_engine';
+import { applyKitHardwarePreset, orientClampSupport } from '../src/kit-layout-presets';
 import { DEFAULT_KIT } from '../src/kit-default';
 import { createMeasuredInstrumentBody } from '../src/instrument-body';
 import { disposeModel, resolvePieceVisual } from '../src/model-procedural';
@@ -34,6 +35,16 @@ function measuredStudioKit() {
 
 it('starts the measured studio kit without body, approach or generated support collisions', () => {
   expect(solveKitGeometry(measuredStudioKit()).unresolvedPieceIds).toEqual([]);
+});
+
+it('resolves the reference clamp through the Rust support check without moving any target', () => {
+  const kit = applyKitHardwarePreset(measuredStudioKit(), 'suspended-floor');
+  const unresolved = (k: typeof kit) => solveKitGeometry(k).unresolvedPieceIds;
+  const next = orientClampSupport(kit, unresolved);
+  expect(unresolved(next)).toEqual([]);
+  expect(next.map(p => p.position)).toEqual(DEFAULT_KIT.map(p => p.position));
+  expect(next.filter(p => p.id !== 'ride')).toEqual(kit.filter(p => p.id !== 'ride'));
+  expect(kit.find(p => p.id === 'ride')!.standRotation).toBeUndefined();
 });
 
 it('keeps the ride bell and outer bow within right-hand reach after leaning on the measured kit', () => {

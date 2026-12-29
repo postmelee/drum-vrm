@@ -107,7 +107,7 @@ if present, it cannot silently select another phase. A tripod base may still mov
 within its existing limits; floor-tom brackets remain shell-mounted. Fitting tests this adjustment against
 seated legs while preserving the instrument's position. It is not a collision
 exemption. Saved layouts retain the accepted phase. Switching to the suspended
-floor preset removes the obsolete floor-leg phase.
+floor preset removes the obsolete floor-leg phase. See the [hardware transaction](project-format.md#hardware-changes).
 
 An optional `mount: {kind: 'standClamp', supportPieceId: 'ride'}` selects a
 suspended floor tom. Only `tomLow` may depend on a distinct ride/crash stand
