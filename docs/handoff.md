@@ -95,7 +95,8 @@ cuff clearance at 86.918 and 181.450 s in the demo. Preserve the returns
 at 52.286 and 58.286 s in Tunnel and 38.566 s in Andromeda.
 When integrating camera work, check the camera target during seated
 reach, marker positions after seeking, and the new default kit in
-preview and export. Reconcile the handoff and shared specifications.
+preview and export. Repeat the [Crash focus checks](verification/crash-focus.md)
+when changing depth rendering or camera timing. Reconcile the handoff and shared specifications.
 
 The restored studio has [ten bundled presets](models.md#bundled-character-presets).
 Jungle Pocket and Unity-chan · Sporty also appear in the

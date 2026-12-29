@@ -53,6 +53,27 @@ In the repository build, **Director** starts with a new performance. Open
 **Edit** on a phone or **Piano roll** on desktop, then expand **Camera**. Pick Live, Cinematic, Drum cam or Fixed
 and adjust Intensity.
 
+**Crash focus** shifts focus from the cymbal to the drummer’s face.
+In Live, Cinematic and Drum cam, the director reserves strong accents first.
+If a long stretch has no focus pull, it checks the song’s usual crash
+velocity and looks for a hit that fits between nearby cuts.
+Even when the drummer keeps striking the same cymbal, the camera changes
+angle and distance. It frames the stick’s contact point and the face together.
+It varies front, angled and wide views based on the cymbal and nearby
+shots to avoid looking down on the kit on both sides of the pull.
+In existing projects, lock shots you want to keep before regenerating.
+To add one yourself, select a shot, seek near a
+crash and choose **Shot → Crash focus**. The nearest playable crash in the
+shot supplies the time and side. Without a crash, the shot defaults to the
+left cymbal and starts shifting 35% of the way in.
+
+Zoom in and drag the small marker beneath the shot name. For precise edits,
+open **Focus…** on desktop or **Edit shot** on a phone. Choose the drummer’s
+left or right cymbal, set the start in playback seconds or use **At playhead**,
+then adjust **Duration (s)** and **Blur**. Leave room before the next cut
+for the shift to finish. Choose another shot type to remove the effect.
+Lock the shot before regenerating to retain the edit.
+
 - On a phone, choose a preset from **Views** and change style and intensity
   in **Style…**. **Edit shot** opens at the playhead and zooms in on long songs.
   Use **Previous** and **Next** to select a shot. Adjust **Start** or **End**

@@ -1,12 +1,44 @@
 import type { SceneViewState } from './scene';
 import { PRE_ROLL, songAtOutput } from './studio-time';
 import { createTimelineGrid } from './timeline';
-import type { PerformancePlan } from './types';
+import type { KitPiece, PerformancePlan } from './types';
 
-export const lenses = ['wide','hero','left','right','face','high','snare','fill','pedal','down','rear','front'] as const;
+export const lenses = ['wide','hero','left','right','face','high','snare','fill','pedal','down','rear','front','crashFocus'] as const;
 export const styles = ['live','cinematic','drums','fixed'] as const;
 export type Lens = typeof lenses[number];
 export type Style = typeof styles[number];
+export const crashes = ['crash','crashRight'] as const;
+export const crashAngles = ['profile','raised','low','across','close'] as const;
+type CrashAngle = typeof crashAngles[number];
+export interface CrashFocus {
+  piece: typeof crashes[number];
+  angle?: CrashAngle;
+  /** Absolute song seconds. Splitting a shot must not restart the pull. */
+  at: number;
+  duration: number;
+  blur: number;
+}
+
+// Resolve against the current plan, never against a previously fitted kit.
+// Old projects and markers moved away from a strike still use the bell.
+export function crashTarget(plan:PerformancePlan | null | undefined, piece:KitPiece, focus:CrashFocus) {
+  if (!plan || !focus.angle) return piece.position;
+  const hits = plan.hits;
+  const tolerance = .0005; // Marker input rounds to milliseconds.
+  let lo = 0, hi = hits.length;
+  while (lo < hi) {
+    const mid = (lo+hi) >>> 1;
+    if (hits[mid].time < focus.at-tolerance) lo = mid+1;
+    else hi = mid;
+  }
+  for (let i=lo; i<hits.length && hits[i].time <= focus.at+tolerance; i++) {
+    const h = hits[i];
+    if (h.instrument === 'crash' && h.limb !== null && (h.pieceId ?? 'crash') === piece.id && h.target)
+      return h.target;
+  }
+  return piece.position;
+}
+
 export interface Shot {
   start: number;
   lens: Lens;
@@ -15,6 +47,7 @@ export interface Shot {
   offset?: number;
   manual: boolean;
   locked: boolean;
+  focus?: CrashFocus;
   from?: SceneViewState;
   to?: SceneViewState;
 }
@@ -25,6 +58,25 @@ export interface CameraTrack {
   shots: Shot[];
 }
 export const minimumShot = .1;
+
+export function focusForShot(plan: PerformancePlan, start: number, end: number, playhead: number): CrashFocus {
+  let at = start + (end-start)*.35, piece: CrashFocus['piece'] = 'crash', best = Infinity;
+  for (const hit of plan.hits) {
+    if (hit.time >= end) break;
+    if (hit.time < start || hit.instrument !== 'crash' || hit.limb === null) continue;
+    const distance = Math.abs(hit.time-playhead);
+    if (distance >= best) continue;
+    at = hit.time;
+    piece = hit.pieceId === 'crashRight' ? 'crashRight' : 'crash';
+    best = distance;
+  }
+  return {piece, at, duration:.4, blur:.8};
+}
+
+export function focusProgress(focus: CrashFocus, time: number) {
+  const u = Math.min(1,Math.max(0,(time-focus.at)/focus.duration));
+  return u*u*(3-2*u);
+}
 
 /** A boundary belongs to both shots. The first and final edges are fixed. */
 export function boundaryStart(shots: Shot[], end: number, i: number, proposed: number) {
@@ -139,8 +191,113 @@ export function direct(plan: PerformancePlan, style: Style, strength: number, ra
     resume = cue.resume ?? 0;
     if (cue.priority >= 7) lastDetail = cue.time;
   }
-  if (shots.length > 1) add(ending, 'wide', true);
+  insertCrashFocus(shots,plan,style,strength,pace,hold,ending);
+  if (shots.length > 1) add(ending,'wide',true);
   return shots;
+}
+
+// Treat overhead and high angle as one visual family. Keep a tom lead-in
+// on the hands and kit even when the last accent already opened overhead.
+const elevated = (lens?: Lens) => lens === 'high' || lens === 'down';
+function frameCrash(shots: Shot[], before: number, after: number, focus: CrashFocus,
+  lastLead: Lens | undefined, exits: Lens[]): Lens {
+  const lead = shots[before], previous = shots[before-1]?.lens, following = shots[after+1]?.lens ?? 'wide';
+  const side = focus.piece === 'crash' ? 'right' : 'left';
+  if (elevated(lead.lens) && (elevated(previous) || elevated(lastLead))) {
+    const alternatives: Lens[] = lead.lens === 'high' ? ['fill','rear',side] : [side,'front','hero'];
+    lead.lens = alternatives.find(l => l !== previous && l !== following) ?? side;
+  }
+  // Open out from a frontal shot when there is room. Otherwise follow the
+  // struck cymbal's side and avoid matching the next scheduled cut.
+  const options: Lens[] = [side,'front','hero',side === 'right' ? 'left' : 'right','wide'];
+  if (lead.lens === 'front' && !elevated(following) && !elevated(previous)) options.unshift('down');
+  return options.filter(l => l !== lead.lens && l !== following && l !== previous)
+    .sort((a,b) => exits.lastIndexOf(a) - exits.lastIndexOf(b))[0];
+}
+
+function insertCrashFocus(shots: Shot[], plan: PerformancePlan, style: Style, strength: number,
+  pace: number, hold: number, ending: number) {
+  const hits = plan.hits.filter(h=>h.instrument === 'crash' && h.limb !== null);
+  if (!hits.length) return;
+  const duration = style === 'cinematic' ? .55 : .4;
+  const lead = style === 'cinematic' ? .8 : .55;
+  const length = style === 'cinematic' ? 2 : style === 'drums' ? 1.32 : 1.56;
+  type CrashWindow = {hit:typeof hits[number]; start:number; reveal:number; replace:number};
+  function windowFor(hit:typeof hits[number], flexible:boolean): CrashWindow | undefined {
+    if (hit.time+duration+1.2 > ending) return;
+    let start = hit.time-lead;
+    const desired = start+length;
+    const before = shotIndex(shots,start);
+    const earliest = shots[before].start + Math.min(hold,1.25);
+    if (flexible) start = Math.max(start,earliest);
+    if (start < earliest || hit.time-start < .35) return;
+    let after = shotIndex(shots,desired);
+    const following = shots[after+1]?.start ?? ending;
+    let reveal = Math.min(desired,following-1,ending-1);
+    // Hold through to a nearby rhythm cut instead of squeezing in a short shot.
+    if (flexible && reveal < hit.time+duration+.2 && following < ending) {
+      reveal = following;
+      after++;
+    }
+    if (after > before+1 || reveal < hit.time+duration+.2) return;
+    if (after !== before && ['pedal','fill','snare','high','rear','face'].includes(shots[after].lens)) return;
+    return {hit,start,reveal,replace:after-before};
+  }
+
+  // Reserve the strong accents first so an earlier, softer hit cannot displace one.
+  const selected: CrashWindow[] = [];
+  const spacing = Math.max(12,pace*5);
+  for (const hit of hits) {
+    if (hit.velocity < 100 || hit.time < (selected.at(-1)?.hit.time ?? -Infinity)+spacing) continue;
+    const window = windowFor(hit,false);
+    if (window) selected.push(window);
+  }
+  // Only fill long gaps. Keep the ordinary crash cue floor even on quiet tracks.
+  const gap = Math.max(24,pace*8);
+  const velocities = hits.map(h=>h.velocity).sort((a,b)=>a-b);
+  const threshold = Math.max(88,Math.min(100,velocities[Math.floor(hits.length/2)]));
+  // Prefer complete lead-ins to shorter inserts, even for simultaneous crashes.
+  for (const flexible of [false,true]) {
+    for (const hit of hits) {
+      if (hit.velocity < threshold || hit.time < gap || ending-hit.time < gap) continue;
+      if (selected.some(w=>Math.abs(w.hit.time-hit.time)<gap)) continue;
+      const window = windowFor(hit,flexible);
+      if (window) selected.push(window);
+    }
+  }
+
+  let lastLead: Lens | undefined;
+  const exits: Lens[] = [];
+  const recent: CrashAngle[] = [];
+  const reverse = new Set<CrashAngle>();
+  for (const {hit,start,reveal,replace} of selected.sort((a,b)=>a.start-b.start)) {
+    const before = shotIndex(shots,start), after = before+replace;
+    const resume = shots[after];
+    // Open up after a detail, move in on a strong accent and avoid
+    // repeating the same approach even on a run of identical strikes.
+    const lead = shots[before].lens;
+    const preferred = [...crashAngles];
+    if (lead === 'snare') preferred.unshift('across');
+    if (lead === 'rear') preferred.unshift('low');
+    if (hit.velocity >= 110) preferred.unshift('close');
+    const angle = preferred.find(a=>!recent.includes(a) && !(a==='raised' && elevated(lead)))!;
+    recent.push(angle);
+    if (recent.length > 3) recent.shift();
+    const focus: CrashFocus = {
+      at:hit.time, piece:hit.pieceId === 'crashRight' ? 'crashRight' : 'crash',
+      angle, duration, blur:.45+.5*strength,
+    };
+    const accent: Shot = {start, lens:'crashFocus', focus, motion:strength, manual:false, locked:false};
+    if (reverse.delete(angle)) {
+      accent.motion = -strength;
+      accent.offset = .22;
+    } else reverse.add(angle);
+    const lens = frameCrash(shots,before,after,focus,lastLead,exits);
+    lastLead = shots[before].lens;
+    exits.push(lens);
+    const next: Shot = {...resume, start:reveal, lens};
+    shots.splice(before+1,replace,accent,next);
+  }
 }
 
 // Only locks protect intervals. Read the end from the unfiltered track so
@@ -152,7 +309,9 @@ export function regenerate(generated: Shot[], old: Shot[]) {
   const fill = (end:number) => {
     if (start >= end) return;
     const first = shotIndex(generated,start);
-    result.push({...generated[first],start});
+    // A lock can split a generated focus shot. Keep its timing but give
+    // each fragment an independent set of editable focus parameters.
+    result.push({...structuredClone(generated[first]),start});
     for (let j = first+1; j < generated.length && generated[j].start < end-.5; j++) {
       if (generated[j].start >= start+.5) result.push(generated[j]);
     }

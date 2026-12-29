@@ -1,5 +1,5 @@
 import { strokeSites, type StrokeEdit } from './stroke-analysis';
-import { lenses, styles, minimumShot, type CameraTrack } from './camera-track';
+import { crashAngles, crashes, lenses, styles, minimumShot, type CameraTrack } from './camera-track';
 import { PRE_ROLL, outputDuration, songAtOutput } from './studio-time';
 import { fitVideo, MAX_SYNC_POINTS, type SyncPoints } from './two-point-sync';
 import type { VideoSync } from './youtube-preview';
@@ -78,17 +78,24 @@ export function validateCameraTrack(value: unknown, duration:number):CameraTrack
   const track = record(value);
   const invalid = () => new Error(msg('Invalid camera track.', '카메라 트랙이 올바르지 않습니다.'));
   if (!Array.isArray(track.shots) || !track.shots.length || track.shots.length > 3100) throw invalid();
+  const end = songAtOutput(outputDuration({duration}));
   let previous = -Infinity;
   const shots = track.shots.map((item,i) => {
     const shot = record(item);
-    const start = number(shot.start,-PRE_ROLL,songAtOutput(outputDuration({duration})) - minimumShot + 1e-8);
+    const start = number(shot.start,-PRE_ROLL,end - minimumShot + 1e-8);
     if ((!i && start !== -PRE_ROLL) || start - previous < minimumShot - 1e-8) throw invalid();
     previous = start;
     const manual = bool(shot.manual);
     if ((shot.from === undefined) !== (shot.to === undefined) || (shot.from && !manual)) throw invalid();
     const motion = number(shot.motion,-1.5,1.5);
     const margin = .75 - Math.abs(motion)/2;
-    return {start, manual, locked:bool(shot.locked), lens:choice(shot.lens,lenses), motion,
+    const lens = choice(shot.lens,lenses);
+    if ((lens === 'crashFocus') !== (shot.focus !== undefined)) throw invalid();
+    const focus = lens === 'crashFocus' ? record(shot.focus) : undefined;
+    return {start, manual, locked:bool(shot.locked), lens, motion,
+      ...(focus ? {focus:{piece:choice(focus.piece,crashes),at:number(focus.at,-PRE_ROLL,end),
+        ...(focus.angle !== undefined ? {angle:choice(focus.angle,crashAngles)} : {}),
+        duration:number(focus.duration,.1,2),blur:number(focus.blur,0,1)}} : {}),
       ...(shot.offset !== undefined ? {offset:number(shot.offset,-margin-1e-12,margin+1e-12)} : {}),
       ...(shot.from !== undefined ? {from:validateProjectView(shot.from),to:validateProjectView(shot.to)} : {})};
   });

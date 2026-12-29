@@ -35,6 +35,16 @@ records an edit without protecting it.
 This rule applies to Regenerate, style and intensity changes, and camera
 regeneration after replanning the same score within its new duration.
 
+Only the `crashFocus` lens requires a `focus` object. It stores `piece`
+(`crash` or `crashRight`), `at` in absolute song seconds, `duration` from
+0.1 to 2 seconds and `blur` from 0 to 1. The editor displays `at` plus
+pre-roll. A split copies the absolute anchor into both shots, so the pull
+can start outside a fragment without restarting. Custom view keys can
+coexist with focus. The optional `focus.angle` stores the generated approach
+(`across`, `profile`, `raised`, `close` or `low`). Framing and depth are
+derived from the current layout and score. Omitting the angle preserves
+the original bell-centered shot. Earlier projects need no migration.
+
 [Camera edit history](../../src/camera-history.ts) is local to the open
 performance. Only the current state is serialized. Undo and redo cover up to
 50 changes, including regeneration, style, intensity, boundary moves, splits,

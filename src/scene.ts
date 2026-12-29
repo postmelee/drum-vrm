@@ -1,6 +1,8 @@
 import { frameLenses } from './camera-framing';
 import { strokePose, type StrokeMotion } from './stroke-motion';
 import { PRE_ROLL } from './studio-time';
+import { FocusPass, focusPlane } from './crash-focus';
+import { crashTarget, type CrashFocus } from './camera-track';
 import { performerGesture } from './performer-gesture';
 import { msg, raw } from './i18n';
 import * as THREE from 'three';
@@ -257,6 +259,13 @@ export class DrumScene {
   private throne?: StudioThrone;
   private readonly displayRoot = createLegacyDisplayRoot();
   private readonly camera = new THREE.PerspectiveCamera(35, 1, .05, 40);
+  private focusPass?: FocusPass;
+  private focus?: CrashFocus;
+  private focusTime = 0;
+  setCrashFocus(focus?: CrashFocus, time = 0) {
+    this.focus = focus;
+    this.focusTime = time;
+  }
   private readonly controls: OrbitControls;
   private readonly kitGroup = new THREE.Group();
   private readonly stickTrace = new THREE.Group();
@@ -802,7 +811,16 @@ export class DrumScene {
       if (now < this.nextPreview) return;
       this.nextPreview = now + 100;
     } else this.nextPreview = 0;
-    this.draw(this.camera, this.exportMode && reuseDepth);
+    const focus = this.focus;
+    const piece = focus && this.kit.find(p=>p.id===focus.piece);
+    const model = this.rig instanceof SharedHumanoidRigAdapter ? this.rig.model : this.rig;
+    const head = focus && model instanceof NormalizedHumanoidRigAdapter && model.humanoid.getRawBoneNode('head');
+    if (focus?.blur && head && piece && !this.editorMode && this.characterVisible) {
+      const plane = focusPlane(this.camera,crashTarget(this.plan,piece,focus),head.getWorldPosition(new THREE.Vector3()),focus,this.focusTime);
+      this.focusPass ??= new FocusPass(this.renderer);
+      this.focusPass.render(this.renderer,this.camera,plane,focus.blur,
+        () => this.draw(this.camera,this.exportMode && reuseDepth));
+    } else this.draw(this.camera, this.exportMode && reuseDepth);
   }
   resize(width?: number, height?: number): void {
     this.nextPreview = 0;
@@ -953,6 +971,7 @@ export class DrumScene {
     this.imported.forEach(model => disposeModelSource(model.root)); this.imported.clear();
     this.libraries.forEach(library => this.disposeLibrary(library)); this.libraries.clear();
     this.lights.dispose();
+    this.focusPass?.dispose();
     this.renderer.dispose();
   }
 

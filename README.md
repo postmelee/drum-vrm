@@ -53,7 +53,9 @@ After opening a MIDI, choose **Files / Audio → Analyze drum audio**. Select a 
 2. Select a shot and drag the scene to frame it. Choose **Pin to shot** to lock the view and both ends of the shot.
 3. **Regenerate** creates a new sequence for all unlocked shots, including ones you edited by hand. Use **Undo** and **Redo** to compare the results.
 
-[How to split shots, move cuts and save views](docs/projects.md#edit-the-camera-track)
+**Crash focus** follows a strong crash from the cymbal to the drummer’s face. Drag the marker on the camera track to time the shift, or choose **Shot → Crash focus** to add it yourself.
+
+[How to edit focus, split shots, move cuts and save views](docs/projects.md#edit-the-camera-track)
 
 ### Save a project or export a video
 

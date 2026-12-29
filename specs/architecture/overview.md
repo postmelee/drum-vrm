@@ -65,6 +65,43 @@ four seconds stays wide. Live balances rhythm and details, Cinematic holds longe
 Drum cam favors details and Fixed uses a static wide shot. New sessions with
 reduced motion start on Fixed. Intensity changes pace and camera travel.
 
+The director first reserves Crash focus for assigned crashes with velocity
+at least 100 and enough room around the hit. It spaces these accents by at
+least five pacing intervals or 12 seconds, whichever is longer. The lead
+is 550 ms (800 ms in Cinematic). Focus moves for 400 ms (550 ms in Cinematic).
+
+Additional pulls must be at least eight pacing intervals or 24 seconds,
+whichever is longer, from song start, the closing wide shot and every
+selected accent. Their minimum velocity is the upper median of assigned
+crash velocities clamped to 88–100. The director tries the full lead first.
+Where space is tight it can shorten the lead to 350 ms or hold the face
+until the next rhythm cut. It preserves the opening and closing wide views,
+detail cues and at least 200 ms on the face after the pull.
+
+The director treats High angle and Overhead as one group. It varies repeated
+elevated lead-ins and reserves a high-angle exit for a frontal lead-in with
+no elevated neighbors. Other exits favor the struck side and less recently
+used views, excluding the lead-in and the following scheduled shot.
+These choices change framing only.
+
+Within the shot, the director picks one of five approaches relative to
+the struck cymbal. It excludes the previous three approaches and avoids a
+raised view after an elevated shot. A hand detail favors a more frontal
+angle, a rear view favors a low angle and velocity 110 or higher favors
+a close-up. On alternate uses of an approach the initial track reverses
+the move and shifts its center. The framing solver checks sight lines to
+the head and contact point and fits both over the camera path.
+
+For these shots, the camera and [focus pass](../../src/crash-focus.ts)
+use the assigned hit target on the selected cymbal within 0.5 ms of the
+marker. This tolerance accommodates editor rounding. An unmatched marker
+or a shot without an angle uses the cymbal center. The pass pulls from
+that point toward the posed head bone. It interpolates reciprocal
+depth with a smoothstep curve on the song clock. One color and depth
+render supplies the blur for each exposure sample. This screen-space
+approximation cannot recover surfaces occluded by foreground objects.
+Free inspection, fixed output and kit editing bypass the effect.
+
 Only explicit regeneration samples new angles from eligible cues, varies
 travel direction and shifts framing along each unlocked lens path. Fixed
 keeps zero travel. Sampling ends before playback. Seeks, redo, project
@@ -83,7 +120,7 @@ Export and preview share the track's enabled flag. Selecting a fixed
 video view pauses playback and keeps the current framing for the song.
 
 [Framing](../../src/camera-framing.ts) uses display coordinates and the visible
-model's seated head and chest even in shared mode. Twelve views combine pan,
+model's seated head and chest even in shared mode. Thirteen views combine pan,
 dolly and elevation. The solver scores sight lines against body and kit spheres
 at three travel positions and backs up to fit the subject in 16:9. It reuses
 the correction throughout each shot. This estimates visibility and cannot
@@ -110,7 +147,7 @@ a performance is ready. Preparation can still be cancelled. The initial
 portrait stage uses 1.29× with a horizontal correction up to 10% of width.
 
 Mobile View and mobile full screen use a [scale per lens](../../src/camera-framing.ts)
-from 1.02× to 1.88×. Desktop full screen retains 1.12× to 1.68×.
+from 1× to 1.88×. Desktop full screen uses 1.05× to 1.68×.
 Fixed views and explicit keyframes use unit scale.
 The scale stays constant within a shot across seeks. Projection zoom is
 capped at one and the image lifts by up to 7% of stage height. Temporary

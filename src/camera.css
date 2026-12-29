@@ -170,3 +170,32 @@
   .editor:has(#roll-detail:not([hidden])) .playback-dock { padding-block:0; }
   .editor:has(#roll-detail:not([hidden])) .editor-toolbar { padding-block:3px; }
 }
+
+/* Place the focus handle below the shot name, away from the cut handle. */
+#camera-strip .focus-point {
+  position:absolute; bottom:0; width:15px; height:12px; transform:translateX(-50%);
+  touch-action:none; cursor:ew-resize;
+}
+.focus-point::after {
+  content:''; display:block; width:8px; height:8px; margin:6px auto 0;
+  transform:rotate(45deg); background:currentColor;
+}
+#camera-focus-toggle { color:var(--accent); }
+#camera-tools #camera-focus:popover-open {
+  display:grid; grid-template-columns:1fr auto; gap:8px; margin:0; padding:14px;
+  width:346px; max-height:calc(100dvh - 16px); color:var(--text); font-size:13px;
+  background:var(--surface); border:1px solid var(--border); border-radius:12px;
+  box-shadow:0 6px 22px #0003;
+}
+#camera-tools #camera-focus label { grid-column:1/-1; display:grid; grid-template-columns:105px 1fr; }
+#camera-tools #camera-focus label:has(#camera-at) { grid-column:1; }
+#camera-focus input[type=number] { width:86px; min-height:29px; font-variant-numeric:tabular-nums; }
+#camera-blur { width:100%; }
+#camera-sheet #camera-focus-toggle { display:none; }
+#camera-sheet #camera-focus:not([hidden]) {
+  display:grid; grid-column:1/-1; grid-template-columns:minmax(0,1fr) auto;
+  border-block:1px solid var(--soft-border); padding:6px 0; gap:5px;
+}
+#camera-sheet #camera-focus label { grid-template-columns:108px 1fr; }
+#camera-sheet #camera-focus label:has(#camera-at) { grid-column:1; }
+#camera-sheet #camera-focus input { width:100%; min-width:0; min-height:40px; }
