@@ -372,7 +372,10 @@ On a dense draw without long cuffs, find a hard seam between the
 upper arm and forearm. [Turn the outer sleeve around the elbow](elbow-and-hair.md#turning-the-sleeve-around-the-elbow)
 and use a local fold near the axis or when the two transforms have
 different pivots. The [selection and limits](elbow-and-hair.md#elbow-selection-and-local-fold)
-apply independently to each arm.
+apply independently to each arm. Then [distribute sleeve strain](elbow-and-hair.md#sleeve-strain-and-small-fasteners)
+along connected edges and keep small fasteners on their supporting
+panels. Use the completed cloth to guide the hair. Offset [crossing
+locks](elbow-and-hair.md#spacing-between-locks) in the same head frame.
 
 #### Sparse panels
 
@@ -421,7 +424,9 @@ strengths and limits, with the same neighbour indices and weights in
 the same order. For a dense field, compare the ordered support points,
 normalized coordinates and sides, grid spacing, joint choices, pin
 factors, strengths, limits and offsets. This includes points used only
-for support. Removing a panel can change the permitted correction
+for support. Check the ordered tension edges, limits, attachment
+points, supporting faces and gaps as well as the elbow geometry.
+Removing a panel can change the permitted correction
 at other points. Reuse the computed corners only if every relevant
 joint transform, including both binds, also agrees in this frame.
 Leave unused corners at their bind values.

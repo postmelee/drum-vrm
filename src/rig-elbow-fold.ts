@@ -21,6 +21,7 @@ export interface Elbow {
   centre: Vector3;
   axis: Vector3;
   length: number;
+  size: number;
   points: BendSample[];
 }
 
@@ -84,7 +85,7 @@ export function elbowBends(mesh: SkinnedMesh, vertices: Vertex[], lower: Vertex[
     if (!edge.every(q => q.distanceTo(centre) < .50 * size)) continue;
     const inverse = mesh.bindMatrix.clone().invert();
     const bend: Elbow = {
-      upper, lower: distal, length, points: [],
+      upper, lower: distal, length, size, points: [],
       centre: centre.clone().applyMatrix4(inverse),
       axis: axis.clone().transformDirection(inverse),
     };
@@ -133,7 +134,8 @@ export function sameBends(a: Elbow[], b: Elbow[]) {
   return a.length === b.length && a.every((p, i) => {
     const q = b[i];
     return p.upper.bone === q.upper.bone && p.lower.bone === q.lower.bone
-      && p.centre.equals(q.centre) && p.axis.equals(q.axis) && p.length === q.length && p.points.length === q.points.length
+      && p.centre.equals(q.centre) && p.axis.equals(q.axis)
+      && p.length === q.length && p.size === q.size && p.points.length === q.points.length
       && p.points.every((v, j) => {
         const w = q.points[j];
         return v.vertex.index === w.vertex.index && v.shift === w.shift && v.weight === w.weight && v.radius === w.radius

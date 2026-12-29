@@ -14,7 +14,7 @@ const PASSES = 24;
 // crossed layers, where always taking the shortest route can push a
 // ribbon back through the jacket on the next triangle. Never choose a
 // direction before checking for an existing gap on every other axis.
-class Separator {
+export class Separator {
   private readonly edges = Array.from({ length: 6 }, () => new Vector3());
   private readonly normal = new Vector3();
   private readonly cross = new Vector3();

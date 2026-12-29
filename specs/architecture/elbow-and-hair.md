@@ -2,7 +2,7 @@
 
 **English** · [한국어](elbow-and-hair.ko.md)
 
-These two display corrections use the [shared garment pass](sleeve-clearance.md#garment-deformation-in-shared-mode).
+These display corrections use the [shared garment pass](sleeve-clearance.md#garment-deformation-in-shared-mode).
 Work on the posed skin after the shoulder field, including moving cymbal
 targets and grabs. The arm bones, head, VRM expressions, stick and shoe
 markers, assignments, original times and planner output stay fixed.
@@ -32,7 +32,7 @@ with position morph offsets. Process each side independently.
   and r below .91. A point must have either positive arc support
   (defined below) or both r below .70 and d below .50. Skip the
   side above 2,400 points. A camera copy must match the ordered
-  points, coefficients, joints, centre, axis and L.
+  points, coefficients, joints, centre, axis, B and L.
 * Narrow the support along the forearm. Interpolate from
   1 − S(.24,.46,d) to 1 − S(.17,.38,d) using S(.06,.16,u).
   Call the result f and use zero for r at or above .70. Blend the
@@ -105,6 +105,80 @@ current cloth through the [inverse skin transform](sleeve-clearance.md#reversibl
 The [fixture](../../tests/rig-layers.test.ts) exercises the two sides,
 camera masks, UV seams, the inside radius and the two singular limits.
 
+## Sleeve strain and small fasteners
+
+[Distribute strain](../../src/rig-tension.ts) after both elbow turns and
+before measuring the garment under the hair. Work in the current world
+pose. Multiply the final displacement by the common shoulder hinge weight
+and use the guarded inverse skin transform above. Zero weight bypasses
+this step. Read the original garment again on every evaluation.
+
+* Require a measured elbow on this dense draw. Combine the elbow points
+  and shoulder samples, preserving welded copies. Use u and the distance
+  w to the axis in units of B for the nearest eligible elbow. Keep
+  −1.19 < u < .74. Let A be the bind arc support, zero away from the
+  turn. Let a be the larger upper arm weight and F the free fraction
+  at a stitch, or 1 elsewhere.
+* Use the drawn triangles with all three corners in this set. Require
+  a connected component containing a point with A > 0 and |u| < .05.
+  Use at most 6,400 points and 24,000 complete candidate triangles.
+  Count each edge on these components once. Keep an edge only if
+  at least one end has positive turn or give below. Measure its bind
+  length b in units of the mean B. Use finite b > .01. Require 1–9,600
+  edges. Let D be the mean L and the rest length be b D.
+
+```text
+seam = (1 − S(−.59,−.36,u)) S(−1.06,−.79,u) S(.24,.35,w) S(.10,.28,a)
+fold = A (.08 + .92 S(.09,.29,|u|)) (1 − S(.57,.71,u))
+turn = F max(seam (.35 + .65 S(.25,.58,a)), fold)
+blend = S(.18,.34,a) (1 − S(.42,.82,a))
+edge = S(.20,.33,w) (1 − S(−.65,−.38,u)) S(−1.19,−.94,u)
+core = A (1 − S(.12,.32,|u|)) (1 − .25 S(−.05,.07,u))
+give = F max(core, 1 if F < 1 else edge (1 − .8 blend))
+```
+
+For current edge length l ≥ 10⁻¹⁰ m, take the vector from the first
+end to the second. The correction toward a target t is the vector
+times (1 − t/l). Add the scaled correction to the first end and
+subtract it from the second. Use three stages.
+
+1. Make six simultaneous passes. Outside [.8,1.1] times the rest
+   length, aim at the nearer bound with gain .4 below or 1.55 above.
+   At each point average by weights (b/.1)^(−1.25), including slack edges
+   in the denominator. Apply the average times turn. Multiply accumulated
+   displacement from the starting point by .97 and cap it at .07 D turn.
+2. On each arm find the pinned point with F = 0 and the largest a > .5.
+   Include stitched trim even on separate components of the draw.
+   For points on that side with a > .5, move toward the original position
+   transformed by that anchor's posed skin matrix. Limit to .08 D before
+   scaling by (1 − F)^.81. Leave the join alone without an anchor.
+3. Start a new displacement budget and do four in-place passes alternating
+   forward and reverse edge order. The lower length bound is .32 of rest
+   if either end has positive core, .40 otherwise. The upper bound is 1.6.
+   Use gains .55 below and .65 above. Scale each end by its give times
+   .5 √(.1/b). Limit accumulated movement after each pass to .022 D give.
+
+### Keeping a small detail on the cloth
+
+Consider other components with 3–32 points and no triangle extending
+outside the candidate set. Require trunk weight ≥ .99 and a radius at
+most .06 mean B from their centroid. Skip the search above 200,000
+combinations of islands and supporting triangles.
+
+Use the nearest backing plane whose triangle contains the projected
+centroid. In mean B units require twice the triangle area ≥ .002,
+centroid distance < .028 and every point on the same side at distance
+≥ .001. Keep the side and half the smallest gap capped at .003, scaled
+to D. After the edge passes, translate the whole detail along the
+current oriented normal by the missing gap, limited to .018 D.
+Skip a face with squared cross product below 10⁻¹⁶ m⁴. This preserves
+the piece's outline while the supporting fabric bends.
+
+A camera copy must agree on the scale, ordered points, influences,
+limits, anchors, edges, backing faces and clearances. An omitted face
+can change the support even when all remaining weights are identical.
+See the [synthetic checks](../../tests/rig-tension.test.ts).
+
 ## Hair selection
 
 The [VRM adapter](../../src/rig-vrm.ts) supplies the set of spring
@@ -123,12 +197,14 @@ texture or avatar names. Spring integration stays disabled.
   limb influence and no position morph offset. Require the head,
   neck (total at most .35) or descendants of the head with no other
   mapped bone on the path. For a spring chain take the spring nearest
-  the head on the path. Use its bind y and z to form three values.
+  the head on the path. Use its bind coordinates (x,y,z).
 
 ```text
 spring = 1 − S(.62,.88,y)
 front  = S(.08,.245,z) spring
 side   = S(−.27,−.06,z) (1 − S(.10,.24,z)) spring
+rear   = S(.27,.38,−z) spring
+flank  = S(.18,.43,|x|) rear
 ```
 
 * Use zero for each fixed influence and sum with the skin weights.
@@ -140,9 +216,54 @@ side   = S(−.27,−.06,z) (1 − S(.10,.24,z)) spring
 * Require at least one dense garment field. Above 350,000 candidate
   points drop hair processing. Reserve hair only after clothing fits
   the [shared budgets](sleeve-clearance.md#reversible-skin-buffers).
-  Count hair points against 60,000 and count the position array for
-  each additional draw against 350,000. A combined overflow skips
-  hair on the entire rig and leaves the complete clothing pass in place.
+  Compute a shared offset once per welded point. Count all UV copies
+  against 60,000 and the position array for each additional draw
+  against 350,000. A combined overflow skips hair on the entire rig
+  and leaves the complete clothing pass in place.
+
+## Spacing between locks
+
+[Find intersecting sheets](../../src/rig-locks.ts) once at bind in the
+head frame. Require max(−Y front) > .30 and a rear weight above .5
+somewhere on the draw. Keep at most 12,000 welded points and 24,000
+unique complete faces with distinct corners. Count a face toward
+that limit before excluding squared cross products below 10⁻¹⁸. A sheet is an outer cover if none of its selected
+points has Z > −.20. Sweep bounding boxes along X. Skip this spacing
+pass above 2,000,000 candidate pairs or 200,000 overlapping boxes.
+
+Skip pairs with corners closer than 10⁻⁵. Require separating-axis
+overlap ≥ 10⁻⁶. For an adjacent fold within one edge, depth ≤ .007
+and normal dot product ≤ −.95, open the two faces along the selected
+axis to a target gap of .0024, with a .006 displacement cap. For
+nonadjacent ends on the same sheet with identical skin influences
+and separation in [10⁻⁵,.001], shift each toward its own neighbours by
+at most .0006 and 2% of its shortest adjoining edge. Skip that search
+above 80,000 pairs within .001 along X.
+
+For the following two responses require the sum of rear weights on
+**each** triangle to exceed 1. Apply the cover response only on sheets
+with an inner-to-outer crossing. Apply the lateral response on inner
+sheets with a crossing whose ratios of summed flank to summed rear
+differ by more than .5. Use z = −Z and w = |X|. Keep the inward
+push off the base of the neck for z ≤ .24. For lateral motion require
+positive rear and let p = flank / rear at the individual point.
+Open the split near the centre. Turn the rim slightly inward so that
+it stays on the inside of the neighbouring side lock.
+
+```text
+root = .025 S(.23,.50,Y) (1 − S(.535,.72,Y)) (1 − S(.66,.85,z))
+outer.y += .33 root
+outer.z −= root + .062 (1 − S(.08,.38,Y)) (1 − S(.50,1.32,z))
+inner.z += .055 S(.24,.74,z) (1 − S(.57,.75,Y)) (1 − S(.52,.69,w))
+spread = p mix(.044,−.0006,S(.20,.63,w))
+narrow = .060 (1 − p) S(.17,.43,w)
+inner.x += sign(X) (spread − narrow) S(0,.72,rear)
+```
+
+Multiply the combined spacing offset by S(−1.22,−.82,Y) and cap it
+at .10. Preserve unselected roots, independent attachments and the
+original bind buffers. Measure any remaining intersections at the
+scalp and accessories separately.
 
 ## The current shoulder surface
 
@@ -209,9 +330,10 @@ anchor = (1 − S(−.27,.26,Y) S(−.20,.075,Z) (1 − f) (1 − s))
 Δz = f swing − .13 s lift
 ```
 
-Clamp the length of Δ to .45. In each draw use S(.30,.50,max(−Y f))
-over its selected points to blend from (0,short,0) to Δ. Multiply
-by S(−.72,−.35,−Y) S(−1.22,−.82,Y) and the overall hinge weight.
+Clamp the length of Δ to .45. Set h = S(.30,.50,max(−Y f)) over the
+selected points of each draw. Blend from (0,short,0) to Δ by h.
+Multiply by S(−.72,−.35,−Y) S(−1.22,−.82,Y). Add h times the spacing
+offset between locks. Multiply the sum by the overall hinge weight.
 Map the vector through the current head basis and the same guarded
 inverse skin transform as the cloth. Only the private position
 attribute changes. See [tests](../../tests/rig-hair.test.ts).

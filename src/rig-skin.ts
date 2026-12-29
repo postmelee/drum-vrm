@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Matrix3, Matrix4, Me
   SkinnedMesh, Vector3, type Object3D } from 'three';
 import type { VRMHumanoid } from '@pixiv/three-vrm';
 import { elbowBends, ElbowFrame, sameBends, type Elbow } from './rig-elbow-fold';
+import { ClothFrame, sameTension, sleeveTension, type Tension } from './rig-tension';
 import { headLocks, type HairDrape } from './rig-hair';
 import { collectLayers, relaxLayer, sameLayers, type LayerField } from './rig-layers';
 import { relaxFold, shoulderFolds, type SeamFold, type SeamVertex } from './rig-seam';
@@ -31,6 +32,7 @@ interface Surface {
   drapeCount: number;
   layers?: LayerField;
   hair?: HairDrape;
+  tension?: Tension;
   reused?: boolean;
   twin?: { first: Surface; offsets: Uint32Array };
 }
@@ -75,6 +77,7 @@ function sameFold(a: SeamFold, b: SeamFold) {
 // drawn on the first mesh. A head or expression morph cannot be shared here.
 function matchCorners(first: Surface, next: Surface) {
   if (!sameLayers(first.layers, next.layers)) return;
+  if (!sameTension(first.tension, next.tension)) return;
   if (!sameBends(first.bends, next.bends)) return;
   if (first.folds.length !== next.folds.length || next.folds.some((f, i) => !sameFold(f, first.folds[i]))) return;
   for (const i of next.joints.keys()) {
@@ -208,6 +211,7 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
     if (s.layers && lengths) {
       s.bends = elbowBends(s.mesh, s.vertices, lower.get(s) ?? [], lengths);
       active += s.vertices.length - s.drapeCount;
+      s.tension = sleeveTension(s.mesh, s.layers, s.bends);
       if (active > MAX_VERTICES) return [];
     }
     const key = [s.mesh.skeleton.bones[0]?.id, s.rest.length, s.vertices[0].index].join('/');
@@ -220,7 +224,7 @@ function prepare(source: Object3D, humanoid: VRMHumanoid, cuffs: boolean, length
   if (!locks.size || headBudget > MAX_BUFFER_POINTS || !surfaces.some(s => s.layers)) return surfaces;
   const clothes = new Map(surfaces.map(s => [s.mesh, s]));
   for (const [mesh, { hair }] of locks) {
-    active += hair.points.length;
+    active += hair.count;
     if (!clothes.has(mesh)) budget += mesh.geometry.attributes.position.count;
   }
   if (active > MAX_VERTICES || budget > MAX_BUFFER_POINTS) return surfaces;
@@ -267,6 +271,7 @@ function bindShift(point: Vector3, skin: Matrix4, inverse: Matrix3) {
  * private bind buffer. Never feed a previous frame into the next solve. */
 export class FabricSkin {
   private readonly surfaces: Surface[];
+  private readonly cloth = new ClothFrame();
   private readonly crease = new ElbowFrame();
   constructor(root: Object3D, humanoid: VRMHumanoid, cuffs: boolean, lengths?: number[], springs?: ReadonlySet<Object3D>) {
     this.surfaces = prepare(root, humanoid, cuffs, lengths, springs);
@@ -301,7 +306,7 @@ export class FabricSkin {
           }
         }
       }
-      // Extra forearm points participate in the elbow bend only.
+      // Extra forearm points only participate in the sleeve correction.
       for (let j = 0; j < surface.drapeCount; j++) {
         const v = vertices[j], i = v.index;
         const x = original.getX(i), y = original.getY(i), z = original.getZ(i);
@@ -319,8 +324,8 @@ export class FabricSkin {
       }
       // Neighbours must all have the current pose before sharing a fold.
       // Eligible upper-body points are below the cuff rotation threshold.
+      const amount = surface.layers ? collectLayers(surface.layers) : 0;
       if (surface.layers) {
-        const amount = collectLayers(surface.layers);
         load = Math.max(load, amount);
         for (const fold of surface.layers.folds) {
           const v = fold.vertex, skin = blended(v, mixed);
@@ -344,6 +349,19 @@ export class FabricSkin {
           input.fromBufferAttribute(original, v.index);
           target.fromBufferAttribute(pos, v.index);
           this.crease.correct(bend, sample, input, target, skin, point);
+          write(v, skin, target.x, target.y, target.z);
+        }
+      }
+      if (surface.tension && amount) {
+        const { moving, position } = surface.tension;
+        this.cloth.solve(surface.tension,
+          (v, dest) => dest.fromBufferAttribute(pos, v.index).applyMatrix4(blended(v, mixed)),
+          v => blended(v, mixed), (v, dest) => dest.fromBufferAttribute(original, v.index));
+        turn.identity();
+        for (const { vertex: v, slot } of moving) {
+          const skin = blended(v, mixed);
+          target.fromBufferAttribute(pos, v.index);
+          point.copy(position[slot]).sub(input.copy(target).applyMatrix4(skin)).multiplyScalar(amount);
           write(v, skin, target.x, target.y, target.z);
         }
       }

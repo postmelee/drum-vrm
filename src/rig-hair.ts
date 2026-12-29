@@ -1,13 +1,12 @@
 import { MathUtils, Matrix3, Matrix4, Vector3, type Object3D, type SkinnedMesh } from 'three';
 import type { VRMHumanoid } from '@pixiv/three-vrm';
 import { forEachSkinRange } from './body-geometry';
+import { separateLocks, type Strand } from './rig-locks';
 import type { SeamVertex } from './rig-seam';
 
 const { smoothstep: ramp, lerp, clamp } = MathUtils;
 
-interface Lock {
-  vertex: SeamVertex;
-  bind: Vector3;
+interface Lock extends Strand {
   front: number;
   side: number;
 }
@@ -62,8 +61,10 @@ function connected(mesh: SkinnedMesh, locks: Map<number, Lock>, tips: Set<Lock>)
     let key = x + '/' + y + '/' + z;
     for (const { bone, weight } of lock.vertex.joints) key += '/' + bone + '/' + weight;
     const first = weld.get(key);
-    if (first) links.set(lock, first);
-    else weld.set(key, lock);
+    if (first) {
+      links.set(lock, first);
+      first.vertex.copies.push(lock.vertex.index);
+    } else weld.set(key, lock);
   }
   const blocked = new Set<Lock>();
   const index = mesh.geometry.index;
@@ -88,7 +89,11 @@ function connected(mesh: SkinnedMesh, locks: Map<number, Lock>, tips: Set<Lock>)
   for (const p of locks.values()) if (p.bind.y > 0) attached.add(root(p));
   const keep = new Set(Array.from(tips, root).filter(p => attached.has(p)));
   for (const p of blocked) keep.delete(root(p));
-  return [...locks.values()].filter(p => keep.has(root(p)) && p.bind.y < .72 && p.bind.y > -1.22);
+  const points = [...weld.values()].filter(p => keep.has(root(p)) && p.bind.y < .72 && p.bind.y > -1.22);
+  if (points.some(p => -p.bind.y * p.front > .30)) {
+    separateLocks(mesh, points, points.map(p => root(p).vertex.index));
+  }
+  return points;
 }
 
 export function headLocks(mesh: SkinnedMesh, humanoid: VRMHumanoid, springs: ReadonlySet<Object3D>, candidates: SeamVertex[]) {
@@ -98,7 +103,7 @@ export function headLocks(mesh: SkinnedMesh, humanoid: VRMHumanoid, springs: Rea
   const human = new Set(Object.values(humanoid.rawHumanBones).map(h => h.node));
   const local = pose.clone().invert();
   const neck = humanoid.getRawBoneNode('neck');
-  const fixed = { front: 0, side: 0, spring: 0 };
+  const fixed = { front: 0, side: 0, rear: 0, flank: 0, spring: 0 };
   const groups = mesh.skeleton.bones.map(bone => {
     if (bone === head || bone === neck) return fixed;
     let first: Object3D | undefined;
@@ -111,10 +116,11 @@ export function headLocks(mesh: SkinnedMesh, humanoid: VRMHumanoid, springs: Rea
     if (!first) return fixed;
     const point = pivot(at(first));
     if (!point) return;
-    const { y, z } = point.applyMatrix4(local);
+    const { x, y, z } = point.applyMatrix4(local);
     if (!Number.isFinite(y) || !Number.isFinite(z)) return;
     const spring = 1 - ramp(y, .62, .88);
-    return { front: ramp(z, .08, .245) * spring,
+    const rear = ramp(-z, .27, .38) * spring;
+    return { front: ramp(z, .08, .245) * spring, rear, flank: rear * ramp(Math.abs(x), .18, .43),
       side: ramp(z, -.27, -.06) * (1 - ramp(z, .10, .24)) * spring, spring };
   });
   if (!groups.some(g => g?.spring)) return;
@@ -125,16 +131,18 @@ export function headLocks(mesh: SkinnedMesh, humanoid: VRMHumanoid, springs: Rea
     if (vertex.joints.some(j => !groups[j.bone])) continue;
     const bind = new Vector3().fromBufferAttribute(position, vertex.index).applyMatrix4(local);
     if (!Number.isFinite(bind.lengthSq())) continue;
-    let front = 0, side = 0, movable = 0, collar = 0;
+    let front = 0, side = 0, rear = 0, flank = 0, movable = 0, collar = 0;
     for (const { bone, weight } of vertex.joints) {
       const group = groups[bone]!;
       front += group.front * weight;
       side += group.side * weight;
+      rear += group.rear * weight;
+      flank += group.flank * weight;
       movable += group.spring * weight;
       if (mesh.skeleton.bones[bone] === neck) collar += weight;
     }
     if (collar > .35) continue;
-    const lock = { vertex, bind, front, side };
+    const lock = { vertex, bind, front, side, rear, flank };
     locks.set(vertex.index, lock);
     if (movable > .5 && bind.y < -.08 && bind.y > -.82) tips.add(lock);
   }
@@ -176,11 +184,11 @@ class Shoulder {
 
 // These weights belong to the original pattern. In particular, crossing
 // the centre line while the head turns cannot switch a lock to the other arm.
-function pattern({ vertex, bind, front, side }: Lock) {
+function pattern({ vertex, bind, front, side, spacing }: Lock) {
   const { x, y, z } = bind, lateral = Math.abs(x);
   const anchor = 1 - ramp(y, -.27, .26) * ramp(z, -.20, .075) * (1 - front) * (1 - side);
   return {
-    vertex, front, side, sign: Math.sign(x), across: ramp(x, -.26, .26),
+    vertex, front, side, spacing, sign: Math.sign(x), across: ramp(x, -.26, .26),
     outer: ramp(lateral, .32, .64), forward: ramp(z, -.20, .23),
     reach: ramp(-y, -.72, -.35) * ramp(y, -1.22, -.82),
     short: ramp(-y, -.03, .43) * Math.min(1, front + side),
@@ -196,6 +204,7 @@ function pattern({ vertex, bind, front, side }: Lock) {
 
 export class HairDrape {
   readonly points: ReturnType<typeof pattern>[];
+  readonly count: number;
   private readonly toHead = new Matrix4();
   private readonly toWorld = new Matrix3();
   private readonly left = new Shoulder();
@@ -205,6 +214,7 @@ export class HairDrape {
 
   constructor(private readonly head: Object3D, private readonly basis: Matrix4, points: Lock[]) {
     this.points = points.map(pattern);
+    this.count = points.reduce((n, p) => n + p.vertex.copies.length, 0);
     // A short fringe can ride the collar without swinging around it.
     const depth = points.reduce((d, p) => Math.max(d, -p.bind.y * p.front), 0);
     this.overhang = ramp(depth, .30, .50);
@@ -269,6 +279,8 @@ export class HairDrape {
     world.set(x * point.sign, up, front * swing - .13 * side * lift)
       .clampLength(0, .45).multiplyScalar(overhang);
     world.y += local * (1 - overhang);
-    return world.multiplyScalar(reach * amount).applyMatrix3(this.toWorld);
+    world.multiplyScalar(reach);
+    if (point.spacing) world.addScaledVector(point.spacing, overhang);
+    return world.multiplyScalar(amount).applyMatrix3(this.toWorld);
   }
 }
