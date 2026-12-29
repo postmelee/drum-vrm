@@ -15,6 +15,7 @@
 | 설정을 저장하고 원본 파일 다시 연결하기 | [로컬 프로젝트](projects.ko.md) |
 | 사용자 WAV를 맞추고 영상 출력하기 | [WAV와 영상 출력](export.ko.md) |
 | 교육 자료와 저자·출처 이해하기 | [연주 표현의 원칙](performance-foundations.ko.md) |
+| 34초 ‘No mocap’ 데모에 등장하는 모델과 드럼 | [제작자와 이용 조건](demo-credits.ko.md) |
 
 ## 설계 살펴보기
 

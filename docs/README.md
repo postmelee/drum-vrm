@@ -15,6 +15,7 @@ See [Use the app](../README.md#use-the-app) to play a demo or open a MIDI file.
 | Save a setup and relink its local files | [Local projects](projects.md) |
 | Align your WAV and export video | [WAV and video export](export.md) |
 | Understand the instructional basis and source credits | [Performance foundations](performance-foundations.md) |
+| Models and drums in the 34-second “No mocap” demo | [Creators and terms](demo-credits.md) |
 
 ## Explore the design
 
