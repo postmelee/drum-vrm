@@ -170,6 +170,12 @@ performance at 720p30. For a 1080p60 MP4 with your edits, add
 label. The take directory and standalone page include the local recording
 and models. Keep them private. [Inputs, shortcuts and limitations](specs/architecture/band-stage.md)
 
+To add a crowd, run `npm run audience:build` and `npm run audience:check`,
+then `npm run band:studio -- take --audience` before rendering. Use the
+**Side view** or **Full band** camera. For a standalone loop, open
+`.local/audience.noindex/Show/Loop Room.html`. Drop `Pit.glb` into a
+scene and set its animation to repeat for six dancers together.
+
 ## How it works
 
 Rust interprets MIDI and builds a `PerformancePlan`. The WASM evaluator computes the pose at a requested song time, so playback, seeking and video export can follow the same motion. In Three.js, a `RigAdapter` adapts the pose to the built-in skeleton or a VRM or FBX character. The selected WAV or synthesized drums use the same playback position.

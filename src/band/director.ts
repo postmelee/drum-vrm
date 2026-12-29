@@ -149,6 +149,7 @@ export function direct(
   t: number,
   manual?: View,
   kit?: readonly { id: string; position: readonly number[] }[],
+  audience = false,
 ) {
   const i = Math.max(0, before(shots, t, at));
   const shot = shots[i],
@@ -215,6 +216,15 @@ export function direct(
       eye = aim.clone().add(relative.applyQuaternion(p.root.getWorldQuaternion(p.root.quaternion.clone())));
       fov = fret ? 28 : 30;
     }
+  } else if (audience && lens === 'room') {
+    // Keep the view under the ceiling lip at the front of the stage.
+    aim = v(-0.1 * sign, -0.05, 4.56);
+    eye = v(sign * (5.27 + 1.07 * drift), 4.55 - 0.6 * drift, 11.91 - 0.52 * drift);
+    fov = 37;
+  } else if (audience && lens === 'wide') {
+    aim = v(0.1, 0.26, 3.02);
+    eye = v(0.07 + 1.8 * drift, 4.35 + 0.86 * drift, 11.28 + 0.59 * drift);
+    fov = 35;
   } else if (lens === 'room') {
     aim = v(sign > 0 ? 0.26 : -0.06, 0.69, 1.68);
     eye = v(sign * (3.18 + 1.26 * drift), 1.65 - 0.82 * drift, 7.06 - 0.56 * drift);

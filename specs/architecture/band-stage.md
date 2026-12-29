@@ -118,6 +118,48 @@ dependency on a prepared take.
   and pin both live sockets on every seek. Self-collisions and collisions
   between leads are unmodelled. The fixed microphone has a separate lead.
 
+## Audience loops
+
+Run `npm run audience:build` with the installed packages. No recording,
+take or WASM build is needed to make the GLBs. The [builder](../../scripts/audience/build.mjs)
+writes self-contained assets in `.local/audience.noindex/Show/`. Import
+the whole scene including the skinned meshes and joints. Set the chosen
+action to repeat in the host. Do not hold the duplicate end pose for an
+extra frame. The floor is Y = 0 in metres. The dancers face positive Z.
+
+| Asset | Action | Duration |
+| --- | --- | --- |
+| `Pit.glb` | Six dancers with independent phase and facing in one action | 4.8 s, 8 beats |
+| `Duel.glb` | Two dancers who alternate in the reference order | 44 s, variable timing |
+| `Cap.glb`, `Beanie.glb` | Seven selectable actions per rig | One at a time |
+| `Loops/NY_TwoStep.glb`, `Loops/FL_TwoStep.glb` | Two-step | 2.3 s, 4 beats |
+| `Loops/NY_Stomp.glb`, `Loops/FL_Stomp.glb` | Stomp | 2.6 s, 4 beats |
+| `Loops/NY_Mosh.glb`, `Loops/FL_Mosh.glb` | Kicks and arm sweeps | 4.8 s, 8 beats |
+| `Loops/Pulse.glb` | Standing bounce | 2.4 s, 4 beats |
+
+The [rig](../../scripts/audience/rig.mjs) has 22 joints per dancer.
+The hips translate within a bounded space. Twenty joints rotate and
+the toes follow the feet. [Cyclic curves](../../scripts/audience/curves.mjs)
+drive weight transfer, compression and follow-through. The leg solver
+reaches the sole targets with fixed bone lengths. The [baker](../../scripts/audience/bake.mjs)
+samples at 120 Hz and at 240 Hz for the retimed duel. These are manually
+keyed interpretations. Depth, obscured limbs and transitions are estimates.
+
+Open `Loop Room.html` offline with WebGL 2. Compare the two styles,
+select the group or the duel, toggle **Joints** and drag to orbit.
+Space plays or pauses. Arrow keys step at 60 Hz. Speeds are 0.25×, 0.5×
+and 1×. Run `npm run audience:check` to reload all 11 files, check
+endpoints within 0.000001 per component up to quaternion sign and
+require less than 1 mm of shoe corner penetration and less than 1 mm
+of deviation from each planted ankle target. See the [measurements](../../docs/verification/audience-loops.md).
+
+For an existing take, run `npm run band:studio -- take --audience`.
+The [floor](../../src/band/audience.ts) reads the two single-person rigs
+and samples six dancers and 20 listeners at the current score beat.
+**Side view**, **Full band** and **Orbit · drag** show the audience. Close shots and
+fretboard comparisons skip the crowd. Rebuild the studio without
+`--audience` for the default framing and empty floor.
+
 ## Working with a take
 
 Use **Camera** for automatic cuts, a fixed subject, **All fretboards** or

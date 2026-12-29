@@ -10,6 +10,11 @@ Keep the HTML, take and rendered films private. Review the
 Check same-time seeks, string contacts, paths between hits and the decoded
 movie. The production drum workflow below remains independent.
 
+For a crowd, run `npm run audience:build` and `npm run audience:check`
+before `npm run band:studio -- take --audience`. Review the
+[loop measurements](verification/audience-loops.md) and inspect side and
+full-band views after seeking.
+
 ## Test the complete performance
 
 Start with [the integrated studio](verification/studio-0.6-candidate.md)

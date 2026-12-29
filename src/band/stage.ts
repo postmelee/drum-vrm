@@ -15,6 +15,7 @@ import { stringPlayer } from './players';
 import { singer } from './vocal';
 import { cutList, direct, type View } from './director';
 import { createVenue } from './venue';
+import { loadAudience } from './audience';
 import { v } from './space';
 import { parseBackline } from './backline';
 import { createMonitor, neckCamera } from './monitor';
@@ -59,6 +60,9 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
   models.forEach(m => liveLight(m.vrm));
   const { placements, amps, front } = lineup(show.parts.length, !!show.voice.length);
   const venue = createVenue(scene, drum.renderer, [...placements, ...(show.voice.length ? [front] : [])]);
+  const audience = document.getElementById('audience-cap')
+    ? await loadAudience(scene, bytes('audience-cap').buffer, bytes('audience-beanie').buffer)
+    : undefined;
   const players = show.parts.map((part, index) => {
     const rig = new PlayerRig(models[index + 1].vrm, placements[index], index * 1.73 + 0.31);
     return stringPlayer(scene, rig, part, index, show, amps[index]);
@@ -95,6 +99,8 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
   const lens = new FocusPass(drum.renderer);
   const exposure = () => drum.renderer.render(scene, camera);
   const draw = () => {
+    const distant = !orbit && !compare && (current.lens === 'wide' || current.lens === 'room');
+    audience?.(beat, orbit || distant, distant);
     drape?.apply();
     try {
       const blur = orbit
@@ -126,7 +132,7 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
       t => vocals?.update(t, energy, accent),
       t => venue.update(t, beat, energy, accent),
       t => {
-        if (!orbit) current = direct(camera, shots, players, vocals, t, view, plan.kit);
+        if (!orbit) current = direct(camera, shots, players, vocals, t, view, plan.kit, !!audience);
       },
     ],
     draw,

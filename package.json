@@ -9,6 +9,8 @@
   },
   "scripts": {
     "dev": "vite --host localhost",
+    "audience:build": "node scripts/audience/build.mjs",
+    "audience:check": "node scripts/audience/qa.mjs",
     "band:prepare": "node scripts/band-prepare.mjs",
     "band:studio": "node scripts/band-studio.mjs",
     "band:render": "node scripts/band-render.mjs",
