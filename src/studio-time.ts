@@ -1,5 +1,5 @@
 /** The studio owns the output clock. Instrument data stays in song seconds. */
-// Mirrors MAX_DURATION in the Rust MIDI planner. WAV input keeps its own limit.
+// Mirrors MAX_DURATION in the Rust MIDI planner. WAV input uses the same duration limit.
 export const MAX_MIDI_SECONDS = 420;
 export const PRE_ROLL = 0.5;
 export const TAIL = 0.25;

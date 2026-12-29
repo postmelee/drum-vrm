@@ -200,11 +200,11 @@ describe('versioned local project',()=>{
       focus:{piece:'crashRight',at:1.25,angle:'low',duration:.65,blur:.79},
     }]};
     project.view.space='cinematic';
-    project.view.lighting=95;
+    project.view.lighting=.95;
     const saved=parseProject(await projectDownload(project).text());
     expect(saved.audio).toEqual(project.audio);
     expect(saved.view.space).toBe('cinematic');
-    expect(saved.view.lighting).toBe(95);
+    expect(saved.view.lighting).toBe(.95);
     expect(saved.cameraTrack).toEqual(project.cameraTrack);
     expect(saved.plan.hits).toEqual(fixture.plan.hits);
     expect(saved.outputTime).toBe(project.outputTime);
