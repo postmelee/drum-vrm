@@ -5,6 +5,8 @@
 Use [Band Studio](../specs/architecture/band-stage.md) for local GP, SMF
 and recording work. Build WASM, then run `band:prepare`, `band:studio`,
 `band:audit` and `band:render` as in the [quick start](../README.md#band-studio-on-your-computer).
+Use `npm run band:instruments` for the standalone [instrument viewer](../specs/architecture/band-stage.md#instruments).
+See [model and clearance checks](verification/band-instruments.md) when changing the hardware.
 Keep the HTML, take and rendered films private. Review the
 [measurement limits](verification/band-stage.md) before comparing a new rig.
 Check same-time seeks, string contacts, paths between hits and the decoded

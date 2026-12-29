@@ -290,7 +290,8 @@ export function stringPlayer(
     const anchor = [point(pinch.clone().add(v(0.005, 0.003, 0.006))), point(pinch)];
     // A thicker jacket needs more clearance at the upper bout.
     const loose = sleeves.some(s => s.side === 'right');
-    const pole = bass ? v(-0.95, -0.34, 0.65) : v(-0.95, -0.24, loose ? 0.974 : 0.755);
+    const loosePole = instrument === 'tl62b' ? 1.05 : 0.974;
+    const pole = bass ? v(-0.95, -0.34, 0.65) : v(-0.95, -0.24, loose ? loosePole : 0.755);
     const palm = q.clone().multiply(basis(v(-0.64 - roll * 0.32, 1, 0.018), v(1, 0.44, 0.01)));
     const pickHand = point(tip.clone().add(v(-0.047 - roll * 0.021, 0.051 - 0.013 * mute, 0.079 - 0.013 * mute)));
     const arm = rig.arms.right;
