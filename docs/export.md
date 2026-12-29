@@ -5,7 +5,8 @@
 1. Load MIDI and prepare the performance in **Files / Audio**.
 2. In the same panel, choose **Load WAV…** under **Performance audio**. The WAV
    replaces synthesized drum sound for both preview and video; it is not mixed with it.
-3. Set **WAV start position** relative to MIDI time. Positive values delay the WAV and
+3. For changing tempos, choose **Auto-sync tempo to WAV** with at least 12 seconds of the same performance. Isolated drums work best. Check the entrance, fills and ending. Fast snare and tom rolls are checked again automatically. Missing repeats and endings are not added. A successful match includes the WAV ending, so continue to step 5. **Undo tempo sync** restores manual settings. Uncertain matches leave settings unchanged.
+   For manual alignment, set **WAV start position** relative to MIDI time. Positive values delay the WAV and
    negative values advance it. Try zero if both files share the same origin. When
    **Use tempo markers** appears, press it to fill the field from matching tempo changes.
    This suggestion uses metadata and leaves your audio unchanged until you apply it.
@@ -36,7 +37,7 @@ the offset. With an offset of +0.25 seconds, WAV sample zero starts at output
 output zero is cut. Audio beyond the video end is cut, and missing portions are silent.
 By default, selected MIDI tracks set the duration. Keeping the ending can extend an overlapping WAV to the seven-minute project limit plus the standard margins, rounded up to a video frame.
 
-Supported input is one RIFF/WAVE file, at most 100 MiB and five minutes, mono/stereo,
+Supported input is one RIFF/WAVE file, at most 100 MiB and seven minutes, mono/stereo,
 8–192 kHz, uncompressed PCM 8/16/24/32-bit or Float 32-bit. The browser prepares
 48 kHz stereo audio. Compressed WAV and other formats need conversion first.
 For decoder, time and memory details, see the [audio/export contract](../specs/architecture/audio-export-contract.md).

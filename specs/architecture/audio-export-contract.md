@@ -183,7 +183,7 @@ When a recent YouTube choice, a Songsterr-linked `video` ID or a built-in [video
 [wav.ts](../../src/wav.ts) validates a local RIFF/WAVE file before browser decoding.
 It accepts uncompressed PCM 8/16/24/32-bit or IEEE Float 32-bit, including their
 WAVE_FORMAT_EXTENSIBLE subtypes. Input is mono/stereo, 8–192 kHz, at most 100 MiB
-and 300 seconds. Compressed WAV, RF64, multiple data chunks, nonfinite float samples,
+and 420 seconds. Compressed WAV, RF64, multiple data chunks, nonfinite float samples,
 invalid size/rate/frame metadata and other channel layouts are rejected.
 
 `loadLocalWav(file)` decodes once through a 48 kHz `AudioContext`, validates the

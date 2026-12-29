@@ -1,5 +1,9 @@
 import { frameLenses } from './camera-framing';
-import { strokePose, type StrokeMotion } from './stroke-motion';
+import { performancePose, performanceSwings, displayPlan } from './performance-motion';
+import { expandMoves } from './motion-sequence';
+import type { Correction } from './performance-analysis';
+import type { Lens } from './camera-track';
+import { pairContacts, strokePose, type StrokeMotion } from './stroke-motion';
 import { PRE_ROLL } from './studio-time';
 import { FocusPass, focusPlane } from './crash-focus';
 import { crashTarget, type CrashFocus } from './camera-track';
@@ -14,6 +18,7 @@ import { sameKitLayout, validateKitLayout } from './kit-calibration';
 import { applyKitHardwarePreset, type KitHardwarePresetId } from './kit-layout-presets';
 import { canonicalPieceId, disposeModel, disposeModelSource, resolvePieceVisual, type KitPresetId, type PieceVisualOptions, type PieceVisualSettings, type PieceModel } from './model-procedural';
 import { loadLocalGLB } from './model-import';
+import { preparePedals, pedalPose, type PedalTrack } from './pedal-correction';
 import { KitMechanismLayer } from './kit-mechanisms';
 import { createStickGeometry } from './stick-geometry';
 import { DEFAULT_KIT } from './kit-default';
@@ -248,6 +253,25 @@ type ImportedModel = { root: THREE.Group; name: string; approximate: boolean };
 
 export class DrumScene {
   strokeMotions:StrokeMotion[]=[];
+  private swings:ReturnType<typeof performanceSwings>=[];
+  private pedals?:PedalTrack;
+  private boardPose?:Float32Array;
+  private correctionSource?:PerformancePlan;
+  private moveKey='';
+  setCorrections(plan:PerformancePlan|null,edits:Correction){
+    if(plan)edits={...edits,moves:expandMoves(edits.moves,plan.hits)};
+    const {first,second}=pairContacts(this.strokeMotions);
+    if(first.length)edits={...edits,moves:[...edits.moves,...first]};
+    const key=JSON.stringify([edits.moves,second]);
+    if(plan&&(this.correctionSource!==plan||this.moveKey!==key)){
+      const display=displayPlan(plan,[...edits.moves,...second]);
+      if(display!==this.plan)this.setPlan(display);
+    }
+    this.correctionSource=plan??undefined;
+    this.moveKey=key;
+    this.pedals=plan&&this.plan?preparePedals(this.plan,edits):undefined;
+    this.swings=plan&&this.plan?performanceSwings(this.plan,edits,plan):[];
+  }
   readonly canvas: HTMLCanvasElement;
   readonly renderer: THREE.WebGLRenderer;
   rig: HumanoidRigAdapter;
@@ -357,6 +381,7 @@ export class DrumScene {
   }
   clearPlan(): void {
     this.setStickTrace(null);
+    this.pedals=undefined;this.boardPose=undefined;
     this.plan = null; this.songTime = -PRE_ROLL;
     this.cymbalTracks = [[], []];
     for (const visual of this.visuals) { visual.hits = []; visual.contacts = []; visual.responseTrack = createHitResponseTrack([], visual.instrument); }
@@ -709,7 +734,9 @@ export class DrumScene {
   }
   private presentPose(rig: HumanoidRigAdapter, pose: Float32Array, time: number): void {
     const strength = this.plan && this.hitResponse.enabled && !this.reducedMotion.matches && !this.editorMode ? this.hitResponse.strength : 0;
-    const present = (p: Float32Array) => strokePose(followCymbal(p, this.cymbalTracks, time, strength), this.strokeMotions, time);
+    pose=pedalPose(pose,this.pedals,time);
+    this.boardPose=pose;
+    const present = (p: Float32Array) => strokePose(performancePose(followCymbal(p, this.cymbalTracks, time, strength),this.swings,time), this.strokeMotions, time);
     const gesture = this.plan && this.gesturesEnabled && !this.reducedMotion.matches && !this.editorMode
       ? performerGesture(this.plan, time) : undefined;
     if (rig instanceof SharedHumanoidRigAdapter) rig.applyAt(pose, this.plan, time, present, gesture);
@@ -721,7 +748,7 @@ export class DrumScene {
     this.updateHitResponses();
   }
   private updateHitResponses(): void {
-    this.mechanisms?.apply(this.songTime, sampleHihatOpening(this.plan?.hihatMotion, this.songTime), this.lastPose);
+    this.mechanisms?.apply(this.songTime, sampleHihatOpening(this.pedals?.opening??this.plan?.hihatMotion, this.songTime), this.pedals?this.boardPose:this.lastPose,this.pedals?.response);
     for (const visual of this.visuals) {
       const contact = latestContactEvent(visual.contacts, this.songTime);
       const resolved = contact && this.plan ? resolveContactEvent(contact, this.kit, this.plan.hihatMotion, this.songTime) : null;
@@ -782,22 +809,56 @@ export class DrumScene {
   }
   // Review is a display-only cut. Leave the editor camera, orbit target,
   // motion track, and the camera used by the encoder completely independent.
+  private reviewZoom=1;
   private reviewCamera?:THREE.PerspectiveCamera;
-  setStrokeReview(active:boolean){
+  setStrokeReview(active:boolean,lens:Lens|'footHat'|'feet'|'handFoot'='snare'){
     this.reviewCamera=undefined;
     if(!active)return;
-    const view=frameLenses(this.getCameraBody(),this.getKitLayout())('snare',0);
+    const view=frameLenses(this.getCameraBody(),this.getKitLayout())(lens==='footHat'||lens==='feet'||lens==='handFoot'?'pedal':lens,0);
     const camera=new THREE.PerspectiveCamera(view.fov,1,view.near,this.camera.far);
     camera.position.fromArray(view.position);
     camera.lookAt(...view.target);
+    if(lens==='footHat'||lens==='feet'||lens==='pedal'||lens==='handFoot'){
+      const kit=this.getKitLayout();
+      const center=(id:PieceId)=>{
+        const [x,y,z]=kit.find(p=>p.id===id)!.position;
+        return new THREE.Vector3(-x,y+.095,z-.04);
+      };
+      const hat=center('pedalHat'),kick=center('kick');
+      const both=lens==='feet';
+      const focus=lens==='handFoot'?kick.clone().lerp(center('snare'),.52):both?hat.clone().lerp(kick,.5):lens==='footHat'?hat:kick;
+      // Look through the gap between the drummer and the floor tom.
+      // Keep both the raised stick and the pedal hinge inside the frame.
+      if(lens==='handFoot')camera.fov=28;
+      camera.position.copy(focus).add(lens==='handFoot'
+        ?new THREE.Vector3(-1.42,.62,-2.09).setLength(Math.max(2.6,kick.distanceTo(center('snare'))*3.12))
+        :both
+        ?new THREE.Vector3(-.24,.035,-Math.max(1.25,hat.distanceTo(kick)*2))
+        :lens==='footHat'?new THREE.Vector3(.79,.37,-.56):new THREE.Vector3(-.96,.18,-.43));
+      camera.lookAt(focus);
+    }
+    if(lens==='right'){
+      // Look over the near edge of the hat. A low side shot hides the
+      // bead behind the cymbal during a soft stroke.
+      const kit=this.getKitLayout();
+      const center=(id:PieceId)=>{
+        const [x,y,z]=kit.find(p=>p.id===id)!.position;
+        return new THREE.Vector3(-x,y,z);
+      };
+      const focus=center('hihat').lerp(center('snare'),.38);
+      focus.y+=.095;
+      camera.position.copy(focus).add(new THREE.Vector3(1.04,1.22,.25));
+      camera.lookAt(focus);
+    }
     camera.layers.enable(10);
+    this.reviewZoom=lens==='snare'?1.32:lens==='right'?1.24:1.02;
     this.reviewCamera=camera;
   }
   render(preparing = false, reuseDepth = false): void {
     if(this.reviewCamera&&!this.exportMode&&!this.editorMode){
       const camera=this.reviewCamera;
       camera.aspect=this.camera.aspect;
-      camera.zoom=previewZoom(camera.aspect,true,1.32);
+      camera.zoom=previewZoom(camera.aspect,true,this.reviewZoom);
       camera.updateProjectionMatrix();
       this.draw(camera);
       return;

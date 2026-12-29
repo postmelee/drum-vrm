@@ -8,11 +8,12 @@ const up = new THREE.Vector3(0, 1, 0);
 const smooth = (value: number) => { const x = Math.max(0, Math.min(1, value)); return x * x * (3 - 2 * x); };
 
 /** Preparation/contact/recovery envelope, sampled by song time, never accumulated. */
-export function kickMechanismAmount(times: readonly number[], time: number): number {
+export function kickMechanismAmount(times: readonly number[], time: number, response?:ReadonlyMap<number,number>): number {
   let lo = 0, hi = times.length;
   while (lo < hi) { const mid = (lo + hi) >>> 1; if (times[mid] <= time) lo = mid + 1; else hi = mid; }
   const previous = times[lo - 1], next = times[lo];
-  const recovery = previous === undefined ? 0 : 1 - smooth((time - previous) / .10);
+  const duration=.10-.026*(response?.get(previous)??0);
+  const recovery = previous === undefined ? 0 : 1 - smooth((time - previous) / duration);
   const approach = next === undefined ? 0 : smooth((time - next + .07) / .07);
   return Math.max(recovery, approach);
 }
@@ -66,7 +67,7 @@ export class KitMechanismLayer {
   setHits(hits: readonly Hit[]): void {
     this.kickTimes = hits.filter(hit => hit.instrument === 'kick' && hit.limb !== null).map(hit => hit.time).sort((a, b) => a - b);
   }
-  apply(songTime: number, hihatOpening: number, pose?: ArrayLike<number>): void {
+  apply(songTime: number, hihatOpening: number, pose?: ArrayLike<number>, response?:ReadonlyMap<number,number>): void {
     const opening = Math.max(0, Math.min(1, Number.isFinite(hihatOpening) ? hihatOpening : 0));
     for (const { frame, board, beater, top } of this.bindings) {
       if (board) {
@@ -75,7 +76,7 @@ export class KitMechanismLayer {
         this.pitchRotation.set(Math.sin(pitch * .5), 0, 0, Math.cos(pitch * .5));
         board.quaternion.multiply(this.pitchRotation);
       }
-      if (beater) beater.rotation.x = -frame.restAngle * (1 - kickMechanismAmount(this.kickTimes, songTime));
+      if (beater) beater.rotation.x = -frame.restAngle * (1 - kickMechanismAmount(this.kickTimes, songTime, response));
       for (const moving of top) moving.node.position.copy(moving.rest).addScaledVector(moving.direction, frame.maxOpening * opening);
     }
   }

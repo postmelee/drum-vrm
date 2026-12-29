@@ -49,7 +49,7 @@ describe('bounded WAV preflight', () => {
     expect(() => inspectWav(wav({ channels: 3 }))).toThrow(/mono/);
     expect(() => inspectWav(wav({ rate: 4000 }))).toThrow(/rate/);
     expect(() => inspectWav(wav({ frames: 0 }))).toThrow(/frame/);
-    expect(() => inspectWav(wav({ rate: 8000, bits: 8, frames: 8000 * 301 }))).toThrow(/300 seconds/);
+    expect(() => inspectWav(wav({ rate: 8000, bits: 8, frames: 8000 * 421 }))).toThrow(/420 seconds/);
   });
 
   it('rejects nonfinite source float samples before the browser can sanitize them', () => {

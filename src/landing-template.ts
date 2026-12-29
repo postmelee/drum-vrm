@@ -154,7 +154,7 @@ ${languageControl('landing-language')}
     ${import.meta.env.STUDIO_BETA ? faq(msg('How does Songsterr work?', 'Songsterr는 어떻게 연결하나요?'),msg('Songsterr limits note access to tabs you created. Approve the connection in a new tab and return here. If timing is uncertain, only the drums play. You can adjust sync in Files / Audio.', 'Songsterr는 직접 만든 악보의 음표만 앱에 제공합니다. 처음에는 새 탭에서 승인한 뒤 돌아오세요. 싱크가 불확실하면 드럼만 연주합니다. 파일 · 오디오에서 싱크를 조절할 수 있어요.'))
       : faq(msg('How do I play a song from Songsterr?', 'Songsterr에서 어떻게 연주를 시작하나요?'),
         msg('Drag Drum VRM to the bookmarks bar once. Click that bookmark on a Songsterr drum tab to play in Studio with YouTube or drums. Drop an MP3 or WAV file anytime for precise waveform sync.', 'Drum VRM을 북마크바에 한 번만 끌어 놓으세요. Songsterr 드럼 악보에서 북마크를 누르면 새 탭에서 YouTube 영상이나 드럼과 함께 바로 재생됩니다. MP3나 WAV 파일을 끌어 놓으면 파형을 분석해 더 정밀하게 박자를 맞춰요.'))}
-    ${faq(msg('Which files can I open?', '어떤 파일을 열 수 있나요?'),msg('MIDI up to 10 MiB and seven minutes, VRM (including ZIP) up to 256 MiB if optimized to 50 MiB, rigged FBX up to 50 MiB, and WAV up to 100 MiB and five minutes.', 'MIDI는 최대 10 MiB와 7분, VRM(ZIP 지원)은 최적화 후 50 MiB 이하일 때 최대 256 MiB, 뼈대가 있는 FBX는 최대 50 MiB, WAV는 최대 100 MiB와 5분까지 지원합니다.'))}
+    ${faq(msg('Which files can I open?', '어떤 파일을 열 수 있나요?'),msg('MIDI up to 10 MiB and seven minutes, VRM (including ZIP) up to 256 MiB if optimized to 50 MiB, rigged FBX up to 50 MiB, and WAV up to 100 MiB and seven minutes.', 'MIDI는 최대 10 MiB와 7분, VRM(ZIP 지원)은 최적화 후 50 MiB 이하일 때 최대 256 MiB, 뼈대가 있는 FBX는 최대 50 MiB, WAV는 최대 100 MiB와 7분까지 지원합니다.'))}
   </section>
   <section class="outro">
     <h2>${msg('Ready to play?', '연주를 시작해 볼까요?')}</h2>

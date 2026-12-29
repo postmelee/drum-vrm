@@ -28,15 +28,45 @@ To play in sync with YouTube or refine beat and tempo alignment, drop an MP3, WA
 
 To play along with a recording, choose **Files / Audio → Performance audio → Load WAV**. The WAV replaces the built-in drum sounds. Adjust the start time and choose **Apply audio settings**. If the recording continues after the last MIDI note, enable **Keep WAV ending after MIDI**. [How to sync a WAV](docs/export.md)
 
-### Compare snare strokes
+For changing tempos, choose **Auto-sync tempo to WAV**. Motion and camera cuts follow the recording at its original speed and level. Fast snare and tom fills get a separate timing pass when it improves the match. **Undo tempo sync** restores manual settings.
 
-After opening a MIDI, choose **Files / Audio → Analyze drum audio**. Select a local recording, preferably isolated drums (12 seconds to 7 minutes, up to 100 MiB).
+If drums continue beyond the final MIDI hit, open **Review ending** after sync. **Apply suggested** adds the stronger attacks to the animation. Use **Check hit** to audition uncertain ones individually. **Undo suggested** keeps your individual edits. Save the project before undoing sync or replacing the WAV, as either clears the ending edits.
 
-1. Open **Review strokes** or select a timeline marker. The camera frames the hands and snare.
-2. Choose **Original**, **Flam** (alternate hands) or **Double** (same hand). The choice applies immediately and previews twice. Use **Play / Pause** or Space to pause and resume. Turn on **Repeat preview** for continuous playback.
-3. Drag the waveform to inspect a frame. Choose **Adjust** to change the gap and rebound. **Original** removes that edit. Close with **×** or Esc to return to the song position and camera.
+### Correct a performance using drum audio
 
-[Stroke choices](specs/architecture/project-format.md#snare-stroke-review) affect playback and video. The project saves the choices. Reattach the reference to hear it again. The recording stays out of the export mix.
+Open a MIDI and use **Files / Audio → Load WAV… → Sync & analyze WAV**. If tempo sync is already on, choose **Analyze loaded WAV**. For a reference you only want to audition, choose **Analyze drum audio…** or **Analyze another recording…**. Isolated drums work best (12 seconds to 7 minutes, up to 100 MiB).
+
+After analysis, try **Apply recommendations** and **Undo recommendations** at the same point in the song. The first sync stays in place. The button appears when there are supported changes. **Key passages** opens up to five optional comparisons, including ambiguous flams or doubles. **Fine-tune** opens the full timeline. Save the project to keep your choices.
+
+1. In **Performance corrections → Dynamics**, pick all instruments or hi-hat, snare, toms, cymbals, kick or hi-hat pedal. Adjust mix, contrast and rebound. Hold **Hold original** to compare. Choose **Apply** for the selected group.
+2. In **Review**, filter by Snare (Flam or Double), Missing hit, Remap or Pedals. Use the arrows or timeline markers. A choice takes effect immediately and plays twice from the same camera angle. Use **Adjust** for spacing and rebound or drum and hit strength. **Original** removes the edit.
+3. Drag the waveform to scrub. Space plays or pauses. Enable **Repeat preview** for continuous playback. Close with **×** or Esc to restore the song position and camera.
+
+Use **Kick patterns → Apply kicks** for recurring offbeats. **Undo kicks** preserves individual choices. **Rolls** lets you audition an extra or skipped snare or tom stroke. Check uncertain metal sounds under **Hats & cymbals**. With a reliable tempo match, both flam or double contacts can follow the recording. Adjusting its gap manually overrides the match.
+
+Use **Dynamics → Ghost notes** to soften supported quiet strokes. Under **Review → Roll density**, compare Original, Soft hit and Skip hit. Switch between the group and one hit with the count button. **Remap** also compares isolated toms in this recording. Under **Unmatched**, switch between **Strong** and **Soft + pairs** to include quiet attacks and closely spaced snare hits. Use the arrows to audition differences. The app checks the original recording before suggesting omissions. A protected hit may appear under Ghost notes instead.
+
+Choose **Review → Check audio** to compare each contact with the reference spectrum, the app detector, Soft + pairs and the supplemental kick and tom peaks. **F1** switches between timing offsets and scores for the whole performance. **Contact vs peak** compares the stereo signal at the gesture and a nearby peak. **Separate hits** shows how many of three windows distinguish two strokes. These readings estimate timing. They cannot identify every voice in a chord.
+
+Choose **Review → Both unmatched** for passages missed by both the reference spectrum and Soft + pairs. **Priority** narrows these to places with little local support. Switch between a group and one hit to compare character motion. Preview a softer hit or suggested skip, then choose **Apply** to keep it. For contested peaks or chords alone, compare the original with the current motion.
+
+Use **Quiet attacks** to audition tom, snare and kick dynamics. **Shared peaks** shows competing strokes together. Under **Duplicates**, check the original note numbers before combining simultaneous contacts by the same limb.
+
+With a stereo recording, **Review → Snare & kick** frames the stick and pedal together. Choose **Snare**, **Kick** or **Both together**. In **Tom resonance**, compare the original, a soft hit and a skip. An ambiguous sustained tone offers a softer preview with **Apply**. Use **Roll density** for cymbal wash and weak kicks. **Roll spacing** lets you compare a distinct inner attack with the written stroke. Hover over **Motion** for the offset in audio and animation time. These choices affect the displayed performance and leave the MIDI and recording intact.
+
+Use **Review → Phrases** to compare a slowing tom roll, low-end decay or a repeated fill. For a grouped choice, the short orange ticks show the written notes and the longer lines follow your selection. Try two hits or one with either hand, move two kicks with or without the snare, or soften or skip a pair of toms. Select **Original** (or **Two hits**) to undo the whole choice. The recording stays the same.
+
+Open **Review → Second pass** to listen for missing kicks, snares and toms after stereo analysis. **Fine sync ↗** leads to the timing change a hit needs. Apply it to return to the hit. Use **Group** to switch from the whole run to one stroke. The short ticks on either side show existing contacts. **Original** removes just the additions.
+
+Under **Check audio → Fading hits**, preview a single hit with **Original**, **Try softer** or **Skip hit**, then choose **Apply**. When a tom may still be ringing or only one channel suggests an attack, compare the original and a softer hit. In **Shared peaks**, orange marks the unmatched stroke and blue connects a peak with its existing owner. **Band rise** indicates that the same band rose in both channels. This supports keeping a motion without changing the timing score.
+
+To save **Fine sync**, first run **Auto-sync tempo to WAV** and analyze the same WAV as the drum recording. Compare **Original** with **Sync** and choose **Apply** or **Apply all**. **Undo all** here restores the initial automatic sync.
+
+**Run** moves nearby timing points together. Check **Quiet attacks** again after applying sync. **Soft** indicates a renewed attack with a low level. **Keep** preserves normal strength. Compare **Check** and **Unclear** by ear, switching to one hit for individual decisions. Eligible quiet, unclear hits also offer a skip preview.
+
+Choose **Kick** or **Hi-hat pedal** to see the footboard close up. **Review → Pedals** shows both feet. Listen before accepting a suggestion, especially when a ride or crash overlaps a foot close.
+
+[Applied motions](specs/architecture/project-format.md#audio-based-performance-corrections) appear in playback and video and are saved in projects. MIDI and sound stay unchanged. Reattach the reference to hear it again.
 
 ### Choose a character and set up the drums
 
@@ -72,7 +102,7 @@ Your browser processes MIDI, WAV and model files on your device without uploadin
 | File | Formats and limits |
 | --- | --- |
 | MIDI | `.mid` or `.midi` (SMF 0 or 1 with PPQ timing). Up to 10 MiB, 512 tracks and 200,000 events. The selected tracks can span up to 7 minutes and contain up to 50,000 supported hits. |
-| [WAV](docs/export.md) | Mono or stereo PCM or floating-point audio. Up to 100 MiB and 5 minutes. Adjust the start time by up to 300 seconds in either direction. |
+| [WAV](docs/export.md) | Mono or stereo PCM or floating-point audio. Up to 100 MiB and 7 minutes. Adjust the start time by up to 300 seconds in either direction. |
 | [Character](docs/models.md#supported-files) | Self-contained VRM 0.0 or 1.0, including VRM inside ZIP (up to 1 GiB). VRM up to 256 MiB must fit 50 MiB after optimization. Rigged binary FBX 7.4 or 7.5 up to 50 MiB. |
 | [Drum model](docs/calibration.md#replace-drum-bodies-while-keeping-hardware) | Static GLB 2.0 with embedded resources. Up to 25 MiB. |
 

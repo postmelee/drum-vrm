@@ -107,6 +107,7 @@ export class StudioTransport {
     this.range = { start: 0, end: buffer.duration };
   }
 
+  get externalClock() { return !!this.track || !!this.preview; }
   get loopRange(): LoopRange { return this.range; }
   get looping(): boolean { return this.repeating; }
 

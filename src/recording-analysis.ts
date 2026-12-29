@@ -31,7 +31,7 @@ export async function prepareFile(file:File,videoId:string,signal:AbortSignal) {
   return decode(await file.arrayBuffer(),videoId,0,signal);
 }
 
-export async function analyseRecording({recording}:AnalysisPreview,plan:PerformancePlan,signal:AbortSignal) {
+export async function analyseRecording({recording}:AnalysisPreview,plan:PerformancePlan,signal:AbortSignal,fine=false) {
   signal.throwIfAborted();
   const frames=Math.floor(Math.min(MAX_RECORDING_SECONDS,recording.buffer.duration-recording.delay)*ANALYSIS_RATE);
   const context=new OfflineAudioContext(1,frames,ANALYSIS_RATE);
@@ -40,7 +40,7 @@ export async function analyseRecording({recording}:AnalysisPreview,plan:Performa
   source.connect(context.destination);
   source.start(0,recording.delay);
   const mono=await context.startRendering();
-  return matchInWorker({samples:mono.getChannelData(0).slice()},plan,signal);
+  return matchInWorker({samples:mono.getChannelData(0).slice(),fine},plan,signal);
 }
 
 async function requestMedia(videoId:string,kind:'X-Drum-Preview'|'X-Drum-Features',signal:AbortSignal,score?:string) {
@@ -80,7 +80,7 @@ export async function analyseVideo(videoId:string,plan:PerformancePlan,signal:Ab
   return matchInWorker({features},plan,signal);
 }
 
-export async function matchInWorker(data:{samples:Float32Array}|{features:AttackPlanes},plan:PerformancePlan,signal:AbortSignal) {
+export async function matchInWorker(data:{samples:Float32Array;fine?:boolean}|{features:AttackPlanes},plan:PerformancePlan,signal:AbortSignal) {
   signal.throwIfAborted();
   const worker = new Worker(new URL('./recording-sync.worker.ts',import.meta.url),{type:'module'});
   let abort: () => void;

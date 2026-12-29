@@ -355,7 +355,7 @@ describe('switching the active motion driver', () => {
     const replacement=new NativeHumanoidRigAdapter(), release=vi.spyOn(model,'dispose');
     const initial=createRestRigPose(model.getProfile(),DEFAULT_KIT);
     stage.add(model.root);
-    Object.assign(scene,{kit:DEFAULT_KIT,plan:null,scene:stage,rig:model,lastPose:initial,strokeMotions:[],
+    Object.assign(scene,{kit:DEFAULT_KIT,plan:null,scene:stage,rig:model,lastPose:initial,strokeMotions:[],swings:[],
       editorMode:false,stickTrace:new Group(),theme:'light',skeletonVisible:true,modelVisible:true,
       characterVisible:true,cameraView:'stage'});
     try {
@@ -603,7 +603,7 @@ describe('accepted scene setup across score changes', () => {
     const rig = new NativeHumanoidRigAdapter(), hardware = new KitHardwareLayer(), kitGroup = new Group(), stage = new Group(), stickTrace = new Group();
     stage.add(hardware.root, kitGroup, stickTrace);
     const scene = Object.create(DrumScene.prototype) as DrumScene;
-    Object.assign(scene, {rig, hardware, kitGroup, stickTrace, strokeMotions: [], scene: stage, kit: structuredClone(DEFAULT_KIT), plan: null,
+    Object.assign(scene, {rig, hardware, kitGroup, stickTrace, strokeMotions: [], swings: [], scene: stage, kit: structuredClone(DEFAULT_KIT), plan: null,
       preset: 'studio', libraries: new Map(), overrides: new Map(), imported: new Map(), proceduralOverrides: new Set(), pieceLoadVersions: new Map(),
       selected: null, selectionBox: null, songTime: -.5, editorMode: false, exportMode: false, reducedMotion: {matches: false},
       hitResponse: {enabled: false, strength: 0}, loadGeneration: 0, disposed: false});

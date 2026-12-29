@@ -1,6 +1,7 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import { solveBentChain } from './rig-humanoid';
 import { strokeSites, type StrokeEdit } from './stroke-analysis';
+import type { Move } from './performance-analysis';
 import type { Hit, PerformancePlan } from './types';
 
 export type StrokeMotion = StrokeEdit & {hit:Hit;lead:number;rest:number};
@@ -9,8 +10,21 @@ export function strokeMotions(plan:PerformancePlan,edits:StrokeEdit[]):StrokeMot
   const choices=new Map(edits.filter(e=>e.choice!=='original').map(e=>[e.id,e]));
   return strokeSites(plan.hits).flatMap(({hit,id,lead,rest})=>{
     const edit=choices.get(id);
-    return edit ? [{...edit,hit,lead,rest}] : [];
+    return edit ? [{...edit,gap:edit.scoreGap??edit.gap,hit,lead,rest}] : [];
   });
+}
+
+// Derived display contacts only. The original events remain in the engine
+// plan and the project. The second gesture is posed by strokePose below.
+export function pairContacts(motions:StrokeMotion[]){
+  const first:Move[]=[],second:Move[]=[];
+  for(const m of motions){
+    const hand=m.hit.limb as 0|1;
+    if(m.firstMs)first.push({id:m.id,hand,at:m.hit.time+m.firstMs*.001,target:'snare',strength:Math.round(m.hit.velocity/1.27)});
+    second.push({id:'pair-'+m.id,at:m.hit.time+m.gap*.001,hand:m.choice==='double'?hand:hand===1?0:1,
+      target:'snare',strength:m.strength});
+  }
+  return {first,second};
 }
 
 // A display gesture on the attached character. Keep the Rust contact, wrist
@@ -18,9 +32,9 @@ export function strokeMotions(plan:PerformancePlan,edits:StrokeEdit[]):StrokeMot
 // on a backwards seek or a motion-blur sample between the two transients.
 export function strokePose(pose:Float32Array,motions:StrokeMotion[],time:number){
   let out=pose;
-  for(const {hit,gap,choice,strength,lead,rest} of motions){
-    const dt=time-hit.time, span=gap/1000;
-    const approach=Math.min(.23,lead*.55),release=Math.min(.225,(rest-span)*.60);
+  for(const {hit,gap,choice,strength,lead,rest,firstMs=0} of motions){
+    const dt=time-hit.time-firstMs*.001, span=(gap-firstMs)/1000;
+    const approach=Math.min(.23,(lead+firstMs*.001)*.55),release=Math.min(.225,(rest-gap*.001)*.60);
     if(dt< -approach || dt>span+release)continue;
     const double=choice==='double';
     const hand=double?hit.limb!:1-hit.limb!;

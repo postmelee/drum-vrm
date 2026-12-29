@@ -1,10 +1,12 @@
+import { tempoDuration } from './tempo-sync';
+import type { SyncPoints } from './two-point-sync';
 import { msg } from './i18n';
 import { readWavTempos, type WavTempo } from './wav-tempo';
 import { MAX_MIDI_SECONDS, FPS, outputAtSong, songAtOutput, outputFrameCount, SAMPLE_RATE } from './studio-time';
 import type { PerformancePlan } from './types';
 
 export const MAX_WAV_BYTES = 100 * 1024 * 1024;
-export const MAX_WAV_DURATION = 300;
+export const MAX_WAV_DURATION = MAX_MIDI_SECONDS;
 export const MAX_WAV_OFFSET = 300;
 
 export interface WavInfo {
@@ -80,7 +82,7 @@ export function inspectWav(bytes: ArrayBuffer): WavInfo {
   }
   if (!format || dataOffset < 0 || !dataLength || dataLength % blockAlign) fail(msg("The WAV file has no format information or complete audio frames.", "WAV 형식 정보 또는 완전한 오디오 프레임이 없습니다."));
   const frames = dataLength / blockAlign, duration = frames / format.sampleRate;
-  if (duration > MAX_WAV_DURATION) fail(msg("WAV audio must be no longer than 300 seconds.", "WAV는 300초 이하로 준비해 주세요."));
+  if (duration > MAX_WAV_DURATION) fail(msg("WAV audio must be no longer than 420 seconds.", "WAV는 420초 이하로 준비해 주세요."));
   if (format.encoding === 'float') {
     for (let i = dataOffset; i < dataOffset + dataLength; i += 4) {
       if (!Number.isFinite(view.getFloat32(i, true))) fail(msg("The WAV file contains an invalid Float sample.", "WAV에 유효하지 않은 Float 샘플이 있습니다."));
@@ -120,7 +122,7 @@ export async function loadLocalWav(file: File): Promise<LocalWav> {
 
 /** Positive offset places WAV sample zero later in song time. Align in integer
  * output samples once; mono is copied equally, never gain-normalized or mixed. */
-function align(source: WavPcm, plan: PerformancePlan, offsetSeconds: number, keepEnding: boolean, allocate: (length: number) => AlignedWavPcm['channels']): AlignedWavPcm {
+function align(source: WavPcm, plan: Pick<PerformancePlan,'duration'>, offsetSeconds: number, keepEnding: boolean, allocate: (length: number) => AlignedWavPcm['channels']): AlignedWavPcm {
   if (!Number.isFinite(offsetSeconds) || Math.abs(offsetSeconds) > MAX_WAV_OFFSET) fail(msg("WAV offset must be a finite value between −300 and 300 seconds.", "WAV 오프셋은 −300초부터 300초까지의 유한한 값이어야 합니다."));
   if (!Number.isFinite(plan.duration) || plan.duration <= 0 || plan.duration > MAX_MIDI_SECONDS) fail(msg("Invalid MIDI duration for WAV alignment.", "WAV를 정렬할 MIDI 길이가 유효하지 않습니다."));
   const sourceLength = validatePcm(source), samplesPerFrame = SAMPLE_RATE / FPS;
@@ -152,9 +154,10 @@ export function alignWavPcm(source: WavPcm, plan: PerformancePlan, offsetSeconds
 }
 
 /** Preview and export receive this same aligned buffer, replacing drum synthesis. */
-export function alignWavToPlan(source: AudioBuffer, plan: PerformancePlan, offsetSeconds: number, keepEnding = false): { buffer: AudioBuffer; info: WavAlignmentInfo } {
+export function alignWavToPlan(source: AudioBuffer, plan: PerformancePlan, offsetSeconds: number, keepEnding = false, tempo?:SyncPoints): { buffer: AudioBuffer; info: WavAlignmentInfo } {
   let buffer: AudioBuffer | undefined;
-  const result = align({ sampleRate: source.sampleRate, channels: Array.from({ length: source.numberOfChannels }, (_, i) => source.getChannelData(i)) }, plan, offsetSeconds, keepEnding, length => {
+  const result = align({ sampleRate: source.sampleRate, channels: Array.from({ length: source.numberOfChannels }, (_, i) => source.getChannelData(i)) },
+    {duration:tempoDuration(plan.duration,tempo)}, tempo?0:offsetSeconds, !!tempo||keepEnding, length => {
     buffer = new AudioBuffer({ numberOfChannels: 2, length, sampleRate: SAMPLE_RATE });
     return [buffer.getChannelData(0), buffer.getChannelData(1)];
   });

@@ -15,8 +15,16 @@ The repository build can save a prepared performance and its setup as a local
    saved SHA-256 and size. Bundled drum presets do not need relinking.
 5. Once all references match, the app restores the prepared plan, selected tracks,
    interpretation and explicit note edits, motion mode, seat, kit, appearance,
-   camera, hit response, WAV offset and ending choice, visibility and playhead.
+   camera, hit response, WAV offset, tempo sync and ending choice, visibility and playhead.
    Play and seek to check the result.
+
+**Review → Phrases** saves an accepted group as one choice. Reopening restores the selected hand, paired kick times and snare choice, or the softened or omitted fill. When the source notes or limbs change, an incompatible group is discarded as a whole. Analyze the same stereo recording again to restore waveform comparisons and unselected suggestions.
+
+**Apply recommendations** groups the available timing, hit and dynamics changes. **Undo recommendations** keeps your individual choices and the initial WAV sync. This shortcut lasts for the current analysis. After reopening, the saved edits are individual choices. Analyze the same WAV to compare them again. Save before changing the WAV or turning off tempo sync, as either clears ending edits.
+
+**Second pass** stores each accepted addition separately, even when you audition a whole roll. You can undo one stroke without removing its neighbours. To undo a fine sync change needed by an addition, return that addition to **Original** first. Uncertain hits stay in the original performance until you explicitly change them. The project saves your choices and timing points. Reanalyzing the same WAV restores the comparisons without resetting accepted edits.
+
+**Check audio** recomputes the four F1 scores from the current contacts, including the ending. The project retains accepted tom additions, softened strokes and omissions. The scores, transient measurements and review filters exist only while the recording is attached. Reanalyze the same WAV after reopening to compare signals again.
 
 With no video selected, **Open MP3 in this tab…** fits a temporary playback clock to the MIDI. This timing goes away with the tab audio. Reopen the MP3 to match it again.
 

@@ -174,7 +174,7 @@ A의 한 쌍을 추가하면 기존 기준점을 유지합니다. 기준점이 3
 [wav.ts](../../src/wav.ts)는 브라우저 디코딩 전에 로컬 RIFF/WAVE 파일을 검증합니다.
 비압축 PCM 8/16/24/32비트 또는 IEEE Float 32비트와 이에 해당하는
 WAVE_FORMAT_EXTENSIBLE 하위 형식을 받습니다. 입력은 모노·스테레오, 8–192 kHz,
-최대 100 MiB·300초입니다. 압축 WAV, RF64, 여러 data 청크, 유한하지 않은 float
+최대 100 MiB·420초입니다. 압축 WAV, RF64, 여러 data 청크, 유한하지 않은 float
 샘플, 잘못된 크기·전송률·프레임 정보와 다른 채널 구성은 거부합니다.
 
 `loadLocalWav(file)`은 48 kHz `AudioContext`로 한 번 디코딩하고 실제 길이·채널과
