@@ -32,9 +32,12 @@ function sideLeans(body: RigProfile, kit: readonly KitPiece[]) {
     const target = new Vector3(...piece.position).sub(pivot);
     const offset = new Vector3(...body.gripOffsets[side]).add(new Vector3(...body.tipOffsets[side]));
     const [a, b] = body.lengths[side];
-    const lean = reachSwing(target, shoulder, .9 * (a + b + offset.length()), .32);
+    // Rank the required turns before capping them. Otherwise round-off
+    // between two saturated turns can swap the axis on a tiny layout edit.
+    const lean = reachSwing(target, shoulder, .9 * (a + b + offset.length()), Math.PI);
     if (lean.lengthSq() > leans[side].lengthSq()) leans[side] = lean;
   }
+  for (const lean of leans) if (lean.length() > .32) lean.setLength(.32);
   return leans;
 }
 
