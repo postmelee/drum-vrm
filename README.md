@@ -22,9 +22,11 @@ To play in sync with YouTube or refine beat and tempo alignment, drop an MP3, WA
 
 ### Open your own music
 
-1. Choose **Import → Open MIDI** on the home page or **Files / Audio → Import MIDI** in the studio.
-2. In **MIDI settings**, check the drum tracks, channels and instrument mapping. Choose **Apply settings** if you make changes.
-3. Press **Play** and expand **Piano roll** to see the notes for each instrument. To loop a passage, turn on **Repeat**, move to each boundary and choose **Set start** and **Set end**. The loop applies only to the preview.
+1. Choose **Import → Open MIDI** on the home page or **Files / Audio → Import MIDI** in the studio. You can also drop the file. If the browser blocks automatic playback, press **Play**.
+2. In **MIDI settings**, check the drum tracks, channels and instrument mapping. Choose **Apply settings** if you make changes. Long scores can start while the app finishes preparing motion. Pause after preparation to edit, save or export.
+3. Expand **Piano roll** to see the notes for each instrument. To loop a passage, turn on **Repeat**, move to each boundary and choose **Set start** and **Set end**. The loop applies only to the preview.
+
+**Opening an older project** requires the same WASM engine that saved it. Use the matching [release](https://github.com/postmelee/drum-vrm/releases) or start a new performance from the original MIDI. See [project compatibility](docs/projects.md).
 
 To play along with a recording, choose **Files / Audio → Performance audio → Load WAV**. The WAV replaces the built-in drum sounds. Adjust the start time and choose **Apply audio settings**. If the recording continues after the last MIDI note, enable **Keep WAV ending after MIDI**. [How to sync a WAV](docs/export.md)
 
@@ -125,7 +127,7 @@ npm run dev
 
 Open `/drum-vrm/` on the local URL printed by the server. Choose English, Korean or Japanese on the home page or in the studio. Use `?lang=ko` for Korean, `?lang=ja` for Japanese or `/drum-vrm/?studio=1` to start with an empty studio. `src/wasm/` is generated. Rebuild it after Rust changes with `npm run build:wasm`.
 
-After building, run `npm run preview -- --port 5503` to check the static site. To test optional shared timing, run `npm run sync:server` and set `VITE_SYNC_ORIGIN=http://localhost:5420` in the development environment.
+After building, run `npm run preview -- --port 5503` and open `http://localhost:5503/drum-vrm/`. To test optional shared timing, run `npm run sync:server` and set `VITE_SYNC_ORIGIN=http://localhost:5420` in the development environment.
 
 ```sh
 cargo fmt --check

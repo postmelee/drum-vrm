@@ -327,8 +327,13 @@ incompatible asset falls back to planning. Starting an import cancels demo setup
 The landing fallback is Jungle Pocket. Saved defaults and preferred local presets take precedence.
 The [30-second export example](../../public/demos/transparent-girl-1-excerpt-provenance.json) loops muted when at least 30% visible. Reduced motion disables autoplay. Leaving the area or entering the studio pauses playback.
 
-Selecting a MIDI file cancels pending demo preparation and uses the regular MIDI
-import path. YouTube and Songsterr links open matching suggestions in Studio.
+Picking or dropping a file accepts one nonempty MIDI up to 10 MiB.
+The landing page cancels pending demo preparation and transfers the canvas
+only after the new performance is ready. A replacement is staged separately
+so validation failures leave the previous performance available. Users can
+press Play if autoplay is blocked. During [early playback](audio-export-contract.md#first-playback-of-a-long-midi)
+of a long score, editing, saving and export wait for validation and a stop.
+YouTube and Songsterr links open matching suggestions in Studio.
 Static builds use the user's MIDI and the embedded player.
 [Tab audio and shared timing](audio-export-contract.md#studio-youtube-preview)
 use the same output clock as the camera track. The private demo requires a local launcher.

@@ -30,6 +30,7 @@
 | 범위 | 근거 |
 | --- | --- |
 | 캐릭터 프리셋 9종과 VRoid Hub 모델의 브라우저 저장 | [이전 Pages 배포 기록](verification/character-presets.md#guided-character-library-on-pages) |
+| 전곡 재생, WAV, 프로젝트 저장과 영상 출력 | [0.6.0 통합 검증](verification/studio-0.6-candidate.md) |
 | v0.4.0 연주와 카메라 편집 | [릴리스 노트](studio-0.4.ko.md) · [통합 검증](verification/studio-0.4-candidate.md) |
 | v0.3.0 프리셋 3종, 프로젝트 복원과 스튜디오 비교 | [릴리스 파일과 검증값](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) · [로컬 검증](verification/studio-0.3-candidate.md) |
 | 하이햇 전환, 스네어 롤 손목과 공통 동작 | [v49 동작 검증](verification/hat-release-and-roll-wrists.md) |

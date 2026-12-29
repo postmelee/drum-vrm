@@ -5,6 +5,8 @@
 The repository build can save a prepared performance and its setup as a local
 `.drumvrm.json` file. This is separate from the [measurement report](calibration.md#inspect-a-problem-passage).
 
+Selecting or dropping a MIDI starts playback when the browser allows it. For a long song, pause once motion preparation finishes to enable saving. If a replacement MIDI fails validation, the current performance and settings remain available.
+
 1. Prepare MIDI, choose its mapping and interpretation, and set up the character
    and kit. Align the [WAV](export.md) if used.
 2. In **Files / Audio**, press **Save project**. Save again after changing settings.
