@@ -1,3 +1,4 @@
+import { PRE_ROLL } from '../src/studio-time';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { makeInterpretationDemo } from '../src/demo';
@@ -52,6 +53,63 @@ beforeAll(async()=>{
 },WASM_SHORT_PLAN_MS);
 
 describe('versioned local project',()=>{
+  it('validates all sequence sources and both pedal times in a saved project',async()=>{
+    const project=structuredClone(fixture);
+    const events=[0,153,36,88,20,137,36,0,129,32,153,36,88,20,137,36,0,
+      129,32,153,38,80,20,137,38,0,135,80,255,47,0];
+    const bytes=new Uint8Array([77,84,104,100,0,0,0,6,0,0,0,1,3,232,77,84,114,107,0,0,0,events.length,...events]);
+    project.selection={tracks:[0],channel:9,mappingProfile:'gm',countInNote75:false,hihatPolicy:'literal',hihatOpenness:.2};
+    project.plan=JSON.parse(plan_midi(bytes,JSON.stringify(project.selection)));
+    project.assets=[await fileReference('midi',new File([bytes],'Foot study.mid'))];
+    project.kit=structuredClone(project.plan.kit);
+    const [a,b,c]=project.plan.hits;
+    const move={id:a.sourceEventId!,at:c.time,hand:3 as const,target:'kick' as const,method:'sequence' as const,
+      strength:75,sequence:{kind:'layeredKicks' as const,start:a.time,end:c.time,second:c.time+.09,others:[b.sourceEventId!,c.sourceEventId!]}};
+    const correction={moves:[move],accents:[]};
+    expect(parseProject(await projectDownload({...project,correction}).text()).correction).toEqual(correction);
+    for(const change of [{others:[move.id]},{others:[c.sourceEventId,b.sourceEventId]},{kind:'extra'},
+      {end:c.time+.02},{second:c.time+.01},{second:c.time+.2},{second:undefined},{others:null}]){
+      const invalid={...move,sequence:{...move.sequence,...change}};
+      expect(()=>parseProject(JSON.stringify({...project,correction:{moves:[invalid],accents:[]}}))).toThrow();
+    }
+  });
+  it('round-trips visual corrections and rejects duplicate, displaced or conflicting hits',async()=>{
+    const project=structuredClone(fixture);
+    project.selection={tracks:[1],channel:9,mappingProfile:'gm',countInNote75:false,hihatPolicy:'literal',hihatOpenness:.2};
+    project.plan=JSON.parse(plan_midi(makeTempoStudy(),JSON.stringify(project.selection)));
+    project.kit=structuredClone(project.plan.kit);
+    const hit=project.plan.hits[0],id=hit.sourceEventId!;
+    const accent={id,value:-50,bounce:42};
+    const move={id:'extra-2000000',at:2,hand:0 as const,target:'hihat' as const,strength:80};
+    const correction={accents:[accent],moves:[move]};
+    const saved=parseProject(await projectDownload({...project,correction}).text());
+    expect(saved.correction).toEqual(correction);
+    const roll={...move,target:'snare' as const,method:'roll' as const};
+    const fill={accents:[],moves:[roll]};
+    expect(parseProject(await projectDownload({...project,correction:fill}).text()).correction).toEqual(fill);
+    expect(()=>parseProject(JSON.stringify({...project,correction:{...fill,moves:[{...roll,method:'skip'}]}}))).toThrow();
+    expect(()=>parseProject(JSON.stringify({...project,correction:{...fill,moves:[{...roll,method:'metal'}]}}))).toThrow();
+    const feet={accents:[],moves:[{...move,hand:3 as const,target:'kick' as const},
+      {...move,hand:2 as const,target:'pedalHat' as const,at:3,id:'extra-3000000'}]};
+    expect(parseProject(await projectDownload({...project,correction:feet}).text()).correction).toEqual(feet);
+    const written=project.plan.hits[1];
+    const toFoot={id:written.sourceEventId!,at:written.time,from:'snare' as const,target:'kick' as const,
+      hand:3 as const,strength:73};
+    const spacing={id:written.sourceEventId!,at:written.time-.012,target:'snare' as const,
+      hand:written.limb as 0|1,strength:72,method:'shift' as const};
+    for(const m of [{...toFoot,method:'cross' as const},{...toFoot,method:'layer' as const},spacing]){
+      const correction={accents:[],moves:[m]};
+      expect(parseProject(await projectDownload({...project,correction}).text()).correction).toEqual(correction);
+    }
+    for(const m of [{...spacing,at:written.time-.026},{...toFoot,method:'layer',from:'tomLow'},
+      {...toFoot,method:'cross',at:written.time+.01}]){
+      expect(()=>parseProject(JSON.stringify({...project,correction:{accents:[],moves:[m]}}))).toThrow();
+    }
+    for(const data of [{accents:[accent,accent]},{moves:[move,move]},{moves:[{...move,at:3}]},
+      {moves:[{...move,at:0,id:'extra-0'}]},{moves:[{...move,target:'kick'}]},{accents:[{...accent,bounce:400}]}]){
+      expect(()=>projectDownload({...project,correction:{...correction,...data}} as DrumProject)).toThrow();
+    }
+  });
   it('saves only selected snare motion parameters and rejects unsafe or duplicate overrides',async()=>{
     const project=structuredClone(fixture);
     project.selection={tracks:[1],channel:9,mappingProfile:'gm',countInNote75:false,hihatPolicy:'literal',hihatOpenness:.2};
@@ -60,6 +118,16 @@ describe('versioned local project',()=>{
     const edit={id:project.plan.hits[0].sourceEventId!,choice:'flam' as const,gap:42,strength:60};
     const saved=parseProject(await projectDownload({...project,strokeEdits:[edit]}).text());
     expect(saved.strokeEdits).toEqual([edit]);
+    const aligned={...edit,scoreGap:105};
+    expect(parseProject(await projectDownload({...project,strokeEdits:[aligned]}).text()).strokeEdits).toEqual([aligned]);
+    const shifted={...aligned,firstMs:63};
+    expect(parseProject(await projectDownload({...project,strokeEdits:[shifted]}).text()).strokeEdits).toEqual([shifted]);
+    for(const firstMs of [102,43.5,-101,95]){
+      expect(()=>parseProject(JSON.stringify({...project,strokeEdits:[{...aligned,firstMs}]}))).toThrow();
+    }
+    for(const scoreGap of [0,19,42.5,141]){
+      expect(()=>parseProject(JSON.stringify({...project,strokeEdits:[{...edit,scoreGap}]}))).toThrow();
+    }
     expect(saved.plan.hits).toEqual(project.plan.hits);
     for(const strokeEdits of [[edit,edit],...[{gap:0},{gap:76},{strength:120},{strength:7.5},{choice:'auto'},{id:'unknown'}].map(fields=>[{...edit,...fields}])]){
       expect(()=>parseProject(JSON.stringify({...project,strokeEdits}))).toThrow();
@@ -121,11 +189,45 @@ describe('versioned local project',()=>{
     displayed.geometry.surface.radius+=.001;
     expect(()=>projectDownload(project)).toThrow(/saved layout differs/);
   });
+  it('reopens a locked focus shot, tempo correction, ending and lighting on the same score',async()=>{
+    const project=structuredClone(fixture);
+    const midi=project.plan.hits.at(-1)!.time,at=Math.round((midi+1)*1e6)/1e6;
+    project.assets.push({kind:'wav',name:'Drums.wav',sha256:'b'.repeat(64),bytes:256});
+    project.audio={...project.audio,source:'wav',tempo:[{midi:0,video:.1},{midi,video:midi*1.02+.1}],
+      ending:[{id:'ending-'+Math.round(at*1e6),at,hand:3,target:'kick',strength:82}]};
+    project.cameraTrack={enabled:true,style:'live',strength:.7,shots:[{
+      start:-PRE_ROLL,manual:true,locked:true,lens:'crashFocus',motion:.2,
+      focus:{piece:'crashRight',at:1.25,angle:'low',duration:.65,blur:.79},
+    }]};
+    project.view.space='cinematic';
+    project.view.lighting=.95;
+    const saved=parseProject(await projectDownload(project).text());
+    expect(saved.audio).toEqual(project.audio);
+    expect(saved.view.space).toBe('cinematic');
+    expect(saved.view.lighting).toBe(.95);
+    expect(saved.cameraTrack).toEqual(project.cameraTrack);
+    expect(saved.plan.hits).toEqual(fixture.plan.hits);
+    expect(saved.outputTime).toBe(project.outputTime);
+  });
+  it('stores ending gestures separately from MIDI edits and requires the WAV clock',()=>{
+    const project=structuredClone(fixture);
+    const midi=project.plan.hits.at(-1)!.time,at=Math.round((midi+2)*1e6)/1e6;
+    project.assets.push({kind:'wav',name:'Drums.wav',sha256:'b'.repeat(64),bytes:256});
+    project.audio.source='wav';
+    project.audio.tempo=[{midi:0,video:0},{midi,video:midi}];
+    project.audio.ending=[{id:'ending-'+Math.round(at*1e6),at,hand:3,target:'kick',strength:82}];
+    expect(parseProject(JSON.stringify(project)).audio).toEqual(project.audio);
+    delete project.audio.tempo;
+    expect(()=>parseProject(JSON.stringify(project))).toThrow();
+  });
   it('persists an opted-in WAV ending and keeps the legacy MIDI-length default',()=>{
     const project=structuredClone(fixture);
     project.assets.push({kind:'wav',name:'Ending.wav',sha256:'b'.repeat(64),bytes:256});
     project.audio.source='wav';
     expect(parseProject(JSON.stringify(project)).audio).toEqual(project.audio);
+    project.audio.tempo=[{midi:0,video:1},{midi:2,video:3.1},{midi:4,video:5}];
+    expect(parseProject(JSON.stringify(project)).audio.tempo).toEqual(project.audio.tempo);
+    expect(()=>parseProject(JSON.stringify({...project,audio:{...project.audio,tempo:project.audio.tempo!.slice().reverse()}}))).toThrow();
     project.audio.keepEnding=true;
     expect(parseProject(JSON.stringify(project)).audio.keepEnding).toBe(true);
     expect(()=>parseProject(JSON.stringify({...project,audio:{...project.audio,keepEnding:'true'}}))).toThrow();

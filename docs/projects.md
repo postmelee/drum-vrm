@@ -5,6 +5,8 @@
 The repository build can save a prepared performance and its setup as a local
 `.drumvrm.json` file. This is separate from the [measurement report](calibration.md#inspect-a-problem-passage).
 
+Selecting or dropping a MIDI starts playback when the browser allows it. For a long song, pause once motion preparation finishes to enable saving. If a replacement MIDI fails validation, the current performance and settings remain available.
+
 1. Prepare MIDI, choose its mapping and interpretation, and set up the character
    and kit. Align the [WAV](export.md) if used.
 2. In **Files / Audio**, press **Save project**. Save again after changing settings.
@@ -15,10 +17,20 @@ The repository build can save a prepared performance and its setup as a local
    saved SHA-256 and size. Bundled drum presets do not need relinking.
 5. Once all references match, the app restores the prepared plan, selected tracks,
    interpretation and explicit note edits, motion mode, seat, kit, appearance,
-   camera, hit response, WAV offset and ending choice, visibility and playhead.
+   camera, hit response, WAV offset, tempo sync and ending choice, visibility and playhead.
    Play and seek to check the result.
 
-**Auto-sync from audio…** uses a local recording for timing. On a successful match it also becomes available for playback in the current tab. A project keeps the resulting anchors, so reopening does not require that recording. **Save timing here** separately remembers the anchors for the MIDI file digest and video ID in this browser on this site. A restored project takes precedence. **Forget timing** removes this local copy while keeping the current project settings. Removing the link does not clear saved browser timing.
+**Review → Phrases** saves an accepted group as one choice. Reopening restores the selected hand, paired kick times and snare choice, or the softened or omitted fill. When the source notes or limbs change, an incompatible group is discarded as a whole. Analyze the same stereo recording again to restore waveform comparisons and unselected suggestions.
+
+**Apply recommendations** groups the available timing, hit and dynamics changes. **Undo recommendations** keeps your individual choices and the initial WAV sync. This shortcut lasts for the current analysis. After reopening, the saved edits are individual choices. Analyze the same WAV to compare them again. Save before changing the WAV or turning off tempo sync, as either clears ending edits.
+
+**Second pass** stores each accepted addition separately, even when you audition a whole roll. You can undo one stroke without removing its neighbours. To undo a fine sync change needed by an addition, return that addition to **Original** first. Uncertain hits stay in the original performance until you explicitly change them. The project saves your choices and timing points. Reanalyzing the same WAV restores the comparisons without resetting accepted edits.
+
+**Check audio** recomputes the four F1 scores from the current contacts, including the ending. The project retains accepted tom additions, softened strokes and omissions. The scores, transient measurements and review filters exist only while the recording is attached. Reanalyze the same WAV after reopening to compare signals again.
+
+With no video selected, **Open MP3 in this tab…** fits a temporary playback clock to the MIDI. This timing goes away with the tab audio. Reopen the MP3 to match it again.
+
+With a video selected, **Auto-sync from audio…** uses a local recording for timing. On a successful match it also becomes available for playback in the current tab. A project keeps the resulting anchors, so reopening does not require that recording. **Save timing here** separately remembers the anchors for the MIDI file digest and video ID in this browser on this site. A restored project takes precedence. **Forget timing** removes this local copy while keeping the current project settings. Removing the link does not clear saved browser timing.
 
 When the optional server is configured, a fresh connection can look up a combined fingerprint of the MIDI file and video ID. Disable **Apply shared timing on connect** before connecting to avoid this request. Check the beat and use **Undo shared timing** if needed. A different file name is fine, but even a small edit to the file bytes changes the fingerprint.
 
@@ -52,6 +64,27 @@ FBX projects also preserve explicit humanoid bone paths, metre conversion, mater
 In the repository build, **Director** starts with a new performance. Open
 **Edit** on a phone or **Piano roll** on desktop, then expand **Camera**. Pick Live, Cinematic, Drum cam or Fixed
 and adjust Intensity.
+
+**Crash focus** shifts focus from the cymbal to the drummer’s face.
+In Live, Cinematic and Drum cam, the director reserves strong accents first.
+If a long stretch has no focus pull, it checks the song’s usual crash
+velocity and looks for a hit that fits between nearby cuts.
+Even when the drummer keeps striking the same cymbal, the camera changes
+angle and distance. It frames the stick’s contact point and the face together.
+It varies front, angled and wide views based on the cymbal and nearby
+shots to avoid looking down on the kit on both sides of the pull.
+In existing projects, lock shots you want to keep before regenerating.
+To add one yourself, select a shot, seek near a
+crash and choose **Shot → Crash focus**. The nearest playable crash in the
+shot supplies the time and side. Without a crash, the shot defaults to the
+left cymbal and starts shifting 35% of the way in.
+
+Zoom in and drag the small marker beneath the shot name. For precise edits,
+open **Focus…** on desktop or **Edit shot** on a phone. Choose the drummer’s
+left or right cymbal, set the start in playback seconds or use **At playhead**,
+then adjust **Duration (s)** and **Blur**. Leave room before the next cut
+for the shift to finish. Choose another shot type to remove the effect.
+Lock the shot before regenerating to retain the edit.
 
 - On a phone, choose a preset from **Views** and change style and intensity
   in **Style…**. **Edit shot** opens at the playhead and zooms in on long songs.

@@ -1,8 +1,8 @@
 import { CameraHistory } from './camera-history';
 import { bindText, msg, onLocaleChange, translate } from './i18n';
 import { cameraAt, frameLenses, mobileViewingScale, viewingScale } from './camera-framing';
-import { boundaryStart, direct, lenses, minimumShot, newTake, regenerate, shotIndex, shutterTime, styles,
-  type CameraTrack, type Lens, type Shot, type Style } from './camera-track';
+import { boundaryStart, direct, focusForShot, lenses, minimumShot, newTake, regenerate, shotIndex, shutterTime, styles,
+  type CameraTrack, type CrashFocus, type Lens, type Shot, type Style } from './camera-track';
 import { outputAtSong, songAtOutput, outputDuration } from './studio-time';
 import type { DrumScene, SceneViewState } from './scene';
 import type { PerformancePlan } from './types';
@@ -12,6 +12,7 @@ const names: Record<Lens,string> = {
   right:msg('Right angle','오른쪽 사선'), face:msg('Portrait','인물'), high:msg('Overhead','상단'),
   snare:msg('Hands','손'),fill:msg('Shoulder','어깨 너머'),pedal:msg('Pedal','페달'),
   down:msg('High angle','하이 앵글'),rear:msg('Rear','후면'),front:msg('Front','정면'),
+  crashFocus:msg('Crash focus','크래시 초점'),
 };
 const presets: Record<Style,string> = {
   live:msg('Live','라이브'), cinematic:msg('Cinematic','시네마틱'), drums:msg('Drum cam','드럼 캠'), fixed:msg('Fixed','고정'),
@@ -56,6 +57,17 @@ export const cameraMarkup = `
       <option value="custom" disabled>${msg('Custom','사용자 지정')}</option>
       ${lenses.map(l=>`<option value="${l}">${names[l]}</option>`).join('')}
     </select></label>
+    <button id="camera-focus-toggle" popovertarget="camera-focus" hidden>${msg('Focus…','초점 설정')}</button>
+    <div id="camera-focus" hidden>
+      <label>${msg('Crash','크래시')} <select id="camera-piece">
+        <option value="crash">${msg('Left','왼쪽')}</option>
+        <option value="crashRight">${msg('Right','오른쪽')}</option>
+      </select></label>
+      <label>${msg('Focus at (s)','초점 시작 (초)')} <input id="camera-at" type="number" step="0.001"></label>
+      <button id="camera-here">${msg('At playhead','현재 위치')}</button>
+      <label>${msg('Duration (s)','전환 (초)')} <input id="camera-pull" type="number" min="0.1" max="2" step="0.05"></label>
+      <label>${msg('Blur','흐림')} <input id="camera-blur" type="range" min="0" max="100"></label>
+    </div>
     <button id="camera-split">${msg('Split','분할')}</button>
     <button id="camera-lock" aria-pressed="false">${msg('Lock','잠금')}</button>
     <button id="camera-delete">${msg('Delete','삭제')}</button>
@@ -75,16 +87,32 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   const lane = get('lane'), strip = get('strip'), marker = lane.querySelector('i')!;
   const preset = get<HTMLSelectElement>('style'), strength = get<HTMLInputElement>('strength');
   const lens = get<HTMLSelectElement>('lens'), auto = get('auto');
+  const focusTools = get<HTMLDivElement>('focus'), piece = get<HTMLSelectElement>('piece');
+  const at = get<HTMLInputElement>('at'), pull = get<HTMLInputElement>('pull'), blur = get<HTMLInputElement>('blur');
   const history = new CameraHistory();
   const context = get<HTMLDivElement>('context'), pin = get('pin'), keep = get('keep');
   const unlock = get('unlock'), revert = get('revert');
   const directed = get<HTMLInputElement>('directed'), fixed = get<HTMLInputElement>('fixed');
   const sheet = get<HTMLDialogElement>('sheet');
   const mobile = matchMedia('(max-width: 880px)');
+  const focusToggle = get('focus-toggle');
+  function focusLayout() {
+    if (mobile.matches) focusTools.removeAttribute('popover');
+    else focusTools.setAttribute('popover','auto');
+  }
+  focusLayout();
+  mobile.addEventListener('change',focusLayout);
+  focusTools.onbeforetoggle = event => {
+    if (event.newState !== 'open') return;
+    pause();
+    const box = focusToggle.getBoundingClientRect();
+    focusTools.style.left = Math.min(innerWidth-354,Math.max(8,box.left-130))+'px';
+    focusTools.style.top = Math.max(8,box.top-204)+'px';
+  };
   const stage = document.getElementById('stage')!;
   const roll = document.getElementById('roll-toggle')!;
   const outputPanel = document.getElementById('panel-export')!;
-  let watching = false, exploring = false;
+  let watching = false, exploring = false, previewOnly = false;
   let fixedView: SceneViewState | undefined;
   let draft: Shot | undefined;
   let track: CameraTrack | undefined, score: PerformancePlan | undefined;
@@ -98,11 +126,14 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     ? (mobile.matches ? mobileViewingScale : viewingScale)[shot.lens] : 1;
   const inStudio = () => !stage.closest('#landing');
   const apply = (t:number) => {
-    if (!inStudio()) return;
-    if (!track?.enabled || exploring || scene.editingKit) return;
+    if (!inStudio() || !track?.enabled || exploring || scene.editingKit) {
+      scene.setCrashFocus();
+      return;
+    }
     const i = shotIndex(track.shots,t);
     if (watching) scene.setViewingScale(watchScale(track.shots[i]));
     scene.setViewState(cameraAt(track.shots[i],until(i),t,frame));
+    scene.setCrashFocus(track.shots[i].focus,t);
   };
   // A temporary orbit never becomes the saved fixed view or a shot edit.
   function projectView() {
@@ -114,6 +145,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     const original = projectView();
     exploring = false;
     scene.setViewState(original);
+    if (active()) scene.setCrashFocus(current().focus,time);
     scene.setViewingScale(watchScale(current()));
     for (const button of document.querySelectorAll<HTMLButtonElement>('[data-camera]'))
       button.setAttribute('aria-pressed',String(button.dataset.camera === fixedView?.view));
@@ -125,7 +157,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     if (draft !== shot) draft = undefined;
     // Directed and fixed video use the same frame, including during inspection.
     const framed = !!track && !scene.editingKit && inStudio();
-    const watch = framed && !tools.disabled && outputPanel.hidden
+    const watch = framed && (!tools.disabled || previewOnly) && outputPanel.hidden
       && (fullscreen || (mobile.matches && roll.getAttribute('aria-expanded') === 'false'));
     if (watch !== watching || stage.classList.contains('directed') !== framed) {
       returnToTrack();
@@ -161,6 +193,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   function mode(enabled:boolean) {
     if (enabled || !track) draft = undefined;
     if (track) track.enabled = enabled;
+    if (!active()) scene.setCrashFocus();
     auto.setAttribute('aria-pressed',String(active()));
     updateContext();
     if (active()) {
@@ -180,8 +213,20 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     (strip.children[i] as HTMLElement).tabIndex = 0;
     selected = i;
     updateContext();
-    lens.value = shot.from ? 'custom' : shot.lens;
+    lens.value = shot.from && !shot.focus ? 'custom' : shot.lens;
     lens.disabled = shot.locked;
+    focusToggle.hidden = !shot.focus;
+    if (!shot.focus && focusTools.matches(':popover-open')) focusTools.hidePopover();
+    focusTools.hidden = !shot.focus;
+    if (shot.focus) {
+      piece.value = shot.focus.piece;
+      at.min = outputAtSong(Math.min(shot.focus.at,shot.start)).toFixed(3);
+      at.max = outputAtSong(Math.max(shot.focus.at,until(i)-.001)).toFixed(3);
+      at.value = outputAtSong(shot.focus.at).toFixed(3);
+      pull.valueAsNumber = shot.focus.duration;
+      blur.valueAsNumber = shot.focus.blur*100;
+      for (const control of [piece,at,pull,blur,get('here')]) control.disabled = shot.locked;
+    }
     for (const name of ['save','from','to']) get(name).disabled = shot.locked;
     get('delete').disabled = shot.locked || !!(track.shots[i-1] ?? track.shots[1])?.locked || track.shots.length === 1;
     get('prev').disabled = i === 0;
@@ -201,6 +246,13 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     if (start === undefined) return;
     edit(() => {
       shots[i].start = start;
+      // Keep a reachable marker when trimming past a hit. A previous split
+      // can intentionally carry a focus transition across both fragments.
+      const left = shots[i-1].focus, right = shots[i].focus;
+      if (left?.at !== right?.at) {
+        if (left && left.at >= start) left.at = Math.max(shots[i-1].start,start-left.duration);
+        if (right && right.at < start) right.at = start;
+      }
       shots[i-1].manual = shots[i].manual = true;
       // Preview just inside the shot being edited, even at a right edge.
       time = start + (side === 'start' ? .001 : -.001);
@@ -220,6 +272,66 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   }
   get('prev').onclick = () => adjacent(-1);
   get('next').onclick = () => adjacent(1);
+  function changeFocus(change:(focus:CrashFocus)=>void) {
+    if (!track || tools.disabled || !current().focus || current().locked) return;
+    edit(() => {
+      const shot = current();
+      change(shot.focus!);
+      shot.manual = true;
+    });
+  }
+  function setFocusTime(value:number) {
+    if (!Number.isFinite(value)) { render(); return; }
+    changeFocus(f => {
+      f.at = Math.max(current().start, Math.min(value,until(index())-.001));
+      time = f.at;
+      seek(outputAtSong(time));
+    });
+  }
+  piece.onchange = () => changeFocus(f=>{f.piece = piece.value as CrashFocus['piece'];});
+  at.onchange = () => setFocusTime(songAtOutput(at.valueAsNumber));
+  get('here').onclick = () => setFocusTime(time);
+  pull.onchange = () => {
+    if (!Number.isFinite(pull.valueAsNumber)) { render(); return; }
+    changeFocus(f=>{f.duration = Math.max(.1,Math.min(2,pull.valueAsNumber));});
+  };
+  blur.oninput = () => {
+    if (!active()) return;
+    const shot = current();
+    if (shot.focus && !shot.locked) scene.setCrashFocus({...shot.focus,blur:blur.valueAsNumber/100},time);
+  };
+  blur.onchange = () => changeFocus(f=>{f.blur = blur.valueAsNumber/100;});
+
+  function focusMarker(button: HTMLButtonElement, shot: Shot, stop: number) {
+    const focus = shot.focus;
+    if (!focus || focus.at < shot.start || focus.at >= stop) return;
+    const marker = document.createElement('span');
+    marker.className = 'focus-point';
+    if (!shot.locked) marker.title = translate(msg('Drag to move focus change','드래그해 초점 전환 시점 조절'));
+    marker.style.left = (focus.at-shot.start)*scale+'px';
+    button.append(marker);
+    if (shot.locked) return;
+    marker.onclick = e => e.stopPropagation();
+    marker.onpointerdown = e => {
+      if (tools.disabled) return;
+      e.preventDefault();
+      pause();
+      marker.setPointerCapture(e.pointerId);
+      const proposed = (x:number) => Math.max(shot.start,Math.min(stop-.001,focus.at+(x-e.clientX)/scale));
+      marker.onpointermove = ev => { marker.style.left = (proposed(ev.clientX)-shot.start)*scale+'px'; };
+      marker.onpointercancel = () => { marker.onpointermove = null; marker.style.left = (focus.at-shot.start)*scale+'px'; };
+      marker.onpointerup = ev => {
+        marker.onpointermove = null;
+        time = focus.at;
+        seek(outputAtSong(time));
+        if (Math.abs(ev.clientX-e.clientX) >= 2) setFocusTime(proposed(ev.clientX));
+        else {
+          marker.style.left = (focus.at-shot.start)*scale+'px';
+          if (!active()) { mode(true); invalidate(); }
+        }
+      };
+    };
+  }
   function render() {
     selected = -1;
     strip.replaceChildren();
@@ -230,7 +342,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     if (!track) return;
     for (const [i,shot] of track.shots.entries()) {
       const button = document.createElement('button');
-      const label = translate(shot.from ? msg('Custom','사용자 지정') : names[shot.lens]);
+      const label = translate(shot.from && !shot.focus ? msg('Custom','사용자 지정') : names[shot.lens]);
       button.tabIndex = -1;
       const width = (until(i)-shot.start)*scale;
       const mark = shot.locked ? '◆' : shot.manual ? '•' : '';
@@ -254,6 +366,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
         select();
       };
       strip.append(button);
+      focusMarker(button,shot,until(i));
       if (!i || shot.locked || track.shots[i-1].locked) continue;
       const handle = document.createElement('span');
       handle.className = 'cut';
@@ -375,7 +488,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   }
   sheet.onclick = e => {
     const button = (e.target as Element).closest('button');
-    if (button && !button.closest('.camera-nav,.camera-step')) sheet.close();
+    if (button && !button.closest('.camera-nav,.camera-step,#camera-focus')) sheet.close();
     if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close();
   };
   mobile.addEventListener('change',() => {
@@ -392,6 +505,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   function preview() {
     if (!inStudio()) return;
     if (!track || auto.disabled) return;
+    scene.setCrashFocus();
     if (watching) {
       exploring = true;
       updateContext();
@@ -425,6 +539,8 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   lens.onchange = () => edit(() => {
     const shot = current();
     shot.lens = lens.value as Lens;
+    if (shot.lens === 'crashFocus') shot.focus = focusForShot(score!,shot.start,until(index()),time);
+    else delete shot.focus;
     delete shot.from; delete shot.to;
     shot.manual = true;
   });
@@ -441,7 +557,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     const last = cameraAt(shot,stop,stop,frame);
     shot.manual = true;
     shot.from = first; shot.to = middle;
-    track!.shots.splice(i+1,0,{...shot,start:time,from:middle,to:last});
+    track!.shots.splice(i+1,0,{...structuredClone(shot),start:time,from:middle,to:last});
   });
   get('delete').onclick = () => edit(() => {
     const i = index(), shots = track!.shots;
@@ -451,7 +567,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
   });
   onLocaleChange(render);
   const reframe = () => {
-    frame = frameLenses(scene.getCameraBody(),scene.getKitLayout());
+    frame = frameLenses(scene.getCameraBody(),scene.getKitLayout(),score);
     apply(time);
   };
   return {
@@ -470,7 +586,8 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
     shutter:(center:number,sample:number)=>shutterTime(track,center,sample),
     setTime(output:number) { time = songAtOutput(output); select(); },
     focusMobile,
-    disable(value:boolean) {
+    disable(value:boolean, allowViewing=false) {
+      previewOnly=allowViewing;
       if (value) sheet.close();
       get('views').disabled = value;
       auto.disabled = value || !track;
@@ -491,6 +608,7 @@ export function mountCamera(scene: DrumScene, seek:(time:number)=>void, invalida
       score = plan;
       end = songAtOutput(outputDuration(plan));
       const kept = track.shots.filter(shot => shot.start <= end-minimumShot);
+      for (const shot of kept) if (shot.focus && shot.focus.at > end) shot.focus.at = end-minimumShot;
       track.shots = regenerate(direct(plan,track.style,track.strength),kept);
       reframe();
       render();

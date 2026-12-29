@@ -25,6 +25,9 @@ if the full plan matches the validated copy. Discard a rejected draft without
 canceling a newer request. Commit motion and audio together after both succeed.
 Unassigned supported hits remain audible. Web Audio provides the running playback clock, with paused/seeking
 states evaluated from the same absolute timeline.
+For synthesized MIDI autoplay, open the device during preparation. At output zero, a live timestamp can place the first part of the silent pre-roll in the device queue. Advance the source offset and its clock reference by the same whole-sample amount only if it fits strictly within the pre-roll and all skipped samples are exactly zero on every channel. Manual playback, loops, recordings and WAV keep their entire start. Export is independent of the output device.
+
+For sustained playback, both the primed and the lazy device use the Web Audio [playback latency hint](https://developer.mozilla.org/en-US/docs/Web/API/AudioContext/AudioContext#latencyhint). Devices can choose a different latency. The live stroke tool retains its interactive context. Acquire both the main buffer and any synthesized ending before scheduling. Use the reported base latency clamped to 20–100 ms as scheduling lead, defaulting to 20 ms. For the final source, allow the remaining queue to drain for up to the pre-roll duration. Compute the endpoint in device seconds, including the actual recording length and any remaining score time, or fall back to reported output latency if there is no live timestamp. A pause, new start or seek cancels the old completion callback.
 While waiting for the first Web Audio output timestamp, the transport uses the reported output latency when available. Elapsed time cannot regress within a source run. Loop wrapping happens after this check and a new playback or seek resets the clock.
 
 An open-hi-hat voice is truncated at the next closed-hat/pedal hit or explicit close
@@ -36,6 +39,41 @@ A half-open hat has a 240 ms synthesized decay window. A choked cymbal hit
 stops its plate and earlier ringing on that piece after 120 ms. The visual
 swing damps over the same interval. These are procedural approximations.
 An imported WAV remains unchanged.
+
+### First playback of a long MIDI
+
+A newly selected or autoplayed MIDI without a WAV can use the
+[opening player](../../src/opening-playback.ts) from 512 hits. Prefer an exact
+evaluator reuse when available. Project restoration and settings changes keep
+their ordinary validation. Rust assigns the entire score on the original clock,
+selects contact orientations for the current rig and kit, then solves each
+stroke and pedal pose at the current song time. Synthesis fills one complete
+PCM buffer. Opening poses precede path refinement and clearance review. They
+cannot be saved, edited, reviewed or exported.
+
+Concurrently the worker plans the full motion and validates the transfer in
+Rust. It sends 240 Hz display samples plus exact strike poses in blocks of up
+to 960. Only join the running performance if the MIDI hash, duration, controls
+and synthesis inputs match. After completion compare up to 120 positions
+spaced 1/30 s apart, starting 0.3 s ahead. Center a 450 ms transition at the smallest sum of squared arm
+joint and stick tip displacements among feasible candidates. Rust eases the
+torso angle, tool orientations and tips, then solves the wrist and elbow using
+the actual segment lengths. Reject a window if a hand impact assigned by the
+opening player misses its target by more than 1 mm. Keep the join fixed across
+seeks and use the nearest display sample after it. Keep the opening player on
+an incomplete transfer or without a feasible transition. This never retimes a
+hit or restarts the audio.
+
+The [worker-backed player](../../src/worker-performance.ts) retains the
+validated Rust evaluator. Check the MIDI and calibration identities and
+display coverage before accepting it. Prepare any replacement PCM in the
+background and switch it only while stopped. When ready, the first pause or
+end enables editing, saving and export without another validation. An earlier
+pause holds the position until validation completes. Retain the display
+blocks for playback and rewind. For paused poses, inspection, review and
+every export shutter sample, query Rust at the requested time. Discard
+superseded replies. Releasing the evaluator terminates its dedicated worker
+and rejects pending queries. Project restoration keeps its independent checks.
 
 ### Preview loop
 
@@ -66,9 +104,23 @@ The [matcher](../../src/recording-sync.ts) measures peaks and low, mid and high 
 
 Refine the path by up to 10 ms using strong attack edges. Check irregular hat intros separately within ±160 ms of the predicted times. Sample every fourth step and include the final usable point. Remove the most linear interior points first to fit 64 anchors. Validate with the same anchor rules as manual edits. Failure leaves settings intact. Check the result by ear. Undo restores the previous timing before further adjustments. Extra video silence requires an offset adjustment. The displayed constant tempo and offset summarize the endpoints.
 
+With a decoded local waveform, recheck a dense opening if its first strong rise is 0.3–3 s earlier than the fitted start. Skip hat-only count-ins. Within the first 45 s of playing and before the midpoint, require at least three isolated cymbal strikes, each with at least 550 ms of space before and 450 ms after. Each phrase must have at least eight distinct strikes within 12 s. Match the final attack before each break and a unique sustained rise after quiet. At least two returns must be over 300 ms earlier than predicted and the last must agree within 180 ms. Preserve the two measured times by extending the segment around a short break to meet the normal spacing rules.
+
+Accept only if the opening's instrument-weighted score improves and the complete mapping passes validation. Keep the first retained body anchor and the ending fixed. To fit the 64-point limit, remove nearly linear points only if the interpolated time differs by at most 16 ms at every retained or removed body anchor. Missing, conflicting or weak evidence keeps the original fit. This pass runs during analysis, never when restoring a project.
+
 After path validation, refine each anchor using treble attacks less than four seconds away on either side. Within ±7 bins of the prediction, require a mixed peak of at least 0.3. Search from four bins before to two after that peak for a treble maximum of at least 0.005 within seven bins of the prediction. Bins are 5 ms. Skip repeated peaks and observations fewer than five bins apart. Require at least eight samples and at least 60% within 15 ms of the median offset. Apply the median capped at ±5 ms. Skip out-of-recording adjustments and retain the initial path if validation fails. MIDI times stay intact.
 
 With decoded audio, check for residual drift after the first refinement. In each millisecond, sum squared differences of disjoint adjacent sample pairs and divide by twice the sample count. Within ±30 ms of the prediction, maximize the rise in fourth-root mean energy from the preceding 12 ms to the following 12 ms. Require a rise above 0.02, space the inspected strikes by at least 40 ms and skip consecutive duplicate peaks. Require evidence spanning 40 seconds and the same sample count and consensus in both the first and last 20 seconds. Only when their median offsets differ by more than 5 ms, apply the local median residual with the same consensus less than eight seconds either side of each anchor. Limit the combined shift to ±5 ms from the original path. Failed validation preserves the first refinement. Feature-only requests skip this pass.
+
+After the opening check, [local tempo refinement](../../src/phrase-sync.ts) requires decoded energy, no initial hat-only passage and a first mapped point within 300 ms of the detected rise. Before both 45 s of playing and the score midpoint, try one interior anchor per segment containing at least 12 distinct interior strike times. Test positions every 250 ms at least one second from the endpoints, with ±35 ms adjustments in 5 ms steps. Keep both endpoints fixed. Count simultaneous hits once and average support across their distinct instrument families.
+
+Measure distance to a mixed peak above 0.15, capped at 75 ms. Require smaller total distance and squared distance, stronger band support, fewer distances over 40 ms and no increase in the count over 60 ms. Neither interleaved half may lose or tie. Require at least 1.5 ms mean improvement and four different peaks each gaining more than 5 ms without changing peak identity. Reject a move from within 35 ms to beyond 40 ms. These comparisons use the predicted map. A nearby mixed peak may come from a different instrument.
+
+If the 64-point budget is full, try replacing two adjacent interior body anchors with one. Keep the surrounding anchors fixed and use disjoint spans with at least 12 distinct interior times. Limit deviation to 16 ms against both the current body and its pre-opening reference. Require lower total and squared distances, stronger band support, and no increase in capped p95 or counts above 40 and 60 ms in that span. Use only available slots, prioritizing greater error reduction. Validate the complete map or retain the previous result. This never rewrites MIDI or automatically refits restored projects.
+
+Finally, check non-overlapping spans throughout the recording with at least 12 distinct interior times and a mixed distance above 40 ms. Search in each direction along the existing map in 100 ms steps, up to one quarter of the adjacent span on that side, with the search radius clamped to 1–3 s. Test video offsets up to ±16 ms in 1 ms steps. For an identified rest, slide its two endpoints along their common line by at most 150 ms each in 5 ms steps, keeping both measured strikes on that line. Preserve the entrance, the body join, and the final point. Bound the additional change at the union of old and new knots to 16 ms, including the original body reference for spans extending past the opening.
+
+Only a peak within 75 ms that stays closest to the same strike in both maps contributes an independent vote or instrument support. Require four gains over 3 ms, lower distance on each interleaved subset of these reliable observations, stronger band support, lower total capped distance and squared distance, and no more misses over 40 or 60 ms. Require at least 0.5 ms mean improvement for a single knot or fewer misses over 40 ms for a rest. Additionally, re-evaluate the nearest mixed peaks one bin (5 ms) early and late. Reject the candidate if either shift adds two or more distances above 40 ms compared with the equally shifted baseline. Rank improvements by the reduction in summed distance, squared distance divided by 100 and twice the excess above 30 ms. Reject crossings from ≤35 to >40 ms, ≤60 to >70 ms or ≤100 to >100 ms. Measure distant peaks up to 150 ms for this guard. Above 100 ms allow at most one 5 ms bin of movement and no increase in the capped distance. Retain these uncertain times in comparisons.
 
 [Timing reuse](../../src/sync-library.ts) is opt-in and local to the browser origin. On a fresh connection, validate stored anchors for the exact MIDI SHA-256 and video ID before consulting any build-time reviewed entries. No public entries ship here. Reconnection keeps current or restored settings. A project stores only the applied timing, independently of browser storage.
 
@@ -80,9 +132,11 @@ For static hosting, place only reviewed, distributable files in `public/songs/`.
 
 ### Tab audio lifetime
 
+With no video selected, opening a tab MP3 runs the recording matcher against the active MIDI. Accept only a validated fit for the same plan and transport. If matching fails, report it and keep uncorrected preview available. Keep standalone anchors with the recording in memory. They never enter video settings, projects, local storage or shared timing. When a video is selected, loading a backup still uses its existing clock.
+
 User files decode in the browser. The decoded recording lives only in the tab's Web Audio buffer. Removing tab audio, replacing the song or receiving `pagehide` cancels pending work and releases buffer references. Original files stay intact. The OS controls physical memory reclamation. Browser storage, projects, shared timing and exports exclude this preview audio.
 
-In continuous playback, preserve the sync through 0.25 s after the latest strike, hi-hat control or explicit sync anchor. If recording time remains, map the empty closing rest linearly for playback and seeking. For a shorter recording allow up to twice real time, or three times for a shortfall of at most two recording seconds. For a longer recording preserve up to one extra second of decay if the rest can progress at least at one-third speed. Trim longer outros to the projected end. Recording speed, strike times and exports are unchanged.
+In continuous playback, preserve the sync through 0.25 s after the latest strike, hi-hat control or explicit sync anchor. If recording time remains, map the empty closing rest linearly for playback and seeking. For a shorter recording allow up to twice real time, or three times for a shortfall of at most two recording seconds. A matched recording may keep up to 15 extra seconds under the same conditions as the video preview. For a standalone local recording, two anchors suffice. Other longer recordings can keep up to one extra second of decay if the rest can progress at least at one-third speed. Otherwise trim the outro to the projected end. Recording speed, strike times and exports are unchanged.
 
 Otherwise the remaining score runs at native speed. Linearly crossfade to synthesized drums over up to 60 ms before the recording ends, starting at least 10 ms after the preceding attack. Limit the overlap to available playback time and the current seek position. With no room, switch immediately. The synth reaches full level at the join. A user WAV keeps its previous timing and handoff.
 
@@ -129,7 +183,7 @@ When a recent YouTube choice, a Songsterr-linked `video` ID or a built-in [video
 [wav.ts](../../src/wav.ts) validates a local RIFF/WAVE file before browser decoding.
 It accepts uncompressed PCM 8/16/24/32-bit or IEEE Float 32-bit, including their
 WAVE_FORMAT_EXTENSIBLE subtypes. Input is mono/stereo, 8–192 kHz, at most 100 MiB
-and 300 seconds. Compressed WAV, RF64, multiple data chunks, nonfinite float samples,
+and 420 seconds. Compressed WAV, RF64, multiple data chunks, nonfinite float samples,
 invalid size/rate/frame metadata and other channel layouts are rejected.
 
 `loadLocalWav(file)` decodes once through a 48 kHz `AudioContext`, validates the

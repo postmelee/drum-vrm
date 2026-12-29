@@ -372,7 +372,7 @@ seat. [body_motion.rs](../../crates/drum-engine/src/body_motion.rs) precomputes 
 12 Hz yaw curve, bounded to ±0.24 radians. Each step examines 13 candidates within
 ±0.06 radians of the adjacent planned yaw. Forward and reverse passes share this search;
 their mean anticipates upcoming targets, retaining the initial and neighboring step bounds. Costs include ordinary-body core clearance, separately from advisory costume overlap, alongside hand direction, joint elbow candidates and yaw change.
-Smooth interpolation uses absolute time; it never accumulates playback state.
+The route uses absolute-time smoothstep. After the arm solve, [checked cubic turns](shoulder-phrasing.md) retain the yaw knots and wrist positions independently of playback order.
 The resulting curve is checked at every assigned hand impact, including impacts
 between sample knots. If facing loses reach, only adjacent time knots are attenuated toward neutral,
 propagating the existing 0.06 rad neighbor bound. A bounded 16-pass repair retains

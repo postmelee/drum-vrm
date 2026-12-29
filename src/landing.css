@@ -228,7 +228,7 @@ html:has(#landing) { background: #0a0a0f; color-scheme: dark; }
 #landing .link-box input[type=url] { flex: 1; min-width: 0; outline: 0; padding: 0; font-size: 15px; }
 #landing input::placeholder { color: var(--muted); }
 #landing .link-box .solid { padding: 0 14px; white-space: nowrap; }
-#landing #file-error { color: #ffa8a8; font-size: 14px; margin-top: 8px; }
+#landing :is(#file-error, #import-failed) { color: #ffa8a8; font-size: 14px; margin-top: 8px; }
 #landing #import { text-align:center; scroll-margin-top:5vh; }
 #landing #import h2 { margin:0 0 32px; }
 #landing #import .intro { max-width:570px; margin-inline:auto; }

@@ -444,12 +444,30 @@ pub(crate) fn unconstrained_cost(profile: &RigProfile, tips: [Vec3; 2], pitches:
 // Time fixes the profile, cue, and intended piece in this immutable job.
 // Neighboring repairs can change the tip or pitch, so compare both exactly.
 #[derive(serde::Serialize, serde::Deserialize)]
-pub(crate) struct Approach {
+pub(crate) struct Approach<T = Option<f64>> {
     pub time: u64,
     pub limb: usize,
     tip: [u64; 3],
     pitch: u64,
-    angles: Vec<Option<f64>>,
+    angles: Vec<T>,
+}
+impl<T> Approach<T> {
+    pub(crate) fn map_angles<U>(
+        self,
+        convert: impl FnMut(T) -> Result<U, String>,
+    ) -> Result<Approach<U>, String> {
+        Ok(Approach {
+            time: self.time,
+            limb: self.limb,
+            tip: self.tip,
+            pitch: self.pitch,
+            angles: self
+                .angles
+                .into_iter()
+                .map(convert)
+                .collect::<Result<_, _>>()?,
+        })
+    }
 }
 pub(crate) type Approaches = HashMap<(u64, usize), Approach>;
 

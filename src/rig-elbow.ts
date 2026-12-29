@@ -1,6 +1,17 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import type { BodyGeometry, RigProfile } from './types';
 
+/** Let the stick pitch without steering the entire elbow on a low
+ * lateral stroke. Fade out if the two bend directions oppose. */
+export function guideSideStroke(pole: Vector3, root: Vector3, wrist: Vector3, torso: Quaternion,
+  limb: number, weight: number) {
+  const axis = wrist.clone().sub(root).normalize();
+  const down = new Vector3(limb ? 1.2 : -1.2, -1, -.65).normalize().applyQuaternion(torso);
+  const a = down.clone().projectOnPlane(axis), b = pole.clone().projectOnPlane(axis);
+  const agreement = a.dot(b) / Math.sqrt(.0001 + a.lengthSq() * b.lengthSq());
+  pole.lerp(down, .40 * weight * MathUtils.smoothstep(agreement, -.70, 0));
+}
+
 /** Keep a crossing hand clear while the opposite forearm settles. A sphere
  * enclosing the hand capsule lets us test one point against the forearm. */
 function crossingRoom(pose: Float32Array, geometry: BodyGeometry, limb: number, elbow: Vector3, wrist: Vector3) {

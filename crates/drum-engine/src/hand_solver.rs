@@ -1757,7 +1757,7 @@ pub fn orientation_policy_deficit(profile: &RigProfile, limb: usize, rotation: Q
     }
 }
 
-fn palm_orientation(
+pub(super) fn palm_orientation(
     profile: &RigProfile,
     limb: usize,
     reference: &HandControlFrame,
@@ -1915,6 +1915,7 @@ impl WristContext {
             swivel: (swivel * 0.5).sin_cos(),
         }
     }
+    #[inline(always)]
     fn solve(&self, target: Vec3, rotation: Quat) -> HandSolution {
         self.frame(target, rotation).solve(self.swivel)
     }

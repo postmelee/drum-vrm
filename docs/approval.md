@@ -225,3 +225,51 @@ permissions and authorized public redistribution of the exact
 and [30-second Almond Eye excerpt with sound](../public/demos/transparent-girl-1-excerpt-provenance.json).
 The approval excludes other models, source recordings and link integrations.
 The revised tree requires a separate publication decision.
+
+## v0.4.0 publication
+
+On 2026-12-18 KST the owner explicitly approved revised candidate
+`51217444284fb3bfea6acf390a735b1e901ea604` for [PR #73](https://github.com/postmelee/drum-vrm/pull/73),
+merge after verification, Pages redeployment, replacement of the unpublished
+draft assets, tagging and publication. The [main merge](https://github.com/postmelee/drum-vrm/commit/64719f2c9260161c42923be0eec5311193fbf724)
+and tag `v0.4.0` resolve to `64719f2c9260161c42923be0eec5311193fbf724`.
+The candidate and main share tree `ae118ecf0a286f42b2495feb389a9f3064923ea0`.
+[PR CI](https://github.com/postmelee/drum-vrm/actions/runs/50133529770),
+[main CI](https://github.com/postmelee/drum-vrm/actions/runs/50136489432) and
+[Pages](https://github.com/postmelee/drum-vrm/actions/runs/50136526107) passed.
+This approval excludes subsequent releases and external link integration.
+
+All 83 [site](https://postmelee.github.io/drum-vrm/) files matched Pages
+artifact `17155357324` by SHA-256. Its ZIP digest was
+`d4b2a17f79b7b4ba9abd86445c5ac97203742f2bfc069bd80a6a32f7123e6aa7`.
+The engine digest matches the initial deployment above.
+The [release](https://github.com/postmelee/drum-vrm/releases/tag/v0.4.0)
+replaced both draft files. The anonymous download of
+`drum-vrm-v0.4.0-pages.tar.gz` (100,221,658 bytes) matched
+`SHA256SUMS.txt` at `c8e853f40bdc8a642c42791039688c320b56e947b71f6711540ba2d2a21d20d1`.
+Decompression reproduced the exact Pages tar.
+
+Chrome on macOS displayed Jungle Pocket on Korean desktop and English
+phone-width layouts. The 30-second excerpt played muted in view, sought,
+paused off screen and respected reduced motion. On the Korean phone layout
+Transparent Girl 1 loaded and played. In English, saved camera data showed
+that regeneration preserved the lock and undo/redo restored each state.
+A fresh session restored nine shots, one lock and the 20.35 s position.
+The 720p30 Posture study export decoded to 383 VP9 frames with audible
+48 kHz Opus audio. Physical phones and Safari remain unverified.
+
+## v0.5.0 and v0.5.1 publication records
+
+These entries consolidate the owner approvals and public verification
+already recorded in the release notes. Each approval covered its own
+integration, tag, GitHub Release and manual Pages deployment.
+
+| Version and approved PR | Published commit | Pages run and artifact | Release archive SHA-256 |
+| --- | --- | --- | --- |
+| [v0.5.0](https://github.com/postmelee/drum-vrm/releases/tag/v0.5.0) · [#74](https://github.com/postmelee/drum-vrm/pull/74) | `151421fdafd29f2139f7a4ac4d498b6b3cb8842b` | [51892032148](https://github.com/postmelee/drum-vrm/actions/runs/51892032148) · `17890646740` | `d5ab079267d77fb8f681b09b57b6254f2128ef13e7d6222fcd9d48a38b0e4447` |
+| [v0.5.1](https://github.com/postmelee/drum-vrm/releases/tag/v0.5.1) · [#76](https://github.com/postmelee/drum-vrm/pull/76) | `50cccd45b3f71fbb1abbd65128295ea336d4171e` | [52436514078](https://github.com/postmelee/drum-vrm/actions/runs/52436514078) · `18110515842` | `2b7f16c7830028668eb66ebed98cadead715d3bfbdd0e3cccb59238f5e8d5bfc` |
+
+The [site](https://postmelee.github.io/drum-vrm/) checks covered 33 live
+files out of 112 in v0.5.0 and 72 out of 114 in v0.5.1. The latter replaced
+the older MIDI walkthrough with the silent bookmark guide. Each release
+links the checks and includes the matching Pages archive and checksum file.

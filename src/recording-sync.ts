@@ -1,5 +1,6 @@
 import { MAX_MIDI_SECONDS } from './studio-time.ts';
 import type { Hit } from './types';
+import { refinePhrases, refineResiduals } from './phrase-sync.ts';
 import { fitVideo, mapSyncTime, MAX_SYNC_POINTS, type SyncPoints } from './two-point-sync.ts';
 
 export type Strike = Pick<Hit,'time'|'instrument'>;
@@ -413,17 +414,155 @@ export function matchAttacks(hits:readonly Strike[], data:AttackPlanes, duration
   const points=path.filter((_,i)=>i===path.length-1 || (i%4===0 && i<path.length-2));
   if (points.length<2) return;
   const anchors=[...prefix,...points] as SyncPoints;
+  trimAnchors(anchors);
+  if (typeof fitVideo(anchors,duration)==='string') return;
+  const fitted=refineTiming(anchors,notes,data,duration,energy);
+  if (!energy || entrance!==0) return fitted;
+  const evidence=openingEnergy(Math.min(start+45,duration/2),data,energy);
+  if (!evidence || evidence.start<0) return fitted;
+  const aligned=alignOpening(fitted,notes,data,duration,evidence,response);
+  const opening=aligned?.points??fitted;
+  // A large mismatch may mean an entirely different repeat. Small tempo
+  // changes cannot resolve it if the break detector rejected the entrance.
+  if (Math.abs(opening[0].video-evidence.start)>.3) return fitted;
+  const phrases=refinePhrases(opening,fitted,notes,duration,data.peaks,bins,response,2*radius);
+  return refineResiduals(phrases,fitted,notes,duration,data.peaks,bins,response,2*radius,aligned);
+}
+
+function trimAnchors(anchors:SyncPoints,firstRemovable=1) {
   // Spend the project’s anchor budget on bends instead of straight runs.
-  while (anchors.length>MAX_SYNC_POINTS) {
-    let remove=1, least=Infinity;
-    for (let i=1;i<anchors.length-1;i++) {
+  while (anchors.length>MAX_SYNC_POINTS && firstRemovable<anchors.length-1) {
+    let remove=firstRemovable, least=Infinity;
+    for (let i=firstRemovable;i<anchors.length-1;i++) {
       const a=anchors[i-1], b=anchors[i], c=anchors[i+1];
       const err=Math.abs(b.video-a.video-(c.video-a.video)*(b.midi-a.midi)/(c.midi-a.midi));
       if (err<least) { remove=i; least=err; }
     }
     anchors.splice(remove,1);
   }
-  if (typeof fitVideo(anchors,duration)!=='string') return refineTiming(anchors,notes,data,duration,energy);
+}
+
+function openingEnergy(end:number, data:AttackPlanes, energy:Float32Array) {
+  // Bound work to the opening. Each block holds 10 ms of treble energy.
+  const length=Math.min(Math.floor(energy.length/10),Math.ceil((end+12)*100));
+  const level=new Float32Array(length);
+  let peak=0;
+  for (let i=0;i<length;i++) {
+    for (let j=0;j<10;j++) level[i]=Math.max(level[i],energy[i*10+j]);
+    peak=Math.max(peak,level[i]);
+  }
+  if (!(peak>0)) return;
+  const start=energy.subarray(0,length*10).findIndex(x=>x>peak*.025)/1000;
+  function loudest(a:number,b:number) {
+    let v=0;
+    for (let i=a;i<b;i++) v=Math.max(v,level[i]);
+    return v;
+  }
+  const returns:number[]=[];
+  const flux=(k:number)=>data.high[k]+.2*(data.low[k]+data.mid[k]);
+  for (let i=16;i<length-40;i++) {
+    const quiet=loudest(i-16,i-2);
+    const sustained=Math.min(loudest(i,i+10),loudest(i+15,i+30));
+    if (sustained<peak*.025 || sustained<45*quiet) continue;
+    // Look through a gradual rise for the actual accent.
+    const floor=loudest(i,i+40)*.25;
+    let j=i;
+    while (level[j]<floor) j++;
+    // Cymbal energy can crest after the strike. Prefer a treble rise
+    // accompanied by the rest of the kit over the loudest crest.
+    let attack=2*j;
+    for (let k=Math.max(2*i,2*j-32);k<=Math.min(2*j+24,data.high.length-1);k++)
+      if (flux(k)>flux(attack)) attack=k;
+    if (data.high[attack]>0) returns.push(attack/bins);
+    i=j+40;
+  }
+
+  return {start,returns,loudest,peak};
+}
+
+// A smooth full-track path can follow a later repeat through a free-time
+// drum introduction. Check isolated cymbals between dense phrases against
+// sustained returns from quiet. Keep the join on the main tempo path.
+function alignOpening(points:SyncPoints, notes:EventBin[], data:AttackPlanes, duration:number,
+  evidence:NonNullable<ReturnType<typeof openingEnergy>>, response:Float32Array[]) {
+  const first=notes[0].time;
+  const end=Math.min(first+45,duration/2);
+  const times=[...new Set(notes.filter(n=>n.time<=end).map(n=>n.time))];
+  const cymbals=new Set(notes.filter(n=>n.group===4).map(n=>n.time));
+  const breaks:number[]=[];
+  let prior=0;
+  for (let i=1;i<times.length-1;i++) {
+    if (!cymbals.has(times[i]) || times[i]-times[i-1]<.55 || times[i+1]-times[i]<.45) continue;
+    if (i-prior<8 || times[i]-times[prior]>12) break;
+    breaks.push(i);
+    prior=i;
+  }
+  if (breaks.length<3 || points[0].midi!==first) return;
+
+  const {start,returns,loudest,peak}=evidence;
+  const advance=points[0].video-start;
+  if (start<0 || advance<.3 || advance>3 || Math.abs(start-first)>12) return;
+
+  const pairs=[];
+  let displaced=0;
+  let last=first, lag=start-first;
+  for (const i of breaks) {
+    const t=times[i], gap=t-times[i-1];
+    const candidates=returns.filter(v=>Math.abs(v-t-lag)<.16*(t-last) && Math.abs(v-t)<=12);
+    if (candidates.length!==1) return;
+    const video=candidates[0];
+    // Match the short strike before the rest independently of the
+    // sustained sound that follows it. Do not use a nearby roll twice.
+    const from=Math.round((video-1.35*gap)*bins), to=Math.round((video-.65*gap)*bins);
+    let accent=-1;
+    for (let j=Math.max(2,from);j<to;j++) {
+      if (data.high[j]>(accent<0 ? 0 : data.high[accent]) &&
+          loudest(Math.floor(j/2)-1,Math.ceil(j/2)+6)>=peak*.025) accent=j;
+    }
+    if (accent/bins<=last+lag) return;
+    const before=accent/bins-times[i-1], after=video-t;
+    if (Math.abs(before-lag)>.22*(t-last)) return;
+    pairs.push({center:t-gap/2,gap,before,after});
+    if (mapSyncTime(t,points,'midi')-video>.3) displaced++;
+    lag=after;
+    last=t;
+  }
+  if (displaced<2 || Math.abs(last+lag-mapSyncTime(last,points,'midi'))>.18) return;
+
+  // Expand both ends of each rest along the same line to satisfy
+  // one-second spacing without moving the two measured strikes.
+  const opening=[{midi:first,video:start}];
+  for (const {center,gap,before,after} of pairs) {
+    const ratio=1+(after-before)/gap;
+    const half=Math.max(gap,1.01,1.01/ratio)/2;
+    const video=center+(before+after)/2;
+    opening.push({midi:center-half,video:video-half*ratio},{midi:center+half,video:video+half*ratio});
+  }
+  const join=opening.at(-1)!;
+  const tail=points.filter(p=>p.midi>=join.midi+1 && p.video>=join.video+1);
+  if (tail.length<2) return;
+  const result=[...opening,...tail] as SyncPoints;
+  trimAnchors(result,opening.length+1);
+  if (typeof fitVideo(result,duration)==='string') return;
+  // A nearly straight section can spare an anchor. Never trade a later
+  // tempo change for the opening. Check even the removed knots.
+  if (tail.some(p=>Math.abs(mapSyncTime(p.midi,result,'midi')-p.video)>.016)) return;
+  // Independent check across the whole phrase, including strikes that
+  // were not landmarks. A stray pickup must not replace a stronger fit.
+  function support(curve:SyncPoints) {
+    let total=0;
+    for (const note of notes) {
+      if (note.time>last) break;
+      const bin=Math.round(mapSyncTime(note.time,curve,'midi')*bins);
+      total+=response[note.group][bin+2*radius]??0;
+    }
+    return total;
+  }
+  if (support(result)<=support(points)) return;
+  const rests=pairs.map(({center,gap},i)=>({
+    start:opening[2*i+1].midi,end:opening[2*i+2].midi,lastStrike:center-gap/2,firstReturn:center+gap/2,
+  }));
+  return {points:result,rests,join:tail[0].midi};
 }
 
 // Regular hat clicks before the entrance may be a count-in. For a played

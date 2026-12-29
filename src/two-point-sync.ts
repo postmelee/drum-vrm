@@ -26,8 +26,12 @@ export function fitVideo(points: SyncPoints, duration = MAX_MIDI_SECONDS) {
 // the nearest segment before the first anchor and after the last one.
 export function mapSyncTime(value:number, points:SyncPoints, from:'midi'|'video') {
   const to = from === 'midi' ? 'video' : 'midi';
-  let right = 1;
-  while (right < points.length-1 && points[right][from] < value) right++;
+  let left=1,right=points.length-1;
+  while(left<right){
+    const mid=(left+right)>>1;
+    if(points[mid][from]<value)left=mid+1;
+    else right=mid;
+  }
   const a = points[right-1], b = points[right];
   return a[to] + (value-a[from]) * (b[to]-a[to]) / (b[from]-a[from]);
 }

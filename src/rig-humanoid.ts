@@ -8,6 +8,7 @@ import { VRMHumanoid, VRMHumanBoneParentMap, type VRMHumanBoneName, type VRMHuma
 import type { RigAdapter, RigCalibration } from './scene';
 import { RIG_POSE_FLOATS, type KitPiece, type Quat, type RigProfile, type Vec3, type HandControlFrame, type ChokeGrab, type PerformancePlan } from './types';
 import { disposeModelSource } from './model-procedural';
+import { SleeveDrape } from './rig-drape';
 import { measureBodyGeometry } from './body-geometry';
 import type { PerformerGesture } from './performer-gesture';
 
@@ -66,6 +67,8 @@ export interface RigContactSample {
 export interface HumanoidRigAdapter extends RigAdapter {
   /** Rest vector from each mapped clavicle pivot to the upper-arm root, in planning axes. */
   readonly sharedClavicles?: readonly (Vec3 | null)[];
+  /** Forearm-weighted skin beyond each wrist, in metres, for shared posing. */
+  readonly sharedCuffExtensions?: readonly [number, number];
   /** Shared mode can use a toe-aware sole on skeletons without shoe geometry. */
   readonly sharedSoleDepths?: readonly [number, number];
   applyPose(pose: Float32Array, sharedSoles?: boolean, gesture?: PerformerGesture, grab?: ActiveGrab): void;
@@ -106,6 +109,7 @@ const pedalTargets = (kit?: readonly KitPiece[]): [Vec3, Vec3] => {
   }) as [Vec3, Vec3];
 };
 interface AdapterHooks {
+  springs?: ReadonlySet<THREE.Object3D>;
   beforePose?(gesture?: PerformerGesture): void;
   afterPose?(): void;
   disposeSource?(): void;
@@ -164,11 +168,13 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
   readonly root = new THREE.Group();
   readonly humanoid: VRMHumanoid;
   readonly profile: RigProfile;
+  readonly sharedCuffExtensions: readonly [number, number];
   readonly sharedSoleDepths: readonly [number, number];
   readonly skeletonOverlay = new THREE.Group();
   protected readonly source: THREE.Object3D;
   private readonly hooks: AdapterHooks;
   private readonly chains: Chain[] = [];
+  private sleeveDrape?: SleeveDrape;
   private readonly overlayLinks: { from: THREE.Object3D; to: THREE.Object3D; mesh: THREE.Mesh; head: boolean }[] = [];
   private readonly overlayJoints: { bone: THREE.Object3D; mesh: THREE.Mesh; head: boolean }[] = [];
   private readonly boneMaterial = new THREE.MeshBasicMaterial({ color: 0x59636d, depthTest: false, transparent: true, opacity: .85 });
@@ -296,8 +302,10 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     this.applyGrip(0, 0); this.applyGrip(1, 0); humanoid.update(); source.updateMatrixWorld(true);
     const measurementRotations = (['left', 'right'] as const).map((side, limb) => legacyQuaternionToNative(
       required(`${side}Hand`).getWorldQuaternion(new THREE.Quaternion()).multiply(this.handMounts[limb]).toArray())) as [Quat, Quat];
+    const cuffExtensions: [number, number] = [0, 0];
     this.profile.bodyGeometry = measureBodyGeometry(source, humanoid, this.profile,
-      world => new THREE.Vector3(...legacyPositionToNative(world.clone().add(translation).toArray())), measurementRotations);
+      world => new THREE.Vector3(...legacyPositionToNative(world.clone().add(translation).toArray())), measurementRotations, cuffExtensions);
+    this.sharedCuffExtensions = cuffExtensions;
     // A foot bone is an ankle, not the sole. Use the sampled shoe bottom in the
     // same neutral tool frame as the collision envelope; its 3 mm inflation is
     // clearance, not visible sole thickness. Updating the shared grips before
@@ -498,6 +506,12 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
     if (this.hooks.afterPose) this.hooks.afterPose(); else this.humanoid.update();
     if (grab?.weight) this.pinchCymbal(grab);
     this.root.updateMatrixWorld(true); this.updateOverlay();
+    const body = this.profile.bodyGeometry;
+    // Resolve the garment from the final raw bones, including cymbal response and pinch.
+    if (sharedSoles && pose.length === RIG_POSE_FLOATS && body?.source === 'mesh-estimate' && this.sharedClavicles.every(Boolean)) {
+      this.sleeveDrape ??= new SleeveDrape(this.source, this.humanoid, this.sharedCuffExtensions, this.profile, this.hooks.springs);
+      this.sleeveDrape.apply(new THREE.Quaternion(...legacyQuaternionToNative(pose.subarray(73, 77))), body, this.chains);
+    } else this.sleeveDrape?.reset();
   }
   getContactSamples(): RigContactSample[] {
     this.root.updateMatrixWorld(true);
@@ -538,6 +552,7 @@ export class NormalizedHumanoidRigAdapter implements HumanoidRigAdapter {
   getPlayerPosition(): Vec3 { const head = toVector(this.profile.head); return [head.x, head.y + .045, head.z + .035]; }
   dispose(): void {
     if (this.disposed) return; this.disposed = true;
+    this.sleeveDrape?.dispose();
     if (this.hooks.disposeSource) { this.hooks.disposeSource(); disposeModelSource(this.skeletonOverlay); }
     else disposeModelSource(this.root);
     this.root.removeFromParent(); this.root.clear();

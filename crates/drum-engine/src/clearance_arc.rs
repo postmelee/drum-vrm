@@ -10,7 +10,7 @@ use crate::{
 };
 
 const RADIUS: f64 = 0.10;
-const PACKING: f64 = 1e-6;
+pub(super) const PACKING: f64 = 1e-6;
 // The regular trajectory is always available outside this fixed repair
 // budget. Inspection still covers the full plan, including unresolved clips.
 const MAX_WINDOWS: usize = 320;

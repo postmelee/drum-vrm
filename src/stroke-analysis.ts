@@ -1,11 +1,21 @@
-import { ANALYSIS_RATE, ONSET_RATE, attackEnergy, attackPlanes, matchAttacks, recordingOnsets, type Strike } from './recording-sync.ts';
+import { ANALYSIS_RATE, ONSET_RATE, type Strike } from './recording-sync.ts';
+import { tempoTime, alignRecording } from './tempo-sync.ts';
+export { alignRecording };
 import { mapSyncTime } from './two-point-sync.ts';
 import type { Hit } from './types';
 
 export type StrokeNote = Strike & Pick<Hit,'sourceEventId'|'limb'|'articulation'>;
 export type StrokeChoice = 'original'|'flam'|'double';
-export interface StrokeEdit { id:string; choice:StrokeChoice; gap:number; strength:number }
-export interface StrokeSuggestion extends StrokeEdit { at:number; anchor:number }
+export interface StrokeEdit { id:string; choice:StrokeChoice; gap:number; strength:number; scoreGap?:number; firstMs?:number }
+export function validScoreGap(ms:number,rest:number,remaining:number){
+  return Number.isInteger(ms)&&ms>=20&&ms<=140&&ms/1000<=rest-.059&&ms/1000<=remaining+.001;
+}
+// Both offsets refer to the unmodified MIDI source, never to a previous edit.
+export function validFirst(first:number,second:number|undefined,at:number,lead:number){
+  return Number.isInteger(first)&&Math.abs(first)<=100&&second!==undefined&&second-first>=16&&
+    second-first<=140&&at+first/1000>=0&&lead+first/1000>=.095;
+}
+export interface StrokeSuggestion extends StrokeEdit { at:number; anchor:number; uncertain?:boolean }
 
 // Only offer an extra gesture where both hands have time to return. Pedals
 // are independent. Never count a written second stroke as missing.
@@ -64,21 +74,20 @@ function pair(samples:Float32Array, onset:number) {
   return {anchor:(start+first-5)/1000,gap,strength:Math.round(100*b/(a+b)),power:Math.min(a,b)*Math.sqrt(attack)};
 }
 
-export function analyseStrokes(samples:Float32Array,hits:StrokeNote[],duration:number) {
+export function analyseStrokes(samples:Float32Array,hits:StrokeNote[],duration:number,alignment?:ReturnType<typeof alignRecording>) {
   const sites=strokeSites(hits);
   if(!sites.length)return [];
-  const planes=attackPlanes(recordingOnsets(samples,true));
-  const sync=matchAttacks(hits,planes,duration,attackEnergy(samples));
+  const {planes,sync,tempo}=alignment??alignRecording(samples,hits,duration);
   const candidates:StrokeSuggestion[]=[];
   const cache=new Map<number,ReturnType<typeof pair>>();
   const anchors:{at:number;anchor:number}[]=[];
-  for(const {hit,id,rest} of sites.sort((a,b)=>Number(b.rest>.65)-Number(a.rest>.65))){
+  for(const {hit,id,rest,lead} of sites.sort((a,b)=>Number(b.rest>.65)-Number(a.rest>.65))){
     let expected=sync?mapSyncTime(hit.time,sync,'midi'):hit.time;
     // A long break can drift well away from an interpolated sync point.
     // Only expand the search for a strong, isolated transient before silence.
-    const radius=rest>.65 && sync ? 1.65 : .085;
+    const radius=rest>.65 && sync && !tempo ? 1.65 : .085;
     const nearby=anchors.find(a=>Math.abs(a.at-hit.time)<2);
-    if(nearby)expected=nearby.anchor+hit.time-nearby.at;
+    if(nearby&&!tempo)expected=nearby.anchor+hit.time-nearby.at;
     let best:ReturnType<typeof pair>, merit=0;
     const {peaks}=planes;
     for(let i=Math.max(0,Math.ceil((expected-radius)*ONSET_RATE));i<Math.min(peaks.length,(expected+radius)*ONSET_RATE);i++){
@@ -93,7 +102,20 @@ export function analyseStrokes(samples:Float32Array,hits:StrokeNote[],duration:n
     }
     if(best){
       if(rest>.65)anchors.push({at:hit.time,anchor:best.anchor});
-      candidates.push({id,choice:'original',at:hit.time,anchor:best.anchor,gap:best.gap,strength:best.strength});
+      // A simultaneous kick pins the main stroke. Preserve the heard
+      // interval from this pinned time instead of adding its error twice.
+      const pinned=tempo&&Math.abs(best.anchor-expected)<=.020&&
+        hits.some(n=>n!==hit&&Math.abs(n.time-hit.time)<.04);
+      const mapped=tempo?tempoTime((pinned?expected:best.anchor)+best.gap/1000,tempo,'video')-hit.time:NaN;
+      const ms=Math.round(mapped*1000);
+      const valid=validScoreGap(ms,rest,duration-hit.time);
+      const first=tempo?Math.round((tempoTime(best.anchor,tempo,'video')-hit.time)*1000):0;
+      const shift=valid&&validFirst(first,ms,hit.time,lead)&&
+        !pinned;
+      candidates.push({id,choice:'original',at:hit.time,anchor:best.anchor,gap:best.gap,strength:best.strength,
+        ...(tempo&&valid?{scoreGap:ms}:{}),
+        ...(shift&&first?{firstMs:first}:{}),
+        ...(tempo&&(!valid||Math.abs(best.anchor-expected)>.035||ms>75)?{uncertain:true}:{})});
     }
   }
   return candidates.sort((a,b)=>a.at-b.at);

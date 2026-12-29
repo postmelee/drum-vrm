@@ -1,5 +1,5 @@
 /** The studio owns the output clock. Instrument data stays in song seconds. */
-// Mirrors MAX_DURATION in the Rust MIDI planner. WAV input keeps its own limit.
+// Mirrors MAX_DURATION in the Rust MIDI planner. WAV input uses the same duration limit.
 export const MAX_MIDI_SECONDS = 420;
 export const PRE_ROLL = 0.5;
 export const TAIL = 0.25;
@@ -10,6 +10,8 @@ export const CYMBAL_CHOKE_SECONDS = 0.12;
 export const isCymbalChoke = (articulation?: string) =>
   articulation === 'rideChoke' || articulation === 'crashChoke'
   || articulation === 'splashChoke' || articulation === 'chinaChoke';
+
+export const clockText = (seconds: number) => `${Math.floor(Math.max(0, seconds) / 60).toString().padStart(2,'0')}:${Math.floor(Math.max(0,seconds) % 60).toString().padStart(2,'0')}`;
 
 export const songAtOutput = (seconds: number) => seconds - PRE_ROLL;
 export const outputAtSong = (seconds: number) => seconds + PRE_ROLL;

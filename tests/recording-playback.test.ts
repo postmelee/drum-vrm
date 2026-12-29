@@ -186,3 +186,24 @@ describe('prepared recording clock',()=>{
     transport.dispose();
   });
 });
+
+it('preserves a matching linked recording through a longer final rest and resumes inside it',()=>{
+  const source:RecordingTrack={recording:{videoId:'Abcd-123456',buffer:buffer(101),delay:0},
+    sync:{videoId:'Abcd-123456',offsetSeconds:2,tempoPercent:100,points:[
+      {midi:0,video:2},{midi:10,video:12},{midi:88,video:90},
+    ]}};
+  const score={hits:[{time:88}],controls:[{timeUs:88_250_000}]};
+  const take=recordingSchedule(source,90,0,score)!;
+  expect(take.position(90)).toBeCloseTo(88.5);
+  expect(take.position(90.5)).toBeCloseTo(89);
+  expect(take.position(95.75)).toBeCloseTo(89.5);
+  expect(take.length).toBe(101);
+  const resumed=recordingSchedule(source,90,89.5,score)!;
+  expect(resumed.start).toBeCloseTo(95.75);
+  expect(resumed.length).toBeCloseTo(5.25);
+  expect(resumed.position(resumed.length)).toBe(90);
+  expect(recordingSchedule(source,90,0,{hits:[{time:86}]})!.length).toBeCloseTo(91.5);
+  expect(recordingSchedule(source,90,0)!.length).toBeCloseTo(91.5);
+  source.sync.points=[{midi:0,video:2},{midi:88,video:90}];
+  expect(recordingSchedule(source,90,0,score)!.length).toBeCloseTo(91.5);
+});

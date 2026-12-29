@@ -17,6 +17,7 @@ const INVALID: &str = "Invalid fresh worker motion data";
 pub(super) struct WorkerMemo {
     source: u64,
     contacts: u64,
+    pub(super) lattice: Option<String>,
     approach: usize,
     #[serde(deserialize_with = "read_roll")]
     roll: Vec<[f64; 3]>,
@@ -137,6 +138,7 @@ impl Motion {
         let memo = WorkerMemo {
             source: checksum(self.prepared_json().as_bytes()),
             contacts: contacts(self),
+            lattice: self.validated_lattice.clone(),
             approach: forearm_roll::directions()
                 .iter()
                 .position(|d| d == &self.forearm_approach)?,

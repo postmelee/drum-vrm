@@ -1,24 +1,79 @@
 # Work entrypoint
 
-## Bookmark Studio Pages candidate
+## Test the complete performance
 
-Check the static build with `npm run preview` at `/drum-vrm/`. Verify the `#import` link form, the five-chapter silent [bookmark walkthrough](../public/guides/bookmark.mp4), bookmark drag registration, and Studio `#drum-part=` arrival in English, Korean and Japanese; see the [candidate verification](verification/bookmark-studio-pages.md). Confirm that arrivals mount the non-blocking bottom-left `#sync-dock` (keeping camera and Studio controls interactive while loading), extract any public Songsterr-linked YouTube `video` ID, start crisp synthesized drums first when uncalibrated (or connect `#youtube-dock` immediately when saved/shared timing or a pre-dropped audio file applies), and morph in place at bottom-left into synced `#youtube-dock` co-playback when an MP3 or WAV recording is dropped. Keep private recordings, local servers and experimental extensions outside `dist/`. Review the exact commit under the [release policy](release-policy.md) before publishing.
+Start with [the integrated studio](verification/studio-0.6-candidate.md)
+and [issue #77](https://github.com/postmelee/drum-vrm/issues/77). Use
+`npm run preview -- --port 5503` after the production build. Open
+`http://localhost:5503/drum-vrm/` with a clean profile.
 
-## v0.5.0 Pages candidate
+1. Verify the landing model, five-chapter [bookmark guide](../public/guides/bookmark.mp4)
+   and MIDI drop. Recover from a bad replacement. Check English, Korean and
+   Japanese at desktop and phone widths. Keep sync controls usable on arrival.
+2. For the arranged score, choose **Transparent Girl 1** under Demo. Check
+   1,720 hits through the tail with the preferred shared rig. Direct file
+   import uses its own mapping defaults. Check [first playback](verification/first-midi-playback.md)
+   separately from a cache hit and [external clock behavior](verification/pages-youtube-playback.md)
+   separately from recording accuracy.
+3. Use a known local WAV. Review and undo [recommended corrections](verification/recommended-corrections.md),
+   edit and lock [crash focus](verification/crash-focus.md), pause, save, relink
+   and export. Compare source events, the reopened position, decoded audio and
+   shutter samples. Exact project restore needs the matching engine binary.
+4. Use the [scope and outcome sequence](plan.md) for planning. Prioritize
+   failures visible in a complete performance. The detailed pose controls
+   below support reproduction when a regression warrants investigation.
 
-Check the static build with `npm run preview` at `/drum-vrm/`. Test the link form, MIDI help, camera timeline and all four lighting presets. Switch between English, Korean and Japanese in the globe menu on the home page and in the studio. Check that the paused playhead stays in place. The shipped catalog is empty. The public path uses user-provided MIDI. Keep the local converter, bookmark recording, browser extension and experimental services outside the artifact. Review the exact commit under the [release policy](release-policy.md) before publishing.
+Keep the [published builds](approval.md) separate from the checkout.
+Follow the [release policy](release-policy.md) for every candidate. Keep
+private inputs, captures, service experiments and local catalogs out of Git
+and Pages. Preserve the shipped bookmark flow from
+[PR #76](https://github.com/postmelee/drum-vrm/pull/76).
 
-## v0.4.0 landing restoration
+<details>
+<summary>Motion, framing and equipment regression references</summary>
 
-The [first deployment](approval.md#v040-deployment-and-landing-assets)
-at `e8eeb4b` omitted the landing character and video. Check the restored
-home page in both languages and the [release notes](studio-0.4.md).
-Use the verified Pages artifact from the approved correction for the
-release download. Keep the earlier draft archive out of the release.
-The [integration evidence](verification/studio-0.4-candidate.md) covers
-the director and v62 motion. Keep YouTube, Songsterr and conversion work
-in its original worktree for a later release. Preserve the shared clock
-in playback, seeks and every shutter sample.
+## Sleeve strain, fasteners and spacing between locks on v73
+
+Start with the [eleventh-pass comparison](verification/sleeve-strain.md).
+Keep the shared pose, moving cymbal targets and the
+[tenth-pass controls](verification/elbow-and-hair.md) fixed.
+Replay the three collar frames at 21.250, 61.567 and 72.167 s.
+Keep fixed shirt seams separate from moving sleeve crossings.
+Inspect compression at 75.404 s and stretch at 34.013, 75.113 and
+106.133 s. Preserve both elbow views, the right sleeve at 121.679 s
+and the dense intervals at 78.48–79.40 s and 159.45–159.82 s.
+
+Check the outer locks and the nape near 21.250 and 153.317 s.
+Measure hair compression as well as crossings. Replay the
+near-surface changes at 10.800, 75.950 and 106.667 s of video.
+Separate rigid joins around ears and scalp from locks that move. Keep the
+fast tip test at 121.733 s, the short locks at 42.55 s and the other
+jacket near 10.43, 110.69, 156.40 and 165.11 s. Preserve the
+[shoulder checks](verification/shoulder-seams.md), the lining at
+41.338 s, all four trim controls and the hooded outfit's left
+forearm margin at 106.139 s.
+
+Retain the [underarm and cuff checks](verification/garment-folds.md).
+Check the quick right elbow reach near 153.150 s against the native
+trajectory. Recheck the long sleeves near 64.692 and 143.075 s. Keep the long-cuff
+margins around the handle near 10.329 s and the other stick near 19.40,
+66.75 and 172.94 s.
+
+Keep the [sixth-pass transfers](verification/sleeve-clearance.md)
+at 56.267, 97.313, 98.104 and 132.479 s and the
+[shoulder and torso motion](verification/shoulder-phrasing.md) at
+41.704 and 164.660 s. Retain the
+[v72 cymbal returns](verification/cymbal-strokes.md), including the 17
+conservative routes, and the [v71 head strokes](verification/stroke-dynamics.md).
+Check the long inner ride reach with an intervening snare before widening
+coverage. The 5/8 take, Tunnel and Andromeda are still missing for the
+wider [#71](https://github.com/postmelee/drum-vrm/issues/71) matrix.
+
+## Previous regression windows
+
+The [v0.4.0 publication](approval.md#v040-publication) restored the landing
+preset and video. Retain the [camera integration checks](verification/studio-0.4-candidate.md)
+and the shared clock in playback, seeks and every shutter sample.
 
 Review the [final two transitions](verification/snare-swings.md#two-transitions-before-integration)
 for [#71](https://github.com/postmelee/drum-vrm/issues/71). Replan v61 buffers.
@@ -58,7 +113,8 @@ cuff clearance at 86.918 and 181.450 s in the demo. Preserve the returns
 at 52.286 and 58.286 s in Tunnel and 38.566 s in Andromeda.
 When integrating camera work, check the camera target during seated
 reach, marker positions after seeking, and the new default kit in
-preview and export. Reconcile the handoff and shared specifications.
+preview and export. Repeat the [Crash focus checks](verification/crash-focus.md)
+when changing depth rendering or camera timing.
 
 The restored studio has [ten bundled presets](models.md#bundled-character-presets).
 Jungle Pocket and Unity-chan · Sporty also appear in the
@@ -68,7 +124,7 @@ The other 16 felix catux conversions remain links and
 browser-local imports. Keep private files and the development catalog
 out of the bundle. The earlier posture review covers only the first three rigs.
 
-Pages includes Discover and My models. Preserve the manual download workflow, stable ordering, local previews and default restoration. Hub API work remains on a separate branch.
+Pages includes Discover and My models. Preserve the manual download workflow, stable ordering, local previews and default restoration.
 
 **Prioritize human playing motion through a complete performance of Transparent Girl 1.**
 Review the gesture before and after each hit at normal speed. Check every
@@ -181,6 +237,8 @@ The [PR #64 publication](https://github.com/postmelee/drum-vrm/pull/64#issuecomm
 covers that earlier batch only. See the [v0.3.0 approval](approval.md#v030-studio-release)
 for the v49 scope and the [character library approval](approval.md#character-library-pages-approval)
 for the newer Pages deployment. Later releases need [separate approval](release-policy.md).
+
+</details>
 
 ## Earlier evidence and provenance
 

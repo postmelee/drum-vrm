@@ -7,10 +7,10 @@ export interface ReviewClip {
 
 /** Offsets are relative to the first strike. Keep the entire window inside
  * the reference file, including for a hit near a recording boundary. */
-export function reviewClip(at:number,anchor:number,reference?:AudioBuffer):ReviewClip {
+export function reviewClip(at:number,anchor:number,reference?:AudioBuffer,extension=0,lead=.32):ReviewClip {
   const audio=Number.isFinite(anchor)?reference:undefined;
-  const start=-Math.min(.32,at+.5,audio?anchor:Infinity);
-  return {start,length:Math.min(.36,audio?audio.duration-anchor:Infinity)-start,audio,anchor};
+  const start=-Math.min(Math.max(.32,lead),at+.5,audio?anchor:Infinity);
+  return {start,length:Math.min(.36+extension,audio?audio.duration-anchor:Infinity)-start,audio,anchor};
 }
 
 /** Rebuilding a source (pause, speed, repeat) keeps its position within the

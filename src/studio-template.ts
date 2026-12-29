@@ -1,5 +1,5 @@
 import { languageControl } from './language-control';
-import { strokeBar, strokeSource, strokeResult } from './stroke-review';
+import { strokeBar, strokeSource } from './stroke-review';
 import { mcpEnabled, linkButton, linkDialog } from './studio-link';
 import { playerMarkup } from './viewing-player';
 import { cameraMarkup } from './camera-editor';
@@ -78,7 +78,6 @@ export const studioTemplate = `  <header class="toolbar">
     </div>
   </header>
   ${linkDialog}
-  ${strokeResult}
   <div id="song-file" dir="auto" popover></div>
   <main class="workspace">
     <nav class="menus" aria-label="${msg("Settings menus", "설정 메뉴")}">
@@ -203,7 +202,7 @@ export const studioTemplate = `  <header class="toolbar">
       </section>
       <section id="panel-source" class="panel" hidden>
         <h3 class="section-first">${msg("Project", "프로젝트")}</h3><div class="button-row"><button id="project-save" disabled>${msg("Save project", "프로젝트 저장")}</button><button id="project-open">${msg("Open project…", "프로젝트 열기…")}</button><button id="project-relink" hidden>${msg("Relink source files…", "원본 파일 연결…")}</button></div><input id="project-file" type="file" accept=".json" hidden/><input id="project-assets" type="file" accept=".mid,.midi,.wav,.vrm,.zip,.fbx,.png,.jpg,.jpeg,.glb" multiple hidden/><p id="project-message" class="field-status"></p>${helpMarkup(msg('Project help', '프로젝트 도움말'), [msg('Projects include MIDI notes and performance settings. Keep the matching app version and original WAV, VRM, FBX, texture and GLB files for reopening.', '프로젝트에는 MIDI 노트와 연주 설정이 포함됩니다. 다시 열 때 사용할 같은 버전의 앱과 원본 WAV·VRM·FBX·텍스처·GLB를 함께 보관하세요.'), msg('Files are processed in your browser. Source files are matched by content, not just by name.', '파일은 브라우저 안에서 처리합니다. 원본 파일은 이름뿐 아니라 내용도 일치해야 합니다.')])}
-        <div id="dropzone"><strong id="file-name">${msg("Choose a MIDI file", "MIDI 파일 선택")}</strong><p id="file-detail" class="hint">${msg("Drop here · Up to 10 MiB / 7 minutes", "여기에 드롭 · 최대 10 MiB / 7분")}</p><div class="button-row"><button id="upload">${msg("Import MIDI…", "MIDI 불러오기…")}</button></div><input id="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden/></div>
+        <div id="dropzone"><strong id="file-name">${msg("Choose a MIDI file", "MIDI 파일 선택")}</strong><p id="file-detail" class="hint">${msg("Drop to play · Up to 10 MiB / 7 minutes", "놓으면 자동 연주 · 최대 10 MiB / 7분")}</p><div class="button-row"><button id="upload">${msg("Import MIDI…", "MIDI 불러오기…")}</button></div><input id="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden/></div>
         <p id="source-summary" class="field-status"></p><button id="source-analysis" data-open-analysis hidden>${msg("View analysis", "분석 보기")}</button>
         <h3>${msg('YouTube preview', 'YouTube 원곡 미리듣기')}</h3>
         <div id="youtube-settings">
@@ -279,13 +278,15 @@ export const studioTemplate = `  <header class="toolbar">
           msg('Projects remember the link and sync. Reconnect after opening. Exports use local audio only.', '프로젝트에는 링크와 싱크가 저장됩니다. 다시 열면 연결을 눌러 주세요. 내보내기에는 로컬 오디오만 사용됩니다.')
         ])}
         <details id="midi-settings"><summary>${msg("MIDI settings", "MIDI 설정")}</summary><div id="selection" hidden><h3>${msg("Tracks", "트랙")}</h3><div id="tracks" class="track-list"></div><label class="field">${msg("MIDI channel", "MIDI 채널")}<select id="channel"><option value="all">${msg("All channels", "전체 채널")}</option></select></label><label class="field">${msg("Drum sound mapping", "드럼 음원 매핑")}<select id="mapping-profile"><option value="gm">General MIDI</option><option value="logicDkdGm">Logic · Drum Kit Designer (GM)</option><option value="songsterrDownloader">Songsterr Downloader (alphaTab 1.8.1)</option></select></label><p id="mapping-provisional" class="field-attention" hidden>${msg("Provisional mapping · choose and apply", "임시 매핑 · 확인 후 적용해 주세요")}</p><p id="mapping-pending" class="field-status"></p><details id="interpretation-options"><summary>${msg("Performance interpretation", "연주 의도 해석")}</summary><label id="count-in-choice" class="check" hidden><input id="count-in-75" type="checkbox"/><span id="count-in-label">${msg("Interpret as count-in", "카운트인으로 해석")}</span></label><div id="hihat-choice" hidden><label class="check"><input id="hihat-policy" type="checkbox"/> ${msg("Link short open / close pairs as a small opening", "짧은 열기·닫기를 작은 개방 동작으로 연결")}</label><label id="hihat-openness-field" class="field" hidden>${msg("Hi-hat opening (%)", "하이햇 열림 (%)")}<input id="hihat-openness" type="number" min="5" max="100" step="1" value="20" disabled/></label><p id="hihat-candidates" class="hint"></p><p class="hint">${msg("Enable only when intended: these may be actual foot hits. Original notes are preserved. The opening value is not a measured cymbal gap or timbre.", "실제 발 타격일 수도 있으므로 의도한 경우에만 선택하세요. 원본 노트는 보존되며, 열림 값은 실제 심벌 간격이나 음색의 측정값이 아닙니다.")}</p></div><p id="interpretation-empty" class="hint">${msg("No additional interpretation candidates in the prepared tracks.", "준비한 트랙에 추가 해석 후보가 없습니다.")}</p><p class="hint">${msg("Note 75 may be a clave in another sound source. Check the source mapping and intended performance. Changes apply after preparing again.", "75번은 다른 음원에서 클라베일 수 있습니다. 원래 음원의 매핑과 연주 의도를 확인하세요. 선택은 다시 준비한 뒤 적용됩니다.")}</p></details><details class="help-section"><summary>${msg("Supported mappings", "지원하는 매핑")}</summary><p class="hint">${msg("New MIDI uploads compare supported mappings automatically. You can override the selected candidate here; corrected GM exports should use General MIDI.", "새 MIDI를 불러오면 지원 매핑을 자동 비교합니다. 여기서 선택된 후보를 직접 바꿀 수 있으며 정상 GM 파일은 General MIDI를 사용하세요.")}</p><p class="hint">${msg("Supports General MIDI, Drum Kit Designer GM mode and the verified Songsterr Downloader drum subset. Its half-open hi-hat, choke and other percussion outputs remain unsupported. GM + ModWheel, V-Drum and device-specific continuous controllers are not supported. Filenames and track names do not identify the authoring app.", "General MIDI, Drum Kit Designer GM 모드와 검증된 Songsterr Downloader 드럼 항목을 지원합니다. 해당 호환 매핑의 반개방 하이햇·초크·기타 타악기는 미지원입니다. GM + ModWheel·V-Drum·장치별 연속 컨트롤러는 지원하지 않습니다. 파일명이나 트랙명으로 제작 프로그램을 확정하지 않습니다.")}</p></details><button id="replan">${msg("Apply settings", "설정 적용")}</button></div></details>
-        ${strokeSource}
         <h3>${msg("Performance audio", "연주 오디오")}</h3><div class="button-row"><button id="wav-import">${msg("Load WAV…", "WAV 불러오기…")}</button><button id="wav-remove" disabled>${msg("Restore synthesized sound", "합성음으로 복원")}</button></div><input id="wav-file" type="file" accept=".wav,audio/wav" hidden/>
+        ${strokeSource}
+        <button id="wav-tempo" hidden aria-pressed="false"></button>
+        <button id="wav-tail" hidden></button>
         <label class="field">${msg("WAV start position (seconds · relative to MIDI)", "WAV 시작 위치 (초 · MIDI 기준)")}<input id="wav-offset" type="number" min="-300" max="300" step="0.001" value="0"/></label>
         <button id="wav-suggest" hidden></button>
         <label class="check"><input id="wav-ending" type="checkbox"/>${msg("Keep WAV ending after MIDI", "MIDI 뒤의 WAV 여운 포함")}</label>
         <button id="wav-apply">${msg("Apply audio settings", "오디오 설정 적용")}</button>
-        <p id="wav-info" class="field-status">${msg("Synthesized drum audio", "합성 드럼 오디오")}</p>${helpMarkup(msg('Audio help', '오디오 도움말'), [msg('Loading a WAV replaces synthesized audio. Positive offsets start the WAV later; the preparation time is added automatically.', 'WAV를 불러오면 합성음을 대체합니다. 시작 위치가 양수이면 WAV가 늦게 시작하며 준비 시간은 자동으로 더해집니다.'), msg('PCM / float WAV · mono or stereo · up to 100 MiB / 5 minutes. Matching tempo markers can suggest a start position. Apply it after checking. Keep the ending to extend playback and video up to the seven-minute limit.', 'PCM / float WAV · 모노·스테레오 · 최대 100 MiB / 5분. 템포 표시가 맞으면 시작 위치를 제안합니다. 확인 후 적용하세요. 여운을 포함하면 최대 7분 범위에서 재생과 영상이 함께 늘어납니다.')])}
+        <p id="wav-info" class="field-status">${msg("Synthesized drum audio", "합성 드럼 오디오")}</p>${helpMarkup(msg('Audio help', '오디오 도움말'), [msg('Loading a WAV replaces synthesized audio. Positive offsets start the WAV later; the preparation time is added automatically.', 'WAV를 불러오면 합성음을 대체합니다. 시작 위치가 양수이면 WAV가 늦게 시작하며 준비 시간은 자동으로 더해집니다.'), msg('PCM / float WAV · mono or stereo · up to 100 MiB / 7 minutes. Matching tempo markers can suggest a start position. Apply it after checking. Keep the ending to extend playback and video up to the seven-minute limit.', 'PCM / float WAV · 모노·스테레오 · 최대 100 MiB / 7분. 템포 표시가 맞으면 시작 위치를 제안합니다. 확인 후 적용하세요. 여운을 포함하면 최대 7분 범위에서 재생과 영상이 함께 늘어납니다.')])}
         <details><summary>${msg("Demo", "데모")}</summary><label class="field">${msg("Demo selection", "데모 선택")}<select id="demo-select"></select></label><button id="demo-load">${msg("Load", "불러오기")}</button><p class="hint"><a id="demo-notice" target="_blank" rel="noreferrer">${msg("Demo source and terms", "데모 출처 · 이용 조건")}</a></p></details>
       </section>
       <section id="panel-analysis" class="panel" hidden>
@@ -323,7 +324,7 @@ export const studioTemplate = `  <header class="toolbar">
     ${strokeBar}
     <div class="editor-toolbar">
       <button id="roll-toggle" data-glyph="piano" aria-expanded="false" aria-controls="roll-detail">${msg('Piano roll', '피아노 롤')}<span data-glyph="expand"></span></button>
-      <button id="stroke-toggle" aria-controls="stroke-bar" aria-expanded="false" hidden>${msg('Review strokes','동작 검토')} <span id="stroke-total"></span></button>
+      <button id="stroke-toggle" aria-controls="stroke-bar" aria-expanded="false" hidden>${msg('Performance corrections','연주 보정')} <span id="stroke-total"></span></button>
       <span id="mini-title" data-glyph="piano">${msg("Piano roll", "피아노 롤")}</span>
       <div class="overview">
         <canvas id="timeline-overview" aria-hidden="true"></canvas>

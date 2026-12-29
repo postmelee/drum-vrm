@@ -14,7 +14,7 @@ fn stroke_window(interval: f64) -> f64 {
 }
 
 #[derive(Clone, Copy)]
-struct Hoop {
+pub(super) struct Hoop {
     center: Vec3,
     up: Vec3,
     radius: f64,
@@ -30,7 +30,12 @@ struct Contact {
 }
 
 impl Hoop {
-    fn measured(piece: &KitPiece) -> Option<Self> {
+    pub(super) fn clears(self, p: &RigProfile, limb: usize, h: &HandSolution) -> bool {
+        let (direction, length) = stick(p, limb, h);
+        self.contact(h.tip, direction, length).gap >= 0.
+    }
+
+    pub(super) fn measured(piece: &KitPiece) -> Option<Self> {
         let g = piece.geometry.as_ref()?;
         let rim = g.hoop.as_ref()?;
         if !crate::equipment::valid_piece_geometry(piece) {

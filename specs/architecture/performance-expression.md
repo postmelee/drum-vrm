@@ -199,15 +199,15 @@ choice of contact. The thresholds and angles below are engineering choices.
 * After the pivot, [turn the stick](../../crates/drum-engine/src/stroke_technique.rs) about the wrist by `gain × lift × (1 + 2p) × r / (r² + 0.12²)` radians with horizontal wrist-to-tip radius `r` in metres. Keep the wrist and impact fixed.
   For current and adjacent velocities mapped through smoothstep(35,110) to `c` and `a`, use `c (1 + 0.25 (1 − a))` on approach and `0.25c + 0.65a` on release.
   Multiply by `smoothstep(75,125,g) × smoothstep(0,100,350 − g)` for gap `g` in ms. Try full and half gain under the same posture and clearance checks before the original stroke and its no-pivot fallback. Retain existing exclusions for close crossings and special techniques.
-* After individual techniques, [snare returns](../../crates/drum-engine/src/snare_swing.rs) add one wrist arc between connected centers with 75 < g < 225 ms. Inspect opposite hits within 180 mm of the first target, extending the interval by 40 ms at each end. Allow just one center on the same snare at least 40 ms from both ends. With none, allow only doubles with g ≤ 150 ms.
-  Map both velocities through smoothstep(48,120) to a and b. For phase u and k = 0.30(b − a), add `(0.14a + 0.34b) sin(πu) (1 − k cos(πu))` rad. Fade in over 75–140 ms and out over 170–225 ms. Fade in over 0–120 mm of horizontal wrist-to-tip radius. Scale the whole arc down as wrist drop divided by forearm length at u = 0.5 + 0.25k rises from 0.38 to 0.50. All fades use smoothstep.
-  Preserve impact times, endpoint poses and native elbow and wrist positions. Work left then right. Try 100, 75, 50 and 25% gain on the final pair at the opposite hit, inspection times and at most 2.5 ms apart. Exclude count-in and require palm, posture, core (1 mm), tool pair (3 mm) and equipment checks. Keep the existing route if all fail.
-* Use the same 4 ms samples to estimate the change in wrist velocity
-  `Δv` after accounting for the vertical lift share `c`. With the routed
-  wrist-to-tip vector `r` in metres, cap the magnitude of
-  `ω = (r × Δv) / (r · r + 0.04²)` at 4 rad/s. Pivot around the moving
-  tip by the rotation vector `0.5 × ω × |t| × (1 − p)³`. The pivot preserves
-  the planned tip rebound and vanishes at impact. It can soften only the
+* After the individual stroke, [head strokes](../../crates/drum-engine/src/snare_swing.rs) can add wrist rotation to snare centers, rimshot and rimshotEdge, and tom centers. Keep the native wrist, elbow, impact time and endpoint poses. Require a same-hand gap g > 75 ms. Use S(x,y,z) for smoothstep from x to y evaluated at z. Let a and b be S(48,120,velocity) on release and approach.
+  Connect the same piece and articulation with targets less than 20 mm apart if g fits the release plus preparation windows plus 20 ms. Use separate windows for b = 0 and g ≥ 250 ms. Connected lift is `S(75,140,g) (0.14a + 0.34b)` rad at phase `0.5 + 0.135 (b − a)`.
+  Otherwise give each end 49% of g at most. A center releases over up to 135 ms with peak 0.115a at phase 0.41. Preparation lasts up to 215 ms with peak 0.35b at phase 0.59. Multiply both lifts by S(75,195,g). Use the maximum windows at open ends. Skip adjacent side sticks and retain isolated rimshot exits. For a separate preparation use height above the target at its start, projected on the head normal. Blend from the extra arc to just the terminal pulse by S(0.75,1.25,height / grip-to-tip length). A high descent can supply the preparation.
+  Scale lift H by `1 − 0.78 S(0.36,0.60,d)` using normalized elbow-to-wrist drop d at the peak. Measure existing outward and inward tip speeds over 4 ms along the head normal. Aim for 2.35a and 4.15b m/s respectively. Divide each positive shortfall by the projected wrist lever (floor 0.15 m), limiting each additional rate r to 11 rad/s. These are design targets.
+  For elapsed time t from either endpoint toward the peak, half-window w, u = t/w and m = min(7,rw/H), turn by `H (S(0,1,u) + m u (1 − u)²)` for m ≤ 3 and `H (1 − (1 − u)³ / (1 + (m − 3) u))` otherwise. Both segments meet at rest. For the pulse-only fallback use `r t max(0,1 − t/min(w,0.085))³` with times in seconds.
+  Pitch about the shaft crossed with world up, weighted by S(0,0.40,horizontal shaft fraction). Add axial roll of 0.06 times that angle times the signed distance to the calibrated roll midpoint (clamp distance to ±0.8 rad). Try full lift first. For connected centers retry with outward yaw of 9% and 18% of pitch. Then try 75%, 50% and 25% lift without yaw, followed by pulse only at full and half rate.
+  Work left then right. Inspect opposite hits within 180 mm of the reference target and 40 ms beyond both ends. Only a connected arc may contain one same-piece center at least 40 ms from each end. Check that hit, peak, inspection grid, intervals ≤2.5 ms and 0.25 ms inside contacts (every 0.25 ms through 4.75 ms for measured rims). Skip count-in. Require grip and posture validity, unchanged arm cores within 1 µm packing tolerance, moving hand and tool cores ≥1 mm, tool pair ≥3 mm, equipment and measured hoop clearance. Keep the base path on failure.
+* For [hi-hat and ride repeats](cymbal-strokes.md), test a complete return between the solved contacts after the head strokes. A small forearm lift supports a wrist arc shaped by the two velocities. Keep the routed transfer if any required check fails at every scale.
+* Use the same 4 ms samples to estimate the change in wrist velocity `Δv` after accounting for the vertical lift share `c`. With the routed wrist-to-tip vector `r` in metres, cap the magnitude of `ω = (r × Δv) / (r · r + 0.04²)` at 4 rad/s. Pivot around the moving tip by the rotation vector `0.5 × ω × |t| × (1 − p)³`. The pivot preserves the planned tip rebound and vanishes at impact. It can soften only the
   part of the velocity change perpendicular to the lever. Check arm and
   palm limits at the posture inspector's interior samples as well as on
   the clearance grid. If the pivot fails, retry the stroke without it
@@ -334,6 +334,7 @@ Require over 15% lower cost within ±100 ms. Across all eight phases of 120 Hz, 
 
 ## Shared shoulder motion
 
+[Phrase motion](shoulder-phrasing.md) combines the following individual strokes, leads a paired return with the lower arm’s clavicle, starts high reaches with the torso and maintains clavicle support through the rebound.
 [Shoulder reach](../../src/rig-shoulder.ts) uses absolute score time. Require a shaft-heading grip and a directly mapped clavicle with a 10–300 mm lever pointing at least 40% outward. Leave unsupported sides unchanged. Weight each hit with two smoothsteps from 0 at −300 ms to 1 at −22 ms and 0 at +280 ms.
 Let `w` be this weight, `e = w (0.60 + 0.40 velocity/127)` and `s` be −1 for left or +1 for right.
 Divide target displacement from the resting shoulder by arm length. Apply smoothstep
@@ -369,9 +370,11 @@ Keep the same routed tips. Combine overlapping weights with opposite signs
 for each crossing side and clamp the result to ±1 for the grips.
 
 For a high airborne reach with no stick slide, [rotate the clavicle](../../src/rig-shared.ts) toward the tip about its base, preserving length. Limit travel to the remaining angle and 0.85 rad times smoothsteps of that angle (0.60–0.95 rad), shoulder-to-tip distance minus grip lever (0.88–1.18 arm lengths), uncorrected wrist height relative to shoulder (−0.33 to 0.10 arm lengths), smaller tip and shaft midpoint gap (300–500 mm) and nearest same-hand strike distance in time.
-That last weight reaches one at 50 ms. Lower its onset from 23 to 12 ms by smoothstep of tip height above the shoulder (−0.10 to 0.10 arm lengths). The target and contact times stay fixed.
+That last weight reaches one at 50 ms. Lower its onset from 23 to 12 ms by smoothstep of tip height above the shoulder (−0.10 to 0.10 arm lengths). Multiply this airborne correction by one minus the current high reach support. The target and contact times stay fixed.
 
 ## Shared elbow posture
+
+Before solving the [shared elbow](../../src/rig-elbow.ts), guide natural grips with mesh measurements toward the normalized torso-relative pole (±1.2, −1, −0.65) on low, outward center hits. Multiply 0.40 by shaft room and the maximum over nearby hits of outward and downward smoothsteps (20–45% and 25–55% of arm length), fading from 85 to 200 ms on either side. For poles a and b projected onto the plane normal to the shoulder–wrist line, multiply by smoothstep from −0.70 to 0 of `a·b / sqrt(0.0001 + |a|² |b|²)`. Skip grip slides. The target comes from the head position so a fast stick rebound need not pull the elbow up with it.
 
 After [shared attachment](rig-contract.md) solves both wrists, natural grips with
 mesh estimates can swivel about the shoulder-to-wrist axis. Use the negative

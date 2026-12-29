@@ -200,3 +200,51 @@ it('confirms a repeating hat pulse only when the kick pattern resolves the bar',
     else for (const t of [3,35,66]) expect(mapSyncTime(t,points!,'midi')).toBeCloseTo(t+2,2);
   }
 });
+
+it('anchors a free-time opening to repeated breaks only when the waveform confirms the return',()=>{
+  const data=attackPlanes(new Float32Array(4*200*83));
+  const energy=new Float32Array(83000);
+  const notes:Strike[]=[];
+  const returns=[4,9,14,19];
+  const lag=[.8,.8,1.35,2];
+  function add(time:number,instrument:Strike['instrument'],video:number) {
+    notes.push({time,instrument});
+    const bin=Math.round(video*200);
+    data.peaks[bin]=data.high[bin]=data.mid[bin]=1;
+    if (instrument==='crash') energy.fill(.1,Math.round(video*1000),Math.round(video*1000)+240);
+  }
+  for (const [i,t] of returns.entries()) {
+    const start=i ? returns[i-1]+.7 : 0;
+    const last=t-.8;
+    for (let k=0;k<=16;k++) {
+      const time=start+(last-start)*k/16;
+      const a=lag[Math.max(0,i-1)];
+      add(time,'snare',time+a+(lag[i]-a)*k/16);
+    }
+    energy[Math.round((last+lag[i])*1000)]=.12;
+    add(t,'crash',t+lag[i]);
+    notes.push({time:t,instrument:'kick'});
+  }
+  energy[800]=.1;
+  for(let i=0;i<170;i++){
+    const time=20+i*.34+(i*i%19)*.007;
+    add(time,'snare',time+2);
+  }
+  const copy=structuredClone(notes);
+  const coarse=matchAttacks(notes,data,80)!;
+  const fixed=matchAttacks(notes,data,80,energy)!;
+  expect(coarse[0].video).toBeGreaterThan(1.1);
+  expect(fixed[0].video).toBeCloseTo(.8,5);
+  for (const [i,t] of returns.entries()) {
+    expect(mapSyncTime(t,fixed,'midi')).toBeCloseTo(t+lag[i],5);
+    expect(mapSyncTime(t-.8,fixed,'midi')).toBeCloseTo(t-.8+lag[i],5);
+  }
+  expect(fixed.at(-1)).toEqual(coarse.at(-1));
+  expect(notes).toEqual(copy);
+  const missing=energy.slice();
+  missing.fill(0,9800,10100);
+  expect(matchAttacks(notes,data,80,missing)).toEqual(coarse);
+  const ambiguous=energy.slice();
+  ambiguous.fill(.1,10400,10640);
+  expect(matchAttacks(notes,data,80,ambiguous)).toEqual(coarse);
+});

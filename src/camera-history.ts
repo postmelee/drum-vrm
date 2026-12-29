@@ -18,6 +18,9 @@ function sameTrack(a: CameraTrack, b: CameraTrack) {
       return shot.start === other.start && shot.lens === other.lens && shot.motion === other.motion
         && (shot.offset ?? 0) === (other.offset ?? 0)
         && shot.manual === other.manual && shot.locked === other.locked
+        && shot.focus?.piece === other.focus?.piece && shot.focus?.at === other.focus?.at
+        && shot.focus?.angle === other.focus?.angle
+        && shot.focus?.duration === other.focus?.duration && shot.focus?.blur === other.focus?.blur
         && JSON.stringify(shot.from) === JSON.stringify(other.from)
         && JSON.stringify(shot.to) === JSON.stringify(other.to);
     });

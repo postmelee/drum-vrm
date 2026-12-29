@@ -1,6 +1,15 @@
-#stroke-result {background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:18px}
-#stroke-result form {display:flex;align-items:center;gap:18px}
-#stroke-result::backdrop {background:#10152255}
+#stroke-quick:not([hidden]) {
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;
+  gap:6px;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--bg)
+}
+#stroke-quick button {min-height:34px;font-size:13px;font-weight:600;white-space:nowrap}
+#stroke-recommend,#stroke-wav {background:var(--focus);color:white;border-color:transparent}
+#stroke-recommend[aria-pressed=true] {background:var(--active);border-color:var(--accent);color:var(--accent)}
+#stroke-picks {color:var(--accent)}
+@media(max-width:520px){
+  #stroke-quick:not([hidden]) {gap:4px;padding:6px}
+  #stroke-quick button {font-size:12px;padding-inline:6px;min-height:36px}
+}
 #stroke-toggle {display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
 #stroke-total {border-radius:12px;padding:1px 6px;font-size:11px;font-weight:650;background:var(--active);color:var(--accent)}
 #stroke-toggle[aria-expanded=true] #stroke-total {background:var(--bg)}
@@ -8,7 +17,7 @@
 #stroke-bar div,#stroke-tools label {display:flex;align-items:center;gap:5px;white-space:nowrap}
 #stroke-nav {grid-area:nav}
 #stroke-nav span {min-width:85px;text-align:center;font-weight:600}
-#stroke-count {color:var(--muted);font-weight:500}
+#stroke-count {color:var(--muted);font-weight:500;white-space:nowrap}
 #stroke-bar button {min-width:32px}
 #stroke-bar .icon-button {display:inline-flex;align-items:center;justify-content:center}
 #stroke-nav button,#stroke-close {font-size:19px;padding:0;border-color:transparent}
@@ -35,6 +44,7 @@
 #stroke-scrub::-moz-range-thumb {width:2px;height:36px;background:var(--text);border:none}
 #app.reviewing :is(#loop,#loop-range,#camera-editor,#camera-context,.view-controls,#camera-views,#angles,#actions,#wide,#expand-view) {display:none}
 #app.reviewing #stage {pointer-events:none}
+#app.reviewing #cinema .deck {display:none}
 #app.reviewing #timeline {height:clamp(82px,16dvh,190px)}
 @media(max-width:960px){
   #stroke-bar {grid-template-columns:auto auto 1fr auto;grid-template-areas:"nav transport wave wave" "choices choices choices actions" "tools tools tools tools";gap:5px 10px;padding:7px 10px}
@@ -52,4 +62,90 @@
   #stroke-choices button {padding-inline:4px}
   #stroke-adjust {font-size:0;gap:0;padding-inline:5px}
   #stroke-nav span {min-width:0}
+}
+#stroke-bar {grid-template-columns:auto auto auto minmax(110px,1fr) auto;grid-template-areas:"tabs nav transport wave actions" "levels levels levels choices choices" "tools tools tools tools tools";gap:6px 10px}
+#stroke-tabs {grid-area:tabs;flex-wrap:wrap}
+#stroke-ending {color:var(--accent);background:var(--active)}
+#stroke-bar:has(#stroke-ending:not([hidden])) #stroke-tabs {max-width:260px}
+@media(max-width:1100px){
+  #stroke-bar:has(#stroke-ending:not([hidden])) #stroke-tabs {max-width:182px}
+}
+#stroke-tabs select {width:auto;max-width:130px;min-height:32px}
+#stroke-bar #stroke-nav span {min-width:0}
+#stroke-tabs button[aria-pressed=true],#stroke-hold[aria-pressed=true],#stroke-apply {background:var(--active);color:var(--accent);border-color:var(--accent)}
+#stroke-bar #stroke-levels {grid-area:levels;gap:12px}
+#stroke-levels label {display:flex;align-items:center;gap:4px;min-width:0;flex:1;font-size:12px}
+#stroke-levels input {flex:1;min-width:38px;width:100px}
+#stroke-levels output {width:34px;text-align:right}
+#stroke-batch {grid-area:choices;justify-content:end}
+#stroke-hold {touch-action:none;user-select:none}
+#stroke-bar #stroke-choices {grid-column:1/-1;justify-self:center}
+#stroke-bar #stroke-choices button {min-width:78px}
+#stroke-markers [data-kind=roll]::before {background:#b961ba;transform:none;border-radius:50%}
+#stroke-markers [data-kind=revisit]::before {background:#128579;transform:none;border-radius:2px}
+#stroke-markers [data-kind=sequence]::before {background:#a85e19;transform:none;border-radius:2px;width:11px;height:6px}
+#stroke-markers [data-kind=metal]::before {background:#c78624;border-radius:2px}
+#stroke-markers [data-kind=add]::before {transform:none;background:#079487;border-radius:2px}
+#stroke-markers [data-kind=swap]::before {transform:none;background:#9965da;clip-path:polygon(50% 0,100% 100%,0 100%);width:10px;height:10px}
+#stroke-markers [data-kind].chosen::before {background:var(--accent);clip-path:none;border-radius:50%}
+#stroke-markers [data-kind=swap].current {outline:1px solid var(--text);border-radius:4px}
+@media(min-width:1100px){
+  #stroke-bar:not(:has(#stroke-choices[hidden])) {grid-template-columns:auto auto auto minmax(90px,1fr) auto auto;grid-template-areas:"tabs nav transport wave choices actions" "tools tools tools tools tools tools"}
+  #stroke-bar:not(:has(#stroke-choices[hidden])) #stroke-choices {grid-area:choices}
+}
+@media(max-width:960px){
+  #stroke-bar {grid-template-columns:auto 1fr auto auto;grid-template-areas:"tabs nav transport actions" "wave wave choices choices" "levels levels levels levels" "tools tools tools tools"}
+  #stroke-bar #stroke-choices {grid-area:choices}
+}
+@media(max-width:730px){
+  #stroke-bar {grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"tabs actions" "nav transport" "wave wave" "choices choices" "levels levels" "tools tools";padding:5px 8px;gap:4px}
+  #stroke-bar #stroke-levels:not([hidden]) {display:grid;grid-template-columns:1fr auto;gap:3px}
+  #stroke-levels label {grid-column:1}
+  #stroke-levels input {width:50px}
+  #stroke-reset {grid-column:2;grid-row:1/4}
+  #stroke-bar button,#stroke-tabs select {font-size:12px;padding-inline:5px}
+  #stroke-bar #stroke-adjust {font-size:0;gap:0}
+  #stroke-bar #stroke-choices {justify-self:stretch;min-width:0}
+  #stroke-bar #stroke-choices button {min-width:0;flex:1 1 auto;white-space:normal;word-break:keep-all}
+  #stroke-bar #stroke-nav {min-width:0}
+  #stroke-nav > span {display:flex;flex-wrap:wrap;justify-content:center;column-gap:.35em;flex:1}
+  #stroke-bar #stroke-nav span {white-space:normal;word-break:keep-all}
+  #stroke-batch {justify-content:center}
+  #stroke-tabs select {max-width:98px}
+}
+
+#stroke-destination select {max-width:110px;width:auto}
+#stroke-hold {-webkit-touch-callout:none}
+#stroke-bar [hidden] {display:none!important}
+
+#stroke-markers [data-foot=true]:not(.chosen)::before {background:#347fc9;transform:none;width:5px;height:10px;border-radius:3px;clip-path:none}
+#stroke-scope[aria-pressed=true], #stroke-metric[aria-pressed=true]{color:var(--accent);background:var(--active)}
+#stroke-markers [data-audit]::before{background:transparent;border:2px solid var(--accent);border-radius:50%;transform:none}
+#stroke-markers [data-audit].current{z-index:2}
+#stroke-markers [data-audit].current::before{background:var(--accent)}
+#stroke-bar:has(#stroke-metric:not([hidden])) #stroke-tabs,
+#stroke-bar:has(#stroke-scope:not([hidden])) #stroke-tabs{max-width:196px}
+#stroke-bar #stroke-check {
+  grid-column:1/-1;grid-row:-1;justify-content:center;gap:6px;flex-wrap:wrap;
+  padding-top:5px;border-top:1px solid var(--border);font-size:12px;
+}
+#stroke-view {min-height:30px;max-width:230px}
+#stroke-offsets {display:flex;gap:4px;flex-wrap:wrap;justify-content:center}
+#stroke-offsets span {padding:4px 8px;background:var(--surface);color:var(--muted);border-radius:5px}
+#stroke-offsets .confirmed,#stroke-stats[aria-pressed=true] {background:var(--active);color:var(--accent)}
+#stroke-bar #stroke-context {color:var(--text);white-space:normal;text-align:center}
+@media(max-width:730px){
+  #stroke-bar #stroke-check {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;font-size:11px}
+  #stroke-view {max-width:none;width:100%;font-size:12px}
+  #stroke-offsets {grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:1fr 1fr;gap:3px;text-align:center}
+  #stroke-offsets span {padding:2px}
+  #stroke-context {grid-column:1/-1;word-break:keep-all}
+}
+@media(max-width:1200px){
+  #stroke-bar:has(#stroke-metric:not([hidden])){grid-template-columns:auto 1fr auto auto;grid-template-areas:"tabs nav transport actions" "wave wave wave wave"}
+  #stroke-bar:has(#stroke-scope:not([hidden])){grid-template-columns:auto 1fr auto auto;grid-template-areas:"tabs nav transport actions" "wave wave choices choices" "tools tools tools tools"}
+  #stroke-bar:has(#stroke-scope:not([hidden])) #stroke-choices{grid-area:choices}
+}
+@media(max-width:800px){
+  #stroke-bar:has(#stroke-scope:not([hidden])),#stroke-bar:has(#stroke-metric:not([hidden])){grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"tabs actions" "nav transport" "wave wave" "choices choices" "tools tools"}
 }

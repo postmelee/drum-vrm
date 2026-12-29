@@ -76,7 +76,7 @@ fn measure_with_hints(
     let mut target = input.tips[limb];
     target[1] += lift * input.weight;
     let angle = input.pitches[limb] + pitch * input.weight;
-    // Only the swivel ordinal is reusable. Reconstruct the actual hand and
+    // Only swivel and approach angles are reusable. Reconstruct the hand and
     // check the current cue, posture, shaft and source contact as usual.
     let key = (
         input.time.to_bits(),
@@ -101,10 +101,12 @@ fn measure_with_hints(
     let query = posture::AnatomicalQuery::new(&input.profile, limb, target);
     let mut yaws = crate::rig::YawFrames::default();
     for (id, swivel) in swivel_angles().enumerate() {
-        if chosen.is_some_and(|x| id != x as usize) {
+        if chosen.is_some_and(|x| id != x.0 as usize) {
             continue;
         }
         visits += 1;
+        yaws.winner = None;
+        yaws.replay = chosen.and_then(|choice| choice.1);
         let Some(hand) = input.profile.solve_hand_with_swivel_where(
             limb,
             target,
@@ -137,7 +139,7 @@ fn measure_with_hints(
         let cost = body_cost + penalty(clear);
         if cost < score {
             best = Some(hand);
-            winner = Some(id as u8);
+            winner = Some((id as u8, yaws.winner));
             violation = error;
             equipment = clear;
             score = cost;
@@ -150,7 +152,7 @@ fn measure_with_hints(
         return measure_hand(input, path, limb);
     }
     if let Some(id) = winner {
-        if visits >= 4 {
+        if visits >= 4 || id.1.is_some() {
             hints.record(key, id)
         }
     }

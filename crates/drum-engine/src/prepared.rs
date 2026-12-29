@@ -212,6 +212,25 @@ impl Motion {
         }
         Ok(())
     }
+    // Bind the owner's dense scan to the motion inputs *at validation*.
+    // Late diagnostics and roll/stroke choices never drive this lattice.
+    pub(super) fn lattice_key(&self, segments: &[crate::physical_hand_path::Segment]) -> String {
+        fingerprint(&(
+            &self.plan.hits,
+            &self.plan.kit,
+            self.plan.duration,
+            &self.profile,
+            &self.body_turns,
+            &self.hand_swivels,
+            &self.hand_orientations,
+            segments,
+            &self.equipment_path,
+            self.hand_source_times(),
+            self.hand_path_spans(),
+            self.inspection_times(),
+            self.count_in.transition_times(),
+        ))
+    }
     pub fn prepared_json(&self) -> String {
         let requested = self
             .requested_grip_profile
@@ -554,13 +573,21 @@ impl Motion {
             {
                 return Err("준비된 연주의 물리 팔 경로가 유효하지 않습니다.".into());
             }
+            // Only the one-shot response, already bound to all prepared
+            // bytes, can reuse a completed grid. Projects, cached transfers
+            // and ordinary serial planning always run the full scan here.
+            let checked = memo
+                .as_ref()
+                .and_then(|m| m.lattice.as_ref())
+                .is_some_and(|key| key == &motion.lattice_key(&hand_pose_segments));
+            let grid = (!checked).then(|| motion.inspection_times());
             crate::physical_hand_path::validate(
                 &hand_pose_segments,
                 &motion.hand_swivels,
                 &motion.hand_orientations,
                 &motion.hand_path_spans(),
                 &motion.hand_source_times(),
-                &motion.inspection_times(),
+                grid.as_deref(),
                 |time| motion.hand_coordination_input(time),
             )?;
         }
@@ -585,6 +612,7 @@ impl Motion {
             motion.prepare_techniques();
         }
         motion.prepare_recoveries();
+        motion.prepare_turns();
         // Paired-tool cues are source contacts too, although they are not Hits.
         if let Some(profile) = &motion.profile {
             motion.check_hand_controls()?;
@@ -709,6 +737,10 @@ mod tests {
             .unwrap();
         assert_eq!(replay.prepared_json(), serial.prepared_json());
         assert!(!replay.hand_pose_segments.is_empty());
+        assert!(serial.validated_lattice.is_none());
+        let key = replay.validated_lattice.as_ref().unwrap();
+        assert_eq!(key, &replay.lattice_key(&replay.hand_pose_segments));
+        assert_ne!(key, &replay.lattice_key(&[]));
         assert!(Motion::read_tracks(
             &serial.prepared_json(),
             &serial.plan.midi_hash,
