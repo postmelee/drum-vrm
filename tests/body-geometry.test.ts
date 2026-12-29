@@ -54,6 +54,28 @@ function authoredLegSkin(rig: NativeHumanoidRigAdapter, radius: number, name: VR
 }
 
 describe('semantic sampled body geometry', () => {
+  it('measures forearm skin past a wrist without changing the saved body', () => {
+    const rig = new NativeHumanoidRigAdapter(), profile = rig.getProfile();
+    const { source } = authoredSkin(rig, .10);
+    const cuff = authoredLegSkin(rig, .04, 'leftLowerArm', 'leftHand');
+    const elbow = rig.humanoid.getRawBoneNode('leftLowerArm')!.getWorldPosition(new Vector3());
+    const axis = rig.humanoid.getRawBoneNode('leftHand')!.getWorldPosition(new Vector3()).sub(elbow);
+    // The far ring starts at 80% of the forearm. Move it to twice that
+    // limb's length from the elbow, one forearm length past the wrist.
+    const offset = axis.clone().multiplyScalar(1.2);
+    (cuff.children[0] as SkinnedMesh).geometry.translate(offset.x, offset.y, offset.z);
+    source.add(cuff);
+    const extensions: [number, number] = [0, 0];
+    const measured = measureBodyGeometry(source, rig.humanoid, profile, reflect, undefined, extensions);
+    expect(extensions[0]).toBeCloseTo(axis.length(), 5);
+    expect(extensions[1]).toBe(0);
+    expect(measured).toEqual(measureBodyGeometry(source, rig.humanoid, profile, reflect));
+    source.remove(cuff);
+    measureBodyGeometry(source, rig.humanoid, profile, reflect, undefined, extensions);
+    expect(extensions).toEqual([0, 0]);
+    rig.dispose();
+  });
+
   it('measures thigh thickness independently of missing torso samples and preserves the other leg fallback', () => {
     const rig = new NativeHumanoidRigAdapter(), profile = rig.getProfile();
     const narrow = measureBodyGeometry(authoredLegSkin(rig, .04), rig.humanoid, profile, reflect);

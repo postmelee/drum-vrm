@@ -13,7 +13,7 @@ fn vlq(mut value: u32) -> Vec<u8> {
     output
 }
 
-fn smf(format: u16, ppq: u16, tracks: Vec<Vec<(u32, Vec<u8>)>>) -> Vec<u8> {
+pub(crate) fn smf(format: u16, ppq: u16, tracks: Vec<Vec<(u32, Vec<u8>)>>) -> Vec<u8> {
     let mut output = b"MThd\0\0\0\x06".to_vec();
     output.extend(format.to_be_bytes());
     output.extend((tracks.len() as u16).to_be_bytes());

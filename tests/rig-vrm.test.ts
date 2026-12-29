@@ -197,6 +197,57 @@ describe('shared performance on an imported visual model', () => {
       expect(apply(.9, false)).toEqual(base);
     } finally { shared.dispose(); }
   });
+  it.each([0, 1])('reaches a high same-side impact on arm %i without stretching or lifting the feet', limb => {
+    const { vrm, bones } = generatedVRM(.9, true, true);
+    const model = new VRMHumanoidRigAdapter(vrm, 'high-reach');
+    const calibrate = model.setCalibration.bind(model);
+    // Give the bone-only fixture measured-envelope input like a skinned rig.
+    model.setCalibration = (...args) => {
+      const p = calibrate(...args);
+      p.bodyGeometry = { version: 1, source: 'mesh-estimate', sampleCount: 120,
+        torso: { center: p.chest, halfExtents: [.12, .14, .09] },
+        armRadii: [[.04, .03], [.04, .03]], handRadii: [.04, .04] };
+      return p;
+    };
+    const shared = new SharedHumanoidRigAdapter(model);
+    try {
+      const reference = shared.setCalibration(shared.getCalibration(), DEFAULT_KIT);
+      const pose = createRestRigPose(reference, DEFAULT_KIT);
+      const body = model.getProfile(), side = limb ? 'right' : 'left', sign = limb ? 1 : -1;
+      const [upper, lower] = body.lengths[limb];
+      const lever = new Vector3(...body.gripOffsets[limb]).add(new Vector3(...body.tipOffsets[limb]));
+      const direction = new Vector3(.32 * sign, .26, 1).normalize();
+      const target = new Vector3(...body.roots[limb]).addScaledVector(direction, 1.045 * (upper + lower + lever.length()));
+      const orientation = new Quaternion().setFromUnitVectors(lever.normalize(), direction);
+      const local = new Vector3(...reference.gripOffsets[limb]).add(new Vector3(...reference.tipOffsets[limb]));
+      orientation.toArray(pose, 57 + limb * 4);
+      target.toArray(pose, 12 * limb + 9);
+      target.clone().sub(local.applyQuaternion(orientation)).toArray(pose, 12 * limb + 6);
+      const saved = pose.slice();
+      const plan: PerformancePlan = { schemaVersion: 2, duration: 2, tempoCount: 1, diagnostics: [],
+        kit: DEFAULT_KIT, hits: [{ id: 1, time: 1, limb, instrument: 'crash', pieceId: 'crash',
+          target: target.toArray(), tick: 480, track: 1, channel: 9, note: 49, velocity: 118 }] };
+      const sample = (time: number) => {
+        shared.applyAt(pose, plan, time);
+        const world = (b: Bone) => b.getWorldPosition(new Vector3());
+        const shoulder = world(bones[`${side}Shoulder`]!), root = world(bones[`${side}UpperArm`]!);
+        const elbow = world(bones[`${side}LowerArm`]!), wrist = world(bones[`${side}Hand`]!);
+        expect(root.distanceTo(shoulder)).toBeCloseTo(Math.hypot(...model.sharedClavicles[limb]!), 6);
+        expect(elbow.distanceTo(root)).toBeCloseTo(upper, 6);
+        expect(wrist.distanceTo(elbow)).toBeCloseTo(lower, 6);
+        const contacts = shared.getContactSamples();
+        return { root, error: contacts[limb].errorMeters, feet: contacts.slice(2), hips: world(bones.hips!) };
+      };
+      const early = sample(.6), impact = sample(1);
+      expect(impact.error).toBeLessThan(1e-6);
+      expect(impact.root.z).toBeGreaterThan(early.root.z + .02);
+      expect(impact.hips).toEqual(early.hips);
+      expect(impact.feet).toEqual(early.feet);
+      expect(sample(1.03).root.distanceTo(impact.root)).toBeLessThan(.006);
+      expect(sample(1)).toEqual(impact);
+      expect(pose).toEqual(saved);
+    } finally { shared.dispose(); }
+  });
   it.each([0, 1])('leads a high cross-body stroke with the spine and mapped clavicle on side %i', limb => {
     const { vrm, bones } = generatedVRM(.92, true, true);
     const model = new VRMHumanoidRigAdapter(vrm, 'mapped-shoulders');

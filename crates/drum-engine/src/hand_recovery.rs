@@ -248,24 +248,16 @@ impl Motion {
         ]
     }
 
-    fn recovery_sample(&self, l: usize, t: f64) -> Option<Sample> {
-        let p = self
-            .profile
-            .as_ref()?
-            .turned(crate::body_motion::at(&self.body_turns, t));
-        let controls = crate::hand_coordination::at_with_orientations(
-            &self.hand_swivels,
-            &self.hand_orientations,
-            t,
-        );
-        let [Some(left), Some(right)] = [0, 1].map(|i| {
-            let (tip, pitch) = self.stroke_at(i, t);
-            self.hand_solution_at(t, i, &p, &controls, tip, pitch)
-                .map(|h| self.apply_technique(i, t, &p, h))
-        }) else {
+    pub(super) fn technique_sample(&self, t: f64) -> Option<(RigProfile, [HandSolution; 2])> {
+        let arms = self.routed_arms(t)?;
+        let [Some(left), Some(right)] = arms.hands else {
             return None;
         };
-        let mut hands = [left, right];
+        Some((arms.profile, [left, right]))
+    }
+
+    fn recovery_sample(&self, l: usize, t: f64) -> Option<Sample> {
+        let (p, mut hands) = self.technique_sample(t)?;
         hands[1 - l] = packed(hands[1 - l]);
         Some(Sample {
             t,
@@ -599,12 +591,13 @@ impl Motion {
     /// both segment lengths, the entire tip path and every impact fixed.
     fn settle_contacts(&mut self, grid: &[f64], pass: ContactPass) {
         let coupled = pass != ContactPass::Single;
-        let Some(profile) = &self.profile else { return };
+        if self.profile.is_none() {
+            return;
+        }
         let mut peaks: [Vec<(f64, f64)>; 2] = Default::default();
         for &t in grid {
-            let turned = profile.turned(crate::body_motion::at(&self.body_turns, t));
             let mut posture = super::PostureSummary::default();
-            let hands = self.inspection_hands(t, &turned, &mut posture);
+            let (turned, hands) = self.inspection_hands(t, &mut posture);
             for (l, h) in hands.iter().enumerate() {
                 let core = crate::clearance::core_penetration(&turned, l, h);
                 let contact = self.limbs[l].partition_point(|&i| self.plan.hits[i].time < t - 1e-8);

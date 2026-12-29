@@ -30,7 +30,8 @@ function pairedReturn(hits: readonly Hit[], i: number, side: number, root: Vec3,
   const other = hits[second ? i - 1 : i + 1], previous = hits[second ? i - 2 : i - 1];
   if (!previous || other?.time !== hit.time || other.limb === hit.limb || previous.limb !== other.limb) return 0;
   const interval = hit.time - previous.time;
-  // Reserve the full 300 ms approach so an earlier contact cannot turn.
+  // The upper stick needs a 300 ms approach. The lower arm can start
+  // earlier while the other hand is busy.
   const space = MathUtils.smoothstep(interval, .30, .32) * (1 - MathUtils.smoothstep(interval, .38, .68));
   const width = (h: Hit) => side * (root[0] - h.target[0]) / arm;
   return space * MathUtils.smoothstep(width(hit), .80, 1.10) * MathUtils.smoothstep(width(previous), .70, 1)
@@ -41,7 +42,8 @@ function pairedReturn(hits: readonly Hit[], i: number, side: number, root: Vec3,
  * Use only the score around this instant so seeks need no pose history. */
 export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[], hits: readonly Hit[], time: number, release = 0) {
   const advance = [0, 0], lift = [0, 0];
-  const under = [0, 0], arrival = [0, 0];
+  const under = [0, 0], waiting = [0, 0], arrival = [0, 0];
+  const protract = [0, 0], open = [0, 0], liftOver = [0, 0];
   let yaw = 0, pass = 0, lean = 0;
   let lo = 0, hi = hits.length;
   while (lo < hi) {
@@ -49,9 +51,11 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
     if (hits[mid].time < time - .28) lo = mid + 1;
     else hi = mid;
   }
-  for (let i = lo; i < hits.length && hits[i].time <= time + .30; i++) {
+  for (let i = lo; i < hits.length && hits[i].time <= time + .52; i++) {
     const hit = hits[i], limb = hit.limb!;
     if (!levers[limb] || body.handFrames?.[limb].palmReference !== 'shaftHeading') continue;
+    // Before the ordinary lead-in, only simultaneous returns contribute.
+    if (hit.time > time + .30 && hits[i - 1]?.time !== hit.time && hits[i + 1]?.time !== hit.time) continue;
     const root = body.roots[limb], [a, b] = body.lengths[limb], arm = a + b;
     const side = limb ? 1 : -1, dt = time - hit.time;
     const across = side * (root[0] - hit.target[0]) / arm;
@@ -94,7 +98,28 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
       const paired = pairedReturn(hits, i, side, root, arm);
       if (paired) {
         const lead = MathUtils.smoothstep(-dt, 0, .055) * (1 - MathUtils.smoothstep(-dt, .145, .30));
-        under[limb] = Math.max(under[limb], paired * lead);
+        const approach = paired * lead;
+        under[limb] = Math.max(under[limb], approach);
+        // With time to settle, the lower stick reaches the crossing earlier.
+        // Carry more of the descending grip above it. Ignore notes on the
+        // other hand and stop once the available preparation saturates.
+        if (dt < .185) {
+          let gap = .62;
+          for (let j = i - 1; j >= 0 && hit.time - hits[j].time < gap; j--) {
+            if (hits[j].limb === limb) {
+              gap = hit.time - hits[j].time;
+              break;
+            }
+          }
+          const wait = MathUtils.smoothstep(gap, .42, .62);
+          const room = paired * (1 - MathUtils.smoothstep(-dt, .16 + .14 * wait, .30 + .22 * wait));
+          // Let the clavicle lead a rested arm, then stay forward while
+          // the wrist turns back into the hit. Clear the upper shaft early.
+          protract[limb] = Math.max(protract[limb], room * (1 - MathUtils.smoothstep(dt, -.035, .185)));
+          open[limb] = Math.max(open[limb], room * MathUtils.smoothstep(-dt, 0, .067));
+          waiting[limb] = Math.max(waiting[limb], approach * wait);
+          liftOver[limb] = Math.max(liftOver[limb], approach * wait * MathUtils.smoothstep(-dt, .045, .125));
+        }
         arrival[limb] = Math.max(arrival[limb], paired * (1 - MathUtils.smoothstep(Math.abs(dt), .015, .08)));
       }
       advance[other] += .07 * amount;
@@ -108,9 +133,11 @@ export function shoulderReach(body: RigProfile, levers: readonly (Vec3 | null)[]
     const axis = new Vector3(0, -advance[limb], lift[limb] - .10 * release).multiplyScalar(limb ? 1 : -1);
     const angle = .35 * Math.tanh(axis.length() / .35);
     const rest = new Vector3(...lever);
-    return rest.clone().applyAxisAngle(axis.normalize(), angle).sub(rest);
+    const link = rest.clone().applyAxisAngle(axis.normalize(), angle);
+    if (protract[limb]) link.applyAxisAngle(new Vector3(0, 1, 0), (limb ? -1 : 1) * .31 * protract[limb]);
+    return link.sub(rest);
   });
   const limit = .16 + .08 * MathUtils.smoothstep(body.bodyGeometry?.torso.halfExtents[2] ?? 0, .12, .14);
   return { offsets, lean: limit * Math.tanh(lean), yaw: .30 * Math.tanh(yaw / .30), pass: MathUtils.clamp(pass, -1, 1),
-    under, arrival };
+    under, waiting, arrival, open, liftOver };
 }

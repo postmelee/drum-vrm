@@ -159,6 +159,18 @@ pub fn pitch_rotation(base: Quat, pitch: f64) -> Quat {
 }
 
 impl RigProfile {
+    /// Retain a little room on the nearer side of the calibrated axial roll interval.
+    pub(crate) fn palm_roll_centering(&self, limb: usize, rotation: Quat) -> f64 {
+        let Some(frame) = self.hand_frames.as_ref().and_then(|f| f.get(limb)) else {
+            return 0.;
+        };
+        let Some([lo, hi]) = frame.palm_roll_range else {
+            return 0.;
+        };
+        let (roll, _) = hand_solver::palm_orientation(self, limb, frame, rotation);
+        (0.5 * (lo + hi) - roll).clamp(-0.8, 0.8)
+    }
+
     pub(crate) fn inward_palm_gain(&self, limb: usize, from: Quat, to: Quat) -> f64 {
         let Some(frames) = &self.hand_frames else {
             return 0.;

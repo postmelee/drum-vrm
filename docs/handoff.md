@@ -4,6 +4,43 @@
 
 Check the static build with `npm run preview` at `/drum-vrm/`. Verify the `#import` link form, the five-chapter silent [bookmark walkthrough](../public/guides/bookmark.mp4), bookmark drag registration, and Studio `#drum-part=` arrival in English, Korean and Japanese; see the [candidate verification](verification/bookmark-studio-pages.md). Confirm that arrivals mount the non-blocking bottom-left `#sync-dock` (keeping camera and Studio controls interactive while loading), extract any public Songsterr-linked YouTube `video` ID, start crisp synthesized drums first when uncalibrated (or connect `#youtube-dock` immediately when saved/shared timing or a pre-dropped audio file applies), and morph in place at bottom-left into synced `#youtube-dock` co-playback when an MP3 or WAV recording is dropped. Keep private recordings, local servers and experimental extensions outside `dist/`. Review the exact commit under the [release policy](release-policy.md) before publishing.
 
+## Sleeve strain, fasteners and spacing between locks on v73
+
+Start with the [eleventh-pass comparison](verification/sleeve-strain.md).
+Keep the shared pose, moving cymbal targets and the
+[tenth-pass controls](verification/elbow-and-hair.md) fixed.
+Replay the three collar frames at 21.250, 61.567 and 72.167 s.
+Keep fixed shirt seams separate from moving sleeve crossings.
+Inspect compression at 75.404 s and stretch at 34.013, 75.113 and
+106.133 s. Preserve both elbow views, the right sleeve at 121.679 s
+and the dense intervals at 78.48–79.40 s and 159.45–159.82 s.
+
+Check the outer locks and the nape near 21.250 and 153.317 s.
+Measure hair compression as well as crossings. Replay the
+near-surface changes at 10.800, 75.950 and 106.667 s of video.
+Separate rigid joins around ears and scalp from locks that move. Keep the
+fast tip test at 121.733 s, the short locks at 42.55 s and the other
+jacket near 10.43, 110.69, 156.40 and 165.11 s. Preserve the
+[shoulder checks](verification/shoulder-seams.md), the lining at
+41.338 s, all four trim controls and the hooded outfit's left
+forearm margin at 106.139 s.
+
+Retain the [underarm and cuff checks](verification/garment-folds.md).
+Check the quick right elbow reach near 153.150 s against the native
+trajectory. Recheck the long sleeves near 64.692 and 143.075 s. Keep the long-cuff
+margins around the handle near 10.329 s and the other stick near 19.40,
+66.75 and 172.94 s.
+
+Keep the [sixth-pass transfers](verification/sleeve-clearance.md)
+at 56.267, 97.313, 98.104 and 132.479 s and the
+[shoulder and torso motion](verification/shoulder-phrasing.md) at
+41.704 and 164.660 s. Retain the
+[v72 cymbal returns](verification/cymbal-strokes.md), including the 17
+conservative routes, and the [v71 head strokes](verification/stroke-dynamics.md).
+Check the long inner ride reach with an intervening snare before widening
+coverage. The 5/8 take, Tunnel and Andromeda are still missing for the
+wider [#71](https://github.com/postmelee/drum-vrm/issues/71) matrix.
+
 ## v0.5.0 Pages candidate
 
 Check the static build with `npm run preview` at `/drum-vrm/`. Test the link form, MIDI help, camera timeline and all four lighting presets. Switch between English, Korean and Japanese in the globe menu on the home page and in the studio. Check that the paused playhead stays in place. The shipped catalog is empty. The public path uses user-provided MIDI. Keep the local converter, bookmark recording, browser extension and experimental services outside the artifact. Review the exact commit under the [release policy](release-policy.md) before publishing.

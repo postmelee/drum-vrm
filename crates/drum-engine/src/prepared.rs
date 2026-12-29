@@ -585,6 +585,7 @@ impl Motion {
             motion.prepare_techniques();
         }
         motion.prepare_recoveries();
+        motion.prepare_turns();
         // Paired-tool cues are source contacts too, although they are not Hits.
         if let Some(profile) = &motion.profile {
             motion.check_hand_controls()?;

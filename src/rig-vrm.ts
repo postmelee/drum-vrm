@@ -30,6 +30,7 @@ export class VRMHumanoidRigAdapter extends NormalizedHumanoidRigAdapter {
     const eyeOffset = vrm.lookAt?.offsetFromHeadBone.clone() ?? new THREE.Vector3(0, .06, 0);
     if (restHead) eyeOffset.multiply(restHead.getWorldScale(new THREE.Vector3())).applyQuaternion(restHead.getWorldQuaternion(new THREE.Quaternion()));
     super(vrm.humanoid, vrm.scene, id, {
+      springs: new Set(Array.from(vrm.springBoneManager?.joints ?? [], joint => joint.bone)),
       beforePose: gesture => {
         vrm.springBoneManager?.reset();
         if (vrm.lookAt) {

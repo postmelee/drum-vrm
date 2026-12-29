@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { lowerElbows } from '../src/rig-elbow';
-import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
+import { guideSideStroke, lowerElbows } from '../src/rig-elbow';
+import { NativeHumanoidRigAdapter, solveBentChain } from '../src/rig-humanoid';
 
 function loweredArmFixture() {
   const body = new NativeHumanoidRigAdapter().getProfile();
@@ -215,4 +215,35 @@ it('steadies the elbow through a roll while preserving the moving grip and fixed
   expect(travel(1)).toBeLessThan(.9 * travel(0));
   frame.forearm = [0, -1, 0];
   expect(elbow(0, 1)).toEqual(elbow(0, 0));
+});
+
+it('steadies both lateral elbows while the shaft pitches and preserves the solved lengths', () => {
+  const torso = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), .23);
+  for (const limb of [0, 1]) {
+    const side = limb ? 1 : -1;
+    const root = new Vector3(.18 * side, 1.1, .1);
+    const wrist = new Vector3(.24 * side, -.24, .17).applyQuaternion(torso).add(root);
+    const solve = (height: number, weight: number) => {
+      const pole = new Vector3(.7 * side, height, -.5).normalize().applyQuaternion(torso);
+      const pinned = wrist.clone();
+      guideSideStroke(pole, root, pinned, torso, limb, weight);
+      const elbow = solveBentChain(root, pinned, [.25, .22], pole);
+      expect(pinned.distanceTo(wrist)).toBeLessThan(1e-8);
+      expect(elbow.distanceTo(root)).toBeCloseTo(.25, 8);
+      expect(elbow.distanceTo(wrist)).toBeCloseTo(.22, 8);
+      return elbow;
+    };
+    const high = solve(.1, 1);
+    expect(high.distanceTo(solve(-.4, 1))).toBeLessThan(solve(.1, 0).distanceTo(solve(-.4, 0)));
+    expect(solve(.1, 1)).toEqual(high);
+  }
+});
+
+it('keeps the bend plane when clearance vanishes or the elbow points the other way', () => {
+  for (const [weight, side] of [[0, 1], [1, -1]]) {
+    const pole = new Vector3(1.2, -1, -.65).multiplyScalar(side).normalize();
+    const original = pole.clone();
+    guideSideStroke(pole, new Vector3(), new Vector3(0, -.3, .2), new Quaternion(), 1, weight);
+    expect(pole).toEqual(original);
+  }
 });
