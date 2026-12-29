@@ -292,6 +292,15 @@ export const studioTemplate = `  <header class="toolbar">
       </section>
       <section id="panel-analysis" class="panel" hidden>
         <p id="analysis-summary">${msg("Load a MIDI file to view the analysis.", "MIDI를 불러오면 분석 결과를 확인할 수 있습니다.")}</p>
+        <details id="hardware-review" hidden>
+          <summary>${msg("Hardware comparison", "장착 전후 비교")}</summary>
+          <div id="hardware-summary"></div>
+          <div id="hardware-actions" class="button-row" hidden>
+            <button id="hardware-discard">${msg("Keep current layout", "기존 배치 유지")}</button>
+            <button id="hardware-accept">${msg("Apply reviewed layout", "검토한 배치 적용")}</button>
+          </div>
+          <div id="hardware-results"></div>
+        </details>
         <details id="operation-details"><summary>${msg("Task details", "작업 상세")}</summary><p id="operation-detail" tabindex="-1"></p></details>
         <details><summary>${msg("Mapping comparison", "매핑 비교")}</summary><p id="automatic-mapping" hidden></p><table id="mapping-table" hidden><thead><tr><th scope="col">${msg("Mapping", "매핑")}</th><th scope="col">${msg("Supported notes", "지원 음표")}</th></tr></thead><tbody id="mapping-comparison"></tbody></table><p id="mapping-evidence"></p></details><details><summary>${msg("Audio alignment", "오디오 정렬")}</summary><p id="audio-details"></p></details>
         <p id="fit-details" class="hint"></p>

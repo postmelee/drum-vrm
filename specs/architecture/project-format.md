@@ -240,6 +240,32 @@ zero first. Rust checks each orientation. The first structurally routed seed
 including seated leg checks, and retain the requested mount. The manual fit
 reference learns the support choice separately from any fit offset.
 
+With a song loaded, [compare both players](../../src/hardware-review.ts) before
+installation. Use the selected Rust plan's per-class counts and maxima, including
+the union of posture warnings and its arm and palm components. Retain these
+measurements with their evaluator in memory. A serialized player with a warning
+but no supporting measurement requires a fresh plan. A clean score is never
+inferred from a smaller count in another class.
+
+Inspect both players on the same [30 Hz score grid](../../src/performance-review.ts)
+with hits, 60 ms neighbors, count-in cues, boundaries and the first warning times
+from both plans. Check body overlap at hand impacts. Check equipment, torso and
+stick paths throughout. Use the [packed-pose tolerance](../../src/review-clearance.ts)
+for signed clearances. Record the first new or deeper overlap, affected hits,
+peak depth and longest sampled run. A single sample spans zero time. A gap over
+one frame breaks a run. These observations supplement the planner's refined times.
+
+- Keep the active setup on a changed score or edit, new unassigned hit, lost
+  planned contact, changed foot assignment, infeasible override, unresolved
+  support, pitch or count-in, worsening stick obstruction or incomplete evidence.
+- Hold an otherwise valid candidate for review if automatic sticking changes
+  or a posture, body or equipment warning worsens. An increased count, greater
+  maximum, changed first warning or worse paired sample can trigger review.
+  Seek and save still use the accepted setup. An explicit decision applies the
+  retained candidate or frees it. Replacing the underlying plan invalidates it.
+- Apply other complete fits directly. With no song, report static checks only.
+  The comparison, pending evaluator and one-step history stay outside the file.
+
 Stage the new player before changing the scene. Commit only after the scene
 resolves its supports. On failure or cancellation discard the candidate and
 retain the accepted player and previous undo. A successful switch retains at

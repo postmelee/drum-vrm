@@ -36,6 +36,14 @@ The suspended version removes the floor legs and uses a bounded clamp/rod
 assembly on the ride stand. The studio first tries to keep the current seat, pedals
 and playing surfaces. If the support cannot be fitted, the old setup stays active.
 
+With a song loaded, open **Analysis → Hardware comparison** to see where the
+proposed setup changes a hand assignment or introduces a warning. On a narrow
+screen, use the notification's **View details** action. Jump to a marked time to
+inspect the current take. Choose **Keep current layout** or **Apply reviewed layout**
+when offered. If the comparison is incomplete, a required hit or contact is lost,
+or a stick path becomes obstructed, the current layout stays active. Without a
+song, the check covers supports, reach and pedals only.
+
 **Undo hardware change** restores the preceding seat, palm setting, targets, pedals,
 stand angles and **Undo fit** state at the current playhead. Reselecting the previous
 mount does the same until you adjust the layout. After an adjustment, changing the

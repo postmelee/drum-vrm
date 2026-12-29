@@ -9,6 +9,7 @@
 | Changed area | What to compare |
 | --- | --- |
 | Import and playback | Try a [bundled score](calibration.md#try-a-demo-score) and direct MIDI import. Confirm the intended mapping on each route. Start, seek and replace with an invalid input. Measure first play separately from full preparation and cache reuse. |
+| Hardware layout | Compare the [starting setup, mount change and return](verification/hardware-layout.md). Check the saved project, assignments, both pedals and stick paths. Exercise a rejected change and retry. |
 | Movement and fit | Start with the [local rig preference](../AGENTS.md) and keep the reference skeleton. Check independent arrangements, contrasting proportions and the affected motion mode. Assess timing, assignment, contacts, interval clearance and visible surfaces separately. |
 | Audio and project state | Compare a known recording before and after correction, then undo. Save while paused, retry a missing source and relink the originals with the [matching engine](projects.md#reopen-a-project). Check position, settings, source events and the last audible decay. |
 | Camera and output | Edit and lock a shot, regenerate, seek and reopen. Compare sharp frames at the same song times before checking blur. Decode the exported video and measure the audio against known events. |

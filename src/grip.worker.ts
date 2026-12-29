@@ -10,9 +10,10 @@ self.onmessage = async ({ data: { wasmModule, ...data } }: MessageEvent<WithModu
     self.postMessage('ready');
     const fallback = await planGrip(data, true);
     try {
+      const comparison = fallback.grip_comparison();
       self.postMessage({
-        comparison: fallback.grip_comparison(),
-        response: preparedResponse(fallback, data.fresh),
+        comparison,
+        response: preparedResponse(fallback, data.fresh, comparison),
       } satisfies GripResult);
     } finally {
       fallback.free();

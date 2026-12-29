@@ -11,10 +11,11 @@ export function sourceForPlanning(request: PlanningRequest): PerformancePlan {
   return request.layout ? applyKitLayout(plan, request.layout) : plan;
 }
 
-export function preparedResponse(performance: Performance, fresh = false): string {
+export function preparedResponse(performance: Performance, fresh = false, comparison = performance.grip_comparison?.()): string {
   const response: PreparedResponse = {
     plan: JSON.parse(performance.plan_json()),
     prepared: performance.prepared_json(),
+    failures: comparison ? JSON.parse(comparison).failures : undefined,
   };
   // Only the reply to a newly planned MIDI request can carry this data.
   // Deliberately keep it out of Prepared, project files and cache entries.

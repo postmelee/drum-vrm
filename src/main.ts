@@ -44,6 +44,8 @@ import { DrumScene, type CameraView } from './scene';
 import { setButtonIcon } from './icons';
 import { NativeHumanoidRigAdapter, type HumanoidCalibration } from './rig-humanoid';
 import { moveKitTarget } from './kit-calibration';
+import { compareHardware, type HardwareReview } from './hardware-review';
+import { renderHardwareReport } from './hardware-report';
 import { HardwareHistory, prepareHardwareChange, type HardwareSnapshot } from './hardware-change';
 import { kitHardwarePreset, type KitHardwarePresetId } from './kit-layout-presets';
 import { VRMHumanoidRigAdapter } from './rig-vrm';
@@ -177,6 +179,7 @@ let fitProposal: KitFitProposal | null = null;
 // Explicit manual/restored layout; automatic fits never feed their output back here.
 let fitBaseline = structuredClone(defaultKit);
 const hardwareHistory = new HardwareHistory();
+let pendingHardware: PendingHardware | null = null;
 let preFitSetup: { seat: HumanoidCalibration; kit: KitPiece[] } | null = null;
 let fitState = msg("Reference layout", "기준 배치");
 let poseReview: PoseReview | null = null;
@@ -266,6 +269,9 @@ function openPanel(next: Panel | null) {
   if (activePanel !== next) get('inspector').scrollTop = 0;
   activePanel = next;
   get('inspector').hidden = !next;
+  if (next === 'analysis' && !get('hardware-review').hidden && matchMedia('(max-width: 790px)').matches) {
+    for (const notice of notifications.visible) if (notice.scope === 'hardware') notifications.dismiss(notice.id);
+  }
   bindText(get('panel-title'), next ? panelTitles[next] : '');
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-panel]')) button.setAttribute('aria-expanded',String(button.dataset.panel===next));
   for (const key of Object.keys(panelTitles)) get(`panel-${key}`).hidden = key !== next;
@@ -321,6 +327,7 @@ function invalidateVideo() {
 // Review evidence belongs to the committed plan, rig and layout. Replacing any
 // of them clears both stored results and displayed evidence without remeasuring.
 function invalidateReview() {
+  clearHardwareReport();
   notifications.invalidate('review');
   ++reviewGeneration;poseReview=null;reviewRunning=false;
   scene.setStickTrace(null);
@@ -338,6 +345,7 @@ async function applyCalibration(seat: HumanoidCalibration, kit: KitPiece[], feed
 type StagedSetup = Awaited<ReturnType<EngineClient['prepareSetup']>>;
 
 async function installSetup(staged: StagedSetup, seat: HumanoidCalibration, kit: KitPiece[], time: number, requireSupport = false) {
+  staged.assertReady();
   const oldSeat = scene.getCalibration(), oldKit = scene.getKitLayout();
   let next: PerformancePlan | null;
   try {
@@ -381,7 +389,7 @@ async function applyCalibrationWork(seat: HumanoidCalibration, kit: KitPiece[], 
   }finally{
     staged?.dispose();if(!automatic){modelBusy=false;controls();status(plan?msg("Paused", "일시정지"):msg("Idle", "대기"));}
   }
-  refreshCalibration();refreshTarget();if(applied&&!automatic)void refreshIdlePose();return applied;
+  refreshCalibration();refreshTarget();refreshPiece();if(applied&&!automatic)void refreshIdlePose();return applied;
 }
 refreshCalibration();refreshTarget();
 get('seat-apply').onclick=()=>{
@@ -893,31 +901,87 @@ const hardwareSnapshot = (): HardwareSnapshot => ({
   details: boundText(get('fit-details')), calibrationMessage: boundText(get('calibration-message')),
 });
 
-async function changeHardware(preset?: KitHardwarePresetId) {
+type HardwareTarget = Awaited<ReturnType<typeof prepareHardwareChange>>;
+interface PendingHardware {
+  target: HardwareTarget; previous: HardwareSnapshot; staged: StagedSetup; review: HardwareReview;
+}
+function clearHardwareReport() {
+  if (!get('hardware-review').hidden) notifications.invalidate('hardware');
+  pendingHardware?.staged.dispose();
+  pendingHardware = null;
+  get('hardware-review').hidden = true;
+  get('hardware-actions').hidden = true;
+  get('hardware-summary').replaceChildren();
+  get('hardware-results').replaceChildren();
+}
+function showHardwareReport(review: HardwareReview | null, applied: boolean, origin: HumanoidCalibration, target: HumanoidCalibration) {
+  const panel = get<HTMLDetailsElement>('hardware-review');
+  renderHardwareReport(get('hardware-summary'), get('hardware-results'), review, applied,
+    [origin.seatHeight, target.seatHeight], preciseClockText, time => {
+    if (!plan || busy || modelBusy || exporting) return;
+    audio?.pause(); seekScore(outputAtSong(time));
+  });
+  panel.hidden = false; panel.open = !applied;
+  get('hardware-actions').hidden = !pendingHardware;
+}
+
+async function reviewHardware(staged: StagedSetup) {
+  if (!plan && !staged.plan) return null;
+  if (!plan || !staged.plan) throw new Error(msg("Some measurements are missing. Try fitting again.", "일부 측정값이 없습니다. 다시 맞춰 보세요."));
+  setupRunning = true; controls();
+  const checking = msg("Checking the new layout…", "새 배치 검사 중…");
+  status(checking,'working'); feedback.progress(checking);
+  try {
+    return await compareHardware(
+      { plan, failures: engine.pathFailures, inspect: times => engine.inspectLayout(times) },
+      { plan: staged.plan, failures: staged.failures, inspect: staged.inspect },
+      () => new Promise(resolve => setTimeout(resolve, 0)),
+    );
+  } finally { setupRunning = false; controls(); }
+}
+
+async function changeHardware(preset?: KitHardwarePresetId, approved?: PendingHardware) {
   refreshPiece();
   if (busy || exporting || modelBusy || opening || projectBusy) return;
-  const restored = hardwareHistory.restore(preset);
-  if (!restored && (!preset || kitHardwarePreset(scene.getKitLayout()) === preset)) return;
-  const previous = hardwareSnapshot();
+  const restored = approved ? null : hardwareHistory.restore(preset);
+  if (!approved && !restored && (!preset || kitHardwarePreset(scene.getKitLayout()) === preset)) return;
+  const previous = approved?.previous ?? hardwareSnapshot();
+  if (approved) pendingHardware = null;
+  clearHardwareReport();
   const time = audio?.pause() ?? 0;
+  let reveal = false;
   modelBusy = true; controls();
   try {
-    await feedback.run('equipment', msg('Preparing drums…', '드럼 준비 중…'),
+    await feedback.run('hardware', msg('Preparing drums…', '드럼 준비 중…'),
       restored ? msg('Previous drum setup restored', '이전 드럼 배치를 복원했습니다') : msg('Drums updated', '드럼을 변경했습니다'),
       panelAction('analysis'), async () => {
-        let staged: StagedSetup | undefined;
+        let staged: StagedSetup | undefined = approved?.staged;
         try {
-          const target = restored ?? await prepareHardwareChange(previous, preset!,
+          const target = approved?.target ?? restored ?? await prepareHardwareChange(previous, preset!,
             kit => scene.measureKitLayout(kit), (seat, kit) => scene.measureCalibration(seat, kit),
             (profile, kit) => fitInBackground(profile, kit, true));
           const { seat, kit } = target;
-          staged = await prepareSetupInBackground(scene.measureCalibration(seat, kit), kit, restored ? 'restore' : 'change');
+          staged ??= await prepareSetupInBackground(scene.measureCalibration(seat, kit), kit, restored ? 'restore' : 'change');
+          const review = approved?.review ?? (restored ? null : await reviewHardware(staged));
+          if ('result' in target && !approved && review && review.decision !== 'apply') {
+            if (review.decision === 'review') {
+              pendingHardware = { target, previous, staged, review };
+              staged = undefined; // Ownership moves to the explicit decision in Analysis.
+            }
+            showHardwareReport(review, false, previous.seat, seat);
+            feedback.warn(pendingHardware ? msg("Review the layout before applying", "적용 전 배치를 검토해 주세요") : msg("Previous layout kept", "기존 배치를 유지했습니다"),
+              panelAction('analysis','hardware-review'), true);
+            reveal = true;
+            return;
+          }
           await installSetup(staged, seat, kit, time, !restored);
           fitBaseline = target.baseline;
+          invalidateReview(); invalidateVideo();
           if ('result' in target) {
             hardwareHistory.remember(previous);
             preFitSetup = null;
             showFitResult(target.result);
+            showHardwareReport(review, true, previous.seat, seat);
           } else {
             clearHardwareHistory();
             preFitSetup = target.undoFit; fitProposal = target.proposal; fitState = target.state;
@@ -925,17 +989,29 @@ async function changeHardware(preset?: KitHardwarePresetId) {
             bindText(get('calibration-message'), target.calibrationMessage);
             refreshFitState();
           }
-          invalidateReview(); invalidateVideo();
           await refreshIdlePose();
-        } catch (error) { reportError(error); }
-        finally { staged?.dispose(); }
+        } catch (error) {
+          if (error instanceof DOMException && error.name === 'AbortError') feedback.cancel();
+          else reportError(error);
+        } finally { staged?.dispose(); }
       });
   } finally {
     modelBusy = false;
     refreshCalibration(); refreshTarget(); refreshPiece(); controls();
     status(plan ? msg('Paused', '일시정지') : msg('Idle', '대기'));
+    // The notice action opens the report on narrow screens, where a sticky
+    // warning would otherwise obscure the proposed change and its controls.
+    if (reveal && !matchMedia('(max-width: 790px)').matches) panelAction('analysis','hardware-review').run();
+    else if (restored && activePanel === 'drums') get('kit-hardware').focus();
+    else if (approved && activePanel === 'analysis') get('hardware-review').querySelector('summary')?.focus();
   }
 }
+get('hardware-accept').onclick = () => { if (pendingHardware) void changeHardware(undefined, pendingHardware); };
+get('hardware-discard').onclick = () => {
+  if (!pendingHardware || busy || modelBusy || exporting) return;
+  clearHardwareReport();
+  openPanel('drums'); get('kit-hardware').focus();
+};
 get<HTMLSelectElement>('kit-hardware').onchange = e => void changeHardware((e.target as HTMLSelectElement).value as KitHardwarePresetId);
 get('kit-hardware-restore').onclick = () => void changeHardware();
 scene.onPieceSelect=id=>{if(!id)return;get<HTMLSelectElement>('piece').value=id==='openHat'||id==='pedalHat'?'hihat':id;get<HTMLSelectElement>('target-piece').value=id==='openHat'?'hihat':id;refreshPiece();refreshTarget();};
@@ -1030,6 +1106,7 @@ function controls() {
   get<HTMLInputElement>('hihat-policy').disabled=locked||exporting||modelBusy;
   get<HTMLInputElement>('hihat-openness').disabled=locked||exporting||modelBusy||!get<HTMLInputElement>('hihat-policy').checked;
   get('hihat-openness-field').hidden = !get<HTMLInputElement>('hihat-policy').checked;
+  for (const el of document.querySelectorAll<HTMLButtonElement>('#hardware-review button')) el.disabled = locked || exporting || modelBusy;
   const restoreHardware = get<HTMLButtonElement>('kit-hardware-restore');
   restoreHardware.hidden = !hardwareHistory.available;
   restoreHardware.disabled = locked || exporting || modelBusy || !hardwareHistory.available;
@@ -2654,4 +2731,4 @@ if (import.meta.env.DEV && import.meta.env.LOCAL_COMPARE) {
     });
   }
 }
-window.addEventListener('beforeunload',()=>{disposed=true;stagedEngine?.dispose();releaseOpening();strokes.dispose();youtube.disconnect();demoController?.abort();engine.dispose();synthesis.cancel();audio?.dispose();scene.dispose();timeline.dispose();resizeObserver.disconnect();disposeNotifications();if(downloadUrl)URL.revokeObjectURL(downloadUrl);});
+window.addEventListener('beforeunload',()=>{disposed=true;pendingHardware?.staged.dispose();stagedEngine?.dispose();releaseOpening();strokes.dispose();youtube.disconnect();demoController?.abort();engine.dispose();synthesis.cancel();audio?.dispose();scene.dispose();timeline.dispose();resizeObserver.disconnect();disposeNotifications();if(downloadUrl)URL.revokeObjectURL(downloadUrl);});
