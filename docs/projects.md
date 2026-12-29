@@ -2,41 +2,37 @@
 
 **English** · [한국어](projects.ko.md) · [Documentation](README.md) · [Open the app](https://postmelee.github.io/drum-vrm/?lang=en)
 
-The repository build can save a prepared performance and its setup as a local
-`.drumvrm.json` file. This is separate from the [measurement report](calibration.md#inspect-a-problem-passage).
+Save an editable performance as a local `.drumvrm.json` file. Keep the original files with it. A [measurement report](calibration.md#inspect-a-problem-passage) is useful for diagnosing a problem, but you can only resume editing from a project.
+
+[Reopen a project](#reopen-a-project) · [Links and bookmarks](#start-with-a-link-or-bookmark) · [Audio edits](#saved-corrections) · [Camera](#edit-the-camera-track)
+
+## Save a performance
 
 Selecting or dropping a MIDI starts playback when the browser allows it. For a long song, pause once motion preparation finishes to enable saving. If a replacement MIDI fails validation, the current performance and settings remain available.
 
 1. Prepare MIDI, choose its mapping and interpretation, and set up the character
    and kit. Align the [WAV](export.md) if used.
 2. In **Files / Audio**, press **Save project**. Save again after changing settings.
-3. To return, choose **Open project…**. The current session stays
+
+The project **contains MIDI note data and the performance plan**. Keep it private
+when the source performance is private. It does not include raw MIDI/WAV/VRM/FBX/textures/GLB
+files, decoded audio or model geometry. Keep the original files alongside your
+project. Saving it does not grant permission to redistribute those assets. Project files are never
+uploaded automatically or autosaved in browser storage.
+
+## Reopen a project
+
+Use the [app build](https://github.com/postmelee/drum-vrm/releases) that saved the project. Exact reopening requires the same WASM engine binary and compatible rig measurements. Projects cannot migrate between engine revisions. If the version or rig differs, return to the matching build or start a new performance from the MIDI and reapply your edits. [File format and validation](../specs/architecture/project-format.md)
+
+1. In **Files / Audio**, choose **Open project…**. The current session stays
    available while required files are missing or a file fails validation.
-4. Use **Relink source files…** to select the same MIDI and any
+2. Use **Relink source files…** to select the same MIDI and any
    WAV, VRM, FBX, selected textures or custom drum GLB. Names may change, but file contents must match the
    saved SHA-256 and size. Bundled drum presets do not need relinking.
-5. Once all references match, the app restores the prepared plan, selected tracks,
+3. Once all references match, the app restores the prepared plan, selected tracks,
    interpretation and explicit note edits, motion mode, seat, kit, appearance,
    camera, hit response, WAV offset, tempo sync and ending choice, visibility and playhead.
    Play and seek to check the result.
-
-**Review → Phrases** saves an accepted group as one choice. Reopening restores the selected hand, paired kick times and snare choice, or the softened or omitted fill. When the source notes or limbs change, an incompatible group is discarded as a whole. Analyze the same stereo recording again to restore waveform comparisons and unselected suggestions.
-
-**Apply recommendations** groups the available timing, hit and dynamics changes. **Undo recommendations** keeps your individual choices and the initial WAV sync. This shortcut lasts for the current analysis. After reopening, the saved edits are individual choices. Analyze the same WAV to compare them again. Save before changing the WAV or turning off tempo sync, as either clears ending edits.
-
-**Second pass** stores each accepted addition separately, even when you audition a whole roll. You can undo one stroke without removing its neighbours. To undo a fine sync change needed by an addition, return that addition to **Original** first. Uncertain hits stay in the original performance until you explicitly change them. The project saves your choices and timing points. Reanalyzing the same WAV restores the comparisons without resetting accepted edits.
-
-**Check audio** recomputes the four F1 scores from the current contacts, including the ending. The project retains accepted tom additions, softened strokes and omissions. The scores, transient measurements and review filters exist only while the recording is attached. Reanalyze the same WAV after reopening to compare signals again.
-
-With no video selected, **Open MP3 in this tab…** fits a temporary playback clock to the MIDI. This timing goes away with the tab audio. Reopen the MP3 to match it again.
-
-With a video selected, **Auto-sync from audio…** uses a local recording for timing. On a successful match it also becomes available for playback in the current tab. A project keeps the resulting anchors, so reopening does not require that recording. **Save timing here** separately remembers the anchors for the MIDI file digest and video ID in this browser on this site. A restored project takes precedence. **Forget timing** removes this local copy while keeping the current project settings. Removing the link does not clear saved browser timing.
-
-When the optional server is configured, a fresh connection can look up a combined fingerprint of the MIDI file and video ID. Disable **Apply shared timing on connect** before connecting to avoid this request. Check the beat and use **Undo shared timing** if needed. A different file name is fine, but even a small edit to the file bytes changes the fingerprint.
-
-**Publish timing** shares the applied anchors with people who have the same combination. Do this only for timing you can share. The first contributor can update or withdraw the entry from the same browser. Clearing site data loses that permission. Withdrawal stops future lookups and leaves existing project and browser copies intact. Saving a project or local timing never publishes it.
-
-**YouTube preview** saves the connected video ID, MIDI start and motion tempo. The project stores up to 64 applied sync anchors. With two anchors, changing the offset or tempo clears the pair. With more anchors, changing the offset shifts the entire curve and the average tempo is read-only. Unapplied edits and suggestions stay out of the project. Reopening restores the settings offline. Press **Connect YouTube** to contact YouTube again. **Use local audio** retains the settings. Choose **Remove link** before saving to omit them.
 
 **Character → Motion** is saved with the project. **Shared skeleton** lets you
 switch characters on the same prepared performance. **Fit to character** plans
@@ -44,26 +40,53 @@ motion for the selected body. Both modes require the original model files on
 reopen. Older VRM and FBX projects retain **Fit to character**. Older projects
 with only the default skeleton use **Shared skeleton** when you add a model.
 
-The project **contains MIDI note data and the performance plan**. Keep it private
-when the source performance is private. It does not include raw MIDI/WAV/VRM/FBX/textures/GLB
-files, decoded audio or model geometry. Keep the original files alongside your
-project; saving it does not grant permission to redistribute those assets. Project files are never
-uploaded automatically or autosaved in browser storage.
+FBX projects also preserve explicit humanoid bone paths, metre conversion, material-image assignments and the automatic file settings/matte/unlit appearance choice. Keep every selected PNG/JPEG companion with the FBX. Renamed identical files are accepted by their hashes. See [FBX import](models.md#import-a-rigged-fbx).
 
-Exact reopening requires the same WASM engine binary and compatible measured rig.
-If the app reports a version or rig mismatch, use the matching app build or prepare
-the original MIDI as a new performance. A newer engine does not silently reinterpret
-the stored project. The current schema does not migrate projects across engine
-revisions. The [project contract](../specs/architecture/project-format.md) describes
-the format and validation boundaries.
+## Start with a link or bookmark
 
-FBX projects also preserve explicit humanoid bone paths, metre conversion, material-image assignments and the automatic file settings/matte/unlit appearance choice. Keep every selected PNG/JPEG companion with the FBX; renamed identical files are accepted by their hashes. See [FBX import](models.md#import-a-rigged-fbx).
+1. On the home page, choose **Play your song**. Paste a YouTube link to look up the song on Songsterr, or paste the Songsterr link directly. Choose **How to play** for the [silent bookmark walkthrough](../public/guides/bookmark.mp4).
+2. Drag **Drum VRM** to the bookmarks bar once. Open the drum part on Songsterr and click the bookmark. Studio opens in a new tab and detects a linked YouTube video when available.
+3. Use the sync controls at the lower left while the song loads. You can move the camera during preparation. With saved timing or a successful match from audio dropped during loading, Studio starts the video and the 3D performance together. Otherwise, the built-in drums play first.
+
+For more precise timing, drop an MP3, WAV, M4A or FLAC file on the sync controls or stage. Use 12 seconds to 7 minutes of audio, up to 100 MiB. You can also choose **YouTube sync** or **Precise sync · MP3/WAV**. After matching, use **Save sync** to keep the timing.
+
+**Tab audio is temporary.** Remove it, reload or close the tab to release it. Projects and video exports exclude this recording and the YouTube stream. To include your own sound in a video, [load a performance WAV](export.md#align-a-wav).
+
+### What happens to preview timing
+
+In **Files / Audio**, choose the option for your source.
+
+With no video selected, **Open MP3 in this tab…** fits a temporary playback clock to the MIDI. This timing goes away with the tab audio. Reopen the MP3 to match it again.
+
+With a video selected, **Auto-sync from audio…** uses a local recording for timing. On a successful match it also becomes available for playback in the current tab. A project keeps the resulting anchors, so reopening does not require that recording. **Save timing here** separately remembers the anchors for the MIDI file digest and video ID in this browser on this site. A restored project takes precedence. **Forget timing** removes this local copy while keeping the current project settings. Removing the link does not clear saved browser timing.
+
+**YouTube preview** saves the connected video ID, MIDI start and motion tempo. The project stores up to 64 applied sync anchors. With two anchors, changing the offset or tempo clears the pair. With more anchors, changing the offset shifts the entire curve and the average tempo is read-only. Unapplied edits and suggestions stay out of the project. Reopening restores the settings offline. Press **Connect YouTube** to contact YouTube again. **Use local audio** retains the settings. Choose **Remove link** before saving to omit them.
+
+### Optional shared timing
+
+When the optional server is configured, a fresh connection can look up a combined fingerprint of the MIDI file and video ID. Disable **Apply shared timing on connect** before connecting to avoid this request. Check the beat and use **Undo shared timing** if needed. A different file name is fine, but even a small edit to the file bytes changes the fingerprint.
+
+**Publish timing** shares the applied anchors with people who have the same combination. Do this only for timing you can share. The first contributor can update or withdraw the entry from the same browser. Clearing site data loses that permission. Withdrawal stops future lookups and leaves existing project and browser copies intact. Saving a project or local timing never publishes it.
+
+## Saved corrections
+
+[Review the recording](export.md#review-a-performance) before saving. The project keeps applied edits. To see the waveform and hear a comparison again, analyze the same recording after reopening.
+
+**Apply recommendations** groups the available timing, hit and dynamics changes. **Undo recommendations** keeps your individual choices and the initial WAV sync. This shortcut lasts for the current analysis. After reopening, the saved edits are individual choices. Save before changing the WAV or turning off tempo sync, as either clears ending edits.
+
+**Review → Phrases** saves an accepted group as one choice. Reopening restores the selected hand, paired kick times and snare choice, or the softened or omitted fill. When the source notes or limbs change, an incompatible group is discarded as a whole.
+
+**Second pass** stores each accepted addition separately, even when you audition a whole roll. You can undo one stroke without removing its neighbours. To undo a fine sync change needed by an addition, return that addition to **Original** first. Uncertain hits stay in the original performance until you explicitly change them. The project saves your choices and timing points.
+
+**Check audio** recomputes the four F1 scores from the current contacts, including the ending. The project retains accepted tom additions, softened strokes and omissions. The scores, transient measurements and review filters exist only while the recording is attached.
 
 ## Edit the camera track
 
-In the repository build, **Director** starts with a new performance. Open
+**Director** starts with a new performance. For a single angle, choose **Front**, **Top** or **Player**. Open
 **Edit** on a phone or **Piano roll** on desktop, then expand **Camera**. Pick Live, Cinematic, Drum cam or Fixed
 and adjust Intensity.
+
+### Follow a crash
 
 **Crash focus** shifts focus from the cymbal to the drummer’s face.
 In Live, Cinematic and Drum cam, the director reserves strong accents first.
@@ -86,11 +109,12 @@ then adjust **Duration (s)** and **Blur**. Leave room before the next cut
 for the shift to finish. Choose another shot type to remove the effect.
 Lock the shot before regenerating to retain the edit.
 
+### Edit cuts and keep shots
+
 - On a phone, choose a preset from **Views** and change style and intensity
   in **Style…**. **Edit shot** opens at the playhead and zooms in on long songs.
   Use **Previous** and **Next** to select a shot. Adjust **Start** or **End**
   with the 50 ms buttons. A locked neighbor protects the shared edge.
-
 - Zoom in to see longer labels. Choose a shot or seek, then change **Shot**.
   Drag the left edge to move a cut. With a shot focused, use Left/Right to
   select its neighbor and Alt + Left/Right to move the cut by 50 ms.
