@@ -31,7 +31,7 @@ flowchart TB
 | Area | Implementation entry | Responsibility |
 | --- | --- | --- |
 | Parsing/planning | [Rust engine](../../crates/drum-engine/src/lib.rs) | SMF inspection, normalized events, assignment, deterministic evaluation |
-| Browser engine | [engine.ts](../../src/engine.ts), [worker](../../src/engine.worker.ts) | Prepare off the UI thread; rebuild the evaluator from validated plan/profile data |
+| Browser engine | [engine.ts](../../src/engine.ts), [worker](../../src/engine.worker.ts) | Prepare off the UI thread and retain the validated evaluator in its worker for [long MIDI playback](audio-export-contract.md#first-playback-of-a-long-midi) |
 | Humanoid | [rig-humanoid.ts](../../src/rig-humanoid.ts), [rig-vrm.ts](../../src/rig-vrm.ts) | Shared semantic bones, normalized/raw conversion and attached tool measurements |
 | Layout/appearance | [kit-calibration.ts](../../src/kit-calibration.ts), [hardware](../../src/kit-hardware.ts), [library](../../src/model-library.ts) | Keep contact layout separate from replaceable drum bodies |
 | Rendering/UI | [scene.ts](../../src/scene.ts), [main.ts](../../src/main.ts), [timeline.ts](../../src/timeline.ts) | Scene, controls and tempo/meter-based preview |
@@ -291,9 +291,10 @@ transitions, playback, export and the plan sampling rate remain independent.
 The latest validated worker result can also serve a repeated demo or
 **Apply settings** request. Compare a private copy of the MIDI bytes and
 the entire selection, profile and layout. Field order is irrelevant, while
-array order matters. Even a hit on this cache installs a separately validated
-WASM candidate. Replacing the file through a fresh import, cancelling or
-closing the tab clears reuse. This does not accelerate a cold start. See
+array order matters. An exact match can reuse the live validated evaluator,
+including after reimporting identical bytes. Serialized candidates require
+independent validation. Replacing the file with different bytes, cancelling
+or closing the tab clears reuse. See
 [project restoration](project-format.md) for its separate identity checks.
 
 ## State changes

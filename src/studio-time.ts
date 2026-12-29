@@ -11,6 +11,8 @@ export const isCymbalChoke = (articulation?: string) =>
   articulation === 'rideChoke' || articulation === 'crashChoke'
   || articulation === 'splashChoke' || articulation === 'chinaChoke';
 
+export const clockText = (seconds: number) => `${Math.floor(Math.max(0, seconds) / 60).toString().padStart(2,'0')}:${Math.floor(Math.max(0,seconds) % 60).toString().padStart(2,'0')}`;
+
 export const songAtOutput = (seconds: number) => seconds - PRE_ROLL;
 export const outputAtSong = (seconds: number) => seconds + PRE_ROLL;
 

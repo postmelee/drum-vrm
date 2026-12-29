@@ -18,7 +18,9 @@ The repository build can save a prepared performance and its setup as a local
    camera, hit response, WAV offset and ending choice, visibility and playhead.
    Play and seek to check the result.
 
-**Auto-sync from audio…** uses a local recording for timing. On a successful match it also becomes available for playback in the current tab. A project keeps the resulting anchors, so reopening does not require that recording. **Save timing here** separately remembers the anchors for the MIDI file digest and video ID in this browser on this site. A restored project takes precedence. **Forget timing** removes this local copy while keeping the current project settings. Removing the link does not clear saved browser timing.
+With no video selected, **Open MP3 in this tab…** fits a temporary playback clock to the MIDI. This timing goes away with the tab audio. Reopen the MP3 to match it again.
+
+With a video selected, **Auto-sync from audio…** uses a local recording for timing. On a successful match it also becomes available for playback in the current tab. A project keeps the resulting anchors, so reopening does not require that recording. **Save timing here** separately remembers the anchors for the MIDI file digest and video ID in this browser on this site. A restored project takes precedence. **Forget timing** removes this local copy while keeping the current project settings. Removing the link does not clear saved browser timing.
 
 When the optional server is configured, a fresh connection can look up a combined fingerprint of the MIDI file and video ID. Disable **Apply shared timing on connect** before connecting to avoid this request. Check the beat and use **Undo shared timing** if needed. A different file name is fine, but even a small edit to the file bytes changes the fingerprint.
 

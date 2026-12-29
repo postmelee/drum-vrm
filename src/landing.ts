@@ -1,3 +1,4 @@
+import { guideMidi, singleMidi } from './midi-file';
 import { mountLanguageControl } from './language-control';
 import { mcpEnabled } from './studio-link';
 import { matchSong, type LinkedSong } from './song-catalog';
@@ -11,7 +12,6 @@ import { icon, landingTemplate, transportIcons } from './landing-template';
 import type { DrumScene } from './scene';
 import type { StudioTransport } from './studio-transport';
 import type { NotificationStore } from './notification-store';
-import { MAX_FILE_BYTES } from './types';
 import './landing.css';
 
 interface Preview {
@@ -26,7 +26,7 @@ interface Preview {
   catalog: Promise<LinkedSong[]>;
   liveEnabled(): boolean;
   openSong(link: string, other?:string): Promise<void>;
-  importMidi(file: File): Promise<void>;
+  importMidi(file: File, enter:()=>void): Promise<void>;
   restore(): void;
 }
 
@@ -337,10 +337,27 @@ export function mountLanding({ app, stage, scene, notifications, initialize, can
 
   async function openMidi(file?:File) {
     if (!file || importing) return;
-    const valid = file.size <= MAX_FILE_BYTES && /\.midi?$/i.test(file.name);
+    byId('import-failed').hidden=true;
+    const valid = guideMidi(file);
     byId('file-error').hidden = valid;
     if (!valid) return;
-    await launch(()=>importMidi(file));
+    importing=true;
+    root.inert=true;
+    byId('import-busy').hidden=false;
+    byId('import-busy').scrollIntoView({block:'nearest'});
+    cancelDemo();
+    try {
+      await ready;
+      await importMidi(file,enter);
+    } finally {
+      // Only a successful preflight transfers the canvas to the studio.
+      if (root.isConnected) {
+        root.inert=false;
+        importing=false;
+        byId('import-busy').hidden=true;
+        byId('import-failed').hidden=false;
+      }
+    }
   }
   midi.onchange=()=>{
     void openMidi(midi.files?.[0]);
@@ -359,7 +376,10 @@ export function mountLanding({ app, stage, scene, notifications, initialize, can
     zone.classList.remove('midi-over');
     if (!event.dataTransfer?.files.length) return;
     event.preventDefault();
-    void openMidi(event.dataTransfer.files[0]);
+    const file = singleMidi(event.dataTransfer.files);
+    byId('import-failed').hidden=true;
+    byId('file-error').hidden = !!file;
+    if (file) void openMidi(file);
   };
   return advance;
 }

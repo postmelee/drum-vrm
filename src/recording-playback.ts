@@ -1,5 +1,7 @@
-import { toOutput, toVideo, type VideoSync } from './youtube-preview';
-import { outputAtSong, TAIL } from './studio-time';
+import { closingRest, scoreEnding, toOutput, toVideo, type SynthScore, type VideoSync } from './media-clock';
+import { outputAtSong } from './studio-time';
+
+export type { SynthScore } from './media-clock';
 
 export interface Recording {
   videoId: string;
@@ -9,41 +11,14 @@ export interface Recording {
 
 export interface RecordingTrack { recording: Recording; sync: VideoSync }
 
-export interface SynthScore {
-  hits: readonly {time:number}[];
-  controls?: readonly {timeUs:number}[];
-}
-
-// Keep attacks, controls, the last explicit anchor and the release untouched.
-// Adjust only the empty score clock, never the speed of the recording.
-function closingRest(score:SynthScore, sync:VideoSync, duration:number, end:number) {
-  const lastHit=score.hits.at(-1);
-  if (!lastHit) return;
-  const lastControl=score.controls?.reduce((last,c)=>Math.max(last,c.timeUs/1e6),0) ?? 0;
-  const from=outputAtSong(Math.max(lastHit.time,lastControl,sync.points?.at(-1)?.midi ?? 0))+TAIL;
-  const at=toVideo(from,sync);
-  if (from>=duration || at<=0 || end<=at) return;
-  const rate=(duration-from)/(end-at);
-  const extra=end-toVideo(duration,sync);
-  // A matching local file can include the actual ending after the last
-  // written hit. Advance only the remaining empty score time while it plays.
-  // Keep the shorter cutoff for videos, manual offsets and unrelated outros.
-  const localEnding=sync.videoId==='' && !!sync.points?.length &&
-    Math.abs(sync.points.at(-1)!.midi-lastHit.time)<1 && duration-from>=.1 && extra<=15;
-  // For a short recording allow a faster rest only for small gaps.
-  if (extra>0 ? !localEnding && (extra>1 || rate<1/3) : rate>2 && (rate>3 || extra < -2)) return;
-  return {from,at,rate};
-}
-
 export function recordingSchedule(track: RecordingTrack, duration: number, output: number, score?:SynthScore) {
   const { recording, sync } = track;
   const end = recording.buffer.duration - recording.delay;
   const boundary = toOutput(end, sync, duration);
-  const rest = score && closingRest(score,sync,duration,end);
+  const rest = score && closingRest(scoreEnding(score),sync,duration,end,'recording');
   const join = rest ? duration : boundary;
   if (output >= join) return;
-  const start = rest && output>=rest.from ? rest.at+(output-rest.from)/rest.rate
-    : output <= 0 ? 0 : toVideo(output, sync);
+  const start = output <= 0 ? 0 : toVideo(output,sync,rest);
   const length = (rest ? end : Math.min(end, toVideo(duration, sync))) - start;
   if (length <= 0) return;
   // If the recording really ends mid-performance, fade in at native speed
@@ -60,7 +35,6 @@ export function recordingSchedule(track: RecordingTrack, duration: number, outpu
   return {
     start: start + recording.delay, length, join, overlap,
     position: (elapsed: number) => elapsed >= length ? Math.min(duration, join + elapsed - length)
-      : rest && start+elapsed>=rest.at ? rest.from+(start+elapsed-rest.at)*rest.rate
-      : toOutput(start + elapsed, sync, duration),
+      : toOutput(start+elapsed,sync,duration,rest),
   };
 }

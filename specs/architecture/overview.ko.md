@@ -31,7 +31,7 @@ flowchart TB
 | 영역 | 구현 진입점 | 책임 |
 | --- | --- | --- |
 | 해석·계획 | [Rust 엔진](../../crates/drum-engine/src/lib.rs) | SMF 검사, 정규화된 이벤트, 배정, 결정적 평가 |
-| 브라우저 엔진 | [engine.ts](../../src/engine.ts), [워커](../../src/engine.worker.ts) | UI 스레드 밖에서 준비하고 검증된 계획·프로필로 평가기를 다시 구성 |
+| 브라우저 엔진 | [engine.ts](../../src/engine.ts), [워커](../../src/engine.worker.ts) | UI 스레드 밖에서 준비하고 [긴 MIDI 첫 연주](audio-export-contract.ko.md#긴-midi의-첫-연주)에는 검증된 평가기를 워커에 유지 |
 | 휴머노이드 | [rig-humanoid.ts](../../src/rig-humanoid.ts), [rig-vrm.ts](../../src/rig-vrm.ts) | 공통 의미 기반 본, 정규화·원본 본 변환, 부착된 도구 측정 |
 | 배치·외형 | [kit-calibration.ts](../../src/kit-calibration.ts), [하드웨어](../../src/kit-hardware.ts), [라이브러리](../../src/model-library.ts) | 접촉 배치와 교체 가능한 드럼 본체 분리 |
 | 렌더링·UI | [scene.ts](../../src/scene.ts), [main.ts](../../src/main.ts), [timeline.ts](../../src/timeline.ts) | 장면, 조작부, 템포·박자 기반 미리보기 |
@@ -266,9 +266,10 @@ FBX 보조 노드를 거치는 경우까지 포함해 골반에 연결된 본을
 
 데모를 다시 불러오거나 **설정 적용**을 반복하면 최근 검증한 워커 결과를 재사용할 수
 있습니다. 메모리에 복사한 MIDI 바이트와 선택·프로필·배치 전체를 비교합니다. 필드
-순서는 무시하고 배열 순서는 구분합니다. 재사용해도 별도 WASM 후보를 검증한 뒤
-적용합니다. 새 파일 가져오기, 취소, 탭 닫기로 재사용 정보가 사라집니다. 최초 준비
-시간은 줄어들지 않습니다. [프로젝트 복원](project-format.ko.md)에는 별도 일치 검사를 적용합니다.
+순서는 무시하고 배열 순서는 구분합니다. 같은 바이트를 다시 가져올 때도
+조건이 일치하면 검증된 활성 평가기를 재사용합니다. 직렬화한 후보는 독립적으로 검증합니다.
+다른 파일을 가져오거나 취소하거나 탭을 닫으면 재사용 정보가 사라집니다.
+[프로젝트 복원](project-format.ko.md)에는 별도 일치 검사를 적용합니다.
 
 ## 상태 변경
 

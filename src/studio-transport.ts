@@ -1,7 +1,61 @@
 import { msg } from './i18n';
 import type { YouTubePreview } from './youtube-preview';
 import { recordingSchedule, type RecordingTrack, type SynthScore } from './recording-playback';
-import { FPS } from './studio-time';
+import { FPS, PRE_ROLL } from './studio-time';
+
+// The studio plays a complete mix. Let the device buffer it for sustained
+// playback. Live stroke feedback has its own low-latency context.
+export function createPlaybackContext(sampleRate: number) {
+  return new AudioContext({ sampleRate, latencyHint: 'playback' });
+}
+
+// Present the prepared stage before we anchor Web Audio. A background tab
+// may not receive animation frames, so never make playback depend on them.
+function presentStage(context: AudioContext) {
+  return new Promise<void>(resolve => {
+    let frame: number;
+    const finish = () => {
+      clearTimeout(timeout);
+      cancelAnimationFrame(frame);
+      resolve();
+    };
+    // A resumed device can still be opening its output stream. Wait for
+    // one clock tick as well as a paint, with a bound for stalled devices.
+    const initial = context.currentTime;
+    const afterPaint = () => {
+      if (context.currentTime > initial || context.state !== 'running') finish();
+      else frame = requestAnimationFrame(afterPaint);
+    };
+    const timeout = setTimeout(finish, 350);
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(afterPaint); });
+  });
+}
+
+// A live output timestamp includes device buffering. A zero timestamp while
+// the stream is opening is not a latency measurement.
+function audibleTime(context: AudioContext) {
+  const now = context.currentTime;
+  const stamp = context.getOutputTimestamp?.();
+  if (!stamp?.contextTime || !stamp.performanceTime) return undefined;
+  const age = (performance.now() - stamp.performanceTime) / 1000;
+  return Math.min(now, stamp.contextTime + age);
+}
+
+// Schedule only the remaining silent lead-in. The hardware queue is already
+// playing silence and covers the first part of our output timeline. Never
+// advance past a nonzero sample, even if the synth gains a count-in later.
+function queuedSilence(context: AudioContext, buffer: AudioBuffer, when: number) {
+  const audible = audibleTime(context);
+  if (audible === undefined) return 0;
+  const frames = Math.floor((when - audible) * buffer.sampleRate);
+  if (!(frames > 0 && frames < Math.min(PRE_ROLL, buffer.duration) * buffer.sampleRate)) return 0;
+  const samples = new Float32Array(frames);
+  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+    buffer.copyFromChannel(samples, ch);
+    if (samples.some(value => value !== 0)) return 0;
+  }
+  return frames / buffer.sampleRate;
+}
 
 export interface LoopRange { readonly start: number; readonly end: number }
 
@@ -29,6 +83,7 @@ export class StudioTransport {
     if (preview) {
       this.repeating = false;
       this.track = undefined;
+      preview.setScore(this.buffer.duration,this.synthScore);
       preview.seek(time);
     }
   }
@@ -39,6 +94,7 @@ export class StudioTransport {
   private offset = 0;
   private origin = 0;
   private elapsed = 0;
+  private drain?: ReturnType<typeof setTimeout>;
   private volume = 0.8;
   private generation = 0;
   private disposed = false;
@@ -46,12 +102,18 @@ export class StudioTransport {
   private range: LoopRange;
   private repeating = false;
 
-  constructor(readonly buffer: AudioBuffer, private readonly synthScore?:SynthScore) {
+  constructor(readonly buffer: AudioBuffer, private readonly synthScore?:SynthScore, primed?: AudioContext) {
+    this.context = primed ?? null;
     this.range = { start: 0, end: buffer.duration };
   }
 
   get loopRange(): LoopRange { return this.range; }
   get looping(): boolean { return this.repeating; }
+
+  hasRemainingDrums(position: number) {
+    const last = this.synthScore?.hits.at(-1);
+    return !!last && position > 0 && position <= last.time + PRE_ROLL && position < this.buffer.duration;
+  }
 
   /** Preview only. Web Audio wraps the samples even if the UI thread stalls.
    * Capture the audible time against the old interval before changing it. */
@@ -69,17 +131,15 @@ export class StudioTransport {
 
   get playing(): boolean { return this.preview?.playing ?? (this.source !== null && this.context?.state === 'running'); }
 
+  displayTime(frameMs:number) {
+    return this.preview?.displayTime(this.buffer.duration,frameMs) ?? this.currentTime;
+  }
+
   get currentTime(): number {
     if (this.preview) return this.preview.time(this.buffer.duration);
     if (!this.source || !this.context) return this.offset;
-    let clock = this.context.currentTime;
-    // The timestamp estimates audible output; do not subtract latency a second time.
-    const stamp = this.context.getOutputTimestamp?.();
-    if (stamp?.contextTime && stamp.performanceTime) {
-      clock = Math.min(clock, stamp.contextTime + (performance.now() - stamp.performanceTime) / 1000);
-    } else if (stamp && this.context.outputLatency > 0) {
-      clock -= this.context.outputLatency;
-    }
+    const clock = audibleTime(this.context)
+      ?? this.context.currentTime - (typeof this.context.getOutputTimestamp === "function" ? this.context.outputLatency || 0 : 0);
     // Chrome's first audible timestamp can trail the startup estimate.
     // Clamp elapsed time before mapping it to a loop or a recording.
     const elapsed = this.elapsed = Math.max(this.elapsed, clock - this.origin);
@@ -90,13 +150,13 @@ export class StudioTransport {
     return Math.min(this.buffer.duration, time);
   }
 
-  async play(outputTime = this.currentTime, onAutoplayBlocked?:()=>void): Promise<void> {
+  async play(outputTime = this.currentTime, onAutoplayBlocked?:()=>void, stageReady=false): Promise<void> {
     if (this.disposed) throw new Error(msg("The audio has already been disposed.", "오디오가 이미 정리되었습니다."));
     if (this.preview) return this.preview.play();
     this.pause();
     this.offset = Math.max(0, Math.min(this.buffer.duration, outputTime));
-    if (!this.context) {
-      this.context = new AudioContext({ sampleRate: this.buffer.sampleRate, latencyHint: 'interactive' });
+    this.context ??= createPlaybackContext(this.buffer.sampleRate);
+    if (!this.gain) {
       this.gain = this.context.createGain();
       this.gain.gain.value = this.volume;
       this.gain.connect(this.context.destination);
@@ -131,8 +191,23 @@ export class StudioTransport {
       source.loopEnd = end;
       source.loop = true;
     } else if (this.offset >= this.buffer.duration) this.offset = 0;
-    this.schedule = this.track && recordingSchedule(this.track, this.buffer.duration, this.offset, this.synthScore);
-    this.origin = this.context.currentTime + 0.02;
+    const schedule = this.track && recordingSchedule(this.track, this.buffer.duration, this.offset, this.synthScore);
+    // Assigning a full-length PCM buffer may synchronously acquire a copy.
+    // Do that before scheduling the start, or the target time can be in the past.
+    source.buffer = schedule && this.track ? this.track.recording.buffer : this.buffer;
+    const tail = schedule && schedule.join < this.buffer.duration ? this.context.createBufferSource() : undefined;
+    if (tail) tail.buffer = this.buffer;
+    if (onAutoplayBlocked && !stageReady && typeof requestAnimationFrame === 'function' && !document.hidden) {
+      await presentStage(this.context);
+      if (this.disposed || generation !== this.generation || this.context.state !== 'running') return;
+    }
+    this.schedule = schedule;
+    // Reserve at least one normal device block for the start commands.
+    const ahead = Math.max(.02, Math.min(.1, this.context.baseLatency || 0));
+    const when = this.context.currentTime + ahead;
+    const lead = onAutoplayBlocked && this.synthScore && !this.track && !this.repeating && this.offset === 0
+      ? queuedSilence(this.context, this.buffer, when) : 0;
+    this.origin = when - lead;
     this.elapsed = 0;
     this.source = source;
     const overlap=this.schedule?.overlap ?? 0;
@@ -147,17 +222,13 @@ export class StudioTransport {
       envelope.connect(this.gain!);
     };
     connect(source,false);
-    if (this.schedule && this.track) {
-      source.buffer = this.track.recording.buffer;
-      if (this.schedule.join < this.buffer.duration) {
-        this.tail = this.context.createBufferSource();
-        this.tail.buffer = this.buffer;
-        connect(this.tail,true);
-        this.tail.start(transition-overlap,this.schedule.join-overlap);
-      }
-    } else source.buffer = this.buffer;
-    const last = this.tail ?? source;
-    last.onended = () => {
+    if (schedule && tail) {
+      this.tail = tail;
+      connect(tail,true);
+      tail.start(transition-overlap,schedule.join-overlap);
+    }
+    const last = tail ?? source;
+    const finish = () => {
       if (this.source === source) {
         this.offset = this.buffer.duration;
         this.source = null;
@@ -167,14 +238,33 @@ export class StudioTransport {
       source.disconnect();
       if (last !== source) last.disconnect();
     };
+    last.onended = () => {
+      // 'ended' means rendered, while the device can still have the last
+      // part queued. Let the visible clock reach the same output endpoint.
+      if (this.source === source && this.context) {
+        // The recording's final rest can run at a different rate from the
+        // score. Drain in output-device seconds, including any synth tail.
+        const end = schedule ? transition + (this.buffer.duration - schedule.join)
+          : this.origin + (this.buffer.duration - this.offset);
+        const heard = audibleTime(this.context);
+        const remaining = heard === undefined ? this.context.outputLatency || 0 : end - heard;
+        if (remaining > 0 && remaining <= PRE_ROLL) {
+          this.drain = setTimeout(finish, remaining * 1000);
+          return;
+        }
+      }
+      finish();
+    };
     if (this.schedule) source.start(this.origin, this.schedule.start, this.schedule.length);
-    else source.start(this.origin, this.offset);
+    else source.start(when, this.offset + lead);
   }
 
   pause(): number {
     const time = this.currentTime;
     this.preview?.pause();
     this.generation++;
+    clearTimeout(this.drain);
+    this.drain = undefined;
     this.schedule = undefined;
     if (this.tail) {
       this.tail.onended = null;

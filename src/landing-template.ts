@@ -123,7 +123,9 @@ ${languageControl('landing-language')}
     <h2>${msg('Play your song.', '내 곡으로 연주하세요.')}</h2>
     <div class="intro">
       <form id="start-song" novalidate>${songStartMarkup()}</form>
-      <p id="file-error" role="alert" hidden>${msg('Choose a .mid or .midi file up to 10 MiB.', '10 MiB 이하의 .mid 또는 .midi 파일을 선택하세요.')}</p>
+      <p id="file-error" role="alert" hidden>${msg('Choose one .mid or .midi file up to 10 MiB.', '10 MiB 이하의 .mid 또는 .midi 파일 하나를 선택하세요.')}</p>
+      <p id="import-failed" role="alert" hidden>${msg('Cannot play this file. Choose a valid drum MIDI up to seven minutes long.','연주할 수 없는 파일입니다. 7분 이내의 드럼 MIDI를 선택하세요.')}</p>
+      <p id="import-busy" role="status" hidden>${msg('Preparing the drummer…','연주 준비 중…')}</p>
       <input hidden type="file" id="midi" accept=".mid,.midi,audio/midi">
     </div>
   </section>

@@ -4,16 +4,31 @@ import { mountSharedTiming } from './studio-shared-timing';
 import { lookupTiming, syncKey, validatedTiming } from './sync-library';
 import { manualRecordingClock, prepareFile, analyseRecording, analyseVideo, type AnalysisPreview } from './recording-analysis';
 import { fitVideo, MAX_SYNC_POINTS, type SyncPoints } from './two-point-sync';
-import { songAtOutput } from './studio-time';
+import { clockText, songAtOutput } from './studio-time';
 import type { PerformancePlan } from './types';
 import { videoId, scoreUrl } from './landing-links';
 import type { NoticeAction } from './notification-store';
 import { YouTubePreview, toOutput, type VideoSync } from './youtube-preview';
 import type { StudioTransport } from './studio-transport';
 
+// A refusal applies to this embed. Never rewrite the iframe origin or navigate
+// away from a project just because a different local host might work.
+function embedRestriction(code: number) {
+  if (code === 153) return msg('YouTube could not identify this site (153). Check the referrer policy.',
+    'YouTube가 사이트를 식별하지 못했습니다(153). 리퍼러 정책을 확인하세요.');
+  if (code !== 101 && code !== 150) return;
+  if (location.hostname === '127.0.0.1' || location.hostname === '[::1]') {
+    return msg('YouTube blocked playback here ({0}). Save your project and try localhost.',
+      '현재 주소에서 YouTube 재생이 제한됐습니다({0}). 프로젝트를 저장하고 localhost로 접속해 보세요.', code);
+  }
+  return msg('YouTube blocked embedded playback ({0}). Try another video.',
+    'YouTube에서 외부 재생을 차단했습니다({0}). 다른 영상을 선택하세요.', code);
+}
+
 export function mountYouTube(audio: () => StudioTransport | null, plan: () => PerformancePlan | null,
   midiHash: () => string | undefined,
-  refresh: () => void, collapse: () => void, warn: (message: string, action?: NoticeAction) => void, success: (message: string) => void) {
+  refresh: () => void, collapse: () => void, warn: (message: string, action?: NoticeAction) => void, success: (message: string) => void,
+  info: (message: string, action?: NoticeAction) => void, clearInfo?: () => void) {
   const firstHit = () => plan()?.hits[0]?.time;
   const field = (id: string) => document.querySelector<HTMLInputElement>('#youtube-' + id)!;
   const button = (id: string) => document.querySelector<HTMLButtonElement>('#youtube-' + id)!;
@@ -24,6 +39,31 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
   const volume = document.querySelector<HTMLInputElement>('#volume')!;
   let sync: VideoSync | undefined;
   let preview: YouTubePreview | undefined;
+  let pausedWhenHidden = false;
+  let pauseTimer: number | undefined;
+  let pauseNotice = 0;
+  function clearPause() {
+    clearTimeout(pauseTimer);
+    pauseTimer=undefined;
+    if (pauseNotice) {
+      pauseNotice=0;
+      clearInfo?.();
+    }
+  }
+  let noticeSequence=0;
+  function offerResume(session:YouTubePreview, hidden:boolean) {
+    // A tab can return before the iframe acknowledges our pause or seek.
+    if (session!==preview || session.wantsPlayback || (!hidden && session.waiting) || document.hidden || dock.inert) return;
+    const token=pauseNotice=++noticeSequence;
+    const at=clockText(session.videoTime);
+    const title=hidden
+      ? msg('Tab hidden. YouTube paused at {0}.','탭이 가려져 YouTube가 {0}에 멈췄습니다.',at)
+      : msg('YouTube player paused at {0}.','YouTube 플레이어가 {0}에 멈췄습니다.',at);
+    info(title,{label:msg('Resume video','이어 재생'),run:()=>{
+      if (token===pauseNotice && session===preview && !session.wantsPlayback && (hidden || !session.waiting)
+        && !document.hidden && !dock.inert) session.play();
+    }});
+  }
   let prepared: AnalysisPreview | undefined;
   let continuous=false;
   const continuousButton=button('continuous');
@@ -49,12 +89,20 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
     const task=analysis=new AbortController();
     refresh();
     try {
-      const loaded=await prepareFile(file,sync?.videoId ?? '',task.signal);
-      if (task.signal.aborted || current!==audio()) return;
+      const score=plan(), video=sync;
+      const loaded=await prepareFile(file,video?.videoId ?? '',task.signal);
+      // A standalone recording can have a different intro or ending from
+      // the video. Its fitted clock belongs only to this tab and this file.
+      const localFit=!video && score && await analyseRecording(loaded,score,task.signal).catch(()=>null);
+      if (task.signal.aborted || current!==audio() || video!==sync || score!==plan()) return;
       const resume=current.playing;
-      fileClock=defaultClock;
+      fileClock=(localFit && score && validatedTiming('',localFit,score.duration)) || defaultClock;
       prepared=loaded;
       if (startRecording() && resume) resumeRecording();
+      if (!video && score) {
+        if (fileClock.points) success(msg('Auto-sync applied. Check the first and last hits.', '자동 보정했습니다. 처음과 끝 타격을 확인하세요.'));
+        else warn(msg('No reliable match. Playing the MP3 without timing correction.', '일치하는 박자를 찾지 못해 MP3를 보정 없이 재생합니다.'));
+      }
     } catch (error) {
       if (!task.signal.aborted) warn(typeof error==='string' ? error : msg('Choose a readable MP3.', '재생할 수 있는 MP3를 선택하세요.'));
     } finally {
@@ -127,6 +175,7 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
     audio()?.usePreview(undefined);
     preview.dispose();
     preview = undefined;
+    pausedWhenHidden = false;
     dock.hidden = true;
   }
   function restore(saved?: VideoSync, recording?:AnalysisPreview, fromCommunity=false) {
@@ -250,7 +299,7 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
         if (analysis===task) analysis=undefined;
         restore(clock,loaded);
         transport.seek(position);
-        connectCurrent();
+        connect(true);
         if (preview && (wasPlaying || autoPlay)) preview.play();
         return {anchors:points?.length ?? 0,youtubeSynced:true};
       }
@@ -266,7 +315,7 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
       refresh();
     }
   }
-  function update(locked: boolean) {
+  function update(locked: boolean, allowPreview = false) {
     const importScore=document.querySelector<HTMLButtonElement>('#mcp-play');
     if (importScore) {
       importScore.hidden=!scoreUrl(url.value);
@@ -279,8 +328,11 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
     button('undo').hidden = !beforeAnalysis;
     button('undo').disabled = locked || !!analysis;
     const active = !!preview;
-    dock.inert = locked;
-    if (locked && preview?.playing) preview.pause();
+    // The temporary opening already has its final audio clock. Keep editing
+    // locked until motion review finishes, but allow joining a video now.
+    const playbackLocked = locked && !allowPreview;
+    dock.inert = playbackLocked;
+    if (playbackLocked && preview?.playing) preview.pause();
     locked ||= !!analysis;
     shared?.update(locked);
     settings.hidden = !sync;
@@ -317,8 +369,9 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
     }
     document.querySelector<HTMLButtonElement>('#sync-apply')!.disabled = locked || !plan();
     button('connect').hidden = active;
-    button('connect').disabled = locked || !audio();
-    for (const id of ['stop','clear','earlier','later']) button(id).disabled = locked;
+    button('connect').disabled = playbackLocked || !!analysis || !audio();
+    button('stop').disabled = playbackLocked;
+    for (const id of ['clear','earlier','later']) button(id).disabled = locked;
     button('first').disabled = locked || !active || count > 2 || firstHit() === undefined;
     offset.disabled = locked;
     tempo.disabled = locked || count > 2;
@@ -332,7 +385,7 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
     if (!audio() || scoreUrl(url.value)) document.getElementById('song-find')!.click();
     else button('connect').click();
   } };
-  function connectCurrent() {
+  function connect(automatic=false, retry=false) {
     const id = videoId(url.value), current = audio();
     if (!current) return;
     if (scoreUrl(url.value)) { document.getElementById('song-find')!.click(); return; }
@@ -348,7 +401,7 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
       if (saved) success(msg('Saved timing applied','저장된 싱크를 적용했습니다'));
       else findShared=true;
     }
-    const switching=continuous && current.playing;
+    const switching=(continuous || automatic) && current.playing;
     if (continuous) disconnect();
     const settingsAtStart = sync!;
     const startPosition=current.currentTime;
@@ -362,12 +415,30 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
       const transport = audio();
       if (session !== preview || !transport || !prepared || session.lastConfirmed === undefined) return false;
       const resume = session.resumeOnFailure && !document.hidden && !dock.inert;
-      if (!startRecording(toOutput(session.recoveryTime, settingsAtStart, transport.buffer.duration))) return false;
+      if (!startRecording(session.recoveryOutput(startPosition,transport.buffer.duration))) return false;
       if (resume) resumeRecording();
       return true;
     };
     const session: YouTubePreview = new YouTubePreview(settingsAtStart, code => {
       if (session!==preview) return;
+      if (automatic && !prepared) {
+        const resume=session.resumeOnFailure && !document.hidden && !dock.inert;
+        recover();
+        if (audio()!==current || videoId(url.value)!==id || sync!==settingsAtStart) return;
+        // Only retry a transient startup failure, once, on the same song.
+        if (resume && !retry && (code===0 || code===5) && session.lastConfirmed===undefined) {
+          connect(true,true);
+          preview?.play();
+          return;
+        }
+        if (resume) void current.play().catch(()=>{});
+        warn(embedRestriction(code) ?? msg('Could not connect YouTube. Use the studio drums or reconnect.', 'YouTube에 연결하지 못했습니다. 드럼만 듣거나 다시 연결하세요.'), {
+          label:msg('Reconnect','다시 연결'),run:()=>{
+            if (!preview && audio()===current && !button('connect').disabled && videoId(url.value)===id && sync===settingsAtStart) connect(true);
+          },
+        });
+        return;
+      }
       if (code === 5) {
         if (switchToPrepared()) {
           success(msg('YouTube error 5 · Switched to the prepared track','YouTube 오류 5 · 준비한 음원으로 전환했습니다'));
@@ -383,9 +454,7 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
         return;
       }
       recover();
-      warn(code === 101 || code === 150
-        ? msg('YouTube blocked embedded playback. Try another video.', 'YouTube에서 외부 재생을 차단했습니다. 다른 영상을 선택하세요.')
-        : msg('YouTube unavailable ({0}). Check the link or connection.', 'YouTube 재생 불가({0}). 링크나 연결을 확인하세요.',String(code)),
+      warn(embedRestriction(code) ?? msg('YouTube unavailable ({0}). Check the link or connection.', 'YouTube 재생 불가({0}). 링크나 연결을 확인하세요.',String(code)),
         {label:msg('Resume with local audio','기존 소리로 이어 듣기'),run:()=>{
           if (!preview && !continuous && sync===settingsAtStart && audio()===current && !current.playing)
             document.querySelector<HTMLButtonElement>('#play')!.click();
@@ -408,6 +477,38 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
         },
       });
     }, !!prepared);
+    session.onActivity=clearPause;
+    session.onPlayerPause=()=>{
+      clearPause();
+      // A brief state transition while the widget switches media can
+      // resolve by itself. Never restart a possibly intentional pause.
+      pauseTimer=window.setTimeout(()=>{
+        pauseTimer=undefined;
+        offerResume(session,false);
+      },600);
+    };
+    session.onNaturalEnd = end => {
+      if (session!==preview || audio()!==current || dock.inert || sync!==settingsAtStart) return;
+      // Only an aligned performance that has passed its last anchor can
+      // continue. A short clip or a user's WAV must never start a new mix.
+      const lastAnchor=settingsAtStart.points?.at(-1);
+      if (!lastAnchor || end < lastAnchor.video) return;
+      const position=toOutput(end,settingsAtStart,current.buffer.duration);
+      if (!current.hasRemainingDrums(position)) return;
+      disconnect();
+      current.seek(position);
+      refresh();
+      const blocked=()=>{
+        if (audio()===current && !preview && sync===settingsAtStart)
+          warn(msg('Press Play to resume audio.', '재생을 눌러 음원을 다시 시작하세요.'));
+      };
+      // The last video frame is already on stage. Do not wait for another
+      // two animation frames before scheduling the remaining drums.
+      void current.play(position,blocked,true).then(()=>{
+        if (audio()===current && !preview && sync===settingsAtStart && current.playing)
+          info(msg('Video ended. Finishing with studio drums.', '영상이 끝나 남은 부분은 드럼으로 연주합니다.'));
+      },blocked);
+    };
     preview = session;
     dock.hidden = false;
     dock.replaceChildren(preview.frame);
@@ -417,7 +518,7 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
     if (matchMedia('(max-width: 790px)').matches) collapse();
     refresh();
   };
-  button('connect').onclick = connectCurrent;
+  button('connect').onclick = () => connect();
   button('stop').onclick = () => { disconnect(); refresh(); };
   button('clear').onclick = () => { restore(); refresh(); };
   function setOffset(value: number) {
@@ -507,14 +608,23 @@ export function mountYouTube(audio: () => StudioTransport | null, plan: () => Pe
     if (!videoId('https://youtu.be/' + id) || !audio()) return false;
     url.value = 'https://youtu.be/' + id;
     url.setCustomValidity('');
-    connectCurrent();
+    connect(true);
     if (autoPlay && preview) preview.play();
     return !!preview;
   }
   function hasSavedTiming(id: string) {
     return !!lookupTiming(midiHash(), id, plan()?.duration ?? 0);
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden && preview) preview.pause(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!preview) return;
+    if (document.hidden) {
+      pausedWhenHidden = preview.wantsPlayback || pauseTimer!==undefined;
+      preview.pause();
+    } else if (pausedWhenHidden) {
+      pausedWhenHidden = false;
+      offerResume(preview,true);
+    }
+  });
   return {restore, update, attachFile, connectVideo, hasSavedTiming, disconnect, releaseRecording, startRecording,
     rememberTiming: () => storeTiming(false),
     findShared:shared?.findPair, attach: (transport: StudioTransport) => {

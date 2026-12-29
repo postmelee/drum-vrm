@@ -98,3 +98,167 @@ it('wraps Web Audio and the stage together, including pauses and long gaps betwe
   expect(transport.playing).toBe(true);
   transport.dispose();
 });
+
+it('anchors autoplay after a paint and a running audio clock, and cancels a stale start',async()=>{
+  vi.useFakeTimers();
+  const start=vi.fn();
+  const context={
+    state:'running',currentTime:0,close:async()=>{},resume:async()=>{},
+    createGain:()=>({gain:{},connect(){},disconnect(){}}),
+    createBufferSource:()=>({start,stop(){},connect(){},disconnect(){}}),
+  };
+  vi.stubGlobal('AudioContext',class { constructor(){return context;} });
+  vi.stubGlobal('document',{hidden:false});
+  vi.stubGlobal('requestAnimationFrame',(cb:()=>void)=>setTimeout(cb,16));
+  vi.stubGlobal('cancelAnimationFrame',clearTimeout);
+  const player=new StudioTransport({duration:390,sampleRate:48000} as AudioBuffer);
+  try {
+    const stale=player.play(0,vi.fn());
+    await vi.advanceTimersByTimeAsync(48);
+    expect(start).not.toHaveBeenCalled();
+    player.pause();
+    context.currentTime=.25;
+    await vi.advanceTimersByTimeAsync(16);
+    await stale;
+    expect(start).not.toHaveBeenCalled();
+    const fresh=player.play(2,vi.fn());
+    await vi.advanceTimersByTimeAsync(16);
+    context.currentTime=.5;
+    await vi.advanceTimersByTimeAsync(16);
+    await fresh;
+    expect(start).toHaveBeenCalledExactlyOnceWith(.52,2);
+  } finally {player.dispose();vi.useRealTimers();}
+});
+
+it('uses only verified silent synth samples for a primed device and keeps audible time',async()=>{
+  const start=vi.fn();
+  const context={
+    state:'running',currentTime:2,close:async()=>{},resume:async()=>{},
+    getOutputTimestamp:()=>({contextTime:context.currentTime-0.18,performanceTime:performance.now()}),
+    createGain:()=>({gain:{},connect(){},disconnect(){}}),
+    createBufferSource:()=>({start,stop(){},connect(){},disconnect(){}}),
+  } as unknown as AudioContext;
+  const buffer={duration:390,sampleRate:48000,numberOfChannels:2,
+    copyFromChannel:vi.fn((samples:Float32Array)=>samples.fill(0))} as unknown as AudioBuffer;
+  const player=new StudioTransport(buffer,{hits:[{time:0}]},context);
+  try {
+    await player.play(0,vi.fn());
+    const [when,from] = start.mock.calls[0];
+    expect(when).toBeCloseTo(2.02);
+    expect(from).toBeCloseTo(.2,3);
+    expect((buffer.copyFromChannel as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(2);
+    Object.assign(context,{currentTime:2.5});
+    expect(player.currentTime).toBeCloseTo(.5,3);
+    expect(when+.5-from).toBeCloseTo(context.getOutputTimestamp().contextTime!,3);
+    await player.play(1,vi.fn());
+    expect(start).toHaveBeenLastCalledWith(2.52,1);
+    await player.play(0);
+    expect(start).toHaveBeenLastCalledWith(2.52,0);
+    player.pause();
+    await player.setLoop(true,{start:0,end:1});
+    await player.play(0,vi.fn());
+    expect(start).toHaveBeenLastCalledWith(2.52,0);
+  } finally {player.dispose();}
+});
+
+it('keeps the full lead for a signal on either channel, missing timestamps, long queues and WAV',async()=>{
+  let signal=true, lag=.17;
+  const start=vi.fn();
+  const context={
+    state:'running',currentTime:2,close:async()=>{},resume:async()=>{},
+    getOutputTimestamp:()=>({contextTime:lag ? 2-lag : 0,performanceTime:performance.now()}),
+    createGain:()=>({gain:{},connect(){},disconnect(){}}),
+    createBufferSource:()=>({start,stop(){},connect(){},disconnect(){}}),
+  } as unknown as AudioContext;
+  const buffer={duration:12,sampleRate:48000,numberOfChannels:2,
+    copyFromChannel(samples:Float32Array,ch:number){ if(ch && signal)samples[0]=1e-15; }} as unknown as AudioBuffer;
+  for(const score of [{hits:[]},undefined]){
+    const player=new StudioTransport(buffer,score,context);
+    try {
+      for(lag of [.17,0,.51]){
+        await player.play(0,vi.fn());
+        expect(start).toHaveBeenLastCalledWith(2.02,0);
+      }
+    } finally {player.dispose();}
+    signal=false;
+  }
+});
+
+it('waits for queued synth audio to drain and a superseded end cannot stop a new source',async()=>{
+  vi.useFakeTimers();
+  // Zero is the device-startup sentinel, not a live output timestamp.
+  await vi.advanceTimersByTimeAsync(1000);
+  const nodes:AudioBufferSourceNode[]=[];
+  const context={
+    state:'running',currentTime:2,close:async()=>{},resume:async()=>{},
+    getOutputTimestamp:()=>({contextTime:context.currentTime-.17,performanceTime:performance.now()}),
+    createGain:()=>({gain:{},connect(){},disconnect(){}}),
+    createBufferSource:()=>{
+      const source={start(){},stop(){},connect(){},disconnect(){}} as unknown as AudioBufferSourceNode;
+      nodes.push(source);
+      return source;
+    },
+  } as unknown as AudioContext;
+  const buffer={duration:6,sampleRate:48000,numberOfChannels:1,copyFromChannel(){}} as unknown as AudioBuffer;
+  const player=new StudioTransport(buffer,{hits:[]},context);
+  try {
+    await player.play(0,vi.fn());
+    Object.assign(context,{currentTime:7.83});
+    nodes[0].onended?.(new Event('ended'));
+    expect(player.playing).toBe(true);
+    expect(player.currentTime).toBeCloseTo(5.83,3);
+    await player.play(1);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(player.playing).toBe(true);
+    await player.play(0,vi.fn());
+    Object.assign(context,{currentTime:13.66});
+    nodes[2].onended?.(new Event('ended'));
+    expect(player.playing).toBe(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(player.playing).toBe(false);
+    expect(player.currentTime).toBe(6);
+  } finally {player.dispose();vi.useRealTimers();}
+});
+
+it('uses the playback device queue on manual starts without shifting a seek', async () => {
+  const start=vi.fn(), options=vi.fn();
+  const context={
+    state:'running',currentTime:5,baseLatency:.042,resume:async()=>{},close:async()=>{},
+    getOutputTimestamp:()=>({contextTime:context.currentTime-.084,performanceTime:performance.now()}),
+    createGain:()=>({gain:{},connect(){},disconnect(){}}),
+    createBufferSource:()=>({start,stop(){},connect(){},disconnect(){}}),
+  };
+  vi.stubGlobal('AudioContext',class {constructor(config:AudioContextOptions){options(config);return context;}});
+  const player=new StudioTransport({duration:300,sampleRate:48000} as AudioBuffer);
+  try {
+    await player.play(20);
+    expect(options).toHaveBeenCalledWith({sampleRate:48000,latencyHint:'playback'});
+    expect(start).toHaveBeenCalledWith(5.042,20);
+    expect(player.currentTime).toBe(20);
+    context.currentTime+=.226;
+    expect(player.currentTime).toBeCloseTo(20.1,3);
+  } finally {player.dispose();}
+});
+
+it('drains the last device block after a manual start at a nonzero offset',async()=>{
+  vi.useFakeTimers();
+  const node={start(){},stop(){},connect(){},disconnect(){}} as unknown as AudioBufferSourceNode;
+  const context={
+    state:'running',currentTime:1,baseLatency:.04,outputLatency:.06,resume:async()=>{},close:async()=>{},
+    getOutputTimestamp:()=>({contextTime:context.currentTime-.065,performanceTime:performance.now()}),
+    createGain:()=>({gain:{},connect(){},disconnect(){}}),
+    createBufferSource:()=>node,
+  };
+  const player=new StudioTransport({duration:10,sampleRate:48000} as AudioBuffer,undefined,context as unknown as AudioContext);
+  try {
+    await vi.advanceTimersByTimeAsync(1000);
+    await player.play(7);
+    context.currentTime=4.04;
+    node.onended?.(new Event('ended'));
+    expect(player.playing).toBe(true);
+    expect(player.currentTime).toBeCloseTo(9.935,3);
+    await vi.advanceTimersByTimeAsync(70);
+    expect(player.playing).toBe(false);
+    expect(player.currentTime).toBe(10);
+  } finally {player.dispose();vi.useRealTimers();}
+});

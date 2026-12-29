@@ -258,5 +258,5 @@ export function mountViewingPlayer(app: HTMLElement, camera: ReturnType<typeof m
       range.setAttribute('aria-valuetext',time);
     }
   }
-  return {sync};
+  return {sync, get mobile() { return mobile.matches; }};
 }

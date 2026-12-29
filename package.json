@@ -8,14 +8,14 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
+    "dev": "vite --host localhost",
     "sync:server": "node scripts/sync-server.ts",
     "build:wasm": "wasm-pack build crates/drum-engine --target web --out-dir ../../src/wasm --out-name drum_engine --release",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build:web": "npm run typecheck && vite build",
     "build": "npm run build:wasm && npm run build:web",
-    "preview": "vite preview --host 127.0.0.1",
+    "preview": "vite preview --host localhost",
     "licenses": "node scripts/licenses.mjs",
     "docs:check": "node scripts/check-docs.mjs"
   },
