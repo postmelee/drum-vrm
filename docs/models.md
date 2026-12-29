@@ -6,7 +6,7 @@ Choose from ten presets, save [VRoid Hub downloads](#save-models-from-vroid-hub)
 
 ## Bundled character presets
 
-The home page uses Jungle Pocket unless you have saved a browser default.
+The home page uses Jungle Pocket when there is no [default character](#browser-default).
 Choose a preset under **Character** to download that model. The app uses the same
 import checks and selected motion mode as a local VRM. Use
 **Cancel download** to keep the current model while stopping a preset download.
@@ -60,10 +60,11 @@ For a bundled sample or saved Hub model, **Set as browser default** saves its ID
 that default. It keeps the current session and saved Hub models. Clearing site data
 can remove both the default and saved Hub models.
 
-New sessions use the shared skeleton. A saved choice takes priority over the
-development catalog. With neither set, the app opens on the skeleton. Opening
-a project uses its own character. Standalone FBX imports still require their
-original files.
+New performances use **Shared skeleton** for motion. The visible character depends on how you start.
+
+- A saved browser default takes priority over a preferred local development preset.
+- With neither set, the home page shows Jungle Pocket. Opening the empty studio directly with `?studio=1` starts on the reference skeleton in the public app.
+- A reopened project uses its saved character. Keep original files for standalone FBX imports.
 
 ## Private local presets
 
@@ -83,8 +84,11 @@ The catalog is absent from the production build and Pages. Original terms apply.
 
 ## Compare the same performance across models
 
-Choose **Files / Audio → Demo → Posture study · 12 s → Load**, then switch the
-**Character** preset between AvatarSample_B, Seed-san and Twist. Keep **Motion → Shared skeleton** (the default) to reuse the prepared song, kit, audio and playhead. Switching pauses playback. Hands and feet follow the shared targets using the model's measured limbs. If grip, reach or footwear looks wrong, choose **Fit to character** to recalculate the layout and performance. Switching back from a fitted character prepares the skeleton again. Open **Analysis → Pose and
+Pick a passage in your own MIDI where both hands change instruments. Without a file,
+choose **Files / Audio → Demo → Posture study · 12 s → Load**.
+In **Character**, switch between models with different limb lengths or clothing. Keep **Motion → Shared skeleton** (the default) to reuse the prepared song, kit, audio and playhead. Switching pauses playback. Hands and feet follow the shared targets using the model's measured limbs. If grip, reach or footwear looks wrong, choose **Fit to character** to recalculate the layout and performance. Switching back from a fitted character prepares the skeleton again.
+
+In the posture study, open **Analysis → Pose and
 synchronization review → Review checkpoint** for ready, groove, tom transfer,
 ride, both crashes and ending. Check both front and side views; drag the stage to
 orbit the camera. **Previous / Next hit** selects exact impacts.

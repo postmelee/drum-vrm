@@ -273,3 +273,11 @@ The [site](https://postmelee.github.io/drum-vrm/) checks covered 33 live
 files out of 112 in v0.5.0 and 72 out of 114 in v0.5.1. The latter replaced
 the older MIDI walkthrough with the silent bookmark guide. Each release
 links the checks and includes the matching Pages archive and checksum file.
+
+## v0.6.0 publication
+
+On 2026-12-29 the owner approved the v0.6.0 tag, [GitHub Release](https://github.com/postmelee/drum-vrm/releases/tag/v0.6.0) and [Pages deployment](https://github.com/postmelee/drum-vrm/actions/runs/52465872020) for [PR #78](https://github.com/postmelee/drum-vrm/pull/78) at `497deb73713a1018fa0b4a5f6aee677288149ef2`. The [main checks](https://github.com/postmelee/drum-vrm/actions/runs/52464230401) passed before dispatch.
+
+- [Public studio](https://postmelee.github.io/drum-vrm/) · Pages artifact `18121453511`. The site check covered 99 file hashes and 15 additional HTTP header checks.
+- [Published archive](https://github.com/postmelee/drum-vrm/releases/download/v0.6.0/drum-vrm-v0.6.0-pages.tar.gz) · SHA-256 `9ed1d06577b3425ff0523f0f1139773d13661c726313e0b3ed30dccb194d0e5a` · [Checksums](https://github.com/postmelee/drum-vrm/releases/download/v0.6.0/SHA256SUMS.txt).
+- [Issue #77](https://github.com/postmelee/drum-vrm/issues/77) records the approval, production project restore and decoded output. [Integration checks](verification/studio-0.6-candidate.md) cover a separate build. Exact restore requires the matching engine. Physical phones, independent live platform timing and full visual acceptance remained open for this release.

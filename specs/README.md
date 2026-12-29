@@ -2,10 +2,9 @@
 
 **English** · [한국어](README.ko.md)
 
-These documents explain the checked-out source: its requirements, component boundaries,
-coordinate and timing contracts, and the reasoning behind them. Proposed extensions are
-identified separately from implemented behavior. See the [project README](../README.md)
-for the public app and quick start.
+These specifications describe the checked-out code and the reasoning behind it. Follow the topic you are changing. Proposed extensions are identified separately.
+
+[Use the app](../README.md) · [Develop and test](../docs/handoff.md) · [Reproduce a case](../docs/verification/performance-cases.md) · [Publication history](../docs/approval.md)
 
 | Topic | Read |
 | --- | --- |
