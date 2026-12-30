@@ -37,7 +37,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v73";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v74";
 pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.
@@ -2776,7 +2776,11 @@ impl Motion {
                 tip
             };
         let foot = limb >= 2;
-        let max_height = if foot { 0.045 } else { 0.11 };
+        let max_height = if foot {
+            0.045
+        } else {
+            transfer::MAX_HAND_REBOUND
+        };
         let stroke_pitch = |velocity: u8, interval: f64| {
             (0.12 + 0.30 * velocity as f64 / 127.0) * (interval / 0.20).min(1.0)
         };

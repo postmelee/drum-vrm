@@ -1241,6 +1241,14 @@ fn wrist_arc_offset(
         .clamp(-bound, bound)
 }
 
+// Blend over one third of shoulder width and the upper half of the arm.
+fn outside_pivot(outward: f64, height: f64, width: f64, upper: f64) -> f64 {
+    if width < 1e-10 || upper < 1e-10 {
+        return 0.;
+    }
+    crate::motion::smooth(3. * outward / width) * crate::motion::smooth(1. + 2. * height / upper)
+}
+
 pub(crate) fn routed_grip(
     profile: &RigProfile,
     limb: usize,
@@ -1263,7 +1271,9 @@ pub(crate) fn routed_grip(
     }
     let root = profile.roots[limb];
     let side = if limb == 0 { -1. } else { 1. };
-    let across = unit(sub(profile.roots[1], profile.roots[0]));
+    let shoulders = sub(profile.roots[1], profile.roots[0]);
+    let shoulder_width = distance(shoulders, [0.; 3]);
+    let across = unit_with_norm(shoulders, shoulder_width);
     let reach_across =
         -side * dot(sub(hand.tip, root), across) / profile.lengths[limb].iter().sum::<f64>();
     let crossing = reach_across.clamp(0., 1.);
@@ -1275,14 +1285,39 @@ pub(crate) fn routed_grip(
         GripApproach::Free => Some([0.; 2]),
         GripApproach::Constrained(direction) => direction,
     };
-    let (aim, swing) = if let Some(offset) = direction {
-        let aim = rotate(axis_rotation(normal, weight * (yaw + offset[0])), shaft);
+    // A heading chosen for a cross-body stroke can sweep the wrist into
+    // adjacent hardware on the high, outside return. Keep pronation, but
+    // ease the shaft swing into a roll about the actual wrist-to-tip line.
+    let pivot = match approach {
+        GripApproach::Constrained(Some(_)) => {
+            let outward = side * dot(sub(hand.tip, root), across);
+            outside_pivot(
+                outward,
+                hand.tip[1] - root[1],
+                shoulder_width,
+                profile.lengths[limb][0],
+            )
+        }
+        _ => 0.,
+    };
+    let (aim, swing) = if let Some(offset) = direction.filter(|_| pivot < 1.) {
+        let steer = weight * (1. - pivot);
+        let aim = rotate(axis_rotation(normal, steer * (yaw + offset[0])), shaft);
         let cross_axis = unit([aim[2], 0., -aim[0]]);
         let aim = rotate(
-            axis_rotation(cross_axis, weight * (offset[1] - 2_f64.to_radians())),
+            axis_rotation(cross_axis, steer * (offset[1] - 2_f64.to_radians())),
             aim,
         );
-        (aim, shortest_arc(shaft, aim, [0., 1., 0.]))
+        let swing = shortest_arc(shaft, aim, [0., 1., 0.]);
+        // Off-axis grips have distinct shaft and wrist axes. Transfer the
+        // axis in the swung frame as well, avoiding a jump at full pivot.
+        let axis = if pivot > 0. {
+            let lever = rotate(swing, unit(sub(hand.tip, hand.end)));
+            unit(add(mul(aim, 1. - pivot), mul(lever, pivot)))
+        } else {
+            aim
+        };
+        (axis, swing)
     } else {
         // Roll around the actual wrist-to-tip lever when the hand has
         // insufficient reach to swing its shaft heading across the body.

@@ -48,7 +48,7 @@ absolute-time mechanism state across motion, feedback and separate actual-marker
 inspection. The [equipment contact contract](equipment-contact.md#shared-contact-records-and-hi-hat-state)
 owns their fields, regeneration and capability limits.
 
-Planner `phrase-beam-8-beat-horizon-24-posture-v73` uses an eight-candidate beam with lookahead
+Planner `phrase-beam-8-beat-horizon-24-posture-v74` uses an eight-candidate beam with lookahead
 up to 24 events and two local quarter notes, with the time horizon clamped to
 0.35–1.20 s. The current simultaneous
 group can extend that horizon, capped at 32 events. Future hits consume limbs in each
@@ -209,9 +209,9 @@ At 240 Hz share the torso measurement for penetration and proximity. Cap upper a
 
 [prepared.rs](../../crates/drum-engine/src/prepared.rs) owns internal transfer format
 11, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,
-and an FNV-1a integrity checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v73` identifies
+and an FNV-1a integrity checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v74` identifies
 coupled count-in transitions, ordinary-body-aware hand assignment and selected
-fixed-bone hand curves, crash recovery, [accent-dependent preparation and rebound on snares and toms](performance-expression.md#stroke-articulation), [wrist-led hi-hat and ride repeats](cymbal-strokes.md), [continuous torso turns](shoulder-phrasing.md) and [wrist and elbow continuity](performance-expression.md#movement-between-hits) through rebound, hats, crash returns and repeated toms. Rebuild earlier prepared candidates. If the open grip has missing contacts or sampled path failures, the planner also tries the previous grip with identical equipment and body geometry. It retains the conservative plan for the song when opening the grip loses contacts or worsens a sampled failure count or depth in any class. Prepared data binds the requested profile and the selected grip.
+fixed-bone hand curves, crash recovery, [accent-dependent preparation and rebound on snares and toms](performance-expression.md#stroke-articulation), [wrist-led hi-hat and ride repeats](cymbal-strokes.md), [continuous torso turns](shoulder-phrasing.md) and [wrist and elbow continuity](performance-expression.md#movement-between-hits) through rebound, hats, crash returns and repeated toms. Version 74 also stabilizes [rebound below overhead bodies](equipment-contact.md#complete-tool-approach-and-motion), [routed grip and inward transfers](rig-contract.md#hands-feet-and-repeatability) and short stick crossings. Rebuild earlier prepared candidates. If the open grip has missing contacts or sampled path failures, the planner also tries the previous grip with identical equipment and body geometry. It retains the conservative plan for the song when opening the grip loses contacts or worsens a sampled failure count or depth in any class. Prepared data binds the requested profile and the selected grip.
 After a rigid plane and tool repair, measure speed from each source impact to the first sample at least 1/480 s inside the segment. If either joint exceeds 8 m/s, [retry with wrist flex](../../crates/drum-engine/src/physical_hand_recovery.rs) once. Both peak endpoint speeds (elbow and wrist) and the dense motion cost must decrease under the same physical checks. For repeated contacts on the same target, phase refinement tests a wrist-flex curve measured at the rebound apex against the existing paired-path and equipment checks. Long transfers can approach the destination rim diagonally, reaching clearance height near the rim.
 The base physical segments are independent per hand and retain the routed tip
 before the subsequent grip and clearance adjustments. A virtual lever combines the measured hand-local lower arm with the
@@ -282,7 +282,7 @@ For stick pairs and torso clearance the search checks up to 265 ms on
 either side of the trigger. A single-arm peak can lead or trail by
 20, 40 or 80 ms and must be at least 16 ms from both endpoints. If the
 primary directions cannot clear the torso, a fallback checks 128 more
-axes with leads up to 60 ms. If neither arm can separate crossed sticks
+axes with leads up to 60 ms. For a stick crossing with no single-arm solution on the primary axes, try axes (1, ±2, 0) within 100 ms on either side of the trigger after clipping to the free interval. Keep the same turn-rate and clearance checks. If neither arm can separate crossed sticks
 alone, both arms can move with a shared peak shifted by up to 80 ms in
 20 ms steps. Each arm stays between its own contacts and outside active
 count-in. Both pass the whole-window checks together.
@@ -315,7 +315,7 @@ Remaining torso penetration contributes 16 times its square to the cost
 alongside extra squared arm and costume proxy overlap. Advisory overlaps
 can increase. Failed searches leave the original route in place.
 
-The transfer shape remains format 11. Planner v73 retains the v64 rebuild of [articulation, snare returns, wrist and elbow timing, rebound and accents](performance-expression.md#stroke-articulation) after routing. Recompute turn tangents after recovery. Rebuild v72 and older buffers. The [saved project](project-format.md)
+The transfer shape remains format 11. Planner v74 retains the v64 rebuild of [articulation, snare returns, wrist and elbow timing, rebound and accents](performance-expression.md#stroke-articulation) after routing. Recompute turn tangents after recovery. Rebuild v73 and older buffers. The [saved project](project-format.md)
 also checks the exact engine module hash. Reopen an old project with its matching
 build or prepare a new performance from the original MIDI.
 

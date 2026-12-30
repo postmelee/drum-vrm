@@ -323,6 +323,53 @@ fn running_grip_turns_inward_around_the_actual_tool_contact() {
 }
 
 #[test]
+fn high_outside_reach_turns_the_palm_about_the_wrist_on_either_side() {
+    use std::f64::consts::FRAC_PI_2;
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/native-reference.json")).unwrap();
+    let mut p: RigProfile = serde_json::from_value(fixture["profile"].clone()).unwrap();
+    for frame in p.hand_frames.as_mut().unwrap() {
+        frame.palm_roll_range = Some([-FRAC_PI_2, FRAC_PI_2]);
+    }
+    for limb in 0..2 {
+        let side = if limb == 0 { -1. } else { 1. };
+        let root = p.roots[limb];
+        let high = add(root, [side * 0.22, 0.04, 0.58]);
+        let base = p.solve_hand(limb, high, 0.0).unwrap();
+        assert!(base.reachable);
+        let roll = |aim| {
+            p.approached_grip(
+                limb,
+                base,
+                0.75,
+                [0., 1., 0.],
+                GripApproach::Constrained(aim),
+            )
+        };
+        let fixed = roll(None);
+        let turned = roll(Some([side * 0.6, -0.3]));
+        assert_eq!(turned.rotation, fixed.rotation);
+        assert_ne!(turned.rotation, base.rotation);
+        assert!(distance(turned.end, base.end) < 1e-8);
+        assert!(distance(add(turned.end, p.offset(limb, turned.rotation)), high) < 1e-8);
+        assert!((distance(root, turned.middle) - p.lengths[limb][0]).abs() < 1e-8);
+        assert!((distance(turned.middle, turned.end) - p.lengths[limb][1]).abs() < 1e-8);
+    }
+}
+
+#[test]
+fn only_a_high_outside_approach_releases_the_shaft_heading() {
+    let pivot = |out, height| outside_pivot(out, height, 0.36, 0.30);
+    assert_eq!(pivot(-0.1, 0.1), 0.);
+    assert_eq!(pivot(0.3, -0.16), 0.);
+    assert_eq!(pivot(0.3, 0.), 1.);
+    assert_eq!(pivot(0., 0.), 0.);
+    assert!((pivot(0.06, -0.075) - 0.25).abs() < 1e-12);
+    assert!(pivot(0.12 - 1e-6, -1e-6) > 1. - 1e-8);
+    assert_eq!(outside_pivot(0.30, 0.1, 0., 0.30), 0.);
+}
+
+#[test]
 fn crossover_elbow_drops_without_changing_the_rebounding_hand_or_tool() {
     let mut p = profile(1., [1., 0., 0.]);
     let root = [0.2, 1.3, 0.];

@@ -369,8 +369,8 @@ Source-pitch certification and source-preserving torso checks also
 require an ordinary-core-clear witness. Joint tool routing must preserve that source certificate. After final coordination, only provisional unsupported source-pitch warnings whose actual target, reach, anatomy, palm, equipment, core and simultaneous-source pair checks all pass are retired; unrelated warnings remain. A hypothetical different pitch or turn cannot validate stored motion.
 
 [motion_transfer.rs](../../crates/drum-engine/src/motion_transfer.rs) shapes travel before
-scalar corrections. Arch clearance uses the smoothstep chord's obstacle entry/exit,
-not just its midpoint; an available underpass limits rebound below overhead bodies.
+scalar corrections. To limit rebound under an obstacle, measure vertical gaps from a plane 12 mm below its underside.
+Use the smaller gap at the smoothstep chord's entry and exit as R and the gap above the higher contact as H. When R is positive, the soft compression ceiling is `min(R, max(H, 110 mm))`. A tight gap still limits the rebound. Moving the edge horizontally over the lower end of a sloping path leaves the rebound unchanged while R exceeds the height-based limit.
 For a waypoint leg crossing a radial surface’s box, skip the empty corner if the segment stays outside the horizontal projection of a sphere enclosing all profile rings plus 8 mm. Whole-stick and hardware checks still apply. Different-height contacts may use two smoothstep legs through a body-face waypoint,
 chosen for the complete interval, independent of playback phase. Candidates preserve
 both contact points/times, add at most 0.20 m vertically, and obey the 12 m/s tip
