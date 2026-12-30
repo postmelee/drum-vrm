@@ -5,7 +5,29 @@ import { lightRoom } from './viewer-room.mjs';
 
 const el = id => document.getElementById(id);
 const canvas = document.querySelector('canvas');
+const club = JSON.parse(el('club')?.textContent ?? 'null');
+if (club) {
+  document.title = 'Pit Room';
+  document.querySelector('h1').lastChild.textContent = 'Pit Room';
+  el('moves').classList.add('club');
+  el('moves').replaceChildren(
+    ...club.map((key, i) => {
+      const button = document.createElement('button');
+      button.dataset.text = key;
+      if (i === 2) button.className = 'separate';
+      return button;
+    }),
+  );
+  el('view').hidden = true;
+  el('angles').hidden = false;
+  document.querySelectorAll('.name').forEach(n => (n.hidden = true));
+}
 const words = {
+  Club: ['전체 관객', 'Crowd'],
+  Quartet: ['4인', 'Quartet'],
+  Windmill: ['윈드밀', 'Windmill'],
+  Slam: ['슬램', 'Slam'],
+  Rebound: ['점프', 'Rebound'],
   pit: ['6인', 'Pit'],
   duel: ['대결', 'Duel'],
   pitHint: ['여섯 명 함께 보기', 'Six dancers together'],
@@ -124,7 +146,9 @@ const families = ['TwoStep', 'Stomp', 'Mosh', 'Pulse'];
 const mod = T.MathUtils.euclideanModulo;
 async function actor(i, scene, room) {
   const source = el('dancer' + i);
-  const data = Uint8Array.from(atob(source.textContent), c => c.charCodeAt(0));
+  const raw = atob(source.textContent);
+  const data = new Uint8Array(raw.length);
+  for (let k = 0; k < data.length; k++) data[k] = raw.charCodeAt(k);
   source.remove();
   const model = await new GLTFLoader().parseAsync(data.buffer, '');
   const root = model.scene;
@@ -135,7 +159,7 @@ async function actor(i, scene, room) {
       o.castShadow = true;
     }
   });
-  const voices = i === 2 ? 6 : i === 3 ? 2 : 1;
+  const voices = club ? 1 : i === 2 ? 6 : i === 3 ? 2 : 1;
   const marks = [];
   const helpers = Array.from({ length: voices }, (_, j) => {
     const prefix = voices > 1 ? 'P' + (j + 1) + '_' : '';
@@ -144,7 +168,9 @@ async function actor(i, scene, room) {
       marks.push(base.getWorldPosition(new T.Vector3()));
     }
     const overlay = rigOverlay(root, scene, voices > 1 ? j % 2 : i, prefix);
-    const contact = room.attach(root, prefix);
+    // The two larger groups have prefixed skeletons and a single
+    // instanced overlay. Use the directional shadow map for their feet.
+    const contact = club && i < 2 ? () => {} : room.attach(root, prefix);
     return (visible, rig) => {
       contact();
       overlay(visible && rig);
@@ -152,8 +178,11 @@ async function actor(i, scene, room) {
   });
   if (marks.length) room.marks(marks);
   const mixer = new T.AnimationMixer(root);
-  const names =
-    i < 2 ? families.map((name, id) => (id === 3 ? name : (i ? 'FL_' : 'NY_') + name)) : [i === 2 ? 'Pit' : 'Duel'];
+  const names = club
+    ? [club[i]]
+    : i < 2
+      ? families.map((name, id) => (id === 3 ? name : (i ? 'FL_' : 'NY_') + name))
+      : [i === 2 ? 'Pit' : 'Duel'];
   const clips = names.map(name => {
     const clip = T.AnimationClip.findByName(model.animations, name);
     if (!clip?.duration) throw Error('Missing movement ' + name);
@@ -207,11 +236,12 @@ async function start() {
   orbit.maxPolarAngle = Math.PI / 2 + 0.078;
   orbit.minDistance = 1.35;
   orbit.maxDistance = 5.8;
-  const [ny, fl, pit, duel] = await Promise.all([0, 1, 2, 3].map(i => actor(i, scene, room)));
+  const actors = await Promise.all(Array.from({ length: club?.length ?? 4 }, (_, i) => actor(i, scene, room)));
+  const [ny, fl, pit, duel] = actors;
   const dancers = [ny, fl];
-  const durations = [...ny.durations, ...pit.durations, ...duel.durations];
+  const durations = club ? actors.flatMap(a => a.durations) : [...ny.durations, ...pit.durations, ...duel.durations];
   let family = 0,
-    time = 0,
+    time = club ? 10 : 0,
     who = 1,
     rate = 1,
     rig = false,
@@ -222,28 +252,78 @@ async function start() {
     height = 0,
     stacked = false;
   const pair = 1.09;
-  function fit(aspect, duo, pit) {
+  // Half-angles expressed as tangents. Sampled joint envelopes include the
+  // hands above the jumper, the outermost shoes and near-side perspective.
+  const framing = [
+    [
+      [0.242, 0.583],
+      [0.377, 0.54],
+      [0.384, 0.478],
+    ],
+    [
+      [0.229, 0.337],
+      [0.236, 0.32],
+      [0.332, 0.353],
+    ],
+    [
+      [0.277, 0.241],
+      [0.249, 0.216],
+      [0.21, 0.222],
+    ],
+    [
+      [0.294, 0.289],
+      [0.26, 0.251],
+      [0.222, 0.292],
+    ],
+    [
+      [0.325, 0.245],
+      [0.287, 0.205],
+      [0.224, 0.261],
+    ],
+  ];
+  let direction = 0;
+  function focusHeight(id) {
+    if (!club) return id === 4 ? 0.69 : 0.92;
+    return [0.8, 0.83, 1, 1, 1.205][id];
+  }
+  function fit(aspect, duo, pit, id = family, view = direction) {
+    if (club) {
+      const [height, span] = framing[id][view];
+      return T.MathUtils.radToDeg(2 * Math.atan(Math.max(height, span / aspect)));
+    }
     if (pit) return T.MathUtils.radToDeg(2 * Math.atan(Math.max(0.263, 0.475 / aspect)));
     const size = Math.max(2.52, (duo ? 4.74 : 2.53) / aspect);
     return T.MathUtils.radToDeg(2 * Math.atan(size / 8.84));
   }
   function preset(index) {
-    const group = family === 4;
-    orbit.maxDistance = group ? 13 : 5.8;
+    const all = club && family === 0;
+    const group = club ? family === 1 : family === 4;
+    orbit.maxDistance = all ? 21 : group ? 13 : 5.8;
     orbit.minDistance = group ? 2.5 : 1.35;
-    const eye = group
+    const eye = all
       ? [
-          [0, 4.35, 8.6],
-          [4.4, 5.6, 7.6],
-          [0.25, 9.65, 1.55],
+          [0, 7.15, 13.5],
+          [7.4, 8.3, 11.87],
+          [0.22, 16.8, 1.77],
         ]
-      : [
-          [0, 1.37, 4.4],
-          [2.38, 1.78, 4.4],
-          [0, 5.48, 1.48],
-        ];
+      : group
+        ? [
+            [0, 4.35, 8.6],
+            [4.4, 5.6, 7.6],
+            [0.25, 9.65, 1.55],
+          ]
+        : [
+            [0, 1.37, 4.4],
+            [2.38, 1.78, 4.4],
+            [0, 5.48, 1.48],
+          ];
     camera.position.fromArray(eye[index]);
-    orbit.target.set(0, group ? 0.69 : 0.92, 0);
+    orbit.target.set(0, focusHeight(family), all ? -0.94 : 0);
+    direction = index;
+    if (club) {
+      camera.fov = fit(camera.aspect, false, false);
+      camera.updateProjectionMatrix();
+    }
     orbit.update();
     dirty = true;
   }
@@ -257,7 +337,7 @@ async function start() {
     width = Math.max(2, Math.round(canvas.clientWidth * ratio));
     height = Math.max(2, Math.round((canvas.clientHeight * ratio) / 2) * 2);
     renderer.setSize(width, height, false);
-    stacked = family < 4 && who === 1 && width / height < 1.04;
+    stacked = !club && family < 4 && who === 1 && width / height < 1.04;
     camera.aspect = width / (height / (stacked ? 2 : 1));
     camera.fov = fit(camera.aspect, (who === 1 || family >= 4) && !stacked, family === 4);
     camera.updateProjectionMatrix();
@@ -265,6 +345,12 @@ async function start() {
   }
   const point = new T.Vector3();
   function draw(cam, id, t, view, showBones, pane = -1) {
+    if (club) {
+      room.lanes(id === 0 ? -2 : id === 1 ? -1 : 0);
+      actors.forEach((a, index) => a.pose(0, t, 0, index === id, showBones));
+      renderer.render(scene, cam);
+      return;
+    }
     const lane = id === 4 ? -1 : id === 5 || view === 1 ? pair : 0;
     room.lanes(lane);
     pit.pose(0, t, 0, id === 4, showBones);
@@ -307,7 +393,15 @@ async function start() {
     slider.style.setProperty('--amount', slider.value * 100 + '%');
     slider.style.setProperty(
       '--step',
-      family === 5 ? 100 / 44 + '%' : family === 2 || family === 4 ? '6.25%' : '12.5%',
+      club
+        ? family < 2
+          ? '2.5%'
+          : '12.5%'
+        : family === 5
+          ? 100 / 44 + '%'
+          : family === 2 || family === 4
+            ? '6.25%'
+            : '12.5%',
     );
     slider.setAttribute('aria-valuetext', el('cursor').textContent);
     dirty = false;
@@ -328,11 +422,11 @@ async function start() {
     });
   }
   buttons('moves', family, i => {
-    const reframe = i !== family && (i >= 4 || family >= 4);
+    const reframe = i !== family && (club || i >= 4 || family >= 4);
     family = i;
     time = 0;
-    el('view').hidden = i >= 4;
-    el('angles').hidden = i < 4;
+    el('view').hidden = !!club || i >= 4;
+    el('angles').hidden = !club && i < 4;
     if (reframe) {
       resize();
       reset();
@@ -411,14 +505,17 @@ async function start() {
       exporting = true;
       if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
       lens.aspect = w / h;
-      if (id === 4) {
-        lens.position.set(1.43 * Math.cos((seconds * 2 * Math.PI) / durations[4]), 4.2, 8.46);
-        lens.lookAt(0, 0.69, 0);
+      if (club && id === 0) {
+        lens.position.set(7.4, 8.3, 11.87);
+        lens.lookAt(0, focusHeight(id), -0.94);
+      } else if (club ? id === 1 : id === 4) {
+        lens.position.set(1.43 * Math.cos((seconds * 2 * Math.PI) / durations[id]), 4.2, 8.46);
+        lens.lookAt(0, focusHeight(id), 0);
       } else {
         lens.position.set(0, 1.37, 4.4);
-        lens.lookAt(0, 0.92, 0);
+        lens.lookAt(0, focusHeight(id), 0);
       }
-      lens.fov = fit(lens.aspect, true, id === 4);
+      lens.fov = fit(lens.aspect, true, id === 4, id, id === 0 ? 1 : 0);
       lens.updateProjectionMatrix();
       draw(lens, id, seconds, 1, false);
       return canvas;

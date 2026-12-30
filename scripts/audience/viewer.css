@@ -128,11 +128,13 @@ button[aria-pressed='true'] {
   min-width: 65px;
   padding-inline: 12px;
 }
-#moves button:nth-child(5) {
+#moves .separate,
+#moves:not(.club) button:nth-child(5) {
   margin-left: 6px;
   position: relative;
 }
-#moves button:nth-child(5)::before {
+#moves .separate::before,
+#moves:not(.club) button:nth-child(5)::before {
   content: '';
   position: absolute;
   left: -5px;

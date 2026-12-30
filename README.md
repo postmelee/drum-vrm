@@ -170,11 +170,17 @@ performance at 720p30. For a 1080p60 MP4 with your edits, add
 label. The take directory and standalone page include the local recording
 and models. Keep them private. [Inputs, shortcuts and limitations](specs/architecture/band-stage.md)
 
-To add a crowd, run `npm run audience:build` and `npm run audience:check`,
-then `npm run band:studio -- take --audience` before rendering. Use the
-**Side view** or **Full band** camera. For a standalone loop, open
-`.local/audience.noindex/Show/Loop Room.html`. Drop `Pit.glb` into a
-scene and set its animation to repeat for six dancers together.
+Run `npm run band:studio -- take --audience` to add 228 concertgoers.
+The recording and the score drive the opening and closing of the pit.
+Try **Pit overview**, **From the stage** and **In the crowd** in the
+camera menu. The original edit boundaries are preserved. Rebuild without
+`--audience` for the empty floor.
+
+For a separate silent loop, run `npm run audience:live` and
+`npm run audience:live:check`. Open `.local/audience.noindex/Live/Pit Room.html`
+or play `Club.glb` on repeat in a 3D scene. The [audience guide](specs/architecture/band-stage.md)
+also covers the four-person and solo clips and the original six-person
+`Pit.glb` from `npm run audience:build`.
 
 ## How it works
 

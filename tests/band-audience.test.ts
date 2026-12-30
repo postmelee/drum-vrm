@@ -1,123 +1,108 @@
 import { expect, it } from 'vitest';
 import * as THREE from 'three';
-import { audienceLayout, createAudience } from '../src/band/audience';
+import { createAudience, floorCuts } from '../src/band/audience';
+import { listeners } from '../src/band/crowd/people';
+import { opening, hz } from '../src/band/crowd/drive';
+import { planPaths } from '../src/band/crowd/flow';
+import { makeRig } from '../scripts/audience/floor-rig.mjs';
 import { direct, type Shot } from '../src/band/director';
 import { lineup } from '../src/band/lineup';
 
-const dances = ['NY_TwoStep', 'FL_TwoStep', 'NY_Stomp', 'FL_Stomp', 'NY_Mosh', 'FL_Mosh'];
-
 function testDancer() {
-  const scene = new THREE.Group();
-  const bones = ['LeftFoot', 'RightFoot'].map((name, i) => {
-    const bone = new THREE.Bone();
-    bone.name = name;
-    bone.position.set(i * 0.3 - 0.15, 0.095, 0);
-    scene.add(bone);
-    return bone;
-  });
-  for (const side of ['Left', 'Right']) {
-    const arm = new THREE.Bone();
-    arm.name = side + 'UpperArm';
-    bones.push(arm);
-    scene.add(arm);
-  }
+  const { bones } = makeRig();
   const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.1, 0, 0], 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute([0.02, 0.02, 0.02, 0.1, 0.2, 0.3], 3));
   const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial());
+  mesh.userData.baseColors = [0x887766, 0x676767, 0x111111];
   mesh.userData.wardrobe = { shirt: [[0, 1]], pants: [], cap: [] };
-  scene.add(mesh);
-  mesh.bind(new THREE.Skeleton(bones));
-  const animations = [...dances, 'Pulse'].map(
-    name =>
-      new THREE.AnimationClip(name, 1, [
-        new THREE.VectorKeyframeTrack(
-          'LeftFoot.position',
-          [0, 0.5, 1],
-          [-0.15, 0.095, 0, -0.15, 0.65, 0.25, -0.15, 0.095, 0],
-        ),
-        new THREE.QuaternionKeyframeTrack('LeftUpperArm.quaternion', [0, 1], [0, 0, -0.6, 0.8, 0, 0, -0.6, 0.8]),
-        new THREE.QuaternionKeyframeTrack('RightUpperArm.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1]),
-      ]),
-  );
-  return { scene, animations, mesh };
+  mesh.bind(new THREE.Skeleton(Object.values(bones)));
+  return mesh;
 }
 
-it('keeps an open pit around six distinct dances and staggered supporters outside their reach', () => {
-  const places = audienceLayout();
-  expect(places).toEqual(audienceLayout());
-  const ring = places.filter(p => p.clip === 'Pulse');
-  expect(ring).toHaveLength(20);
-  expect(new Set(ring.map(p => p.response)).size).toBe(4);
-  expect(new Set(ring.map(p => p.mirror)).size).toBe(2);
-  expect(
-    places
-      .filter(p => p.clip !== 'Pulse')
-      .map(p => p.clip)
-      .sort(),
-  ).toEqual([...dances].sort());
-  for (const [i, p] of places.entries()) {
-    const radius = (clip: string) => (clip === 'Pulse' ? 0.42 : 1.05);
-    expect(p.z - radius(p.clip)).toBeGreaterThan(4.2);
-    expect(p.beats).toBe(p.clip.endsWith('Mosh') ? 8 : 4);
-    for (const other of places.slice(i + 1))
-      expect(Math.hypot(p.x - other.x, p.z - other.z)).toBeGreaterThan(radius(p.clip) + radius(other.clip));
-  }
-});
-
-it('samples independent skins and contact shadows by beat even after hidden shots and negative seeks', () => {
+it('batches 228 independent joint palettes, garment dyes and contact shadows through hidden cuts and reverse seeks', () => {
   const scene = new THREE.Scene();
-  const model = testDancer();
-  const source = model.mesh.geometry.attributes.color.array.slice();
+  const models = Array.from({ length: 12 }, testDancer);
+  const source = models[0].geometry.attributes.color.array.slice();
   scene.fog = new THREE.Fog(0x101016, 3.2, 20);
   const fog = scene.fog;
-  const update = createAudience(scene, [model, model]);
-  const places = audienceLayout();
-  update(-0.25, true, true);
+  const drive = Array(hz * 2).fill(0.27);
+  const cues = { drive, impact: drive, beat: drive.map((_, i) => i / 10), ...opening(drive) };
+  const paths = planPaths(cues, listeners());
+  const { people, draw } = createAudience(scene, models, cues, paths);
+  draw(-0.25, true, true);
   expect(scene.fog.near).toBeGreaterThan(fog.near);
   expect(scene.fog.far).toBeGreaterThan(fog.far);
-  const skins: THREE.SkinnedMesh[] = [];
-  const decals: THREE.InstancedMesh[] = [];
+  const batches: THREE.InstancedMesh[] = [];
   scene.traverse(n => {
-    if (n instanceof THREE.SkinnedMesh) skins.push(n);
-    if (n instanceof THREE.InstancedMesh) decals.push(n);
+    if (n instanceof THREE.InstancedMesh) batches.push(n);
   });
-  expect(skins).toHaveLength(places.length);
-  expect(new Set(skins.map(s => s.skeleton.bones[0])).size).toBe(places.length);
-  expect(new Set(skins.map(s => s.geometry.attributes.color.getX(0))).size).toBeGreaterThan(3);
-  for (const mesh of skins) expect(mesh.geometry.attributes.color.getX(1)).toBe(source[3]);
-  expect(model.mesh.geometry.attributes.color.array).toEqual(source);
-  const armZ = (style: number) =>
-    skins[places.findIndex(p => p.clip === 'Pulse' && p.response === style)].skeleton.bones[3].quaternion.z;
-  expect(armZ(0)).toBeCloseTo(0);
-  expect(armZ(1)).toBeGreaterThan(0.44);
-  expect(decals).toHaveLength(1);
-  const [patches] = decals;
-  const state = () => [
-    ...skins.flatMap(mesh => [
-      ...mesh.skeleton.bones[0].position.toArray(),
-      ...mesh.skeleton.bones[3].quaternion.toArray(),
-    ]),
-    ...patches.instanceMatrix.array,
-  ];
+  const skins = batches.filter(b => b.geometry.hasAttribute('dancer'));
+  const shadows = batches.find(b => !b.geometry.hasAttribute('dancer'))!;
+  expect(skins).toHaveLength(12);
+  expect(skins.reduce((n, m) => n + m.count, 0)).toBe(people.length);
+  expect(shadows.count).toBe(people.length * 9);
+  const ids = skins.flatMap(mesh => Array.from(mesh.geometry.attributes.dancer.array));
+  expect(new Set(ids).size).toBe(people.length);
+  expect(new Set(skins.flatMap(mesh => Array.from(mesh.geometry.attributes.topDye.array))).size).toBeGreaterThan(20);
+  expect(models[0].geometry.attributes.color.array).toEqual(source);
+  expect([...models[0].geometry.attributes.fabric.array]).toEqual([1, 0]);
+  // Shader injection must resolve to GLSL. Catch an accidental matrix
+  // or material object substituted in place of a shader chunk.
+  const mat = skins[0].material as THREE.MeshStandardMaterial;
+  const shader = {
+    uniforms: {},
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+  };
+  mat.onBeforeCompile(shader as Parameters<typeof mat.onBeforeCompile>[0], {} as THREE.WebGLRenderer);
+  expect(shader.vertexShader).toContain('texelFetch(jointPalette');
+  expect(shader.vertexShader).toContain('skin * vec4(transformed');
+  expect(shader.vertexShader + shader.fragmentShader).not.toContain('[object Object]');
+  const tex = (shader.uniforms as { jointPalette: { value: THREE.DataTexture } }).jointPalette.value;
+  expect(tex.image.width).toBe(22 * 4);
+  expect(tex.image.height).toBe(people.length);
+  const state = () => [...tex.image.data!, ...shadows.instanceMatrix.array, ...skins[0].instanceMatrix.array];
   const first = state();
   expect(first.every(Number.isFinite)).toBe(true);
-  expect(patches.count).toBe(2 * places.length);
-  update(57.4, false);
+  expect(new Set(people.map(p => tex.image.data![p.id * 22 * 16 + 13])).size).toBeGreaterThan(210);
+  draw(57.4, false);
   expect(scene.children).toHaveLength(0);
   expect(scene.fog).toBe(fog);
-  update(7.75, true);
+  draw(0.75, true);
   expect(scene.fog).toBe(fog);
-  expect(Math.max(...state().map((x, i) => Math.abs(x - first[i])))).toBeLessThan(1e-12);
-  update(8.5, true);
-  expect(state()).not.toEqual(first);
-  update(-0.25, true);
-  expect(state()).toEqual(first);
-  update(-places[0].phase, true);
-  expect(patches.instanceMatrix.array[5]).toBeCloseTo(1);
-  update(2 - places[0].phase, true);
-  expect(patches.instanceMatrix.array[5]).toBeLessThan(0.1);
-  expect(patches.instanceMatrix.array[16 + 5]).toBeCloseTo(1);
-  expect(skins[0].skeleton.bones[0].position.y).toBeCloseTo(0.65);
+  expect(state().some((v, i) => v !== first[i])).toBe(true);
+  draw(-0.25, true);
+  expect(state().every((v, i) => v === first[i])).toBe(true);
+  draw(-0.25, false);
+  draw(-0.25, true);
+  expect(scene.children).toHaveLength(1);
+  expect(state().every((v, i) => v === first[i])).toBe(true);
+});
+
+it('carries the camera smoothly over the edit grid while the first opening crosses a bar', () => {
+  const shots = Array.from(
+    { length: 8 },
+    (_, i): Shot => ({ time: i * 4, end: i * 4 + 4, lens: 'drums', player: 0, side: i % 2 ? 1 : -1 }),
+  );
+  const markers = shots.map(s => s.time);
+  const cues = { drive: [], beat: [], impact: [], open: [], bursts: [{ start: 9, end: 21, peak: 0.93 }] };
+  floorCuts(shots, cues, {
+    sync: [
+      { midi: 0, video: 1 },
+      { midi: 29, video: 30 },
+    ],
+  });
+  expect(shots.map(s => s.time)).toEqual(markers);
+  expect(shots.slice(1, 3).map(s => s.lens)).toEqual(['pit', 'pit']);
+  expect(shots.some(s => s.lens === 'rail')).toBe(true);
+  const camera = new THREE.PerspectiveCamera(32, 16 / 9, 0.025, 40);
+  const sample = (t: number) => {
+    direct(camera, shots, [], undefined, t, undefined, undefined, true);
+    return camera.position.clone();
+  };
+  expect(sample(8 - 1e-5).distanceTo(sample(8))).toBeLessThan(0.0001);
+  expect(sample(8).distanceTo(sample(10))).toBeGreaterThan(0.1);
 });
 
 it('frames the band above the pit and preserves the original no-audience edit', () => {
@@ -141,7 +126,9 @@ it('frames the band above the pit and preserves the original no-audience edit', 
           expect(head.y).toBeGreaterThan(0.3);
           expect(head.y).toBeLessThan(0.91);
         }
-        for (const { x, z } of audienceLayout().slice(0, lens === 'wide' ? 3 : 6)) {
+        // The stage views include the front of the crowd. Pit coverage is
+        // tested separately with the elevated and reverse cameras.
+        for (const { x, z } of listeners().filter(p => p.z < 5.5 && Math.abs(p.x) < 2.2)) {
           const head = project(x, 0.8, z);
           expect(Math.abs(head.x)).toBeLessThan(0.9);
           expect(Math.abs(head.y)).toBeLessThan(0.91);

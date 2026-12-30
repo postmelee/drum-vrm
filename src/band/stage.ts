@@ -15,7 +15,8 @@ import { stringPlayer } from './players';
 import { singer } from './vocal';
 import { cutList, direct, type View } from './director';
 import { createVenue } from './venue';
-import { loadAudience } from './audience';
+import { sample } from './crowd/drive';
+import { floorCuts, loadAudience } from './audience';
 import { v } from './space';
 import { parseBackline } from './backline';
 import { createMonitor, neckCamera } from './monitor';
@@ -60,9 +61,7 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
   models.forEach(m => liveLight(m.vrm));
   const { placements, amps, front } = lineup(show.parts.length, !!show.voice.length);
   const venue = createVenue(scene, drum.renderer, [...placements, ...(show.voice.length ? [front] : [])]);
-  const audience = document.getElementById('audience-cap')
-    ? await loadAudience(scene, bytes('audience-cap').buffer, bytes('audience-beanie').buffer)
-    : undefined;
+  const audience = document.getElementById('audience-cues') ? await loadAudience(scene, bytes) : undefined;
   const players = show.parts.map((part, index) => {
     const rig = new PlayerRig(models[index + 1].vrm, placements[index], index * 1.73 + 0.31);
     return stringPlayer(scene, rig, part, index, show, amps[index]);
@@ -71,6 +70,7 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
     ? singer(scene, new PlayerRig(models.at(-1)!.vrm, front, 4.34), show)
     : undefined;
   const shots = cutList(show, plan.hits);
+  if (audience) floorCuts(shots, audience.cues, show);
   const original = shots.map(s => ({ ...s }));
   const accents = plan.hits.filter(h => ['kick', 'crash', 'snare'].includes(h.instrument));
   const hits = plan.hits;
@@ -98,9 +98,10 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
   }
   const lens = new FocusPass(drum.renderer);
   const exposure = () => drum.renderer.render(scene, camera);
+  let clock = 0;
   const draw = () => {
-    const distant = !orbit && !compare && (current.lens === 'wide' || current.lens === 'room');
-    audience?.(beat, orbit || distant, distant);
+    const distant = !orbit && !compare && ['wide', 'room', 'pit', 'rail', 'floor'].includes(current.lens);
+    audience?.draw(clock, orbit || distant, distant && current.lens !== 'rail');
     drape?.apply();
     try {
       const blur = orbit
@@ -117,6 +118,9 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
             vocal: 0.47,
             wide: 0,
             room: 0,
+            pit: 0,
+            rail: 0,
+            floor: 0,
           }[current.lens];
       if (blur) lens.render(drum.renderer, camera, 1 / current.focus, blur, exposure);
       else exposure();
@@ -132,7 +136,18 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
       t => vocals?.update(t, energy, accent),
       t => venue.update(t, beat, energy, accent),
       t => {
-        if (!orbit) current = direct(camera, shots, players, vocals, t, view, plan.kit, !!audience);
+        if (!orbit)
+          current = direct(
+            camera,
+            shots,
+            players,
+            vocals,
+            t,
+            view,
+            plan.kit,
+            !!audience,
+            audience ? sample(audience.cues.open, clock) : 0,
+          );
       },
     ],
     draw,
@@ -140,6 +155,7 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
 
   function render(seconds: number, paint = true) {
     const t = tempoTime(seconds, show.sync, 'video');
+    clock = seconds;
     stage.applyAt(t);
     if (paint && compare) {
       const shadows = drum.renderer.shadowMap;
@@ -201,6 +217,7 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
     sceneCanvas: canvas,
     monitor: monitor.canvas,
     shots,
+    audience,
     original,
     players,
     vocals,

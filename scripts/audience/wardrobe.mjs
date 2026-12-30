@@ -416,5 +416,7 @@ export function dress(root, bones, variant = 0) {
     shoe(shop, palette, side, s);
   }
   portrait(shop, palette);
-  return shop.attach(root, style ? 'Denim' : 'Canvas');
+  const mesh = shop.attach(root, style ? 'Denim' : 'Canvas');
+  mesh.userData.baseColors = [palette.shirt, palette.pants, palette.hat];
+  return mesh;
 }

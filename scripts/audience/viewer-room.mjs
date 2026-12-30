@@ -162,7 +162,8 @@ export function lightRoom(scene) {
   ground.position.y = 0.0008;
   ground.receiveShadow = true;
   ground.renderOrder = 1;
-  scene.add(deck, wall(map), ground);
+  const surround = wall(map);
+  scene.add(deck, surround, ground);
   scene.add(new T.HemisphereLight(0xe4efff, 0xb89995, 1.36));
 
   function key(color, scale, x, y, z) {
@@ -223,11 +224,20 @@ export function lightRoom(scene) {
   }
   let wide = false;
   function lanes(x) {
+    const size = x === -2 ? 1.75 : 1;
+    if (deck.scale.x !== size) {
+      deck.scale.setScalar(size);
+      ground.scale.setScalar(size);
+      surround.scale.set(size, 1, size);
+      main.position.set(-2.2, 5.7, 3.1).multiplyScalar(size);
+      main.shadow.camera.far = 13 * size;
+      wide = undefined;
+    }
     deck.material.uniforms.lanes.value = x;
     if (wide === x < 0) return;
     wide = x < 0;
-    const w = wide ? 5 : 3,
-      h = wide ? 3.4 : 2.4;
+    const w = x === -2 ? 8 : wide ? 5 : 3,
+      h = x === -2 ? 7 : wide ? 3.4 : 2.4;
     Object.assign(main.shadow.camera, { left: -w, right: w, top: h, bottom: -h });
     main.shadow.camera.updateProjectionMatrix();
   }

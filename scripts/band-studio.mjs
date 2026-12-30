@@ -48,18 +48,19 @@ function add(id, bytes, digest) {
 }
 add('wasm', wasm);
 add('kit', read('public/models/innerscene-drum-kit.glb'), project.kitHash);
-if (values.audience) {
-  const house = resolve('.local/audience.noindex/Show');
-  add('audience-cap', read(join(house, 'Cap.glb')));
-  add('audience-beanie', read(join(house, 'Beanie.glb')));
-}
+const recording = read(join(dir, 'recording'));
+const prepared = read(join(dir, 'drums'));
 add('project', source);
-add('prepared', read(join(dir, 'drums')), project.drumHash);
+add('prepared', prepared, project.drumHash);
 add(
   'notices',
   Buffer.from([read(join(dir, 'model-credits'), 'utf8'), read('public/licenses.txt', 'utf8')].join('\n\n')),
 );
-add('mix', read(join(dir, 'recording')), project.audioHash);
+add('mix', recording, project.audioHash);
+if (values.audience) {
+  const { embedFloor } = await import('./audience/live-assets.mjs');
+  await embedFloor(add, project, recording, prepared);
+}
 project.models.forEach((digest, i) => add('actor' + i, read(join(dir, 'actor-' + i + '.vrm')), digest));
 const destination = join(dir, 'Band Studio.html');
 const html =

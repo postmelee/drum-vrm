@@ -105,7 +105,12 @@ function solveLeg(b, n, t) {
     e.z = rad * Math.max(-12, Math.min(12, e.z / rad));
     e.y = rad * Math.max(-17, Math.min(17, e.y / rad));
     const h = Math.min(1, t.heel / 0.092);
-    foot.quaternion.slerp(new Quaternion().setFromEuler(e), h * h * (3 - 2 * h));
+    // On a long lateral step the tibia can point down before the toe
+    // clears the floor. Limit the follow-through by the swept shoe radius.
+    const follow = new Quaternion().setFromEuler(e);
+    const angle = foot.quaternion.angleTo(follow);
+    const room = t.heel / (0.226 * Math.max(1e-6, angle));
+    foot.quaternion.slerp(follow, Math.min(room, h * h * (3 - 2 * h)));
   }
   return world(foot).distanceTo(t.pos);
 }

@@ -153,12 +153,93 @@ endpoints within 0.000001 per component up to quaternion sign and
 require less than 1 mm of shoe corner penetration and less than 1 mm
 of deviation from each planted ankle target. See the [measurements](../../docs/verification/audience-loops.md).
 
-For an existing take, run `npm run band:studio -- take --audience`.
-The [floor](../../src/band/audience.ts) reads the two single-person rigs
-and samples six dancers and 20 listeners at the current score beat.
-**Side view**, **Full band** and **Orbit · drag** show the audience. Close shots and
-fretboard comparisons skip the crowd. Rebuild the studio without
-`--audience` for the default framing and empty floor.
+### Crowd driven by a recording
+
+Run `npm run band:studio -- take --audience` on a prepared take. The
+[builder](../../scripts/audience/live-assets.mjs) embeds both the meshes
+and motion data. It needs FFmpeg and no separate loop build. Rebuild
+without `--audience` to restore the empty floor and original camera choices.
+
+1. The [response](../../src/band/crowd/drive.ts) combines energy in the
+   16 kHz mono recording with the existing drum plan and picked notes.
+   It scores 50 ms windows with weights of 64%, 20% and 16%, respectively.
+   Both score inputs follow the take's clock mapping. The recording and
+   MIDI hit times stay intact. In each audio band, automatic gain tapers
+   off when the 12th and 92nd percentiles differ by less than 1.2 dB.
+   This keeps steady background noise from opening the pit.
+2. A sustained rise starts a passage. A lower exit threshold and a hold
+   through brief lulls prevent rapid reversals. A qualifying passage lasts
+   at least 2.15 s. Gaps under 3.25 s join passages. The offline plan lets
+   people start moving up to 1.55 s early and settle over 3.45 s after
+   the release. A quiet take can keep the pit closed.
+3. The [floor solver](../../src/band/crowd/flow.ts) samples 228 paths at
+   12 Hz. It keeps dense front rows, expands an uneven oval and reserves
+   room for four dancers. Each person has a seeded position, response
+   lag, stride, side preference and style. The four take turns crossing
+   the middle. Other people fill the gap when the passage ends.
+4. [Foot placement](../../scripts/audience/tread.mjs) compares rounded
+   footprints at 60 Hz and adjusts a whole step before it lands. The
+   same offset is used until toe-off. A swinging foot can clear a nearby
+   shoe. Each nine-second block includes 1.2 s of overlap at either end.
+   A contact belongs to the block containing the midpoint of its stance.
+5. [Body motion](../../src/band/crowd/choreography.ts) uses alternating
+   world-space foot plants, a jump arc with gravity of 9.81 m/s², trunk
+   rotation, delayed head motion and asymmetric arm swings. An offline
+   [forearm pass](../../scripts/audience/guard.mjs) predicts proximity to
+   other faces before tucking an arm. The renderer samples these poses at
+   the recording time, with 12 instanced meshes and 22 joint matrices per
+   person. Seeking and skipped close-ups do not advance a simulation.
+   Collision checks use simplified volumes. Clothing, fingers and
+   neighbouring shoes can overlap.
+
+**Pit overview** holds a high view of the opening. **From the stage**
+looks out over the front rows. **In the crowd** lowers the camera into
+the open space and lifts it as people return. The renderer accepts
+`--view pit`, `--view rail` and `--view floor` on these takes. Adjacent
+matching views on the same side share a continuous sweep across the edit
+boundary. **Side view**, **Full band** and **Orbit · drag** also show the
+crowd. Close shots and fretboard comparisons skip it. Audience-only
+lenses require a populated take when loading a saved cut list.
+
+After rebuilding, run `npm run --silent audience:audit -- take` to
+[inspect the floor](../../scripts/audience/audit.mjs) without playback.
+The optional `--start` and `--duration` are recording seconds. Choose
+30 or 60 for `--fps` (default 60). The JSON separates full-take counts
+from the sampled interval. It lists the threshold, exception count,
+worst value in metres, recording time and zero-based person IDs for each
+check. Body-marker distances use the pair's mean scale. Placement and
+ground checks use world metres. A reported exception is a review point.
+
+### Portable audience
+
+Run `npm run audience:live` for the [standalone files](../../scripts/audience/live.mjs)
+in `.local/audience.noindex/Live/`. These contain original rigs and
+silent actions. Set playback to repeat in the destination application.
+The floor is Y = 0. The stage is in the +Z direction, in metres.
+
+| File | Action |
+| --- | --- |
+| `Club.glb` | 228 people, one 40 s cycle of opening, dancing and closing |
+| `Loops/Quartet.glb` | The four dancers from that cycle |
+| `Loops/Windmill.glb` | Alternating full arm circles and weight transfers |
+| `Loops/Slam.glb` | Trunk drops, a planted stamp and a double downstroke |
+| `Loops/Rebound.glb` | A loaded jump, knee lift and landing |
+
+The three solos each cover eight beats in 4.4 s. The group uses its own
+two-beats-per-second demonstration clock. To follow another song, rebuild
+the studio with that recording. The [loop baker](../../scripts/audience/club-bake.mjs)
+warms up a cycle, joins paths before leg IK and reduces keys. It samples
+the four dancers at 180 Hz and the other listeners at 60 Hz. Solos use
+240 Hz. Open `Pit Room.html` in a WebGL 2 browser to inspect the exported
+files offline. Choose a group or a solo, orbit, toggle **Joints** and
+step with the arrow keys. The full crowd takes more memory to load.
+
+Run `npm run audience:live:check` to reload the five GLBs. The tests
+require a loop seam below 0.000001 per component up to quaternion sign,
+less than 1 mm of shoe penetration and planted ankle error at the sampled
+times, and more than 0.45 m between group placement points. See the
+[performance checks](../../docs/verification/club-floor.md) and
+[concert references](../../docs/research/club-floor.md).
 
 ## Working with a take
 
@@ -196,9 +277,16 @@ The browser limits the file to 512 KiB. The JSON contains no audio or poses.
   dimensions, presence of audio and duration are checked before delivery.
   A pre-existing label stops the export. Intermediates and the browser
   profile remain in a private `export-*` folder.
+- For motion blur, pass `--motion-blur` to the local renderer. The
+  [shutter](../../scripts/band-shutter.mjs) samples five poses centred
+  on each frame over a 180-degree exposure and averages them in linear
+  light. Samples outside the export range or across a cut use the centre
+  pose. This needs a second WebGL 2 context and increases rendering time.
+  Frame timestamps, audio and the interactive preview are unchanged.
 
 ```sh
 npm run band:render -- take --cuts my-cuts.json --label Edit
+npm run band:render -- take --view pit --motion-blur --label Pit
 npm run band:render -- take --view boards --label Fretboards
 npm run band:render -- take --view fret --player 1 --start 20 --duration 8 --height 720 --fps 30 --label Left
 ```

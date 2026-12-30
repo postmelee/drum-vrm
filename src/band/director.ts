@@ -10,6 +10,9 @@ type Vocals = ReturnType<typeof singer>;
 export type Lens =
   | 'wide'
   | 'room'
+  | 'pit'
+  | 'rail'
+  | 'floor'
   | 'drums'
   | 'overhead'
   | 'vocal'
@@ -150,6 +153,7 @@ export function direct(
   manual?: View,
   kit?: readonly { id: string; position: readonly number[] }[],
   audience = false,
+  aperture = 0,
 ) {
   const i = Math.max(0, before(shots, t, at));
   const shot = shots[i],
@@ -216,6 +220,44 @@ export function direct(
       eye = aim.clone().add(relative.applyQuaternion(p.root.getWorldQuaternion(p.root.quaternion.clone())));
       fov = fret ? 28 : 30;
     }
+  } else if (lens === 'pit' || lens === 'rail' || lens === 'floor') {
+    if (!audience) throw Error('This camera needs an audience.');
+    // A held camera sweeps continuously through edits. A directed shot
+    // eases between the same two limits, reflected by its saved side.
+    // Two adjacent edits on the same side can follow the opening
+    // all the way through a bar line without restarting the camera.
+    let start = i,
+      stop = i;
+    const matches = (s: Shot) => s?.lens === lens && s.side === sign;
+    while (start > 0 && matches(shots[start - 1])) start--;
+    while (stop + 1 < shots.length && matches(shots[stop + 1])) stop++;
+    const travel = ease((t - shots[start].time) / Math.max(0.1, shots[stop].end - shots[start].time));
+    const move = manual ? 0.5 * Math.sin(t * (lens === 'rail' ? 0.8 : 0.52)) : travel - 0.5;
+    if (lens === 'floor') {
+      // Descend to the back edge of the pit only after it has cleared.
+      // Carry the upward drift into the return of the surrounding rows.
+      const inside = ease((aperture - 0.34) / 0.61);
+      const sway = 0.094 * Math.sin(1.67 * t) + 0.044 * Math.sin(3.48 * t);
+      eye = v(
+        sign * 0.73 * move + sway,
+        2.95 - 1.745 * inside + 0.033 * Math.sin(4.63 * t),
+        11.24 - 1.05 * inside - 0.21 * move,
+      );
+      aim = v(sign * 0.21 * move, 0.15 + 0.04 * Math.cos(t * 1.7), 4.8 + 2.15 * inside);
+      fov = 46 + 13 * inside;
+    } else if (lens === 'pit') {
+      // Keep the stage lip across the upper third, under the ceiling.
+      aim = v(0.11 * sign, -0.08, 7.36);
+      eye = v(sign * (4.1 + 0.9 * move), 5.38 - 0.31 * move, 13.98 - 0.5 * move);
+      fov = 44.5;
+    } else {
+      // Track along the apron looking out over the front rows. Arc down
+      // toward the nearest dancers in the middle of the pass.
+      const dip = 1 - 4 * move * move;
+      aim = v(sign * move, -0.06 + 0.05 * dip, 7.79 - 0.03 * dip);
+      eye = v(sign * 3.05 * move, 2.87 - 0.13 * dip, 4.55 + 0.1 * dip);
+      fov = 52 - 0.6 * dip;
+    }
   } else if (audience && lens === 'room') {
     // Keep the view under the ceiling lip at the front of the stage.
     aim = v(-0.1 * sign, -0.05, 4.56);
@@ -246,13 +288,13 @@ export function direct(
   camera.updateProjectionMatrix();
   return { i, aim, focus: eye.distanceTo(aim), lens, player };
 }
-export function viewsFor(show: Pick<Show, 'parts' | 'voice'>) {
+export function viewsFor(show: Pick<Show, 'parts' | 'voice'>, audience = false) {
   const all: View[] = [
     { lens: 'wide', player: 0 },
     { lens: 'room', player: 0 },
-    { lens: 'drums', player: 0 },
-    { lens: 'overhead', player: 0 },
   ];
+  if (audience) all.push({ lens: 'pit', player: 0 }, { lens: 'rail', player: 0 }, { lens: 'floor', player: 0 });
+  all.push({ lens: 'drums', player: 0 }, { lens: 'overhead', player: 0 });
   all.push({ lens: 'hands', player: 0 }, { lens: 'pedal', player: 0 });
   if (show.parts.length > 1) all.push({ lens: 'pair', player: 0 });
   if (show.voice.length) all.push({ lens: 'vocal', player: 0 });
@@ -270,7 +312,12 @@ export function saveCuts(show: Pick<Show, 'midiHash'>, shots: Shot[]) {
   };
 }
 
-export function restoreCuts(data: unknown, show: Pick<Show, 'midiHash' | 'voice' | 'parts'>, original: Shot[]) {
+export function restoreCuts(
+  data: unknown,
+  show: Pick<Show, 'midiHash' | 'voice' | 'parts'>,
+  original: Shot[],
+  audience = false,
+) {
   const doc = data as ReturnType<typeof saveCuts>;
   if (
     doc?.version !== 1 ||
@@ -279,7 +326,7 @@ export function restoreCuts(data: unknown, show: Pick<Show, 'midiHash' | 'voice'
     doc.cuts.length !== original.length
   )
     throw Error('Choose a cut list from this score.');
-  const views = viewsFor(show);
+  const views = viewsFor(show, audience);
   return original.map((s, i) => {
     const c = doc.cuts[i];
     const view = views.find(v => v.lens === c?.lens && v.player === c?.player);
