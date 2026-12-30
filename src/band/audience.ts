@@ -8,13 +8,15 @@ import { sample, type Response } from './crowd/drive';
 import { choreograph } from './crowd/choreography';
 import { house } from './crowd/room';
 import { skinBatches } from './crowd/batch';
+import { contactCamera, type ContactCamera } from './crowd/contact-camera';
 
 // Keep the source cut boundaries. Use the wide overview to show the crowd
 // parting, then reverse to the edge of the stage for a few of the solos.
-export function floorCuts(shots: Shot[], cues: Response, show: Pick<Show, 'sync'>) {
+export function floorCuts(shots: Shot[], cues: Response, show: Pick<Show, 'sync'>, contact?: ContactCamera) {
   if (!shots.length) return;
   const times = shots.map(s => tempoTime(s.time, show.sync, 'midi'));
   const at = (t: number) => times.findIndex((_, i) => t < (times[i + 1] ?? Infinity));
+  const vocal = shots.map(s => s.lens === 'vocal');
   const used = new Set<number>();
   function cover(i: number, lens: 'pit' | 'room' | 'rail' | 'floor', side = shots[i].side) {
     if (used.has(i)) return;
@@ -48,6 +50,46 @@ export function floorCuts(shots: Shot[], cues: Response, show: Pick<Show, 'sync'
     if (last && length > 15) cover(at(b.end - 4.35), 'rail');
     cover(at(b.end + 1.83), i % 2 && !last ? (i % 4 === 1 ? 'floor' : 'room') : 'pit');
   }
+
+  // Keep openings and vocals. Only take an existing cut if the approach
+  // and catch step both fit. Prefer reusing a crowd shot in that passage.
+  if (!contact) return;
+  let previous = -Infinity;
+  for (const b of cues.bursts) {
+    if (b.peak < 0.67) continue;
+    let best = -Infinity;
+    let choice: { k: number; side: number; time: number } | undefined;
+    for (const { time, impulse, score, side } of contact.events) {
+      if (time < b.start || time > b.end || time - previous < 20 || impulse < 82 || sample(cues.drive, time) < 0.6)
+        continue;
+      const k = at(time);
+      if (!k || !shots[k + 1] || time - times[k] < 0.75 || times[k + 1] - time < 1.05) continue;
+      const { lens } = shots[k];
+      if (vocal[k] || lens === 'pit') continue;
+      const reuse = lens === 'floor' || lens === 'rail' || lens === 'room';
+      if (!reuse && impulse < 110) continue;
+      const weight = score + (reuse ? 0.55 : 0);
+      if (weight > best) {
+        best = weight;
+        choice = { k, side, time };
+      }
+    }
+    if (choice) {
+      Object.assign(shots[choice.k], { lens: 'contact', player: 0, side: choice.side });
+      previous = choice.time;
+    }
+  }
+  // Retain the edit grid and the performance close-ups. A view of an
+  // individual needs room for both the anticipation and the catch.
+  const selected: number[] = [];
+  for (const { time, score, side } of [...(contact.dancers ?? [])].sort((a, b) => b.score - a.score)) {
+    if (score < 1.37 || selected.some(t => Math.abs(time - t) < 35)) continue;
+    const k = at(time);
+    if (!k || !shots[k + 1] || time - times[k] < 0.45 || times[k + 1] - time < 0.71 || vocal[k]) continue;
+    if (!['room', 'floor', 'rail', 'wide'].includes(shots[k].lens)) continue;
+    Object.assign(shots[k], { lens: 'dancer', player: 0, side });
+    selected.push(time);
+  }
 }
 
 export function createAudience(scene: THREE.Scene, meshes: THREE.SkinnedMesh[], cues: Response, paths: Int16Array) {
@@ -73,7 +115,7 @@ export function createAudience(scene: THREE.Scene, meshes: THREE.SkinnedMesh[], 
     room.update(seconds, level, sample(cues.impact, seconds));
     visited = seconds;
   }
-  return { draw, cues, people };
+  return { draw, cues, people, contact: contactCamera(cues, paths, people.length) };
 }
 export async function loadAudience(scene: THREE.Scene, bytes: (id: string) => Uint8Array<ArrayBuffer>) {
   const loader = new GLTFLoader(

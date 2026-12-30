@@ -9,6 +9,12 @@ export const hz = 20;
 // The third component adds clearance only during that stride's swing.
 export type Footfalls = Record<number, [number, number, number]>[];
 export interface Response {
+  reference?: import('./reference.ts').ReferenceSet;
+  visits?: import('./turns.ts').Visit[][];
+  solos?: import('./turns.ts').Solo[][];
+  impacts?: import('./turns.ts').Contact[][];
+  avoid?: import('./neighbours.ts').Avoidance[][];
+  pushes?: import('./neighbours.ts').Push[][];
   sites?: Footfalls;
   drive: number[];
   impact: number[];

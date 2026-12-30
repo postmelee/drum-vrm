@@ -6,7 +6,8 @@ import { dress } from './wardrobe.mjs';
 import { dressHouse, houseStyles } from './house-skin.mjs';
 import { response } from '../../src/band/crowd/drive.ts';
 import { listeners, appearanceCount } from '../../src/band/crowd/people.ts';
-import { guardFaces } from './guard.mjs';
+import { planPushes } from './pushes.mjs';
+import { guardPlan } from './guard.mjs';
 import { planSteps } from './tread.mjs';
 import { planPaths } from '../../src/band/crowd/flow.ts';
 
@@ -36,7 +37,7 @@ export async function skins() {
   return shapes;
 }
 
-export async function embedFloor(add, project, recording, prepared) {
+export async function embedFloor(add, project, recording, prepared, reference) {
   // Decode the same recording that accompanies the private studio. Read
   // only Rust's existing hit plan. The score and its sync map stay intact.
   const raw = execFileSync(
@@ -46,13 +47,27 @@ export async function embedFloor(add, project, recording, prepared) {
   );
   const pcm = new Float32Array(raw.buffer, raw.byteOffset, raw.length / 4);
   const cues = response(pcm, project, JSON.parse(prepared).plan.hits);
+  if (reference) cues.reference = reference;
   const people = listeners();
   const paths = planPaths(cues, people);
   cues.sites = planSteps(people, cues, paths);
-  cues.guards = guardFaces(people, cues, paths);
+  Object.assign(cues, guardPlan(people, cues, paths));
+  cues.pushes = planPushes(people, cues, paths);
   const shapes = await skins();
   for (const [i, bytes] of shapes.entries()) add('audience-' + i, bytes);
   add('audience-cues', Buffer.from(JSON.stringify(cues)));
   add('audience-paths', Buffer.from(paths.buffer));
-  console.log('Audience', people.length, 'listeners', cues.bursts.length, 'openings');
+  console.log(
+    'Audience',
+    people.length,
+    'listeners',
+    cues.bursts.length,
+    'openings',
+    cues.visits.flat().length,
+    'visits',
+    cues.impacts.flat().length / 2,
+    'contact pairs',
+    reference?.clips.length ?? 0,
+    'reference clips',
+  );
 }

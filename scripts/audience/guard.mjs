@@ -7,6 +7,10 @@ import { hz } from '../../src/band/crowd/drive.ts';
 // only at draw time would snap an elbow down on the contact frame.
 // Keep one sparse timeline per hand. No state survives a seek.
 export function guardFaces(people, cues, paths) {
+  return guardPlan(people, cues, paths).guards;
+}
+export function guardPlan(people, cues, paths) {
+  const avoid = people.map(() => []);
   const acts = choreograph(people, cues, paths);
   const rig = makeRig();
   const times = Array.from({ length: 2 * people.length }, () => []);
@@ -18,7 +22,7 @@ export function guardFaces(people, cues, paths) {
   function check(i, j, t) {
     const a = points[i],
       head = points[j][0];
-    const range = 0.116 * (people[i].scale + people[j].scale);
+    const range = 0.125 * (people[i].scale + people[j].scale);
     for (let hand = 0; hand < 2; hand++) {
       const wrist = a[1 + hand],
         elbow = a[3 + hand];
@@ -51,10 +55,19 @@ export function guardFaces(people, cues, paths) {
         const a = points[i][0],
           b = points[j][0];
         if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 1.3 ** 2) continue;
+        const gap = a.distanceTo(b) / (0.5 * (people[i].scale + people[j].scale));
+        if (gap < 0.3) {
+          const length = Math.max(0.001, Math.hypot(a.x - b.x, a.z - b.z));
+          const x = (a.x - b.x) / length,
+            z = (a.z - b.z) / length;
+          const amount = Math.min(1, (0.3 - gap) / 0.115);
+          avoid[i].push({ time: t, x, z, amount });
+          avoid[j].push({ time: t, x: -x, z: -z, amount });
+        }
         check(i, j, t);
         check(j, i, t);
       }
     }
   }
-  return times;
+  return { avoid, guards: times };
 }

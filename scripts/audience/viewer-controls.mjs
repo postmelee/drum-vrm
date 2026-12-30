@@ -6,25 +6,53 @@ import { lightRoom } from './viewer-room.mjs';
 const el = id => document.getElementById(id);
 const canvas = document.querySelector('canvas');
 const club = JSON.parse(el('club')?.textContent ?? 'null');
+let selector;
+const labels = new Map(
+  Object.entries({
+    TwoStep: ['투스텝', 'Two-step'],
+    Cross: ['교차 스텝', 'Cross step'],
+    Rebound: ['반동 스텝', 'Rebound'],
+    Stomp: ['스톰프', 'Stomp'],
+    Stamp: ['발 구르기', 'Stamp'],
+    Spread: ['양팔 벌리기', 'Spread'],
+    Spin: ['회전 발차기', 'Wheel kick'],
+    Hook: ['훅과 스텝', 'Hook'],
+    Pivot: ['회전 스텝', 'Pivot'],
+    Slam: ['슬램', 'Slam'],
+    Windmill: ['윈드밀', 'Windmill'],
+  }),
+);
 if (club) {
   document.title = 'Pit Room';
   document.querySelector('h1').lastChild.textContent = 'Pit Room';
   el('moves').classList.add('club');
   el('moves').replaceChildren(
-    ...club.map((key, i) => {
+    ...club.slice(0, 2).map(key => {
       const button = document.createElement('button');
       button.dataset.text = key;
-      if (i === 2) button.className = 'separate';
+
       return button;
     }),
   );
+  selector = document.createElement('select');
+  selector.id = 'clip';
+  selector.dataset.label = 'single';
+  for (let i = 1; i < club.length; i++) {
+    const option = document.createElement('option');
+    option.value = String(i);
+    if (i === 1) option.disabled = true;
+    selector.append(option);
+  }
+  selector.selectedIndex = 0;
+  el('moves').append(selector);
   el('view').hidden = true;
   el('angles').hidden = false;
   document.querySelectorAll('.name').forEach(n => (n.hidden = true));
 }
 const words = {
   Club: ['전체 관객', 'Crowd'],
-  Quartet: ['4인', 'Quartet'],
+  Entrants: ['진입 관객', 'Entrants'],
+  single: ['개인 동작', 'Solo moves'],
   Windmill: ['윈드밀', 'Windmill'],
   Slam: ['슬램', 'Slam'],
   Rebound: ['점프', 'Rebound'],
@@ -78,6 +106,12 @@ function locale() {
     e.setAttribute('aria-label', label);
     if (e.tagName === 'BUTTON') e.title = label;
   });
+  if (selector)
+    Array.from(selector.options).forEach((o, index) => {
+      const key = club[index + 1];
+      const name = index ? labels.get(key) : words.single;
+      o.textContent = name?.[lang] ?? key;
+    });
   canvas.title = words.keys[lang];
 }
 function select(group, value) {
@@ -260,35 +294,28 @@ async function start() {
       [0.377, 0.54],
       [0.384, 0.478],
     ],
-    [
-      [0.229, 0.337],
-      [0.236, 0.32],
-      [0.332, 0.353],
-    ],
-    [
-      [0.277, 0.241],
-      [0.249, 0.216],
-      [0.21, 0.222],
-    ],
-    [
-      [0.294, 0.289],
-      [0.26, 0.251],
-      [0.222, 0.292],
-    ],
-    [
-      [0.325, 0.245],
-      [0.287, 0.205],
-      [0.224, 0.261],
-    ],
   ];
   let direction = 0;
   function focusHeight(id) {
     if (!club) return id === 4 ? 0.69 : 0.92;
-    return [0.8, 0.83, 1, 1, 1.205][id];
+    return id === 0 ? 0.8 : id === 1 ? 0.86 : 1.01;
   }
   function fit(aspect, duo, pit, id = family, view = direction) {
     if (club) {
-      const [height, span] = framing[id][view];
+      const [height, span] =
+        id === 0
+          ? framing[0][view]
+          : id === 1
+            ? [
+                [0.32, 0.589],
+                [0.38, 0.56],
+                [0.489, 0.544],
+              ][view]
+            : [
+                [0.306, 0.304],
+                [0.29, 0.298],
+                [0.264, 0.28],
+              ][view];
       return T.MathUtils.radToDeg(2 * Math.atan(Math.max(height, span / aspect)));
     }
     if (pit) return T.MathUtils.radToDeg(2 * Math.atan(Math.max(0.263, 0.475 / aspect)));
@@ -298,7 +325,7 @@ async function start() {
   function preset(index) {
     const all = club && family === 0;
     const group = club ? family === 1 : family === 4;
-    orbit.maxDistance = all ? 21 : group ? 13 : 5.8;
+    orbit.maxDistance = all ? 21 : group ? 17 : 5.8;
     orbit.minDistance = group ? 2.5 : 1.35;
     const eye = all
       ? [
@@ -308,9 +335,9 @@ async function start() {
         ]
       : group
         ? [
-            [0, 4.35, 8.6],
-            [4.4, 5.6, 7.6],
-            [0.25, 9.65, 1.55],
+            [0, 5.21, 10.2],
+            [5.08, 6.31, 9.25],
+            [0.25, 11.85, 1.55],
           ]
         : [
             [0, 1.37, 4.4],
@@ -414,6 +441,7 @@ async function start() {
   function buttons(group, value, action) {
     select(group, value);
     [...el(group).children].forEach((button, i) => {
+      if (button === selector) return;
       button.onclick = () => {
         select(group, i);
         action(i);
@@ -421,7 +449,12 @@ async function start() {
       };
     });
   }
-  buttons('moves', family, i => {
+  function switchMove(i) {
+    if (selector) {
+      selector.selectedIndex = Math.max(0, i - 1);
+      selector.classList.toggle('active', i > 1);
+      selector.removeAttribute('aria-pressed');
+    }
     const reframe = i !== family && (club || i >= 4 || family >= 4);
     family = i;
     time = 0;
@@ -431,7 +464,17 @@ async function start() {
       resize();
       reset();
     }
-  });
+    dirty = true;
+  }
+  buttons('moves', family, switchMove);
+  if (selector) {
+    selector.removeAttribute('aria-pressed');
+    selector.onchange = () => {
+      const i = Number(selector.value);
+      select('moves', i);
+      switchMove(i);
+    };
+  }
   buttons('angles', 0, preset);
   buttons('view', who, i => {
     who = i;
@@ -474,7 +517,7 @@ async function start() {
     if (e.detail && e.target.closest('button')) canvas.focus({ preventScroll: true });
   });
   document.addEventListener('keydown', e => {
-    if (e.altKey || e.ctrlKey || e.metaKey || exporting) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || exporting || (selector && e.target === selector)) return;
     if (e.code === 'Space' && e.target.tagName !== 'BUTTON') {
       if (!e.repeat) toggle();
     } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') step(e.code === 'ArrowLeft' ? -1 : 1);
@@ -509,7 +552,7 @@ async function start() {
         lens.position.set(7.4, 8.3, 11.87);
         lens.lookAt(0, focusHeight(id), -0.94);
       } else if (club ? id === 1 : id === 4) {
-        lens.position.set(1.43 * Math.cos((seconds * 2 * Math.PI) / durations[id]), 4.2, 8.46);
+        lens.position.set(1.43 * Math.cos((seconds * 2 * Math.PI) / durations[id]), 5.21, 10.2);
         lens.lookAt(0, focusHeight(id), 0);
       } else {
         lens.position.set(0, 1.37, 4.4);

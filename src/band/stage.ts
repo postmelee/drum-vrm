@@ -66,11 +66,9 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
     const rig = new PlayerRig(models[index + 1].vrm, placements[index], index * 1.73 + 0.31);
     return stringPlayer(scene, rig, part, index, show, amps[index]);
   });
-  const vocals = show.voice.length
-    ? singer(scene, new PlayerRig(models.at(-1)!.vrm, front, 4.34), show)
-    : undefined;
+  const vocals = show.voice.length ? singer(scene, new PlayerRig(models.at(-1)!.vrm, front, 4.34), show) : undefined;
   const shots = cutList(show, plan.hits);
-  if (audience) floorCuts(shots, audience.cues, show);
+  if (audience) floorCuts(shots, audience.cues, show, audience.contact);
   const original = shots.map(s => ({ ...s }));
   const accents = plan.hits.filter(h => ['kick', 'crash', 'snare'].includes(h.instrument));
   const hits = plan.hits;
@@ -100,7 +98,8 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
   const exposure = () => drum.renderer.render(scene, camera);
   let clock = 0;
   const draw = () => {
-    const distant = !orbit && !compare && ['wide', 'room', 'pit', 'rail', 'floor'].includes(current.lens);
+    const distant =
+      !orbit && !compare && ['wide', 'room', 'pit', 'rail', 'floor', 'contact', 'dancer'].includes(current.lens);
     audience?.draw(clock, orbit || distant, distant && current.lens !== 'rail');
     drape?.apply();
     try {
@@ -121,6 +120,8 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
             pit: 0,
             rail: 0,
             floor: 0,
+            contact: 0,
+            dancer: 0,
           }[current.lens];
       if (blur) lens.render(drum.renderer, camera, 1 / current.focus, blur, exposure);
       else exposure();
@@ -147,6 +148,8 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
             plan.kit,
             !!audience,
             audience ? sample(audience.cues.open, clock) : 0,
+            audience?.contact,
+            clock,
           );
       },
     ],

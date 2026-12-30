@@ -4,7 +4,8 @@ import { hz, opening } from '../../src/band/crowd/drive.ts';
 import { listeners, centerZ } from '../../src/band/crowd/people.ts';
 import { closeLoop, planPaths, pathReader } from '../../src/band/crowd/flow.ts';
 import { choreograph } from '../../src/band/crowd/choreography.ts';
-import { guardFaces } from './guard.mjs';
+import { planPushes } from './pushes.mjs';
+import { guardPlan } from './guard.mjs';
 import { planSteps } from './tread.mjs';
 import { makeRig, applyPose } from './rig.mjs';
 
@@ -13,7 +14,7 @@ import { makeRig, applyPose } from './rig.mjs';
 export const duration = 40;
 const pad = 4;
 
-export function clubPlan() {
+export function clubPlan(reference) {
   const people = listeners();
   for (const p of people) p.period = duration / Math.round(duration / p.period);
   const beat = Array.from({ length: (duration + pad * 2) * hz }, (_, i) => (i / hz - pad) * 2);
@@ -23,7 +24,7 @@ export function clubPlan() {
     return 0.109 + enter * exit * (0.694 + 0.12 * Math.cos(0.185 * b) + 0.067 * Math.sin(0.47 * b));
   });
   const impact = beat.map((b, k) => (Math.abs(Math.round(b) - b) < 0.001 ? drive[k] : 0));
-  const cues = { returnHome: true, beat, drive, impact, ...opening(drive) };
+  const cues = { reference, returnHome: true, beat, drive, impact, ...opening(drive) };
   if (cues.bursts.length !== 1) throw Error('Expected one complete opening');
   // Seed the next lap from a full warm-up. Each person approaches the
   // final rest position from the same side on both passes.
@@ -33,7 +34,8 @@ export function clubPlan() {
   closeLoop(paths, people, duration, pad);
   // Leave the quiet handles identical for both sides of the loop.
   cues.sites = planSteps(people, cues, paths, pad + 1, duration + pad - 1);
-  cues.guards = guardFaces(people, cues, paths);
+  Object.assign(cues, guardPlan(people, cues, paths));
+  cues.pushes = planPushes(people, cues, paths);
   const acts = choreograph(people, cues, paths);
   function sample(id, t) {
     const { pose, mark } = acts[id](t + pad);
@@ -49,7 +51,9 @@ export function clubPlan() {
     }
     return { pose, mark };
   }
-  return { people, sample };
+  const visitors = new Set(people.filter(p => cues.visits[p.id].length).map(p => p.id));
+  const planted = new Set(people.filter(p => cues.solos[p.id].length).map(p => p.id));
+  return { people, sample, visitors, planted, cues };
 }
 
 // Retain every change above a tolerance measured at the source samples.
@@ -101,10 +105,10 @@ function thin(samples, rate, tolerance, rotation) {
 }
 
 const up = new Vector3(0, 1, 0);
-export function clubTracks(p, sample, prefix) {
+export function clubTracks(p, sample, prefix, precise = false) {
   const rig = makeRig();
   const bones = Object.values(rig.bones).filter(b => !b.name.endsWith('Toes'));
-  const rate = p.core ? 180 : 60,
+  const rate = precise ? 240 : 120,
     frames = rate * duration;
   const place = new Quaternion(),
     home = sample(p.id, 0).mark;
@@ -136,7 +140,7 @@ export function clubTracks(p, sample, prefix) {
   const tracks = [new VectorKeyframeTrack(prefix + 'Hips.position', ...thin(positions, rate, 0.00017, false))];
   for (const [j, b] of bones.entries()) {
     const lower = /Leg|Hips|Foot/.test(b.name);
-    const tolerance = lower ? 0.000149 : p.core ? 0.00048 : 0.0019;
+    const tolerance = lower ? 0.000149 : precise ? 0.00048 : 0.0019;
     const track = thin(channels[j].values, rate, tolerance, true);
     tracks.push(new QuaternionKeyframeTrack(prefix + b.name + '.quaternion', ...track));
   }

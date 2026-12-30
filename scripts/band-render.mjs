@@ -1,5 +1,5 @@
 // Optional offline renderer. Chrome exposes WebCodecs in a secure file context.
-// A fresh profile and all generated files stay inside the take directory.
+// The profile and raw video default to a private subfolder of the take.
 import { installShutter } from './band-shutter.mjs';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
@@ -20,15 +20,22 @@ const {
     height: { type: 'string', default: '1080' },
     start: { type: 'string', default: '0' },
     duration: { type: 'string' },
-    label: { type: 'string', default: 'Live' },
+    label: { type: 'string' },
     'motion-blur': { type: 'boolean' },
     'audit-only': { type: 'boolean' },
     frames: { type: 'boolean' },
     cuts: { type: 'string' },
     view: { type: 'string' },
+    replay: { type: 'string' },
+    visits: { type: 'string' },
+    'replay-lang': { type: 'string' },
     player: { type: 'string', default: '1' },
   },
 });
+if (o.replay != null && o.visits != null) throw Error('Choose either --replay or --visits.');
+const study = o.replay != null || o.visits != null;
+o.label ??= o.visits != null ? 'Visits' : study ? 'Replay' : 'Live';
+if (!study && o['replay-lang'] != null) throw Error('Use --replay-lang with --replay or --visits.');
 if (![name, o.label].every(x => /^[\w-]{1,64}$/.test(x))) throw Error('Use simple take and output names.');
 const dir = resolve('.local/band.noindex', name);
 const source = readFileSync(join(dir, 'project.json'));
@@ -37,11 +44,13 @@ const height = Number(o.height),
   width = (height * 16) / 9,
   fps = Number(o.fps),
   start = Number(o.start);
-const duration = Math.min(Number(o.duration ?? show.duration), show.duration - start);
+if (![30, 60].includes(fps) || ![720, 1080].includes(height)) throw Error('Use 720p or 1080p at 30 or 60 fps.');
+const replay = study ? (await import('./audience/replay.mjs')).planReplay(name, o, fps) : undefined;
+const duration = replay?.duration ?? Math.min(Number(o.duration ?? show.duration), show.duration - start);
 const cuts = o.cuts ? JSON.parse(readFileSync(o.cuts, 'utf8')) : null;
-if (![30, 60].includes(fps) || ![720, 1080].includes(height) || !(duration > 0 && start >= 0))
+if (!(duration > 0 && start >= 0))
   throw Error('Use 720p or 1080p, 30 or 60 fps, with a range inside the recording.');
-const frames = Math.ceil(duration * fps);
+const frames = replay?.frames ?? Math.ceil(duration * fps);
 const audio = join(dir, 'recording');
 if (createHash('sha256').update(readFileSync(audio)).digest('hex') !== show.audioHash)
   throw Error('Audio changed. Prepare again.');
@@ -51,7 +60,7 @@ const inspect = o['audit-only'];
 if (o.frames && !inspect) throw Error('Use --frames with band:audit.');
 const deliver = join(dir, o.label + '.mp4');
 if (!inspect && existsSync(deliver)) throw Error('Choose a new --label. This movie already exists.');
-const work = mkdtempSync(join(dir, inspect ? 'audit-' : 'export-'));
+const work = mkdtempSync(join(process.env.BAND_RENDER_SCRATCH || dir, inspect ? 'audit-' : 'export-'));
 const profile = join(work, 'browser.noindex'),
   stream = join(work, 'video.h264');
 const env = { ...process.env, TMPDIR: work, TMP: work, TEMP: work };
@@ -69,7 +78,8 @@ try {
   page.on('pageerror', e => console.error(e.message));
   await page.exposeFunction('saveFrames', (bytes, n) => {
     appendFileSync(stream, Buffer.from(bytes, 'base64'));
-    if (n % 300 === 0 || n === frames) console.log(n + '/' + frames, ((Date.now() - then) / 1000).toFixed(1) + 's');
+    if (n % 300 === 0 || n === frames)
+      console.log(n + '/' + frames, ((Date.now() - then) / 1000).toFixed(1) + 's');
   });
   await page.goto(pathToFileURL(file).href + '?render', { timeout: 120000, waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.band || window.err, null, { timeout: 120000 });
@@ -123,6 +133,7 @@ try {
 }
 
 async function encode(page, roster) {
+  if (replay) await replay.install(page);
   const blur = !!o['motion-blur'];
   if (blur) await page.evaluate(installShutter, { width, height, start, end: start + duration, fps });
   const details = await page.evaluate(
@@ -135,9 +146,11 @@ async function encode(page, roster) {
         !Array.from(document.querySelector('#editor').options).some(o => o.value === view + '-' + player)
       )
         throw Error('Choose a camera in this take and a valid one-based --player.');
-      s.setView(view ? { lens: view, player } : undefined, view === 'boards');
-      s.resize(width, height);
-      s.render(start);
+      if (!window.band.replayChecks) {
+        s.setView(view ? { lens: view, player } : undefined, view === 'boards');
+        s.resize(width, height);
+        s.render(start);
+      }
       const config = {
         codec: 'avc1.64002a',
         width,
@@ -207,13 +220,19 @@ async function encode(page, roster) {
       if (failed) throw failed;
       if (chunks.length) await save(frames);
       if (packets !== frames) throw Error('Lost frames.');
-      return { packets, config, shots: s.shots };
+      return {
+        packets,
+        config,
+        shots: s.shots,
+        shutterCounts: window.band.shutterCounts,
+        replayChecks: window.band.replayChecks?.(),
+      };
     },
     { fps, width, height, start, frames, cuts, view: o.view, player: Number(o.player) - 1 },
   );
   writeFileSync(
     join(work, 'render.json'),
-    JSON.stringify({ roster, start, duration, frames, blur, ...details }, null, 2),
+    JSON.stringify({ roster, start, duration, frames, blur, replay: replay?.report, ...details }, null, 2),
   );
 }
 
@@ -230,22 +249,14 @@ if (!inspect) {
       'h264',
       '-i',
       stream,
-      '-ss',
-      String(start),
-      '-i',
-      audio,
+      ...(replay ? [] : ['-ss', String(start), '-i', audio]),
       '-t',
       String(frames / fps),
       '-map',
       '0:v:0',
-      '-map',
-      '1:a:0',
       '-c:v',
       'copy',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '256k',
+      ...(replay ? ['-an'] : ['-map', '1:a:0', '-c:a', 'aac', '-b:a', '256k']),
       '-movflags',
       '+faststart',
       '-metadata',
@@ -260,8 +271,7 @@ if (!inspect) {
     +video.nb_frames !== frames ||
     video.width !== width ||
     video.height !== height ||
-    sound.codec_type !== 'audio' ||
-    Math.abs(+sound.duration - duration) > 0.06
+    (replay ? sound !== undefined : sound?.codec_type !== 'audio' || Math.abs(+sound.duration - duration) > 0.06)
   )
     throw Error('Mux verification failed.');
   renameSync(mp4, deliver);

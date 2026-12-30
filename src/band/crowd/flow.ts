@@ -1,20 +1,21 @@
 import { ease, mix, sat } from '../model.ts';
 import { sample, hz, type Response } from './drive.ts';
-import { bounds, centerZ, type Listener } from './people.ts';
-import { rounds, soloTarget } from './turns.ts';
+import { centerZ, type Listener } from './people.ts';
+import { invitations, gate, type Trip } from './admission.ts';
+import { solver, type Body } from './contact.ts';
 
 export const pathRate = 12;
 const units = 2000; // half millimetres in signed 16-bit lanes
-type Walker = Listener & {
-  vx: number;
-  vz: number;
-  px: number;
-  pz: number;
-  ox: number;
-  oz: number;
-  radius: number;
-  turns: ReturnType<typeof rounds>;
-};
+const substeps = 3;
+const prepare = 1.24; // Seconds before a phrase to check entry and clear the swing.
+const dt = 1 / (substeps * pathRate);
+
+type Walker = Listener &
+  Body & {
+    angle: number;
+    offset: number;
+    trip?: Trip;
+  };
 export function pitShape(t: number) {
   return {
     cx: 0.31 * Math.sin(t * 0.49) + 0.19 * Math.sin(t * 0.81),
@@ -24,28 +25,67 @@ export function pitShape(t: number) {
   };
 }
 
-function move(p: Walker, cues: Response, t: number) {
-  p.ox = p.px;
-  p.oz = p.pz;
-  const { cx, cz, rx, rz } = pitShape(t);
+type Shape = ReturnType<typeof pitShape>;
+
+function state(p: Listener, seed?: { x: number; z: number }): Walker {
+  return {
+    ...p,
+    px: seed?.x ?? p.x,
+    pz: seed?.z ?? p.z,
+    vx: 0,
+    vz: 0,
+    radius: Math.max(0.251, 0.282 * p.scale),
+    mass: 73 * p.scale ** 2.6 + 4.2 * p.roll,
+    clearance: 0,
+    planted: false,
+    stagger: 0,
+    angle: gate(p),
+    offset: 0,
+  };
+}
+
+// Accelerate toward an intended velocity. Only the contact solver
+// changes the velocity instantaneously. Recovery damps momentum while
+// the feet replant, then lets the walker steer again.
+function steer(p: Walker, x: number, z: number, speed: number, gain: number, holds?: Body[]) {
+  const d = Math.sqrt(x * x + z * z);
+  // Anticipate a sweeping foot. Aim for the nearer tangent before
+  // reaching a planted dancer. Anyone still in motion can collide.
+  if (holds && d > 0.12)
+    for (const b of holds) {
+      if (p === b) continue;
+      const ox = b.px - p.px,
+        oz = b.pz - p.pz;
+      const depth = (ox * x + oz * z) / d;
+      if (depth < 0.05 || depth > Math.min(d + 0.2, 2.71)) continue;
+      const lateral = (ox * z - oz * x) / d;
+      const radius = p.radius + b.radius + b.clearance + 0.1;
+      if (Math.abs(lateral) >= radius) continue;
+      const side = Math.abs(lateral) < 0.05 ? p.handed : Math.sign(lateral);
+      const alpha = Math.asin(Math.min(1, radius / Math.hypot(ox, oz))) - Math.atan2(Math.abs(lateral), depth);
+      const turn = side * alpha * ease((2.71 - depth) / 0.89);
+      const c = Math.cos(turn),
+        s = Math.sin(turn);
+      [x, z] = [c * x - s * z, s * x + c * z];
+    }
+  const limit = Math.min(gain, speed / Math.max(d, 1e-5));
+  const dx = x * limit - p.vx,
+    dz = z * limit - p.vz;
+  const hold = ease(p.stagger / 0.87);
+  const force = 7.6 + 2.1 * p.mood;
+  const a =
+    Math.min(dt * (6.85 + p.mood), (dt * force) / Math.max(0.0001, Math.sqrt(dx * dx + dz * dz))) * (1 - 0.98 * hold);
+  p.vx += dx * a - p.vx * hold * dt * 1.82;
+  p.vz += dz * a - p.vz * hold * dt * 1.82;
+  p.px += p.vx * dt;
+  p.pz += p.vz * dt;
+}
+
+function watch(p: Walker, cues: Response, t: number, { cx, cz, rx, rz }: Shape) {
   const r = Math.sqrt(((p.px - cx) / rx) ** 2 + ((p.pz - cz) / rz) ** 2);
   const u = t + 0.25 - p.delay - Math.min(r, 1.6) * 0.23;
   const open = sample(cues.open, u);
   const effort = sample(cues.drive, u);
-  p.radius = 0.292 * p.scale;
-  if (p.core) {
-    const action = soloTarget(p, p.turns, t);
-    p.px = action.x;
-    p.pz = action.z;
-    let ramp = 0;
-    for (const s of p.turns) {
-      if (s.start > t + 1) break;
-      if (s.end >= t - 0.7)
-        ramp = Math.max(ramp, Math.min(ease((t - s.start + 0.93) / 0.85), ease((s.end + 0.62 - t) / 0.55)));
-    }
-    p.radius += 0.857 * Math.max(0.21 * open, ramp);
-    return;
-  }
   // Delay by distance from the first few dancers. Move primarily
   // backwards or sideways while keeping a dense rail against the deck.
   const phi = p.phase,
@@ -55,7 +95,7 @@ function move(p: Walker, cues: Response, t: number) {
   const surge = hustle * (0.135 * Math.sin(t * 1.23 + p.x * 0.74) + 0.07 * Math.cos(t * 1.61 + phi));
   const x = p.x,
     z = p.z - centerZ;
-  const a = Math.atan2(z / rz, x / rx);
+  const a = Math.atan2(z / rz, x / rx) + open * p.offset;
   const ring = 1 + 0.039 * Math.sin(3 * a + t * 0.89) + 0.057 * Math.cos(2 * a - t * 0.54) + p.roll * 0.028;
   const rest = Math.sqrt((x / rx) ** 2 + (z / rz) ** 2);
   const away = sat((1.94 - rest) / 0.98);
@@ -67,111 +107,125 @@ function move(p: Walker, cues: Response, t: number) {
   const goalX = p.x + sway + mix(0, rx * Math.cos(arc) * distance - x + cx * open * away, 1 - rail);
   const goalZ =
     p.z + surge + (rz * Math.sin(arc) * distance - z + (cz - centerZ) * open * away) * (1 - rail) - effort * 0.1;
-  const dx = goalX - p.px,
+
+  let dx = goalX - p.px,
     dz = goalZ - p.pz;
-  const resistance = rail * 0.14 + 0.61;
-  p.vx = p.vx * (1 - resistance) + dx * 1.4;
-  p.vz = p.vz * (1 - resistance) + dz * 1.4;
-  const clearance = open * (ring + 0.034) - r;
-  if (clearance > 0 && r > 0.001 && rail < 0.8) {
-    const push = clearance * 4.4 * (1 - rail);
-    p.vx += (push * (p.px - cx)) / (r * rx);
-    p.vz += (push * (p.pz - cz)) / (r * rz);
+  const gap = open * (ring + 0.034) - r;
+  if (gap > 0 && r > 0.001 && rail < 0.8) {
+    const push = gap * 1.95 * (1 - rail);
+    dx += (push * (p.px - cx)) / (r * rx);
+    dz += (push * (p.pz - cz)) / (r * rz);
   }
-  const speed = Math.sqrt(p.vx ** 2 + p.vz ** 2);
-  const step = Math.min(1, (1.32 + 0.68 * p.mood) / Math.max(0.001, speed)) / pathRate;
-  p.px += p.vx * step;
-  p.pz += p.vz * step;
+  steer(p, dx, dz, 1.32 + 0.68 * p.mood, 2.51 - 0.43 * rail);
 }
 
-// Several position-based separation passes, using a spatial grid for
-// neighbouring bodies. The core trajectories carry their own clearances.
-const cell = 0.73;
-const columns = 20;
-function separate(crowd: Walker[], heads: Int32Array, links: Int32Array) {
-  heads.fill(-1);
-  for (const p of crowd) {
-    const col = 2 + Math.floor((p.px + bounds.x) / cell);
-    const row = 2 + Math.floor((p.pz - bounds.front) / cell);
-    const index = col + columns * row;
-    // Core walkers come first and may have longer reach than one cell.
-    for (let k = -columns; k <= columns; k += columns) {
-      for (let slot = index + k - 1; slot <= index + k + 1; slot++) {
-        for (let j = heads[slot]; j >= 0; j = links[j]) pushApart(p, crowd[j]);
+function enter(p: Walker, q: Trip, t: number, { cx, cz, rx, rz }: Shape, holds: Body[]) {
+  const { solo: s } = q;
+  const a = q.angle + q.exit;
+  const outX = cx + rx * Math.cos(a) * 1.12,
+    outZ = cz + rz * Math.sin(a) * 1.12;
+  p.offset = Math.atan2(Math.sin(a - p.angle), Math.cos(a - p.angle));
+  if (s) {
+    // Reserve space before loading the support leg. Its solved landing
+    // is the anchor for the duration of the phrase. On release, the
+    // dancer comes under the same steering and mass rules as everyone.
+    const reach = s.move === 'NY_TwoStep' || s.move === 'FL_Stomp' ? 0.81 : 0.91;
+    p.clearance = reach * ease((t - s.start + prepare) / 1.09) * ease((s.end + 0.88 - t) / 0.69);
+    if (t >= s.arrive && t < s.depart) {
+      if (!p.planted) {
+        s.x = p.px;
+        s.z = p.pz;
       }
+      p.planted = true;
+      p.vx = 0;
+      p.vz = 0;
+      return;
     }
-    if (!p.core) {
-      for (let j = 0; crowd[j]?.core; j++) pushApart(p, crowd[j]);
-      links[p.id] = heads[index];
-      heads[index] = p.id;
+    p.planted = false;
+    if (t < s.arrive) {
+      const bend = q.bend * (1 - ease((t - q.start) / (s.arrive - q.start)));
+      const pace = q.speed * ease((s.arrive + 0.18 - t) / 0.86);
+      steer(p, q.x - p.px - bend * Math.sin(q.angle), q.z - p.pz + bend * Math.cos(q.angle), pace, 4.84);
+    } else {
+      steer(p, outX - p.px, outZ - p.pz, q.speed, 2.18, holds);
     }
+    return;
   }
-  for (const p of crowd) {
-    const d = Math.sqrt((p.px - p.ox) ** 2 + (p.pz - p.oz) ** 2);
-    if (!p.core && d > 0.24) {
-      p.px = p.ox + ((p.px - p.ox) * 0.24) / d;
-      p.pz = p.oz + ((p.pz - p.oz) * 0.24) / d;
-    }
-    p.px = Math.max(-bounds.x, Math.min(bounds.x, p.px));
-    p.pz = Math.max(bounds.front, Math.min(bounds.back, p.pz));
-  }
+
+  // Reach through the passing gap.
+  // A deflection can leave this trajectory entirely. Steering takes
+  // control again only after the body has recovered from the impulse.
+  const u = ease((t - q.start) / (q.pass - q.start));
+  const nx = Math.cos(q.angle),
+    nz = Math.sin(q.angle);
+  const x = q.x - q.reach * nx - q.bend * nz * (1.37 - u);
+  const z = q.z - q.reach * nz + q.bend * nx * (1.37 - u);
+  const turn = ease((t - q.pass - q.reach * 0.27 + 0.17) / 0.78);
+  steer(p, mix(x, outX, turn) - p.px, mix(z, outZ, turn) - p.pz, q.speed, 3.21, holds);
 }
-function pushApart(a: Walker, b: Walker) {
-  const x = a.px - b.px,
-    z = a.pz - b.pz;
-  const sum = a.radius + b.radius,
-    d2 = x * x + z * z;
-  if (d2 >= sum * sum || d2 < 1e-12) return;
-  const force = (sum / Math.sqrt(d2) - 1) * (b.core ? 0.8 : 0.52);
-  a.px += x * force;
-  a.pz += z * force;
-  if (!b.core) {
-    b.px -= x * force;
-    b.pz -= z * force;
+
+function move(p: Walker, cues: Response, t: number, shape: Shape, holds: Body[]) {
+  p.clearance = 0;
+  p.stagger = Math.max(0, p.stagger - dt * (1.78 + 0.58 * p.mood));
+  const trip = p.trip;
+  if (trip && t <= trip.end) {
+    const s = trip.solo;
+    // Someone pinned at the edge can abandon a wide kick and keep
+    // moving. Reserve space only after an actual approach to the mark.
+    if (
+      s &&
+      t >= s.start - prepare &&
+      t < s.start - prepare + dt &&
+      Math.hypot((p.px - shape.cx) / shape.rx, (p.pz - shape.cz) / shape.rz) > 0.9
+    ) {
+      trip.solo = undefined;
+      trip.reach = 0.74;
+    }
+    const landing = !p.planted;
+    enter(p, trip, t, shape, holds);
+    if (landing && p.planted && s) cues.solos?.[p.id].push(s);
+  } else {
+    p.planted = false;
+    // A person displaced along the perimeter drifts back around it,
+    // gradually filling the middle as the music subsides.
+    p.offset *= 1 - dt * 0.38;
+    watch(p, cues, t, shape);
   }
 }
 
 export function planPaths(cues: Response, people: Listener[], seeds?: { x: number; z: number }[]) {
-  const crowd: Walker[] = people.map(p => ({
-    ...p,
-    px: seeds?.[p.id].x ?? p.x,
-    pz: seeds?.[p.id].z ?? p.z,
-    ox: p.x,
-    oz: p.z,
-    vx: 0,
-    vz: 0,
-    radius: 0,
-    turns: rounds(cues, p),
-  }));
+  const admit = invitations(cues, people);
+  cues.impacts = people.map(() => []);
+  const crowd = people.map(p => state(p, seeds?.[p.id]));
+  const solve = solver(crowd);
+  const holds: Body[] = [];
   const steps = Math.ceil((cues.drive.length * pathRate) / hz) + 1;
   const raw = new Float32Array(steps * crowd.length * 2);
-  const heads = new Int32Array(columns * 18),
-    links = new Int32Array(crowd.length);
-  for (let frame = -18; frame < steps; frame++) {
-    const t = Math.max(0, frame) / pathRate;
-    for (const p of crowd) move(p, cues, t);
-    const passes = sample(cues.open, t) > 0.55 ? 22 : 14;
-    for (let iter = 0; iter < passes; iter++) separate(crowd, heads, links);
+  for (let index = -18 * substeps; index <= (steps - 1) * substeps; index++) {
+    const t = index * dt;
+    const shape = pitShape(Math.max(0, t));
+    admit(crowd, t, shape);
+    holds.length = 0;
+    for (const p of crowd) if (p.clearance > 0) holds.push(p);
+    for (const p of crowd) move(p, cues, t, shape, holds);
+    const pressure = sample(cues.open, t);
+    solve(t, pressure > 0.5 ? 7 : 4, t > 0 && t < cues.drive.length / hz && pressure > 0.13 ? cues.impacts : undefined);
+    if (index < 0 || index % substeps) continue;
     for (const p of crowd) {
-      p.vx = (p.px - p.ox) * pathRate;
-      p.vz = (p.pz - p.oz) * pathRate;
-      if (frame >= 0) {
-        const j = (steps * p.id + frame) * 2;
-        raw[j] = p.px;
-        raw[j + 1] = p.pz;
-      }
+      const i = 2 * (steps * p.id + index / substeps);
+      raw[i] = p.px;
+      raw[i + 1] = p.pz;
     }
   }
   const paths = new Int16Array(raw.length);
-  // Remove solver chatter before generating foot contacts.
+  // Light antialiasing leaves a sharp velocity change at a collision.
   for (const p of crowd)
     for (let k = 0; k < steps; k++) {
-      const index = (p.id * steps + k) * 2;
-      const prior = index - (k > 0 ? 2 : 0),
-        next = index + (k + 1 < steps ? 2 : 0);
+      const i = 2 * (p.id * steps + k),
+        prev = k ? i - 2 : i,
+        next = k + 1 < steps ? i + 2 : i;
       for (const d of [0, 1]) {
-        const v = (raw[prior + d] + 2 * raw[index + d] + raw[next + d]) * 0.25;
-        paths[index + d] = Math.round(v * units);
+        paths[i + d] = Math.round((0.12 * raw[prev + d] + 0.76 * raw[i + d] + 0.12 * raw[next + d]) * units);
       }
     }
   return paths;
@@ -188,38 +242,39 @@ export function pathReader(paths: Int16Array, count: number) {
     return { x: mix(paths[k], paths[j], s - i) / units, z: mix(paths[k + 1], paths[j + 1], s - i) / units };
   };
 }
-// Close a silent group loop on its padded handles. Blend trajectories
-// before IK, then resolve the neighbours again so two converging paths
-// cannot occupy the same spot just before the wrap.
+// Rejoin the same people in the silent handles. Straight blends can
+// exchange two neighbours in one frame. Alternate time smoothing and
+// separation along the seam, keeping both ends fixed, before foot IK.
 export function closeLoop(paths: Int16Array, people: Listener[], duration: number, pad: number) {
   const stride = paths.length / (2 * people.length);
-  const heads = new Int32Array(columns * 18),
-    links = new Int32Array(people.length);
-  const crowd: Walker[] = people.map(p => ({
-    ...p,
-    px: p.x,
-    pz: p.z,
-    ox: p.x,
-    oz: p.z,
-    vx: 0,
-    vz: 0,
-    radius: 0.274 * p.scale,
-    turns: [],
-  }));
-  const cycle = duration * pathRate;
-  const start = (duration + pad - 3) * pathRate;
-  for (let i = start; i < stride; i++) {
-    const w = ease((i - start) / (1.55 * pathRate));
+  const crowd = people.map(p => state(p)),
+    solve = solver(crowd);
+  const cycle = Math.round(duration * pathRate);
+  const start = Math.max(cycle, Math.round((duration + pad - 4) * pathRate));
+  const end = Math.max(start + 2, Math.round((duration + pad - 1) * pathRate));
+  for (let i = start + 1; i < stride; i++) {
+    const w = ease((i - start) / (end - start));
     for (const p of crowd) {
       const k = 2 * (stride * p.id + i);
-      p.ox = p.px = mix(paths[k], paths[k - 2 * cycle], w) / units;
-      p.oz = p.pz = mix(paths[k + 1], paths[k + 1 - 2 * cycle], w) / units;
+      paths[k] = Math.round(mix(paths[k], paths[k - 2 * cycle], w));
+      paths[k + 1] = Math.round(mix(paths[k + 1], paths[k + 1 - 2 * cycle], w));
     }
-    if (w < 1) for (let pass = 0; pass < 14; pass++) separate(crowd, heads, links);
-    for (const p of crowd) {
-      const k = 2 * (stride * p.id + i);
-      paths[k] = Math.round(p.px * units);
-      paths[k + 1] = Math.round(p.pz * units);
+  }
+  for (let pass = 0; pass < 36; pass++) {
+    const weight = pass === 0 ? 0 : 0.38;
+    for (let j = start + 1; j < end; j++) {
+      const i = pass % 2 ? end + start - j : j;
+      for (const p of crowd) {
+        const k = 2 * (stride * p.id + i);
+        p.px = (paths[k] + weight * (paths[k - 2] + paths[k + 2] - 2 * paths[k])) / units;
+        p.pz = (paths[k + 1] + weight * (paths[k - 1] + paths[k + 3] - 2 * paths[k + 1])) / units;
+      }
+      solve(i / pathRate, pass === 0 ? 8 : 3);
+      for (const p of crowd) {
+        const k = 2 * (stride * p.id + i);
+        paths[k] = Math.round(p.px * units);
+        paths[k + 1] = Math.round(p.pz * units);
+      }
     }
   }
 }

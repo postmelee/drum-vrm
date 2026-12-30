@@ -2,25 +2,26 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { AnimationMixer, LoopOnce, LoadingManager, Vector3, Quaternion } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { breaks } from './breaks.mjs';
+import { liveOptions } from './live-options.mjs';
+import { join } from 'node:path';
 import { clubPlan, duration } from './club-bake.mjs';
 import { centerZ } from '../../src/band/crowd/people.ts';
 import { applyPose, makeRig } from './rig.mjs';
 
-const dir = '.local/audience.noindex/Live/';
+const { dir, reference, solos } = liveOptions();
 const loader = new GLTFLoader(
   new LoadingManager().setURLModifier(() => {
     throw Error('Unexpected external request');
   }),
 );
-const plan = clubPlan();
+const plan = clubPlan(reference);
 const rig = makeRig();
 const footPads = [-0.078, 0.195].flatMap(z => [-0.056, 0.056].map(x => new Vector3(x, -0.095, z)));
 const point = new Vector3(),
   target = new Vector3();
 
 async function test(file, count, solo) {
-  const buf = readFileSync(dir + file + '.glb');
+  const buf = readFileSync(join(dir, file + '.glb'));
   const { scene, animations } = await loader.parseAsync(
     buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
     '',
@@ -64,6 +65,9 @@ async function test(file, count, solo) {
   }
   console.log(file, { count, keys, seam });
   assert.ok(seam < 0.000001, 'loop boundary');
+  const ids = skins.map(skin => (solo ? 0 : Number(/^P(\d+)_/.exec(skin.skeleton.bones[0].name)?.[1]) - 1));
+  assert.equal(new Set(ids).size, count);
+  if (file === 'Loops/Entrants') assert.deepEqual(new Set(ids), plan.visitors);
   const feet = skins.map(skin => {
     assert.equal(skin.parent, scene);
     assert.equal(skin.skeleton.bones.length, 22);
@@ -76,7 +80,7 @@ async function test(file, count, solo) {
   action.setLoop(LoopOnce, 1);
   action.clampWhenFinished = true;
   action.play();
-  const frames = Math.round(seconds * (solo ? 480 : count === 4 ? 180 : 60));
+  const frames = Math.round(seconds * (solo ? 480 : count < plan.people.length ? 240 : 120));
   let lowest = Infinity,
     err = 0,
     highest = 0,
@@ -89,7 +93,7 @@ async function test(file, count, solo) {
     mixer.setTime(Math.min(t, clip.duration));
     scene.updateMatrixWorld(true);
     for (let j = 0; j < count; j++) {
-      const { pose, mark } = solo ? { pose: solo.pose((solo.beats * i) / frames) } : plan.sample(j, t);
+      const { pose, mark } = solo ? { pose: solo.pose((solo.beats * i) / frames) } : plan.sample(ids[j], t);
       if (mark) {
         for (let k = 0; k < j; k++) {
           const other = markers[k];
@@ -107,11 +111,11 @@ async function test(file, count, solo) {
         if (heel > 0) continue;
         target.copy(pos);
         if (mark) {
-          const c = Math.cos(mark.yaw) * plan.people[j].scale,
-            s = Math.sin(mark.yaw) * plan.people[j].scale;
+          const c = Math.cos(mark.yaw) * plan.people[ids[j]].scale,
+            s = Math.sin(mark.yaw) * plan.people[ids[j]].scale;
           target.set(
             -mark.x - c * pos.x - s * pos.z,
-            pos.y * plan.people[j].scale,
+            pos.y * plan.people[ids[j]].scale,
             centerZ - mark.z + s * pos.x - c * pos.z,
           );
         }
@@ -128,6 +132,6 @@ async function test(file, count, solo) {
   assert.ok(err < 0.001);
   if (count > 1) assert.ok(Math.sqrt(min) > 0.45);
 }
-for (const move of breaks) await test('Loops/' + move.name, 1, move);
-await test('Loops/Quartet', 4);
+for (const move of solos) await test('Loops/' + move.name, 1, move);
+await test('Loops/Entrants', plan.visitors.size);
 await test('Club', plan.people.length);

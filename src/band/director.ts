@@ -4,6 +4,8 @@ import { at, before, ease, sat, type Show } from './model';
 import { v } from './space';
 import type { stringPlayer } from './players';
 import type { singer } from './vocal';
+import { dancerFrame } from './crowd/dancer-camera';
+import { contactFrame, type ContactCamera } from './crowd/contact-camera';
 
 type Strings = ReturnType<typeof stringPlayer>;
 type Vocals = ReturnType<typeof singer>;
@@ -13,6 +15,8 @@ export type Lens =
   | 'pit'
   | 'rail'
   | 'floor'
+  | 'contact'
+  | 'dancer'
   | 'drums'
   | 'overhead'
   | 'vocal'
@@ -119,9 +123,7 @@ export function cutList(show: Pick<Show, 'bars' | 'voice' | 'parts'>, hits: Hit[
     show.parts.forEach((p, j) => {
       const notes = activity(p.frames, time, stop);
       if (!notes.length) return;
-      const gestures = notes.filter(f =>
-        f.notes.some(n => n.bend.length || n.slide || n.hammer || n.vibrato),
-      ).length;
+      const gestures = notes.filter(f => f.notes.some(n => n.bend.length || n.slide || n.hammer || n.vibrato)).length;
       const lead = p.kind === 'guitar' && notes.some(f => f.notes.length === 1 && f.notes.some(n => n.fret > 7));
       const repeat = shots.filter(s => s.player === j && ['portrait', 'fret', 'pick'].includes(s.lens)).length;
       const lens =
@@ -154,6 +156,8 @@ export function direct(
   kit?: readonly { id: string; position: readonly number[] }[],
   audience = false,
   aperture = 0,
+  contact?: ContactCamera,
+  seconds = t,
 ) {
   const i = Math.max(0, before(shots, t, at));
   const shot = shots[i],
@@ -220,6 +224,12 @@ export function direct(
       eye = aim.clone().add(relative.applyQuaternion(p.root.getWorldQuaternion(p.root.quaternion.clone())));
       fov = fret ? 28 : 30;
     }
+  } else if (lens === 'dancer') {
+    if (!audience) throw Error('This camera needs an audience.');
+    ({ eye, aim, fov } = dancerFrame(contact?.dancers, seconds, manual ? 0 : sign));
+  } else if (lens === 'contact') {
+    if (!audience) throw Error('This camera needs an audience.');
+    ({ eye, aim, fov } = contactFrame(contact, seconds, manual ? 0 : sign));
   } else if (lens === 'pit' || lens === 'rail' || lens === 'floor') {
     if (!audience) throw Error('This camera needs an audience.');
     // A held camera sweeps continuously through edits. A directed shot
@@ -293,7 +303,9 @@ export function viewsFor(show: Pick<Show, 'parts' | 'voice'>, audience = false) 
     { lens: 'wide', player: 0 },
     { lens: 'room', player: 0 },
   ];
-  if (audience) all.push({ lens: 'pit', player: 0 }, { lens: 'rail', player: 0 }, { lens: 'floor', player: 0 });
+  if (audience) {
+    for (const lens of ['pit', 'rail', 'floor', 'contact', 'dancer'] as const) all.push({ lens, player: 0 });
+  }
   all.push({ lens: 'drums', player: 0 }, { lens: 'overhead', player: 0 });
   all.push({ lens: 'hands', player: 0 }, { lens: 'pedal', player: 0 });
   if (show.parts.length > 1) all.push({ lens: 'pair', player: 0 });

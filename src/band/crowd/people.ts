@@ -9,7 +9,9 @@ export interface Listener {
   id: number;
   x: number;
   z: number;
+  // The original quartet retains its wardrobe and gait while rotating through the floor.
   core: boolean;
+  rosterSize: number;
   style: number;
   scale: number;
   mood: number;
@@ -73,6 +75,7 @@ export function listeners(count = 228) {
     const shirt = core ? [0x504c50, 0xb0a69a, 0x213143, 0x8e3d39][id] : pick(tees);
     people.push({
       id,
+      rosterSize: count,
       x,
       z,
       core,

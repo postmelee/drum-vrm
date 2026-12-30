@@ -30,26 +30,31 @@ function gap(a, b, x, z) {
   return { distance, nx, nz };
 }
 function shoe(out, p, mark, foot) {
-  const [x, h, z, , yaw] = foot;
+  const [x, h, z, pitch, yaw] = foot;
   const c = Math.cos(mark.yaw) * p.scale,
     s = Math.sin(mark.yaw) * p.scale;
   const a = mark.yaw + (yaw * Math.PI) / 180;
   const vx = Math.sin(a) * p.scale,
     vz = Math.cos(a) * p.scale;
-  out.x = mark.x + c * x + s * z + 0.059 * vx;
-  out.z = mark.z - s * x + c * z + 0.059 * vz;
-  out.y = h * p.scale;
+  // Match the actual ankle's arc about the toe or heel in rig.shoe().
+  // A toe-off can raise the ankle high enough to meet a passing shoe.
+  const tilt = (pitch * Math.PI) / 180,
+    pivot = pitch > 0 ? 0.195 : -0.078;
+  const offset = 0.059 + pivot * (1 - Math.cos(tilt)) + 0.095 * Math.sin(tilt);
+  out.x = mark.x + c * x + s * z + offset * vx;
+  out.z = mark.z - s * x + c * z + offset * vz;
+  out.y = (h + 0.095 * Math.cos(tilt) + pivot * Math.sin(tilt)) * p.scale;
   out.fx = 0.081 * vx;
   out.fz = 0.081 * vz;
 }
 function pin(sites, f, t) {
   const p = f.p;
-  const { index, k, lift } = stride(p, t, f.s);
+  const { index, k, lift } = stride(p, t, f.s, f.run);
   const row = sites[2 * p.id + (f.s > 0 ? 0 : 1)];
   const create = () => [0, 0, 0];
   const old = (row[index] ??= create()),
     next = (row[index + 1] ??= create());
-  const share = p.core ? 0.36 : 1;
+  const share = 1 - 0.46 * f.run;
   return { ...f, old, next, k, lift, share, weight: share * ((1 - k) ** 2 + k * k) };
 }
 function offset(f, i) {
@@ -87,7 +92,7 @@ function project({ a, b, radius, space = 0, own = false }) {
   const delta = Math.sqrt(radius ** 2 - dy ** 2) - distance;
   if (delta <= 0.0002) return;
   const top = dy > 0 ? a : b;
-  if (!own && top.lift > 0.54 && Math.min(a.lift, b.lift) < 0.25 && Math.abs(dy) > 0.04) {
+  if (!own && top.lift > 0.43 && Math.min(a.lift, b.lift) < 0.25 && Math.abs(dy) > 0.04) {
     const h = Math.sqrt(radius ** 2 - Math.max(0, distance) ** 2) - Math.abs(dy);
     top.old[2] = Math.min(0.11, top.old[2] + h / top.lift);
     if (Math.abs(a.y - b.y + a.old[2] * a.lift - b.old[2] * b.lift) >= radius - 0.0001) return;
@@ -112,11 +117,30 @@ function solveBlock(people, poses, from, to) {
     const t = frame / rate;
     for (const row of states) {
       const { p, feet } = row;
-      const { mark, pose, solo } = poses[p.id](t);
+      const { mark, pose, solo, gaits } = poses[p.id](t);
       row.mark = mark;
       row.active = !!solo;
       if (solo) continue;
-      for (let k = 0; k < 2; k++) shoe(feet[k], p, mark, pose.feet[k]);
+      for (let k = 0; k < 2; k++) {
+        feet[k].run = gaits[k];
+        shoe(feet[k], p, mark, pose.feet[k]);
+      }
+      // A change of direction can put the swing shoe across its own
+      // support foot, even in the absence of another walker.
+      const [left, right] = feet;
+      const dx = left.x - right.x,
+        dz = left.z - right.z;
+      if (dx * dx + dz * dz < 0.32 ** 2 && Math.abs(left.y - right.y) < 0.15) {
+        left.ax = Math.cos(mark.yaw);
+        left.az = -Math.sin(mark.yaw);
+        const across =
+          dx * left.ax +
+          dz * left.az -
+          Math.abs(left.fx * left.ax + left.fz * left.az) -
+          Math.abs(right.fx * left.ax + right.fz * left.az);
+        if (across < 0.149 && gap(left, right, dx, dz).distance < 0.149)
+          constraints.push({ a: pin(sites, left, t), b: pin(sites, right, t), radius: 0.149, own: true });
+      }
       for (let j = 0; j < p.id; j++) {
         const other = states[j];
         const ax = mark.x - other.mark.x,
@@ -127,11 +151,13 @@ function solveBlock(people, poses, from, to) {
           for (const b of other.feet) {
             const x = a.x - b.x,
               z = a.z - b.z;
-            if (x * x + z * z > (0.49 * mean) ** 2 || Math.abs(a.y - b.y) > 0.18) continue;
+            if (x * x + z * z > (0.59 * mean) ** 2 || Math.abs(a.y - b.y) > 0.18) continue;
             a.ax = ax;
             a.az = az;
             const space = gap(a, b, x, z).distance;
-            if (space > 0.321 * mean) continue;
+            // Opposing recovery steps can close a gap by more than a shoe's
+            // width. Include those pairs before applying either offset.
+            if (space > 0.414 * mean) continue;
             constraints.push({ a: pin(sites, a, t), b: pin(sites, b, t), space, radius: 0.142 * mean });
           }
       }
@@ -149,15 +175,17 @@ function solveBlock(people, poses, from, to) {
       for (const [k, v] of Object.entries(row)) {
         if (Math.hypot(v[0], v[1]) < 0.006) continue;
         const time = (Number(k) - p.shift - (i ? 0 : 0.5)) * p.period;
-        const first = Math.max(from, time - 0.5 * p.period),
+        const first = Math.max(from, time - 0.69 * p.period),
           last = Math.min(to, time + p.period);
         for (let f = Math.ceil(first * rate); f < last * rate; f++) frames.add(f);
       }
     }
     for (const f of frames) {
       const t = f / rate;
-      const { mark, pose, solo } = poses[p.id](t);
+      const { mark, pose, solo, gaits } = poses[p.id](t);
       if (solo) continue;
+      a.run = gaits[0];
+      b.run = gaits[1];
       shoe(a, p, mark, pose.feet[0]);
       shoe(b, p, mark, pose.feet[1]);
       a.ax = Math.cos(mark.yaw);

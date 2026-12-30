@@ -171,16 +171,22 @@ label. The take directory and standalone page include the local recording
 and models. Keep them private. [Inputs, shortcuts and limitations](specs/architecture/band-stage.md)
 
 Run `npm run band:studio -- take --audience` to add 228 concertgoers.
-The recording and the score drive the opening and closing of the pit.
-Try **Pit overview**, **From the stage** and **In the crowd** in the
-camera menu. The original edit boundaries are preserved. Rebuild without
-`--audience` for the empty floor.
+The score and recording drive the pit. People enter, collide, regain
+their footing and leave as the music changes. Try **Pit overview**,
+**Follow collisions** and **Follow dancer**. The director keeps the
+same edit boundaries. Rebuild without `--audience` for the empty floor.
+With an audience, run `npm run band:render -- take --replay auto --replay-lang en`
+to see up to six collisions at one-third speed. The silent `Replay.mp4`
+shows both the concert and the isolated pair, with a strip for each foot.
+Use `npm run band:render -- take --visits auto --replay-lang en` for
+`Visits.mp4`. Follow each mint shirt from entry to exit at half speed.
 
-For a separate silent loop, run `npm run audience:live` and
-`npm run audience:live:check`. Open `.local/audience.noindex/Live/Pit Room.html`
-or play `Club.glb` on repeat in a 3D scene. The [audience guide](specs/architecture/band-stage.md)
-also covers the four-person and solo clips and the original six-person
-`Pit.glb` from `npm run audience:build`.
+Run `npm run audience:live` and `npm run audience:live:check` for silent
+loops. Open `.local/audience.noindex/Live/Pit Room.html` or play `Club.glb`
+on repeat in a 3D scene. The [audience guide](specs/architecture/band-stage.md)
+covers extracting motion from a local video, using `--motion`, inspecting
+individual collisions, exporting the entrants and solo clips, and building
+the original six-person `Pit.glb` with `npm run audience:build`.
 
 ## How it works
 

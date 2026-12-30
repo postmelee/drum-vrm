@@ -15,8 +15,8 @@ const arrangement: Parameters<typeof response>[1] = {
   ],
   tempoMap: [{ tick: 0, time: 0, microsecondsPerQuarter: 500000 }],
 };
-function exercise(): Response {
-  const drive = Array.from({ length: hz * 22 }, (_, i) => (i >= 4 * hz && i < 15 * hz ? 0.96 : 0.1));
+function exercise(end = 15): Response {
+  const drive = Array.from({ length: hz * (end + 7) }, (_, i) => (i >= 4 * hz && i < end * hz ? 0.96 : 0.1));
   const beat = drive.map((_, i) => (i * 2) / hz);
   return { drive, beat, impact: beat.map(b => Number(b % 1 === 0)), ...opening(drive) };
 }
@@ -97,7 +97,9 @@ describe('crowd motion', () => {
         .length;
     }
     expect(occupied(0)).toBeGreaterThan(29);
-    expect(occupied(10)).toBeLessThan(10);
+    const moving = Array.from({ length: 9 }, (_, i) => occupied(6 + i));
+    expect(Math.max(...moving)).toBeLessThan(occupied(0) * 0.4);
+    expect(Math.max(...moving) - Math.min(...moving)).toBeGreaterThan(3);
     expect(occupied(21)).toBeGreaterThan(29);
     expect(snapshot(10).filter(p => p.z < 5.5).length).toBeGreaterThan(18);
     expect(snapshot(0)).toEqual(snapshot(-4));
@@ -116,18 +118,24 @@ describe('crowd motion', () => {
       }
     }
     expect(worst).toBeLessThan(0.001);
-    expect(Math.sqrt(min)).toBeGreaterThan(0.4);
+    expect(Math.sqrt(min)).toBeGreaterThan(0.45);
     expect(topSpeed).toBeLessThan(3.05);
   });
 
   it('stages staggered solos and anchored footfalls without advancing the clock on reverse scrubs', () => {
-    const people = listeners(16),
-      q = exercise();
+    const people = listeners(32),
+      q = exercise(35);
+    // Asking about a turn before baking must make the same admission
+    // decisions as the subsequent complete pass.
     const moves = people.map(p => rounds(q, p));
-    expect(new Set(moves.slice(0, 4).map(list => list[0].start)).size).toBe(4);
-    expect(new Set(moves.flat().map(m => m.move)).size).toBeGreaterThan(4);
-    expect(moves.slice(4).flat()).toHaveLength(0);
     const paths = planPaths(q, people);
+    expect(q.solos).toEqual(moves);
+    const dancers = people.filter(p => moves[p.id].length);
+    expect(dancers.length).toBeGreaterThan(4);
+    expect(dancers.some(p => !p.core)).toBe(true);
+    const phrases = moves.flat();
+    expect(new Set(phrases.map(s => s.start)).size).toBe(phrases.length);
+    expect(new Set(phrases.map(s => s.move)).size).toBe(7);
     const acts = choreograph(people, q, paths);
     const sample = (t: number) => acts.map(act => act(t));
     const original = sample(6);
@@ -141,9 +149,9 @@ describe('crowd motion', () => {
       stills = 0,
       skate = 0;
     const prev = new Map<number, { x: number; z: number }>();
-    for (let i = 0; i < 20 * 30; i++) {
+    for (let i = 0; i < (q.drive.length / hz) * 30; i++) {
       const t = i / 30;
-      for (let j = 0; j < 8; j++) {
+      for (const { id: j } of dancers) {
         const { pose, mark } = acts[j](t);
         const result = applyPose(rig, pose);
         const a = soloAt(moves[j], t);

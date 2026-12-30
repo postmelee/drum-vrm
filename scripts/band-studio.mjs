@@ -4,7 +4,11 @@ import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { build } from 'vite';
 
-const { values, positionals } = parseArgs({ options: { audience: { type: 'boolean' } }, allowPositionals: true });
+const { values, positionals } = parseArgs({
+  options: { audience: { type: 'boolean' }, motion: { type: 'string' } },
+  allowPositionals: true,
+});
+if (values.motion !== undefined && !values.audience) throw Error('Use --motion with --audience.');
 if (positionals.length > 1) throw Error('Expected a take name and optional --audience.');
 const name = positionals[0] ?? 'take';
 if (!/^[\w-]{1,64}$/.test(name)) throw Error('Use the same take name as band:prepare.');
@@ -59,7 +63,8 @@ add(
 add('mix', recording, project.audioHash);
 if (values.audience) {
   const { embedFloor } = await import('./audience/live-assets.mjs');
-  await embedFloor(add, project, recording, prepared);
+  const { readMotion } = await import('./audience/motion-bank.mjs');
+  await embedFloor(add, project, recording, prepared, readMotion(values.motion));
 }
 project.models.forEach((digest, i) => add('actor' + i, read(join(dir, 'actor-' + i + '.vrm')), digest));
 const destination = join(dir, 'Band Studio.html');

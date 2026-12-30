@@ -1,6 +1,8 @@
 import type { Bone, Group, Vector3 } from 'three';
 import type { Move } from '../../src/band/crowd/turns.ts';
 export interface Pose {
+  push?: { side: number; weight: number; x: number; y: number; z: number };
+  support?: { side: number; weight: number; x: number; z: number };
   hip: number[];
   lean: number;
   roll: number;

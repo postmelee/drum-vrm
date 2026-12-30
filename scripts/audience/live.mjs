@@ -1,16 +1,16 @@
 import { mkdirSync, writeFileSync, renameSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { join } from 'node:path';
 import { AnimationClip, BufferGeometry, Color, Scene, Skeleton, SkinnedMesh } from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { appearanceCount } from '../../src/band/crowd/people.ts';
 import { outfit } from './live-assets.mjs';
 import { buildViewer } from './viewer.mjs';
 import { bake } from './bake.mjs';
-import { breaks } from './breaks.mjs';
+import { liveOptions } from './live-options.mjs';
 import { makeRig } from './rig.mjs';
 import { clubPlan, clubTracks, duration } from './club-bake.mjs';
 
-const dir = resolve('.local/audience.noindex/Live');
+const { dir, reference, solos } = liveOptions();
 mkdirSync(join(dir, 'Loops'), { recursive: true });
 
 async function save(name, scene, clip) {
@@ -29,8 +29,8 @@ function firstFrame(bones, tracks, prefix = '') {
     bones[name][key].fromArray(track.values);
   }
 }
-for (const [i, move] of breaks.entries()) {
-  const { root, bones, mesh } = outfit([0, 5, 2][i]);
+for (const [i, move] of solos.entries()) {
+  const { root, bones, mesh } = outfit([0, 5, 2, 1, 7, 4, 9, 3, 0, 6, 8][i % 11]);
   const scene = new Scene(),
     clip = bake(move);
   root.name = move.name + 'Rig';
@@ -70,13 +70,14 @@ function personMesh(original, bones, p) {
 const shapes = Array.from({ length: appearanceCount }, (_, i) => outfit(i).mesh);
 const scene = new Scene(),
   tracks = [];
-const { people, sample } = clubPlan();
-for (const p of people) {
+const { people, sample, visitors } = clubPlan(reference);
+const order = people.slice().sort((a, b) => Number(visitors.has(b.id)) - Number(visitors.has(a.id)));
+for (const [index, p] of order.entries()) {
   const prefix = 'P' + String(p.id + 1).padStart(3, '0') + '_';
   const { root, bones } = makeRig(),
     source = shapes[p.style];
   const skin = personMesh(source, bones, p);
-  const result = clubTracks(p, sample, prefix);
+  const result = clubTracks(p, sample, prefix, visitors.has(p.id));
   root.name = prefix + 'Rig';
   root.position.copy(result.base);
   root.scale.setScalar(p.scale);
@@ -86,8 +87,13 @@ for (const p of people) {
   firstFrame(bones, result.tracks, prefix);
   scene.add(root, skin);
   tracks.push(...result.tracks);
-  if (p.id === 3) await save('Loops/Quartet', scene, new AnimationClip('Quartet', duration, tracks.slice()));
+  if (index + 1 === visitors.size)
+    await save('Loops/Entrants', scene, new AnimationClip('Entrants', duration, tracks.slice()));
 }
 await save('Club', scene, new AnimationClip('Club', duration, tracks));
 
-await buildViewer(dir, true);
+await buildViewer(
+  dir,
+  true,
+  solos.map(s => s.name),
+);

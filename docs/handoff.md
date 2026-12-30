@@ -13,7 +13,14 @@ movie. The production drum workflow below remains independent.
 For the full floor, run `npm run band:studio -- take --audience`.
 Inspect the same opening from the pit, stage and crowd cameras on both
 sides of a seek. Run `npm run audience:audit -- take` for the marker checks.
-See the [floor measurements](verification/club-floor.md).
+For [local captured motion](../specs/architecture/band-stage.md#motion-from-a-local-video),
+use the same `--motion` file for the studio, loop export and loop checks.
+Compare the fit with the observations, then inspect a mid-pit collision
+in the isolated replay and both tracking cameras. Compare a complete
+visit in the **Visits** view and `band:render -- take --visits auto`.
+Check the entry and exit against the same person's path. See the
+[contact checks](verification/crowd-contact.md) and
+[earlier floor measurements](verification/club-floor.md).
 For the portable loops run `npm run audience:live` and
 `npm run audience:live:check`. For the original six-person set run
 `npm run audience:build` and `npm run audience:check`. Changes to the

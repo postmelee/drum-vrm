@@ -22,8 +22,7 @@
 }
 body {
   margin: 0;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
-    env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   height: 100dvh;
   min-height: 330px;
   min-width: 320px;
@@ -256,8 +255,7 @@ output {
   appearance: none;
   -webkit-appearance: none;
   background:
-    linear-gradient(to right, var(--text) var(--amount, 0%), #424954 var(--amount, 0%)) center/100% 3px
-      no-repeat,
+    linear-gradient(to right, var(--text) var(--amount, 0%), #424954 var(--amount, 0%)) center/100% 3px no-repeat,
     repeating-linear-gradient(90deg, #687080 0 1px, transparent 1px var(--step)) center/100% 11px no-repeat;
 }
 #time::-webkit-slider-thumb {
@@ -434,5 +432,50 @@ output {
     padding-inline: 3px;
     min-width: auto;
     font-size: 11px;
+  }
+}
+
+#clip {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 570;
+  min-height: 36px;
+  padding: 0 8px;
+  margin-left: 4px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  background: var(--surface);
+  border-radius: 8px;
+  max-width: clamp(98px, 17vw, 160px);
+  cursor: pointer;
+}
+#clip.active {
+  color: var(--bg);
+  background: var(--text);
+}
+#clip:focus-visible {
+  outline: 2px solid var(--ny);
+  outline-offset: 2px;
+}
+@media (max-width: 775px) {
+  #clip {
+    font-size: 12px;
+    padding: 0 2px;
+    max-width: 32vw;
+    margin-left: 0;
+  }
+  #moves.club {
+    max-width: 380px;
+  }
+}
+@media (max-height: 469px) and (max-width: 775px) {
+  #clip {
+    min-height: 29px;
+    max-width: 23vw;
+  }
+  #moves.club button {
+    min-width: 0;
+    font-size: 11px;
+    padding-inline: 3px;
   }
 }

@@ -65,13 +65,13 @@ function swing(bones, n, s, pose, [reach, out, fold, swivel, hand = 0, sweep = 0
 
 // Pose the sole first. Positive pitch lifts the heel and pivots on the toe.
 // During flat stance the ankle and the entire shoe stay fixed in world space.
-function shoe([x, h, z, pitch, yaw, pole = 0]) {
+function shoe([x, h, z, pitch, yaw, pole = 0, elevation]) {
   const q = Y(yaw).multiply(X(pitch));
   const pivot = vec(0, -0.095, pitch > 0 ? 0.195 : -0.078);
   const pos = vec(x, 0.095 + Math.max(0, h), z).add(
     pivot.clone().applyQuaternion(Y(yaw)).sub(pivot.applyQuaternion(q)),
   );
-  return { pos, q, pole: yaw + pole, heel: h };
+  return { pos, q, pole: yaw + pole, elevation, heel: h };
 }
 
 // Rest femur and shin point down. Keep +Z as the front of the knee.
@@ -88,8 +88,27 @@ function solveLeg(b, n, t) {
   const d = dir.length();
   // Resolve the pole in the sagittal plane even when the boot passes
   // hip height. No division by the forward projection near a high kick.
-  const across = vec(1, 0, 0).applyQuaternion(Y(t.pole));
-  const axis = across.addScaledVector(dir, -across.dot(dir) / (d * d)).normalize();
+  const across = vec(1, 0, 0);
+  // A lifted leg can rotate its knee plane independently of the boot.
+  // Apply the tilt in local space before the unwrapped world heading.
+  if (t.elevation) across.applyQuaternion(Z(t.elevation));
+  across.applyQuaternion(Y(t.pole));
+  const axis = across.addScaledVector(dir, -across.dot(dir) / (d * d));
+  if (t.elevation !== undefined) {
+    // During a side kick the shin may pass through the pelvis' lateral
+    // axis. Carry the bend plane by the shortest arc from a standing leg
+    // before trusting its projection, which changes sign at this point.
+    const transport = new Quaternion().setFromUnitVectors(vec(0, -1, 0), dir.clone().normalize());
+    const carried = vec(1, 0, 0).applyQuaternion(Y(t.pole)).applyQuaternion(transport);
+    const w = Math.min(1, Math.max(0, (axis.dot(carried) - 0.17) / 0.59));
+    // Straight, lifted legs provide little evidence about the bend plane.
+    // Keep the knee and shoe moving together through the top of a kick.
+    const straight = Math.min(1, Math.max(0, (d - 0.658) / 0.168));
+    const high = Math.min(1, Math.max(0, (t.heel - 0.31) / 0.47));
+    const confidence = 1 - 0.89 * straight * straight * (3 - 2 * straight) * high * high * (3 - 2 * high);
+    axis.lerp(carried, 1 - w * w * (3 - 2 * w) * confidence);
+  }
+  axis.normalize();
   const forward = axis.clone().cross(dir).normalize().negate();
   if (d < 0.1 || !Number.isFinite(d) || axis.lengthSq() < 0.9) throw Error('Degenerate leg target');
   const base = dir.setLength(Math.min(d, reach) * 0.5);
@@ -99,7 +118,17 @@ function solveLeg(b, n, t) {
   place(foot, t.q);
   // In flight let the toes follow the tibia, without moving the ankle
   // target. Fade to the authored sole rotation before ground contact.
-  if (t.heel > 0) {
+  if (t.heel > 0 && t.elevation !== undefined) {
+    // A measured knee can face well across the dancer during a wheel kick.
+    // Clamping YXZ Euler yaw there flips the foot at the branch cut.
+    // Instead let the foot follow the shin, gradually extending the toes.
+    const target = X(6 + 21 * Math.min(1, t.heel / 0.25));
+    const q = foot.quaternion;
+    const delta = q.angleTo(target);
+    const room = t.heel / (0.226 * Math.max(1e-6, delta));
+    const h = Math.min(1, t.heel / 0.123);
+    q.slerp(target, Math.min(room, h * h * (3 - 2 * h)));
+  } else if (t.heel > 0) {
     const e = new Euler().setFromQuaternion(foot.quaternion, 'YXZ');
     e.x = rad * Math.max(-20, Math.min(37, e.x / rad));
     e.z = rad * Math.max(-12, Math.min(12, e.z / rad));
@@ -113,6 +142,45 @@ function solveLeg(b, n, t) {
     foot.quaternion.slerp(follow, Math.min(room, h * h * (3 - 2 * h)));
   }
   return world(foot).distanceTo(t.pos);
+}
+
+function reachHand(b, n, s, anchor, weight) {
+  const upper = b[n + 'UpperArm'],
+    forearm = b[n + 'LowerArm'],
+    hand = b[n + 'Hand'];
+  const origin = world(upper);
+  const goal = world(hand).lerp(anchor, weight).sub(origin);
+  const a = forearm.position.length(),
+    c = hand.position.length();
+  goal.setLength(Math.max(0.129 * weight, Math.min(a + c - 0.007 * weight, goal.length())));
+  const fold = Math.acos(Math.max(-1, Math.min(1, (goal.lengthSq() - a * a - c * c) / (2 * a * c))));
+  forearm.quaternion.copy(Y((-s * fold) / rad));
+  const from = world(hand).sub(origin).normalize();
+  const turn = new Quaternion().setFromUnitVectors(from, goal.normalize());
+  place(upper, turn.multiply(rotation(upper)));
+}
+
+// A short supporting hand can arrest a wheel kick. Lower the pelvis until
+// the wrist target is reachable, then flex the elbow and swing the shoulder
+// by the shortest rotation. Both original segment lengths stay unchanged.
+function supportHand(b, p, level) {
+  const { side, weight, x, z } = p.support;
+  const [s, n] = sides[side];
+  swing(b, n, s, p, p.arms[side]);
+  const upper = b[n + 'UpperArm'],
+    hand = b[n + 'Hand'];
+  const anchor = vec(x, 0.125, z);
+  const shoulder = world(upper);
+  const distance = (shoulder.x - x) ** 2 + (shoulder.z - z) ** 2;
+  const lower = Math.min(
+    level - 0.49,
+    Math.max(0, shoulder.y - anchor.y - Math.sqrt(Math.max(0.018, 0.544 ** 2 - distance))),
+  );
+  b.Hips.position.y = level -= weight * lower;
+  reachHand(b, n, s, anchor, weight);
+  const down = Y(p.yaw).multiply(Z(-s * 90));
+  place(hand, rotation(hand).slerp(down, weight));
+  return level;
 }
 
 export function applyPose({ root, bones: b }, p) {
@@ -140,17 +208,28 @@ export function applyPose({ root, bones: b }, p) {
   for (const [i, [, n]] of sides.entries()) {
     const a = b[n + 'UpperLeg'].position.clone().applyQuaternion(hipQ);
     const { pos, heel } = feet[i];
-    if (heel > 0.12) continue;
+    // A long running stride can still limit reach in the middle of the
+    // swing. Exclude only an ankle already above its hip. Lowering the
+    // pelvis would move that target farther away.
+    if (heel > 0 && pos.y >= level + a.y) continue;
     const r2 = (a.x + x - pos.x) ** 2 + (a.z + z - pos.z) ** 2;
     const limit = pos.y - a.y + Math.sqrt(Math.max(0, reach * reach - r2));
-    // Round only the last few millimetres approaching full extension.
-    const diff = level - limit;
-    level -= 0.5 * (diff + Math.sqrt(diff * diff + 0.000024));
+    // Bend a running knee before the leg locks. Preserve the measured
+    // turn and quiet standing heights, where the exact ankle is already
+    // comfortably in range.
+    const softness = feet[i].elevation === undefined ? Math.min(1, Math.max(0, (r2 - 0.026) / 0.108)) : 0;
+    const diff = level - limit + 0.014 * softness;
+    level -= 0.5 * (diff + Math.sqrt(diff * diff + 0.000024 + 0.00184 * softness));
   }
   b.Hips.position.set(x, level, z);
+  if (p.support) level = supportHand(b, p, level);
   let err = 0;
   for (const [i, [s, n]] of sides.entries()) {
-    swing(b, n, s, p, p.arms[i]);
+    if (p.support?.side !== i) swing(b, n, s, p, p.arms[i]);
+    if (p.push?.side === i && !p.support) {
+      const { x, y, z, weight } = p.push;
+      reachHand(b, n, s, vec(x, y, z), weight);
+    }
     err = Math.max(err, solveLeg(b, n, feet[i]));
   }
   root.updateMatrixWorld(true);

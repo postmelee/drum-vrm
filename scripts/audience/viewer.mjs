@@ -5,9 +5,9 @@ import { build } from 'vite';
 
 // Only the locally generated dancers, scripts and styles are embedded.
 // No public asset folder, network connection or file:// sibling requests.
-export async function buildViewer(dir, live = false) {
+export async function buildViewer(dir, live = false, names = ['Windmill', 'Slam', 'Rebound']) {
   const files = live
-    ? ['Club', 'Loops/Quartet', 'Loops/Windmill', 'Loops/Slam', 'Loops/Rebound']
+    ? ['Club', 'Loops/Entrants', ...names.map(name => 'Loops/' + name)]
     : ['Cap', 'Beanie', 'Pit', 'Duel'];
   const local = name => fileURLToPath(new URL(name, import.meta.url));
   const [bundle, html, css, license, ...models] = await Promise.all([

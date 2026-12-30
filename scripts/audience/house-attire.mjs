@@ -7,7 +7,7 @@ const torso = (_, y) =>
       ? blend('Spine', 'Chest', (y - 1060) / 150)
       : blend('Chest', 'UpperChest', (y - 1210) / 145);
 
-function arm({ loft, cord, fabric }, { skin, shirt, accent, top, broad, slim, name }, side, sign) {
+function arm({ loft, cord, oval, fabric }, { skin, shirt, accent, top, broad, slim, name }, side, sign) {
   const shoulder = side + 'Shoulder',
     upper = side + 'UpperArm';
   const lower = side + 'LowerArm',
@@ -76,7 +76,10 @@ function arm({ loft, cord, fabric }, { skin, shirt, accent, top, broad, slim, na
           [356, 77, 85, 0, 6],
           [378, 75, 84, 0, 6],
         ];
-    fabric('shirt', () =>
+    fabric('shirt', () => {
+      // Retain the cap of the sleeve when a full overhead swing folds
+      // the upper-arm rings across the clavicle.
+      oval([sign * 183, 1430, 0], [70 * fit, 64 * fit, 74 * fit], shirt, shoulder);
       loft(
         [
           [105, 53, 78],
@@ -89,8 +92,8 @@ function arm({ loft, cord, fabric }, { skin, shirt, accent, top, broad, slim, na
         shirt,
         rig,
         opts,
-      ),
-    );
+      );
+    });
   }
   if (sign === 1 && !hood)
     loft(

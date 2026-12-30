@@ -5,7 +5,6 @@ import { hz, opening, type Response } from '../src/band/crowd/drive';
 import { pathRate, closeLoop, pathReader, planPaths } from '../src/band/crowd/flow';
 import { listeners } from '../src/band/crowd/people';
 import { choreograph } from '../src/band/crowd/choreography';
-import { rounds } from '../src/band/crowd/turns';
 
 function pulse(length: number, level: number): Response {
   const drive = Array<number>(length * hz).fill(level);
@@ -97,8 +96,10 @@ describe('predictive contacts', () => {
       pad = 4;
     closeLoop(stroll, people, duration, pad);
     const sample = pathReader(stroll, people.length);
+    const actions = choreograph(people, cues, stroll);
     for (const p of people) {
-      if (p.core) expect(rounds(cues, p).at(-1)).toMatchObject({ x: p.x, z: p.z });
+      expect(actions[p.id](pad).solo).toBeUndefined();
+      expect(actions[p.id](pad + duration).solo).toBeUndefined();
       for (const t of [pad - 1, pad, pad + 0.4, pad + 1]) {
         const a = sample(p.id, t),
           b = sample(p.id, t + duration);
