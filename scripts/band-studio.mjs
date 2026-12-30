@@ -1,9 +1,12 @@
 import { readFileSync as read, writeFileSync as write, renameSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { parseArgs } from 'node:util';
 import { build } from 'vite';
 
-const name = process.argv[2] ?? 'take';
+const { values, positionals } = parseArgs({ options: { audience: { type: 'boolean' } }, allowPositionals: true });
+if (positionals.length > 1) throw Error('Expected a take name and optional --audience.');
+const name = positionals[0] ?? 'take';
 if (!/^[\w-]{1,64}$/.test(name)) throw Error('Use the same take name as band:prepare.');
 const dir = resolve('.local/band.noindex', name);
 const source = read(join(dir, 'project.json'));
@@ -45,13 +48,19 @@ function add(id, bytes, digest) {
 }
 add('wasm', wasm);
 add('kit', read('public/models/innerscene-drum-kit.glb'), project.kitHash);
+const recording = read(join(dir, 'recording'));
+const prepared = read(join(dir, 'drums'));
 add('project', source);
-add('prepared', read(join(dir, 'drums')), project.drumHash);
+add('prepared', prepared, project.drumHash);
 add(
   'notices',
   Buffer.from([read(join(dir, 'model-credits'), 'utf8'), read('public/licenses.txt', 'utf8')].join('\n\n')),
 );
-add('mix', read(join(dir, 'recording')), project.audioHash);
+add('mix', recording, project.audioHash);
+if (values.audience) {
+  const { embedFloor } = await import('./audience/live-assets.mjs');
+  await embedFloor(add, project, recording, prepared);
+}
 project.models.forEach((digest, i) => add('actor' + i, read(join(dir, 'actor-' + i + '.vrm')), digest));
 const destination = join(dir, 'Band Studio.html');
 const html =

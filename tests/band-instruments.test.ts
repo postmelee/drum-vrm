@@ -113,18 +113,20 @@ describe('retained camera edits', () => {
     voice: [{ time: 1, end: 2, pitch: 62, tie: false }],
     midiHash: 'test',
   } as Show;
-  it('round-trips every available view and both directions at the existing cut boundaries', () => {
-    const views = viewsFor(show).flatMap(v => [
+  it.each([true, false])('round-trips camera edits on model changes (audience %s)', audience => {
+    const options = viewsFor(show, audience);
+    expect(options.some(o => o.lens === 'pit')).toBe(audience);
+    const views = options.flatMap(v => [
       { ...v, side: -1 },
       { ...v, side: 1 },
     ]);
     const cuts: Shot[] = views.map((view, i) => ({ ...view, time: i * 1.5 - 1, end: i * 1.5 + 0.5 }));
     const original: Shot[] = cuts.map(c => ({ ...c, lens: 'wide', player: 0, side: 1 }));
-    const code = shotCode(show, cuts);
-    const doc = reapplyShots(code, show, original);
-    expect(restoreCuts(doc, show, original)).toEqual(cuts);
+    const code = shotCode(options, cuts);
+    const doc = reapplyShots(code, show, original, options);
+    expect(restoreCuts(doc, show, original, audience)).toEqual(cuts);
     const shifted = original.map(c => ({ ...c, time: c.time + 0.25, end: c.end + 0.25 }));
-    expect(restoreCuts(reapplyShots(code, show, shifted), show, shifted)).toEqual(
+    expect(restoreCuts(reapplyShots(code, show, shifted, options), show, shifted, audience)).toEqual(
       cuts.map(c => ({ ...c, time: c.time + 0.25, end: c.end + 0.25 })),
     );
     expect(original.every(c => c.lens === 'wide' && c.side === 1)).toBe(true);
@@ -133,9 +135,9 @@ describe('retained camera edits', () => {
     const single = { ...show, parts: [part()], voice: [] };
     const shots: Shot[] = [{ lens: 'portrait', player: 0, time: 0, end: 2, side: 1 }];
     for (const code of ['1.1', '0', '-999', 'NaN', ''])
-      expect(() => reapplyShots(code, single, shots)).toThrow();
-    expect(() => shotCode(single, [{ ...shots[0], player: 1 }])).toThrow();
-    expect(() => shotCode(single, [{ ...shots[0], lens: 'vocal' }])).toThrow();
+      expect(() => reapplyShots(code, single, shots, viewsFor(single))).toThrow();
+    expect(() => shotCode(viewsFor(single), [{ ...shots[0], player: 1 }])).toThrow();
+    expect(() => shotCode(viewsFor(single), [{ ...shots[0], lens: 'vocal' }])).toThrow();
   });
 });
 

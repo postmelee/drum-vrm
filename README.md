@@ -177,6 +177,18 @@ performance at 720p30. For a 1080p60 MP4 with your edits, add
 label. The take directory and standalone page include the local recording
 and models. Keep them private. [Inputs, shortcuts and limitations](specs/architecture/band-stage.md)
 
+Run `npm run band:studio -- take --audience` to add 228 concertgoers.
+The recording and the score drive the opening and closing of the pit.
+Try **Pit overview**, **From the stage** and **In the crowd** in the
+camera menu. The original edit boundaries are preserved. Rebuild without
+`--audience` for the empty floor.
+
+For a separate silent loop, run `npm run audience:live` and
+`npm run audience:live:check`. Open `.local/audience.noindex/Live/Pit Room.html`
+or play `Club.glb` on repeat in a 3D scene. The [audience guide](specs/architecture/band-stage.md)
+also covers the four-person and solo clips and the original six-person
+`Pit.glb` from `npm run audience:build`.
+
 ## How it works
 
 Rust interprets MIDI and builds a `PerformancePlan`. The WASM evaluator computes the pose at a requested song time, so playback, seeking and video export can follow the same motion. In Three.js, a `RigAdapter` adapts the pose to the built-in skeleton or a VRM or FBX character. The selected WAV or synthesized drums use the same playback position.

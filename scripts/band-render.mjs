@@ -1,5 +1,6 @@
 // Optional offline renderer. Chrome exposes WebCodecs in a secure file context.
 // A fresh profile and all generated files stay inside the take directory.
+import { installShutter } from './band-shutter.mjs';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
@@ -20,6 +21,7 @@ const {
     start: { type: 'string', default: '0' },
     duration: { type: 'string' },
     label: { type: 'string', default: 'Live' },
+    'motion-blur': { type: 'boolean' },
     'audit-only': { type: 'boolean' },
     frames: { type: 'boolean' },
     cuts: { type: 'string' },
@@ -129,6 +131,8 @@ try {
 }
 
 async function encode(page, roster) {
+  const blur = !!o['motion-blur'];
+  if (blur) await page.evaluate(installShutter, { width, height, start, end: start + duration, fps });
   const details = await page.evaluate(
     async ({ fps, width, height, start, frames, cuts, view, player }) => {
       const { stage: s } = window.band;
@@ -187,10 +191,16 @@ async function encode(page, roster) {
       }
       const gl = s.sceneCanvas.getContext('webgl2');
       for (let i = 0; i < frames; i++) {
-        s.render(start + i / fps);
+        const time = start + i / fps;
+        let canvas;
+        if (window.band.expose) canvas = window.band.expose(time);
+        else {
+          s.render(time);
+          canvas = s.canvas;
+        }
         if (gl.isContextLost()) throw Error('WebGL context lost.');
         const timestamp = Math.round((i * 1e6) / fps);
-        const frame = new VideoFrame(s.canvas, {
+        const frame = new VideoFrame(canvas, {
           timestamp,
           duration: Math.round(((i + 1) * 1e6) / fps) - timestamp,
         });
@@ -212,7 +222,7 @@ async function encode(page, roster) {
   );
   writeFileSync(
     join(work, 'render.json'),
-    JSON.stringify({ roster, start, duration, frames, ...details }, null, 2),
+    JSON.stringify({ roster, start, duration, frames, blur, ...details }, null, 2),
   );
 }
 

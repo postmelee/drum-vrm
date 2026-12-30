@@ -12,6 +12,15 @@ Keep the HTML, take and rendered films private. Review the
 Check same-time seeks, string contacts, paths between hits and the decoded
 movie. The production drum workflow below remains independent.
 
+For the full floor, run `npm run band:studio -- take --audience`.
+Inspect the same opening from the pit, stage and crowd cameras on both
+sides of a seek. Run `npm run audience:audit -- take` for the marker checks.
+See the [floor measurements](verification/club-floor.md).
+For the portable loops run `npm run audience:live` and
+`npm run audience:live:check`. For the original six-person set run
+`npm run audience:build` and `npm run audience:check`. Changes to the
+shared rig affect both sets. See the [earlier loop measurements](verification/audience-loops.md).
+
 ## Test the complete performance
 
 Start with [the integrated studio](verification/studio-0.6-candidate.md)

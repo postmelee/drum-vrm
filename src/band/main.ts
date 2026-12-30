@@ -125,7 +125,9 @@ const feedback = new NotificationFeedback(store, detail => ({
     el<HTMLDialogElement>('errorDialog').showModal();
   },
 }));
-const viewOptions = viewsFor(show);
+// Stage setup consumes the embedded model tags after the menus are built.
+const hasAudience = !!document.getElementById('audience-cues');
+const viewOptions = viewsFor(show, hasAudience);
 const key = ({ lens, player }: View) => lens + '-' + player;
 const partNames = show.parts.map((p, i) => {
   const name = p.kind === 'bass' ? tr('Bass', '베이스') : tr('Guitar', '기타');
@@ -136,6 +138,9 @@ const shotName = ({ lens, player }: View) =>
   ({
     wide: tr('Full band', '전체 무대'),
     room: tr('Side view', '사이드'),
+    pit: tr('Pit overview', '모시핏 전경'),
+    floor: tr('In the crowd', '관객 시점'),
+    rail: tr('From the stage', '무대에서 본 피트'),
     drums: tr('Drums', '드럼'),
     hands: tr('Snare & hats', '스네어 · 하이햇'),
     pedal: tr('Bass drum pedal', '킥 페달'),
@@ -181,7 +186,7 @@ const color = (s: View) =>
     ? '#c16c83'
     : ['drums', 'overhead', 'hands', 'pedal'].includes(s.lens)
       ? '#577eb9'
-      : ['room', 'wide', 'pair'].includes(s.lens)
+      : ['room', 'wide', 'pair', 'pit', 'rail', 'floor'].includes(s.lens)
         ? '#738092'
         : ['#bc794f', '#4c998a', '#9c7fbb'][s.player];
 const setPressed = (id: string, on: boolean) => button(id).setAttribute('aria-pressed', String(on));
@@ -369,7 +374,7 @@ function start(stage: BandStage) {
     changeView('auto');
   }
   function restore(doc: unknown) {
-    const changed = restoreCuts(doc, show, original);
+    const changed = restoreCuts(doc, show, original, hasAudience);
     shots.splice(0, shots.length, ...changed);
     updateCuts();
     changeView('auto');
@@ -379,8 +384,8 @@ function start(stage: BandStage) {
     url.searchParams.set('time', String(now));
     url.searchParams.set('view', lens.value);
     url.searchParams.delete('edits');
-    if (shotCode(show, shots) !== shotCode(show, original))
-      url.searchParams.set('edits', shotCode(show, shots));
+    const edits = shotCode(viewOptions, shots);
+    if (edits !== shotCode(viewOptions, original)) url.searchParams.set('edits', edits);
     for (const [k, v] of Object.entries(options)) url.searchParams.set(k, v);
     location.href = url.href;
   }
@@ -608,7 +613,7 @@ function start(stage: BandStage) {
       view = params.get('view');
     if (edits) {
       try {
-        restore(reapplyShots(edits, show, original));
+        restore(reapplyShots(edits, show, original, viewOptions));
       } catch (e) {
         feedback.fail(String(e));
       }

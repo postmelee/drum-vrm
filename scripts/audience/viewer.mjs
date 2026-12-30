@@ -1,0 +1,52 @@
+import { readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
+
+// Only the locally generated dancers, scripts and styles are embedded.
+// No public asset folder, network connection or file:// sibling requests.
+export async function buildViewer(dir, live = false) {
+  const files = live
+    ? ['Club', 'Loops/Quartet', 'Loops/Windmill', 'Loops/Slam', 'Loops/Rebound']
+    : ['Cap', 'Beanie', 'Pit', 'Duel'];
+  const local = name => fileURLToPath(new URL(name, import.meta.url));
+  const [bundle, html, css, license, ...models] = await Promise.all([
+    build({
+      configFile: false,
+      publicDir: false,
+      cacheDir: local('../../.local/audience.noindex/vite'),
+      build: {
+        write: false,
+        target: 'es2022',
+        lib: { entry: local('viewer-controls.mjs'), formats: ['es'], name: 'LoopRoom' },
+        rolldownOptions: { output: { codeSplitting: false } },
+      },
+    }),
+    readFile(local('viewer.html'), 'utf8'),
+    readFile(local('viewer.css'), 'utf8'),
+    readFile(local('../../node_modules/three/LICENSE'), 'utf8'),
+    ...files.map(name => readFile(join(dir, name + '.glb'))),
+  ]);
+  const code = [bundle]
+    .flat()
+    .flatMap(b => b.output)
+    .find(o => o.type === 'chunk' && o.isEntry).code;
+  const data = models
+    .map((file, i) => `<script id="dancer${i}" type="application/octet-stream">${file.toString('base64')}</script>`)
+    .join('\n');
+  const modes = live
+    ? `<script id="club" type="application/json">${JSON.stringify(files.map(f => f.split('/').at(-1)))}</script>`
+    : '';
+  const page = html
+    .replace('<!-- styles -->', () => `<style>${css}</style>`)
+    .replace(
+      '<!-- studio -->',
+      () => `${modes}${data}
+<script type="text/plain" id="three-license">${license}</script>
+<script type="module">${code.replace(/<\/script/gi, '<\\/script')}</script>`,
+    );
+  const target = join(dir, live ? 'Pit Room.html' : 'Loop Room.html');
+  await writeFile(target + '.partial', page);
+  await rename(target + '.partial', target);
+  return target;
+}

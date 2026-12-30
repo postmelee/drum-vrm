@@ -177,6 +177,18 @@ Chrome에서 `.local/band.noindex/take/Band Studio.html`을 여세요.
 추가하고 새 이름을 지정합니다. 작업 폴더와 독립 실행 HTML에 음원과 모델이
 들어가므로 비공개로 보관하세요. [입력 형식과 단축키, 한계](specs/architecture/band-stage.ko.md)
 
+공연에 관객 228명을 넣으려면 `npm run band:studio -- take --audience`를
+실행하세요. 음원과 악보의 강약에 맞춰 모시핏이 열리고 닫힙니다.
+카메라 메뉴에서 **모시핏 전경**, **무대에서 본 피트**, **관객 시점**을
+고를 수 있습니다. 기존 컷 경계는 그대로 유지됩니다. 빈 객석으로 돌아가려면
+`--audience` 없이 다시 만드세요.
+
+무음 반복 동작만 만들려면 `npm run audience:live`와
+`npm run audience:live:check`를 실행하세요. `.local/audience.noindex/Live/Pit Room.html`을
+열거나 3D 장면에서 `Club.glb`를 반복 재생할 수 있습니다.
+[관객 안내](specs/architecture/band-stage.ko.md)에서 4인·개인 동작과
+`npm run audience:build`로 만드는 기존 6인용 `Pit.glb`도 확인할 수 있습니다.
+
 ## 동작 구조
 
 Rust가 MIDI를 해석해 `PerformancePlan`을 만듭니다. WebAssembly(WASM)는 재생 위치를 기준으로 자세를 계산합니다. 같은 시점이라면 재생, 탐색, 영상 내보내기에서 같은 동작을 볼 수 있습니다. Three.js에서는 `RigAdapter`가 기본 스켈레톤이나 VRM·FBX 캐릭터의 체형에 맞춰 자세를 적용합니다. WAV 음원이나 합성 드럼 소리도 같은 시간축을 따릅니다.

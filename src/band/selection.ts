@@ -1,7 +1,7 @@
 import { compatible, chooseStrings } from './gear/catalog';
 import { kitModels, type KitId } from './kits';
 import type { Show } from './model';
-import { saveCuts, viewsFor, type Shot } from './director';
+import { saveCuts, type View, type Shot } from './director';
 
 export function selectGear(show: Pick<Show, 'parts'>, params: URLSearchParams) {
   const strings = chooseStrings(show.parts, params.get('instruments'));
@@ -15,8 +15,9 @@ export type GearSelection = ReturnType<typeof selectGear>;
 // A model change reloads the standalone document to refit the arms, leads,
 // and supporting hardware from rest. Carry only view indices and directions
 // across the reload. The existing cut importer validates the restored edit.
-export function shotCode(show: Show, shots: Shot[]) {
-  const views = viewsFor(show);
+// Both ends use the menu's view list. The optional audience inserts three
+// camera angles ahead of the drums, changing all later indices.
+export function shotCode(views: readonly View[], shots: Shot[]) {
   return shots
     .map(s => {
       const index = views.findIndex(x => x.lens === s.lens && x.player === s.player);
@@ -26,8 +27,7 @@ export function shotCode(show: Show, shots: Shot[]) {
     .join('.');
 }
 
-export function reapplyShots(code: string, show: Show, original: Shot[]) {
-  const views = viewsFor(show);
+export function reapplyShots(code: string, show: Show, original: Shot[], views: readonly View[]) {
   const values = code.split('.');
   if (values.length !== original.length) throw Error('Invalid shot count.');
   return saveCuts(
