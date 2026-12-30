@@ -37,7 +37,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v74";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v75";
 pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.

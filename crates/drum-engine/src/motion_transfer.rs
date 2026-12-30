@@ -5,6 +5,7 @@ use super::{distance, Vec3, MAX_TIP_SPEED};
 use crate::equipment::{box_world_half_extents, EquipmentBox};
 
 pub(super) const MAX_HAND_REBOUND: f64 = 0.11;
+pub(crate) const MAX_HAND_TRANSITION: f64 = 0.65;
 const READY_CLEARANCE: f64 = 0.035;
 const MAX_ARCH_HEIGHT: f64 = 0.20;
 const CORRIDOR_MARGIN: f64 = 0.008;
@@ -15,7 +16,7 @@ const ARCH_SLOPE_BOUND: f64 = 3.08;
 /// Distance-owned lower bound for a free hand transition. It preserves the
 /// existing preparation/recovery floors and the 0.65 s transition cap.
 pub(crate) fn hand_transition_duration(distance: f64, minimum: f64) -> f64 {
-    (distance / 2.5).clamp(minimum, 0.65)
+    (distance / 2.5).clamp(minimum, MAX_HAND_TRANSITION)
 }
 
 /// Use spare time to settle gently without consuming the next preparation.
@@ -24,7 +25,7 @@ pub(crate) fn hand_transition_duration(distance: f64, minimum: f64) -> f64 {
 pub(crate) fn settling_duration(distance: f64, available: f64) -> f64 {
     hand_transition_duration(distance, 0.18)
         .max(available.max(0.) * 0.5)
-        .min(0.65)
+        .min(MAX_HAND_TRANSITION)
 }
 
 /// Allocate only this hand's slack. The opposite hand may be keeping time
@@ -40,7 +41,7 @@ pub(super) fn hand_windows(
     let limit = if approach.is_some() && return_leg.is_some() {
         0.60
     } else {
-        0.65
+        MAX_HAND_TRANSITION
     };
     let leg = |segment: Option<(f64, f64)>, floor: f64| {
         let Some((distance, clear)) = segment else {
