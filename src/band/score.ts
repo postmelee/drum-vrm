@@ -161,13 +161,18 @@ function matching(a: Event[], b: Event[]) {
   return a.length === b.length && a.every((e, i) => !order(e, b[i]));
 }
 
+const strikes = (n: StringNote) => !n.tie && !n.legato;
+
 function mergeFrames(frames: Chord[]) {
   const merged: Chord[] = [];
   for (const frame of frames.sort((a, b) => a.time - b.time)) {
     const last = merged.at(-1);
     if (last && last.time === frame.time && last.end === frame.end) {
-      if (last.pick && frame.pick && last.pick !== frame.pick) throw Error('Conflicting simultaneous picks.');
-      last.pick ||= frame.pick;
+      // A sustained voice cannot dictate the stroke on another string.
+      const a = last.notes.some(strikes) ? last.pick : 0;
+      const b = frame.notes.some(strikes) ? frame.pick : 0;
+      if (a && b && a !== b) throw Error('Conflicting simultaneous picks.');
+      last.pick = a || b;
       last.notes.push(...frame.notes);
     } else if (last && last.end > frame.time + 1e-6) {
       throw Error('Overlapping voices on one fretboard need an explicit reduction.');
@@ -305,6 +310,15 @@ function sameContact(n: StringNote, x: StringNote) {
   );
 }
 
+function validPick(frame: Chord, pick: number) {
+  const attacks = frame.notes.filter(strikes);
+  if (!attacks.length) return pick === 0;
+  // Preserve the GP mark in the input. Only the performed direction of
+  // a real palm-muted attack may override a written stroke.
+  if (attacks.some(n => n.palm)) return pick === 1;
+  return (pick === 1 || pick === -1) && (!frame.pick || pick === frame.pick);
+}
+
 export function assign(part: TabInput, plan: (json: string) => string): TabPart {
   const { kind, strings, frames } = part;
   const result = JSON.parse(plan(JSON.stringify({ kind, strings, frames, capo: part.capo }))) as Pick<
@@ -318,7 +332,6 @@ export function assign(part: TabInput, plan: (json: string) => string): TabPart 
     result.frames.length !== frames.length ||
     result.frames.some((f, i) => {
       const x = frames[i];
-      const attack = x.notes.some(n => !n.tie && !n.legato);
       return (
         !f ||
         !close(f.time, x.time) ||
@@ -327,7 +340,7 @@ export function assign(part: TabInput, plan: (json: string) => string): TabPart 
         !Number.isFinite(f.position) ||
         f.position < 1 ||
         f.position > 36 ||
-        (attack ? ![1, -1].includes(f.pick) || (!!x.pick && f.pick !== x.pick) : f.pick !== 0) ||
+        !validPick(x, f.pick) ||
         !Array.isArray(f.notes) ||
         f.notes.length !== x.notes.length ||
         f.notes.some((n, j) => !n || !sameContact(n, x.notes[j]))

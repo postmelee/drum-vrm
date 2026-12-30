@@ -171,15 +171,25 @@ For a separate 3D viewer without a take, run
 in Chrome. Compare fingerboard finishes, inspect the tuners or save a
 static GLB. Switch among [six drum kits](specs/architecture/band-stage.md#instruments)
 to inspect the snare, wires, cymbal or pedal from the same camera angle.
+
+The arrows under the TAB show the current stroke and the ones ahead.
+Palm-muted attacks use downpicking. Look for **PM** beside the arrow.
+Guitar strums follow the written rhythm, including silent returns between
+successive strokes in the same direction. A quick bass line alternates
+the pick. Try 0.25× playback to see a grip change or a return in the air.
+
 `band:audit` measures the posed fingers against the wires in Chrome and
 writes contact and drum diagnostics to a private JSON file.
 For a full 60 fps contact check, run `npm run band:audit -- take --frames`.
+The report also gives the peak contact time for each adjacent pair of
+fretting fingers, including during rests.
 Open `.local/band.noindex/take/Band Studio.html` in Chrome. **All fretboards**
 compares the hands with scrolling TAB. **Follow fretboard** tracks one
 player. Edit the cuts, then use **Export video** to save a cut or the full
 performance at 720p30. For a 1080p60 MP4 with your edits, add
 `--cuts path/to/cuts.json` to the first render command and choose a new
-label. The take directory and standalone page include the local recording
+label. Add `--pipe` to a render command to skip the intermediate H.264 file.
+The take directory and standalone page include the local recording
 and models. Keep them private. [Inputs, shortcuts and limitations](specs/architecture/band-stage.md)
 
 Run `npm run band:studio -- take --audience` to add 228 concertgoers.

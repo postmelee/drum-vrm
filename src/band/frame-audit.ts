@@ -1,3 +1,5 @@
+import { Matrix4, Vector3 } from 'three';
+import { fingerAudit } from './finger-audit';
 import { clearance, collectPads, padGap } from './skin-fit';
 import { collectPalm } from './palm';
 import { fretting, timeIn } from './motion';
@@ -25,6 +27,9 @@ export function classifyContact(digit: number, assigned: number, landing?: numbe
 function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) {
   const palms = collectPalm(rig.vrm, root, part.strings, scale, frets);
   const surfaces = collectPads(rig.vrm);
+  const skin = fingerAudit();
+  const inverse = new Matrix4();
+  const knuckles = rig.fingers.left.slice(1).map(() => new Vector3());
   const issues: Observation[] = [];
   const result = {
     track: part.track,
@@ -42,6 +47,8 @@ function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) 
     thumbOverlapMm: 0,
     reachMaxMm: 0,
     pinchMaxMm: 0,
+    maxAdjacentPairs: 0,
+    adjacent: skin.result,
     findings: 0,
     issues,
   };
@@ -49,10 +56,18 @@ function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) 
     const { i, press } = timeIn(part.frames, t);
     result.reachMaxMm = Math.max(result.reachMaxMm, rig.reachError * 1000);
     result.pinchMaxMm = Math.max(result.pinchMaxMm, rig.pinchError * 1000);
-    if (!press) return;
-    result.activeFrames++;
+    // Fingers can cross while releasing a slide or coming back from
+    // a rest, even when there is no sounding course to check.
     rig.root.updateMatrixWorld(true);
     const faces = surfaces(root);
+    inverse.copy(root.matrixWorld).invert();
+    knuckles.forEach((point, j) =>
+      point.setFromMatrixPosition(rig.fingers.left[j + 1].limb.a.matrixWorld).applyMatrix4(inverse),
+    );
+    const pairs = skin.read(frame, seconds, faces, knuckles);
+    result.maxAdjacentPairs = Math.max(result.maxAdjacentPairs, pairs);
+    if (!press) return;
+    result.activeFrames++;
     const grip = fretting(posePart, scale, t, rig.fingerWidth);
     const { palm, thumb } = palms();
     function issue(kind: Observation['kind'], mm: number, course?: number, finger?: number) {
@@ -79,15 +94,14 @@ function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) 
           continue;
         }
         result.padSamples++;
-        const barre = notes.some(m => m !== n && m.finger === n.finger);
-        const gap = padGap(faces[n.finger - 1], wire.pads[n.string - 1], barre) * 1000;
+        const gap = padGap(faces[n.finger - 1], wire.pads[n.string - 1]) * 1000;
         if (!Number.isFinite(gap)) result.unprojected++;
         else result.padMaxMm = Math.max(result.padMaxMm, Math.abs(gap));
         if (!Number.isFinite(gap) || Math.abs(gap) > 1) issue('pad', gap, n.string, n.finger);
       }
       if (n.dead) continue;
       result.speaking++;
-      const landing = grip.contacts.find(c => c.string === n.string)?.landingFinger;
+      const landing = grip.contacts.find((c) => c.string === n.string)?.landingFinger;
       const line = wire.speakingSurface(n.string, n.fret + part.capo > 0);
       for (const [j, tris] of faces.entries()) {
         const role = classifyContact(j + 1, n.finger, landing);
@@ -124,5 +138,5 @@ export function auditFrames(
     const { t } = render(seconds, false);
     for (const capture of readers) capture.read(i, seconds, t);
   }
-  return { start, frames, fps, parts: readers.map(r => r.result) };
+  return { start, frames, fps, parts: readers.map((r) => r.result) };
 }

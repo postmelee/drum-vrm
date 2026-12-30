@@ -64,7 +64,8 @@ export async function prepareStage(
   shared.setCalibration(shared.getCalibration(), plan.kit);
   drum.setRig(shared, perf.evaluate_rig_at(0), 0);
   drum.setHitResponse({ enabled: true, strength: 0.64 });
-  await drum.whenEquipmentReady();
+  const equipment = await drum.whenEquipmentReady();
+  const clearance = drum.fitStickFlights(equipment, t => perf.evaluate_rig_at(t));
   const scene = drum.ensembleScene();
   const throne = new StudioThrone();
   scene.add(throne);
@@ -249,6 +250,7 @@ export async function prepareStage(
     frames: (start: number, count: number, fps: number) => auditFrames(players, start, count, fps, render),
     audit: () => auditHands(players, show, t => stage.applyAt(t)),
     rig: shared,
+    clearance,
     drawCalls: () => drum.renderer.info.render.calls,
   };
 }

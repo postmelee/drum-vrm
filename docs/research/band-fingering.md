@@ -33,6 +33,12 @@ choices until the player confirms them.
   favors that shorter span near the nut. The fret gaps narrow toward
   the body. During an open-string interval the hand can approach the
   next position without pressing the open string.
+- [Classical Guitar Academy](https://www.classicalguitaracademy.co.uk/left-hand-position-and-technique)
+  and [Classical Guitar Shed](https://classicalguitarshed.com/left-hand-guitar-position/)
+  demonstrate how curved fingertips and thumb support behind the neck
+  work together. Treat the long index barre separately from a curved
+  single stop. During a change of barre width, allow the knuckles and
+  wrist to turn while a shared stop can remain down.
 - [Mike Stringer on shifting barre chords](https://www.guitarworld.com/lessons/artist-lessons/mike-stringer-spiritbox-video-lesson-shifting-barre-powerchords)
   demonstrates shared-finger grips while changing position and applying
   hammer-ons. Preserve the finger on a tied or sliding string when feasible.
@@ -43,9 +49,10 @@ choices until the player confirms them.
   describes the downbeat and subdivision relationship in alternate strumming.
   [Yamaha's bass guidance](https://hub.yamaha.com/guitars/bass/seven-ways-to-become-a-better-bass-player/)
   distinguishes picked attacks and unused-string muting. We infer pick phase
-  from the quarter-note grid and nearby attack spacing. Explicit directions
-  take priority on attacks. A tied or legato-only frame has no pick stroke.
-  Palm muting, dead notes and string choice remain separate fields.
+  from the quarter-note grid and nearby attack spacing. [Strumming rules](band-strumming.md)
+  retain written strokes except for the requested palm-muted downstroke.
+  A tied or legato-only frame has no pick stroke. A dead touch and a
+  palm mute remain independent.
 - [JustinGuitar, deliberate muting](https://www.justinguitar.com/guitar-lessons/muting-strings-deliberately-b2-804)
   illustrates selective damping. One implementation here estimates a
   spare-finger touch when a pick sweeps over an omitted middle course.
@@ -70,6 +77,108 @@ choices until the player confirms them.
   rig anchors the feet, anticipates shifts and lets changes in performance
   density affect the torso. Body sway alone cannot identify the timing
   of an attack. The solver never moves a score event to follow a gesture.
+
+## Separating the little finger from a loaded ring finger
+
+The pad can land in the right place while the middle joint passes
+through its neighbour. We compared bending directions with the same
+stops and checked adjacent finger triangles away from their shared web.
+Moving the ring finger toward the middle finger sometimes transferred
+the contact there. Directing just the little finger slightly outward
+preserved the stop. A little clearance helps during the approach,
+then the offset can grow as the finger curls under load. Fade that
+offset away as the ring finger lifts or the little finger lies across
+several strings. The [direction function](../../src/band/motion.ts)
+uses continuous pressures so the change is reversible on a seek.
+
+A neighbouring pad can force a shared stop to move along the same
+fret. A test based solely on millimetres between old and new pad
+positions treated some of these rolls as releases. Use the assigned
+digit, first course and fret to identify an ordinary shared stop,
+and move the loaded point with the finger. Keep separate treatment for
+slides and rests. On approach to a held ring finger, a small outward
+arc of the little finger also reduces contact between their middle
+joints. Measure it during the change, even when both endpoints look
+clear.
+See the [measured trade-offs](../verification/band-motion.md).
+
+## Balancing strap length and neck pitch
+
+- [Portnoy, Cohen & Ratzon, 2022](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0262207)
+  measured 25 guitarists playing the same passage seated and standing.
+  Sitting involved greater right shoulder abduction and left wrist radial
+  deviation. This supports checking both arms and the torso together.
+  The study does not establish a preferred strap length.
+- [Genani, Dekker & Molenbroek, 2013](https://www.humanfactors.nl/artikel/download/66)
+  discuss the tendency of a long strap to let the neck dive, particularly
+  with the longer bass neck. Their prototype also changed the instrument
+  geometry. The wrist results cannot be attributed to strap length alone.
+- [StudyBass on holding the bass](https://www.studybass.com/lessons/bass-technique/holding-the-bass/)
+  recommends finding a neck angle and then adjusting height to let the arms
+  hang easily while maintaining access to the first positions.
+
+In the animation, lowering the bridge can let the picking elbow descend.
+It can also force the fretting hand to reach farther. Compare several
+drops with a steeper neck, measuring both wrists, upper arm inclination,
+wrist reach, contacts at the nut and clearance around the body. Our
+wrist measure is the angle between the forearm and the line from the
+wrist to the middle knuckle. It combines several anatomical motions.
+Upper arm inclination is measured from the downward vertical. Neither
+proxy is directly comparable to a clinical joint angle in a paper.
+
+The [strap](../../src/band/strap.ts) bears on the moving torso and holds
+both buttons. It estimates a load-bearing length over the performance
+before playback. A small height correction follows the player's shoulder.
+The hand can still guide the neck through a reach. The same transform
+drives the sockets, camera and hand targets even on a backward seek.
+
+A level strap fitted to the torso alone can bury an edge in a sleeve
+or leave it suspended outside the shoulder. Include the upper sleeve
+in the bearing measurement with the elbow lowered. Compare the heights
+needed for several crosswise slopes over the full width. Fix the seam
+and adjuster by distance from that bearing so they do not slide with
+each stroke. The padded underside can sink slightly into a jacket.
+This is a visual approximation of a loaded strap. The electrical leads
+retain their separate gravity and contact simulation.
+
+## Reading movement from performance clips
+
+We looked at short, silent sequences alongside the rig, frame by frame.
+A point in a recording has no known physical scale. These comparisons
+test the direction and relative distribution of movement. They provide
+no prescription for joint angles, travel in millimetres or timing at a
+particular tempo.
+
+| Reference and inspected frames, starting at zero | Observation | Application |
+| --- | --- | --- |
+| [Troy Grady's wrist demonstration](https://troygrady.com/reference/motion-mechanics-reference/identifying-wrist-motion/), Andy Wood loop, 0–3 | The bridge stays put and the back of the hand travels farther than the forearm. | Rotate the hand around the wrist on a compact stroke. Transfer more travel to the forearm when sweeping a chord. |
+| [Picking and strumming close-up](https://tenor.com/view/playing-electrical-guitar-tim-henson-guitar-solo-performing-guitarist-gif-26204414), 0–8 | A narrow hand motion opens into a wider stroke carrying the forearm. | Vary sweep width, turn and pick angle with course count and available recovery time. |
+| [Fretting close-up](https://tenor.com/view/rocking-out-cole-rolland-playing-guitar-plucking-chords-making-music-gif-26835690), 9–20 | While one finger stays near its stop, the other digits approach and curl at different times. | Hold common stops, separate release and placement and leave spare fingers near the board. |
+| [Bass performance](https://tenor.com/view/bassist-playing-bass-guitar-electric-bass-might-be-right-white-reaper-gif-14364232), 0–11 | The hand rolls near the pickups while the headstock has a wider arc than the instrument body. | Couple the bridge to the strap and let the neck respond to a shift and recoil. |
+| [Bass and gaze](https://giphy.com/gifs/polyvinylrecords-generationals-gatekeeper-reader-as-detective-lP3x2fssVQnoiiuD3a), 2, 7, 12, 17, 22, 27 | The low-position grip changes before the player's head finishes turning. | Give the gaze, torso and hands separate timing. |
+
+We checked the two clearest examples by matching square patches of
+luminance to frame zero with zero-mean normalized cross-correlation.
+Coordinates are pixels from the upper left. Each tuple gives the centre,
+patch radius and search radius. The ranges below are peak to peak on
+the image's vertical axis.
+
+- In the 480 × 270 wrist loop, the bridge (257, 228, 10, 8) moved 0 px,
+  the cuff (137, 164, 16, 7) and forearm (194, 163, 17, 7) each moved
+  1 px, the hand (306, 169, 13, 15) moved 10 px and the knuckle
+  (294, 204, 14, 19) moved 9 px.
+- In the 498 × 280 bass excerpt the body (200, 193, 10, 10) moved
+  3 px and the headstock (342, 101, 9, 12) moved 13 px. By frame 9
+  they were moving in opposite directions relative to frame zero.
+
+Perspective, occlusion, camera movement and editing can all change
+those measurements. The motion planner does not fit a skeleton to a
+performer. [Anchor fingers](https://www.justinguitar.com/guitar-lessons/how-to-use-anchor-fingers-b1-109)
+and [bass pick technique](https://russrodgersbassguitar.com/blog/using-a-pick)
+provide independent teaching context. The mute uses the edge of the
+hand near the saddles as its pivot. A returning pick passes above
+the string plane. Downstrokes and upstrokes on an even grid can
+sound a syncopated pattern by missing selected passes.
 
 The scale lengths, span thresholds, transition weights and subdivision
 tolerances are engineering choices. The sources above inform the design.

@@ -7,11 +7,11 @@ import type { BodyGeometry, Hit, RigProfile } from './types';
 const smooth = MathUtils.smoothstep;
 const shaftRadius = STICK_PROFILE.terminal.at(-1)![1];
 const fraction = (value: number) => MathUtils.clamp(value, 0, 1);
-interface Capsule { start: Vector3; line: Vector3; radius: number }
+export interface Capsule { start: Vector3; line: Vector3; radius: number }
 
 /** Closest vector from the second finite segment to the first. Capsules
  * can degenerate to a sphere for an older hand measurement. */
-function separation(a: Capsule, b: Capsule) {
+export function separation(a: Capsule, b: Capsule) {
   const d = a.start.clone().sub(b.start), u = a.line, v = b.line;
   const aa = u.lengthSq(), bb = v.lengthSq(), uv = u.dot(v), du = d.dot(u), dv = d.dot(v);
   const det = aa * bb - uv * uv;
@@ -21,12 +21,12 @@ function separation(a: Capsule, b: Capsule) {
   return d.addScaledVector(u, s).addScaledVector(v, -t);
 }
 
-function shaft(body: RigProfile, limb: number, tip: Vector3, grip: Quaternion): Capsule {
+export function shaft(body: RigProfile, limb: number, tip: Vector3, grip: Quaternion): Capsule {
   const back = body.tipOffsets[limb][2] + STICK_PROFILE.buttLength;
   return { start: tip, line: new Vector3(0, 0, -back).applyQuaternion(grip), radius: shaftRadius };
 }
 
-function hand(geometry: BodyGeometry, limb: number, wrist: Vector3, grip: Quaternion): Capsule {
+export function hand(geometry: BodyGeometry, limb: number, wrist: Vector3, grip: Quaternion): Capsule {
   const capsule = geometry.handCapsules?.[limb];
   if (!capsule) {
     const center = new Vector3(...(geometry.handCenters?.[limb] ?? [0, 0, 0]));

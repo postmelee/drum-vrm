@@ -57,12 +57,17 @@ export function auditHands(players: Player[], show: Show, pose: (time: number) =
         if (n.finger > 0) {
           if (dynamic) samples++;
           else assigned++;
-          const barre = f.notes.filter(m => m.finger === n.finger).length > 1;
-          const mm = 1000 * padGap(faces[n.finger - 1], wire.pads[n.string - 1], barre);
+          const mm = 1000 * padGap(faces[n.finger - 1], wire.pads[n.string - 1]);
           if (Number.isFinite(mm)) (dynamic ? moving : gaps).push(Math.abs(mm));
           else unprojected++;
           if (!Number.isFinite(mm) || Math.abs(mm) > 1)
-            issues.push({ kind: 'pad', seconds, string, finger: n.finger, mm: Number.isFinite(mm) ? mm : null });
+            issues.push({
+              kind: 'pad',
+              seconds,
+              string,
+              finger: n.finger,
+              mm: Number.isFinite(mm) ? mm : null,
+            });
         }
         if (n.dead) continue;
         if (!dynamic) sounding++;
@@ -90,7 +95,7 @@ export function auditHands(players: Player[], show: Show, pose: (time: number) =
         const faces = surfaces(root);
         for (const { string, finger } of touches[i]) {
           skipped++;
-          const mm = finger ? 1000 * padGap(faces[finger - 1], wire.pads[string - 1], false) : Infinity;
+          const mm = finger ? 1000 * padGap(faces[finger - 1], wire.pads[string - 1]) : Infinity;
           if (Number.isFinite(mm)) muteMaxMm = Math.max(muteMaxMm, Math.abs(mm));
           if (Math.abs(mm) <= 1) damped++;
           else

@@ -145,42 +145,39 @@ surface normals approximate the radius while all strings retain the
   For remaining clearance or posture warnings, it tests additional spacing
   with the full solver. A change must preserve hit identities and times.
   Diagnostics can remain. Inspect the performance at output times as well.
-- The [fret planner](../../crates/fret-engine/src/fingering.rs) searches
-  across successive grips with physical spans, position changes, finger
-  order and barre constraints. Authored strokes and finger choices take
-  priority. Missing ones are estimates. A tie or pure slur has no new pick.
-  Bass uses a longer scale and a different reach cost.
-- [Motion](../../src/band/motion.ts) and [geometry](../../src/band/gear/index.ts)
-  share metres, tapered spacing and the bridge as origin. The nut lies on
-  positive X, the lowest course on positive Y and the audience on positive Z.
-  Internal string 1 is the lowest. The display uses conventional numbering
-  with the thinnest string first. The wire lies at `scale × 2^(-fret/12)`.
-  Slides retain contact where possible, bends move laterally and muted
-  notes suppress vibration. Tied bend curves follow the playback duration.
-  For a pick crossing one unwritten course between stopped notes, a free
-  finger can rest lightly on the skipped string. This inferred gesture
-  never changes the displayed TAB, attacks or score. During a change, a
-  finger can keep the first end of a barre loaded while lifting the other
-  end. A shift releases the old stop and seats the incoming wire without
-  adding a stroke. A transfer to a dead touch progressively reduces the
-  string's displacement.
-- [Players](../../src/band/players.ts) solve the two arms and individual
-  finger joints from measured segment lengths. The [pad fitter](../../src/band/skin-fit.ts)
-  samples triangles of the deformed hand around each pressed wire at
-  distinct grips. The [hand solver](../../src/band/palm.ts) tests curved
-  and flattened poses with the measured hand. It scores palm and thumb
-  clearance against a tapered neck, wrist deviation, reach, pad pressure
-  and contact with neighbouring wires. A feasible pose is cached per
-  rig and grip. If all candidates violate a constraint it retains the
-  lowest penalty and counts a fallback. It never edits a score position.
-  During a change, slide, bend or vibrato each loaded finger can receive up to
-  five corrections. A barre uses both extremes of the measured gap.
-  The instrument anticipates a long reach with a smoothed 60 Hz support
-  curve. The scalar reach adjustment changes by at most 0.21 m/s.
-  A separate, loose [outer cuff](../../src/band/sleeves.ts) can be drawn
-  back from the wrist if an underlying surface covers the joint.
-  Finger coverage along a short wire segment cannot certify all skin,
-  clothing and neighbouring string clearances.
+- After fitting a measured shared drummer, the band stage checks the
+  [displayed stick paths](../../src/rig-flight.ts) once for this cast,
+  kit and response setting. A full-radius shaft and butt are tested
+  against the other stick, hand and arm, plus face and torso capsules.
+  The scan uses score seconds at 120 Hz, adding 480 Hz samples after
+  a gap below 65 mm. Group gaps under 3 mm within 65 ms and consider
+  a turn when the smallest gap is under 1 mm. Count intervals longer
+  than 360 ms and candidates beyond the first 96 groups as unresolved.
+  These limits bound the search for short crossings.
+- Turns rotate the distal chain rigidly around one wrist, elbow or
+  shoulder. Try 140 ms and 420 ms of lead and recovery, protecting
+  19 ms on either side of that hand's hits. The ramp needs at least
+  18 ms. Recovery starts within 46 ms of entering the group. Keep the
+  added angular speed at or below 8 rad/s. A planar search in 2° steps
+  up to 42° can expand to 610 axes and 58°. Test both ramps and the
+  crossing at 480 Hz, including joint limits, the other arm, expanded
+  instrument boxes and stand capsules. Keep special grips and intentional
+  contacts under the [phrase guard](../../src/rig-phrase.ts). A failed
+  search leaves the path in place. Playback and seeks use the same
+  absolute-time curves. Recalibration invalidates them. These sampled
+  proxies cannot guarantee continuous garment or hardware clearance.
+- Measure the stick butt against an elliptical waist using the measured
+  torso width and depth. Its band spans 34–102% of the vertical half
+  extent below the centre. Allow the shaft radius plus 1.5 mm. If an
+  ordinary turn fails at the waist, try a 1–6° swivel in either direction
+  around the moving line from the shoulder to the tip, with 86 ms ramps.
+  This can span a hit because every tip coordinate stays fixed. The whole
+  interval must pass the phrase guard. The swivel may preserve an existing
+  tip contact with an expanded kit box only without increasing the length
+  inside it. Check both arms and stand capsules as above.
+- [Guitar and bass performance](band-strings.md) preserves the written
+  courses and frets, plans fingering and picking across the phrase and
+  fits the strap, arms and finger contacts to each measured player.
 - The [vocal module](../../src/band/vocal.ts) owns the microphone, stand,
   lead and phrase-based gestures. The singer uses pitch and duration
   without lyric or phoneme recognition.
@@ -319,7 +316,9 @@ Use **Camera** for automatic cuts, a fixed subject, **All fretboards** or
 free orbit. Drag and zoom in orbit. Double-click the picture for fullscreen.
 **TAB** opens the scrolling string lines. Click a number to pause on that
 attack. Open strings use 0, dead notes use × and parentheses show the
-finger. The arrows show the pick direction. Select **Follow fretboard**
+finger. Read the arrows under the notes for upcoming pick directions.
+A tie or a pure slur has no arrow. **PM** beside an arrow indicates a
+palm mute when space permits. Select **Follow fretboard**
 to switch the close-up with the selected part. **All fretboards** renders
 each neck from a single shared pose, with the same TAB markings.
 
@@ -328,7 +327,12 @@ grid. Shift plus an arrow moves to an adjacent cut. The preview supports
 0.25×, 0.5×, 0.75× and 1×. The recording is the transport clock.
 
 The [director](../../src/band/director.ts) balances ensemble shots with
-vocal entries, fills, playing density and fretboard gestures. **Edit cuts**
+vocal entries, fills, playing density and fretboard gestures. The first
+featured run with six or more palm-muted strokes making up at least half
+the attacks can receive a bridge close-up. A full D D U U D U chord rhythm
+on the eighth-note grid gets extra weight for a pick view. The lens
+looks along the strings from below the neck to show the blade.
+**Edit cuts**
 changes the view and side of the current interval. Loop, reset, save or
 reload cuts there. Save before a manual reload. Language and instrument changes
 restore edited cuts automatically, including the optional audience views. A cut file
@@ -349,7 +353,10 @@ The browser limits the file to 512 KiB. The JSON contains no audio or poses.
   Each frame samples `start + i / fps`. Packet timestamps, frame count,
   dimensions, presence of audio and duration are checked before delivery.
   A pre-existing label stops the export. Intermediates and the browser
-  profile remain in a private `export-*` folder.
+  profile remain in a private `export-*` folder. Add `--pipe` to stream
+  batches straight to FFmpeg on a small volume. This skips the separate
+  `video.h264` file. It requires FFmpeg during capture. Verification
+  and delivery still wait for the MP4 index to be complete.
 - For motion blur, pass `--motion-blur` to the local renderer. The
   [shutter](../../scripts/band-shutter.mjs) samples five poses centred
   on each frame over a 180-degree exposure and averages them in linear
@@ -377,7 +384,9 @@ Run `npm run band:audit -- take` after building the HTML. This uses the
 same rig, calibrated instruments and timing as playback. The private
 `audit-*/contacts.json` contains the model identities, per-part counts,
 distances in millimetres, findings at recording times and the original
-drum planner diagnostics. Inspect the findings even when the command exits
+drum planner diagnostics. The optional `drumClearance` field in this
+report and `render.json` records the number of post-fit turns and
+unresolved groups. Inspect the findings even when the command exits
 successfully.
 
 [The audit](../../src/band/audit.ts) samples every grip start. For slides,
@@ -405,9 +414,27 @@ palm or thumb overlap above 1 mm, a missing pad or a crossing is a finding.
 The JSON records counts and up to the first 100 examples per part. It
 also reports maximum arm reach and pick pinch errors at output times.
 
+[Adjacent finger checks](../../src/band/finger-audit.ts) include rests.
+The three entries in `adjacent` compare index and middle, middle and ring,
+then ring and little finger. The tester omits each triangle whose centre
+is less than 12 mm from its own base knuckle to exclude the shared web.
+For faces with overlapping bounding boxes, test all edges against the
+opposite triangle in both directions. Ignore near-parallel determinants
+below 10⁻¹⁶ m³ and the first and last millionth of each segment. Count
+each intersecting pair of triangles once. An empty surface on either
+side leaves the frame unsampled for that pair. Each entry reports the
+sample count, frames with an intersection, a histogram of counts per
+frame and the first maximum or `null` when there was no intersection.
+`maxAdjacentPairs` is the largest count on any one interface in one
+frame. Compare the same rig across versions. Counts depend on mesh
+density and do not measure contact depth. They are separate from the
+wire and neck findings.
+
 ## Research and checks
 
-See [fingering](../../docs/research/band-fingering.md),
+See [fingering and reference footage](../../docs/research/band-fingering.md),
+[strumming](../../docs/research/band-strumming.md),
 [instrument and cable design](../../docs/research/band-gear.md),
-[recording alignment](../../docs/research/band-alignment.md) and
-[local validation](../../docs/verification/band-stage.md).
+[recording alignment](../../docs/research/band-alignment.md),
+[local validation](../../docs/verification/band-stage.md) and the
+[hand, strap and stick checks](../../docs/verification/band-motion.md).

@@ -2,6 +2,7 @@
 //! Nothing here retimes events, transposes a note or depends on a display rig.
 
 mod fingering;
+mod picking;
 
 use serde::{Deserialize, Serialize};
 
@@ -105,44 +106,10 @@ fn validate(input: &Input) -> Result<(), String> {
     Ok(())
 }
 
-// A down/up pendulum continues across skipped subdivisions. For tuplets
-// and off-grid strikes without a unique phase, alternate adjacent attacks.
-fn pick(frames: &mut [Frame]) {
-    let mut last: Option<(f64, f64, i8)> = None;
-    for i in 0..frames.len() {
-        if !frames[i].notes.iter().any(|n| !n.tie && !n.legato) {
-            frames[i].pick = 0;
-            continue;
-        }
-        let Frame {
-            time, beat, pick, ..
-        } = frames[i];
-        let direction = if pick != 0 {
-            pick
-        } else if (beat * 4.0 - (beat * 4.0).round()).abs() < 0.04 {
-            let short = |gap: f64| gap > 0.0 && gap < 0.375;
-            let sixteenths = last.is_some_and(|(_, b, _)| short(beat - b))
-                || frames.get(i + 1).is_some_and(|f| short(f.beat - beat))
-                || (beat * 2.0 - (beat * 2.0).round()).abs() > 0.25;
-            let phase = (beat * if sixteenths { 4.0 } else { 2.0 }).round();
-            if phase.rem_euclid(2.0) == 0.0 {
-                1
-            } else {
-                -1
-            }
-        } else {
-            last.filter(|&(t, _, _)| time - t < 0.32)
-                .map_or(1, |(_, _, d)| -d)
-        };
-        frames[i].pick = direction;
-        last = Some((time, beat, direction));
-    }
-}
-
 fn plan(mut input: Input) -> Result<Plan, String> {
     validate(&input)?;
-    let warnings = fingering::assign(&mut input.frames, input.kind, input.capo)?;
-    pick(&mut input.frames);
+    let mut warnings = fingering::assign(&mut input.frames, input.kind, input.capo)?;
+    picking::assign(&mut input.frames, input.kind, &mut warnings);
     Ok(Plan {
         frames: input.frames,
         warnings,

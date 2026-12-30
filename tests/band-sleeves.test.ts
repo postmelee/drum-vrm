@@ -75,6 +75,17 @@ describe('sleeve fit for the strumming and fretting hands', () => {
     expect(arm.position.length()).toEqual(before);
     expect(gatherSleeves(vrm)).toEqual([]);
   });
+  it('rolls the picking cuff only over continuous skin and preserves ring order', () => {
+    const { vrm, sleeve, skin } = figure(true);
+    const pos = skin.geometry.attributes.position;
+    // Add coverage between wrist and elbow to the inner layer.
+    for (let i = 0; i < 16; i++) pos.setX(i, i < 8 ? -0.083 : -0.063);
+    expect(gatherSleeves(vrm).map(s => s.side)).toEqual(['right']);
+    const outer = sleeve.geometry.attributes.position;
+    expect(outer.getX(95)).toBeCloseTo(-0.23 * 0.335, 6);
+    for (let i = 16; i < outer.count; i++) expect(outer.getX(i)).toBeGreaterThan(outer.getX(i - 16));
+    expect(pos.getX(0)).toBeCloseTo(-0.083);
+  });
   it('leaves a wrist without a separate inner layer and narrow gloves alone', () => {
     for (const { vrm, sleeve } of [figure(false), figure(true, 0.021)]) {
       const original = sleeve.geometry;

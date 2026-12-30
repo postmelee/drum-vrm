@@ -61,7 +61,8 @@ export function gatherSleeves(vrm: VRM) {
       !layers.some(({ points }) =>
         [-0.17, -0.07, 0.04, 0.14].every(
           x =>
-            points.filter(p => Math.abs(p.x / length - x) < 0.06 && p.radial.length() < 0.12 * length).length >= 4,
+            points.filter(p => Math.abs(p.x / length - x) < 0.06 && p.radial.length() < 0.12 * length).length >=
+            4,
         ),
       )
     )
@@ -79,15 +80,33 @@ export function gatherSleeves(vrm: VRM) {
         .multiply(mesh.skeleton.boneInverses[slot])
         .multiply(mesh.bindMatrix)
         .invert();
-      const start = -0.55 * length;
+      // A rolled cuff needs continuous inner coverage further up the arm.
+      // Leave the fretting side free to turn around the neck. On the picking
+      // side a low wrist at the bridge needs room for the edge of the hand.
+      const roll =
+        side === 'right' &&
+        layers.some(
+          layer =>
+            layer.mesh !== mesh &&
+            [-0.36, -0.27, -0.17, -0.07, 0.04, 0.14].every(
+              x =>
+                layer.points.filter(p => Math.abs(p.x / length - x) < 0.06 && p.radial.length() < 0.12 * length)
+                  .length >= 4,
+            ),
+        );
+      const start = (roll ? -0.66 : -0.55) * length;
       for (const { index, x, radial } of points) {
         if (x <= start) continue;
         const u = (x - start) / (end - start);
         const w = u * u * (3 - 2 * u);
+        // Keep the order of the rings as the fabric gathers. Compress
+        // the knit gradually to avoid an abrupt step at the upper seam.
+        const along = roll ? start + u * (0.325 * length) : x - w * (end + 0.1 * length);
+        const taper = roll ? 0.325 * (0.35 * w + 0.65 * (1 - (1 - u) ** 2.2)) : 0.24 * w;
         const point = origin
           .clone()
-          .addScaledVector(axis, x - w * (end + 0.1 * length))
-          .addScaledVector(radial, 1 - 0.24 * w)
+          .addScaledVector(axis, along)
+          .addScaledVector(radial, 1 - taper)
           .applyMatrix4(inverse);
         position.setXYZ(index, point.x, point.y, point.z);
         skinIndex.setXYZW(index, slot, 0, 0, 0);
