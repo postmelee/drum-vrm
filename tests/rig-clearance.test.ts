@@ -1,11 +1,12 @@
 import { Quaternion, Ray, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { NativeHumanoidRigAdapter, solveBentChain } from '../src/rig-humanoid';
+import { applyFlights, flightClearance, planFlights } from '../src/rig-flight';
 import { armFreedom } from '../src/rig-phrase';
 import { guidePassage, stickPassages } from '../src/rig-passage';
 import { easeSleeves } from '../src/rig-sleeve';
 import { STICK_PROFILE } from '../src/stick-geometry';
-import type { Hit, Instrument, PerformancePlan, RigProfile, Vec3 } from '../src/types';
+import type { Hit, Instrument, KitGeometry, PerformancePlan, RigProfile, Vec3 } from '../src/types';
 
 function hit(time: number, limb: number, instrument: Instrument, target: Vec3): Hit {
   const tick = Math.round(480 * time);
@@ -330,4 +331,99 @@ it('protects the catch, regrip, bell, unsupported hand and skeleton fallback', (
   body.bodyGeometry!.source = 'mesh-estimate';
   delete body.handFrames![0].palmReference;
   expect(freedom(plan, 1.2)).toBe(0);
+});
+
+function freeCrossing() {
+  const { body, pose } = fixture();
+  const kit: KitGeometry = { version: 1, bodies: [], pedals: [], supports: [], unresolvedPieceIds: [] };
+  const plan: PerformancePlan = {
+    schemaVersion: 2, duration: 1, tempoCount: 1, diagnostics: [], kit: [],
+    hits: [.25, .75].flatMap(time => [{ ...hat, time }, { ...low, time }]),
+  };
+  // Two converging rebounds. The crossing occurs between two fixed pairs.
+  const at = (t: number) => {
+    const p = pose.slice();
+    const angle = .66 * Math.exp(-(((t - .5) / .079) ** 2));
+    for (const i of [0, 1]) {
+      const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), i ? -angle : angle);
+      const offset = new Vector3(...body.gripOffsets[i]).add(new Vector3(...body.tipOffsets[i]));
+      offset.applyQuaternion(q).add(new Vector3().fromArray(p, i * 12 + 6)).toArray(p, i * 12 + 9);
+      q.toArray(p, 57 + 4 * i);
+    }
+    return p;
+  };
+  return { body, kit, plan, at };
+}
+
+it('plans an absolute-time turn between rebounds without changing either pair of contacts', () => {
+  const { body, plan, kit, at } = freeCrossing();
+  expect(flightClearance(body, at(.5))).toBeLessThan(0);
+  const { flights, unresolved } = planFlights(body, plan, kit, at, () => true);
+  expect(flights).toHaveLength(1);
+  expect(unresolved).toBe(0);
+  const { start, end, enter, exit, angle } = flights[0];
+  expect(1.5 * angle / Math.min(enter - start, end - exit)).toBeLessThanOrEqual(8);
+  const sample = (t: number) => {
+    const p = at(t);
+    applyFlights(p, flights, t);
+    return p;
+  };
+  const peak = sample(.5);
+  for (let i = 0; i <= 960; i++) {
+    const t = i / 960;
+    expect(flightClearance(body, sample(t))).toBeGreaterThan(0);
+  }
+  for (const t of [.75, .735, start, .25, end, .265]) expect(sample(t)).toEqual(at(t));
+  for (const t of [.53, .56, .44, .49, .5]) checkChain(sample(t), body);
+  expect(sample(.5)).toEqual(peak);
+});
+
+
+it('clears the side of a jacket during a strike by swivelling around a moving tip', () => {
+  const { body, pose } = fixture();
+  const { plan, kit } = freeCrossing();
+  pose.set(body.chest, 51);
+  pose.set(body.head, 54);
+  const at = (t: number) => {
+    const p = pose.slice();
+    const root = new Vector3(...body.roots[1]);
+    const width = .05 * (1 - Math.exp(-(((t - .5) / .042) ** 2)));
+    const wrist = new Vector3(.102 + width, .89, .318);
+    const elbow = solveBentChain(root, wrist, body.lengths[1], new Vector3(1, -.45, -.1));
+    elbow.toArray(p, 15);
+    wrist.toArray(p, 18);
+    wrist.add(new Vector3(...body.gripOffsets[1])).add(new Vector3(...body.tipOffsets[1])).toArray(p, 21);
+    return p;
+  };
+  plan.hits = [hit(.5, 1, 'snare', new Vector3().fromArray(at(.5), 21).toArray())];
+  expect(flightClearance(body, at(.5))).toBeLessThan(0);
+  expect(planFlights(body, plan, kit, at, () => false).unresolved).toBe(1);
+  const { flights, unresolved } = planFlights(body, plan, kit, at, () => true);
+  expect(unresolved).toBe(0);
+  expect(flights).toHaveLength(1);
+  expect(flights[0].pinTip).toBe(true);
+  for (const t of [.5, .476, .523, .51, .4, .5]) {
+    const source = at(t), result = source.slice();
+    applyFlights(result, flights, t);
+    expect(result.slice(0, 15)).toEqual(source.slice(0, 15));
+    expect(result.slice(21, 24)).toEqual(source.slice(21, 24));
+    expect(flightClearance(body, result)).toBeGreaterThan(0);
+    checkChain(result, body);
+  }
+});
+
+it('leaves protected, blocked and pinned crossings unresolved instead of shifting an attack', () => {
+  const { body, plan, kit, at } = freeCrossing();
+  const blocked = { flights: [], unresolved: 1 };
+  expect(planFlights(body, plan, kit, at, () => false)).toEqual(blocked);
+  kit.bodies.push({ pieceId: 'test', center: [0, 1, .4], halfExtents: [.6, .6, .6], rotation: [0, .6, 0, .8] });
+  expect(planFlights(body, plan, kit, at, () => true)).toEqual(blocked);
+  kit.bodies = [];
+  kit.supports.push({ pieceId: 'test', start: [0, .7, .4], end: [0, 1.3, .4], radius: .52 });
+  expect(planFlights(body, plan, kit, at, () => true)).toEqual(blocked);
+  kit.supports = [];
+  plan.hits = plan.hits.map(h => ({ ...h, time: .5 }));
+  expect(planFlights(body, plan, kit, at, () => true)).toEqual(blocked);
+  body.bodyGeometry = undefined;
+  expect(planFlights(body, plan, kit, at, () => true)).toEqual({ flights: [], unresolved: 0 });
 });

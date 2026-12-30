@@ -245,3 +245,131 @@ fn assignment_has_no_dependency_on_string_enumeration_order() {
         assert_eq!(a["frames"][0]["position"], b["frames"][0]["position"]);
     }
 }
+
+fn chord(beat: f64) -> Value {
+    frame(beat, vec![note(1, 0), note(2, 2), note(3, 2), note(4, 1)])
+}
+
+#[test]
+fn syncopated_chords_keep_their_written_eighth_slots() {
+    // Six contacts on an eight-slot pendulum. The arm can miss 1& and 3.
+    let pattern = [0., 1., 1.5, 2.5, 3., 3.5];
+    let frames: Vec<_> = pattern
+        .into_iter()
+        .chain(pattern.map(|b| b + 4.))
+        .map(chord)
+        .collect();
+    let input = part("guitar", frames.clone());
+    let plan = solve(&input);
+    assert_eq!(picks(&plan), [1, 1, -1, -1, 1, -1, 1, 1, -1, -1, 1, -1]);
+    assert_eq!(plan["frames"].as_array().unwrap().len(), frames.len());
+    for (a, b) in plan["frames"].as_array().unwrap().iter().zip(&frames) {
+        for key in ["time", "end", "beat"] {
+            assert_eq!(a[key], b[key]);
+        }
+    }
+    // The same count of attacks at different instants is a different groove.
+    let straight = (0..6).map(|i| chord(f64::from(i) * 0.5)).collect();
+    assert_eq!(
+        picks(&solve(&part("guitar", straight))),
+        [1, -1, 1, -1, 1, -1]
+    );
+}
+
+#[test]
+fn muted_attacks_are_down_even_on_upbeats_and_report_written_overrides() {
+    let mut marked = chord(0.5);
+    marked["notes"][0]["palm"] = json!(true);
+    marked["pick"] = json!(-1);
+    let mut inferred = chord(0.75);
+    inferred["notes"][2]["palm"] = json!(true);
+    let mut written = chord(1.);
+    written["pick"] = json!(-1);
+    let mut dead = frame(1.5, vec![note(3, 0)]);
+    dead["notes"][0]["dead"] = json!(true);
+    let plan = solve(&part("guitar", vec![marked, inferred, written, dead]));
+    assert_eq!(picks(&plan), [1, 1, -1, -1]);
+    let warnings = plan["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].as_str().unwrap().contains("Frame 0"));
+    assert!(warnings[0].as_str().unwrap().contains("written upstroke"));
+    assert!(plan["frames"][0]["notes"][0]["palm"].as_bool().unwrap());
+}
+
+#[test]
+fn a_palm_mark_on_a_tie_or_slur_cannot_mute_an_unrelated_attack() {
+    let mut a = frame(0., vec![note(1, 3)]);
+    a["notes"][0]["palm"] = json!(true);
+    let mut tie = note(1, 3);
+    tie["tie"] = json!(true);
+    tie["palm"] = json!(true);
+    let mut slur = note(2, 6);
+    slur["legato"] = json!(true);
+    slur["palm"] = json!(true);
+    let mut b = frame(0.25, vec![tie.clone()]);
+    b["pick"] = json!(-1);
+    let mut c = frame(0.5, vec![tie, slur.clone(), note(4, 0)]);
+    c["pick"] = json!(-1);
+    let d = frame(0.75, vec![slur]);
+    let plan = solve(&part("guitar", vec![a, b, c, d]));
+    assert_eq!(picks(&plan), [1, 0, -1, 0]);
+    assert_eq!(plan["warnings"], json!([]));
+}
+
+#[test]
+fn sixteenths_span_omitted_strokes_but_silent_articulations_do_not_change_phase() {
+    let frames = [0., 0.25, 0.5, 0.75, 1., 1.5, 2., 2.25, 2.5, 3., 3.5]
+        .into_iter()
+        .map(chord)
+        .collect();
+    assert_eq!(
+        picks(&solve(&part("guitar", frames))),
+        [1, -1, 1, -1, 1, 1, 1, -1, 1, 1, -1]
+    );
+    let mut tied = chord(0.75);
+    for n in tied["notes"].as_array_mut().unwrap() {
+        n["tie"] = json!(true);
+    }
+    assert_eq!(
+        picks(&solve(&part(
+            "guitar",
+            vec![chord(0.), chord(0.5), tied, chord(1.)]
+        ))),
+        [1, -1, 0, 1]
+    );
+}
+
+#[test]
+fn picks_a_swung_eighth_on_the_return_even_at_a_slow_tempo() {
+    let mut frames: Vec<_> = [0., 2. / 3., 1., 1. + 2. / 3.]
+        .into_iter()
+        .map(chord)
+        .collect();
+    for f in &mut frames {
+        let t = f["beat"].as_f64().unwrap() * 0.9;
+        f["time"] = json!(t);
+        f["end"] = json!(t + 0.1);
+    }
+    assert_eq!(picks(&solve(&part("guitar", frames))), [1, -1, 1, -1]);
+}
+
+#[test]
+fn a_full_detached_chord_can_restart_down_but_an_upbeat_pickup_keeps_its_phase() {
+    let input = part("guitar", vec![chord(0.), chord(2.5), chord(5.5), chord(6.)]);
+    assert_eq!(picks(&solve(&input)), [1, 1, -1, 1]);
+}
+
+#[test]
+fn bass_alternates_actual_attacks_and_resets_after_a_rest() {
+    let mut frames: Vec<_> = [0., 0.5, 1.5, 2., 2.5, 3., 3.5, 4.]
+        .into_iter()
+        .map(|b| frame(b, vec![note(1, 0)]))
+        .collect();
+    frames[4]["notes"][0]["palm"] = json!(true);
+    frames[5]["notes"][0]["palm"] = json!(true);
+    frames[7]["pick"] = json!(-1);
+    assert_eq!(
+        picks(&solve(&part("bass", frames))),
+        [1, -1, 1, -1, 1, 1, -1, -1]
+    );
+}

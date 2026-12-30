@@ -373,6 +373,19 @@ pub fn body_penalty(clearance: f64) -> f64 {
 pub fn tool_pair_clearance(profile: &RigProfile, left: &HandSolution, right: &HandSolution) -> f64 {
     tool_pair_clearance_with_trim(profile, left, right, [0.; 2])
 }
+/// The grip offset moves the physical axis away from the historical
+/// wrist-to-tip advisory line. Check the entire tool against the other arm.
+pub(crate) fn tool_arm_clearance(
+    profile: &RigProfile,
+    limb: usize,
+    hands: &[HandSolution; 2],
+) -> f64 {
+    let stick = crate::equipment_motion::stick_segment(profile, limb, &hands[limb]);
+    arm_segments(profile, 1 - limb, &hands[1 - limb])
+        .into_iter()
+        .map(|arm| tool_pair::against_capsule(stick, arm))
+        .fold(f64::INFINITY, f64::min)
+}
 pub(crate) fn tool_pair_meets_margin(
     profile: &RigProfile,
     left: &HandSolution,

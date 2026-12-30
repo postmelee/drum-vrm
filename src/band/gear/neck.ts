@@ -12,6 +12,8 @@ export interface StringContact {
   load?: number;
   seat?: number;
   landingFinger?: number;
+  /** A higher fret coming down while the lower pad keeps holding the same wire. */
+  tap?: { x: number; load: number };
 }
 
 /** The string number is one-based from bass to treble. Spacing follows
@@ -140,7 +142,14 @@ function tuners(h: Hardware, count: number, scale: number, half: number, bass: b
     // Lead the string onto the inner side of its post so subsequent
     // strings can pass the nearer posts of an inline headstock.
     const wind = post + radius * 0.8;
-    h.rod([scale, stringY(count, i, scale, scale), 0], [x, y - side * wind, -0.0035], radius, silver, 'nickel', 6);
+    h.rod(
+      [scale, stringY(count, i, scale, scale), 0],
+      [x, y - side * wind, -0.0035],
+      radius,
+      silver,
+      'nickel',
+      6,
+    );
     for (let j = 0; j < 2; j++) {
       const coil = new THREE.TorusGeometry(wind, radius, 6, 16).translate(x, y, -0.0035 + j * radius * 2);
       h.add(coil, silver, 'nickel');
@@ -168,7 +177,14 @@ export function neckBounds(scale: number, count: number, frets: number, bass: bo
   return { width, start };
 }
 
-export function addNeck(h: Hardware, scale: number, count: number, frets: number, bass: boolean, offset: boolean) {
+export function addNeck(
+  h: Hardware,
+  scale: number,
+  count: number,
+  frets: number,
+  bass: boolean,
+  offset: boolean,
+) {
   const f = (n: number) => scale * Math.pow(2, -n / 12);
   const { width, start } = neckBounds(scale, count, frets, bass);
   neckProfile(h, start, scale, width, !offset && !bass);
@@ -255,12 +271,35 @@ export function addStrings(root: THREE.Group, scale: number, count: number, bass
       const seat = THREE.MathUtils.clamp(c?.seat ?? 1, 0, 1);
       const height = stopped ? load * THREE.MathUtils.lerp((-0.00025 * crown) / end, -0.002 + radius, seat) : 0;
       const n = open ? line.length - 1 : stopped ? samples : samples + 1;
+      // Split the speaking length for a hammer-on before changing which
+      // note owns the wire. Keep the lower crown and pad fully loaded.
+      const incoming = stopped ? c.tap : undefined;
+      const tap = incoming && incoming.x > 0 && incoming.x < crown ? incoming : undefined;
+      const upcoming = tap ? Math.ceil(12 * Math.log2(scale / tap.x) - 1e-8) : 0;
+      const top = tap ? Math.min(scale * 2 ** (-upcoming / 12), tap.x - 0.00001) : crown;
+      const contactPressure = tap
+        ? THREE.MathUtils.smoothstep(
+            Math.min(tap.x - top, scale * 2 ** (-(upcoming - 1) / 12) - tap.x),
+            0,
+            0.002,
+          )
+        : 0;
       for (let j = 0; j <= n; j++) {
-        const f = j / n,
+        let f = j / n,
           x = crown * f;
+        if (tap) {
+          x = j <= n - 2 ? top * (j / (n - 2)) : j === n - 1 ? tap.x : crown;
+          f = x / crown;
+        }
         const shake = amplitude * (Math.sin(Math.PI * f) + overtone * Math.sin(2 * Math.PI * f));
         const z = Math.max(-0.002 + radius, height * f + shake * 0.3);
-        line[j].set(x, stringY(count, i, x, scale) + bend * f + shake, z);
+        let tension = z;
+        if (tap && j < n) {
+          const bearing = -0.002 + radius;
+          const pressed = j === n - 1 ? bearing - 0.0011 * contactPressure : bearing * (x / top);
+          tension = THREE.MathUtils.lerp(z, pressed, tap.load);
+        }
+        line[j].set(x, stringY(count, i, x, scale) + bend * f + shake, tension);
       }
       const nut = line[line.length - 1].set(scale, stringY(count, i, scale, scale), 0);
       if (stopped) {

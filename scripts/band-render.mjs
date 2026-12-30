@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { resolve, join } from 'node:path';
 import { readFileSync, writeFileSync, appendFileSync, renameSync, mkdtempSync, existsSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -22,6 +22,7 @@ const {
     label: { type: 'string', default: 'Live' },
     'audit-only': { type: 'boolean' },
     frames: { type: 'boolean' },
+    pipe: { type: 'boolean' },
     cuts: { type: 'string' },
     view: { type: 'string' },
     player: { type: 'string', default: '1' },
@@ -46,12 +47,45 @@ if (createHash('sha256').update(readFileSync(audio)).digest('hex') !== show.audi
 const file = join(dir, 'Band Studio.html');
 if (!existsSync(file)) throw Error('Run band:studio first.');
 const inspect = o['audit-only'];
+if (o.pipe && inspect) throw Error('Use --pipe with band:render.');
 if (o.frames && !inspect) throw Error('Use --frames with band:audit.');
 const deliver = join(dir, o.label + '.mp4');
 if (!inspect && existsSync(deliver)) throw Error('Choose a new --label. This movie already exists.');
 const work = mkdtempSync(join(dir, inspect ? 'audit-' : 'export-'));
 const profile = join(work, 'browser.noindex'),
   stream = join(work, 'video.h264');
+const mp4 = join(work, 'film.mp4');
+const muxArgs = [
+  '-v',
+  'error',
+  '-r',
+  String(fps),
+  '-f',
+  'h264',
+  '-i',
+  o.pipe ? 'pipe:0' : stream,
+  '-ss',
+  String(start),
+  '-i',
+  audio,
+  '-t',
+  String(frames / fps),
+  '-map',
+  '0:v:0',
+  '-map',
+  '1:a:0',
+  '-c:v',
+  'copy',
+  '-c:a',
+  'aac',
+  '-b:a',
+  '256k',
+  '-movflags',
+  '+faststart',
+  '-metadata',
+  'title=' + show.title,
+  mp4,
+];
 const env = { ...process.env, TMPDIR: work, TMP: work, TEMP: work };
 const ctx = await chromium.launchPersistentContext(profile, {
   channel: 'chrome',
@@ -65,10 +99,6 @@ const then = Date.now();
 try {
   const page = ctx.pages()[0];
   page.on('pageerror', e => console.error(e.message));
-  await page.exposeFunction('saveFrames', (bytes, n) => {
-    appendFileSync(stream, Buffer.from(bytes, 'base64'));
-    if (n % 300 === 0 || n === frames) console.log(n + '/' + frames, ((Date.now() - then) / 1000).toFixed(1) + 's');
-  });
   await page.goto(pathToFileURL(file).href + '?render', { timeout: 120000, waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.band || window.err, null, { timeout: 120000 });
   const roster = await page.evaluate(() => {
@@ -96,7 +126,7 @@ try {
   if (inspect) {
     const result = await page.evaluate(() => {
       const { stage } = window.band;
-      return { parts: stage.audit(), drumWarnings: stage.plan.diagnostics };
+      return { parts: stage.audit(), drumWarnings: stage.plan.diagnostics, drumClearance: stage.clearance };
     });
     const report = join(work, 'contacts.json');
     const grid = o.frames
@@ -108,16 +138,57 @@ try {
         )
       : undefined;
     writeFileSync(report, JSON.stringify({ roster, ...result, grid }, null, 2));
-    if (grid) console.table(grid.parts.map(({ issues, ...summary }) => summary));
+    if (grid) console.table(grid.parts.map(({ issues, adjacent, ...summary }) => summary));
     console.table(result.parts.map(({ issues, ...x }) => ({ ...x, issues: issues.length })));
     console.log(
       'Drum diagnostics',
       result.drumWarnings.map(d => d.code),
     );
+    if (result.drumClearance) console.log('Shared stick paths', result.drumClearance);
     console.log(report);
-  } else await encode(page, roster);
+  } else {
+    let mux;
+    try {
+      await page.exposeFunction('saveFrames', async (bytes, n) => {
+        const data = Buffer.from(bytes, 'base64');
+        if (o.pipe) await (mux ??= pipeVideo()).write(data);
+        else appendFileSync(stream, data);
+        if (n % 300 === 0 || n === frames)
+          console.log(n + '/' + frames, ((Date.now() - then) / 1000).toFixed(1) + 's');
+      });
+      await encode(page, roster);
+    } finally {
+      await mux?.finish();
+    }
+  }
 } finally {
   await ctx.close();
+}
+
+// Stream one batch at a time on a small volume. Let the child finish
+// writing the index before probing or publishing the private movie.
+function pipeVideo() {
+  const child = spawn('ffmpeg', muxArgs, { stdio: ['pipe', 'inherit', 'inherit'], env });
+  let failure;
+  child.on('error', err => {
+    failure = err;
+  });
+  child.stdin.on('error', err => {
+    failure = err;
+  });
+  const closed = new Promise(resolve => child.once('close', resolve));
+  return {
+    async write(bytes) {
+      if (failure) throw failure;
+      await new Promise((resolve, reject) => child.stdin.write(bytes, err => (err ? reject(err) : resolve())));
+    },
+    async finish() {
+      child.stdin.end();
+      const code = await closed;
+      if (failure) throw failure;
+      if (code !== 0) throw Error('FFmpeg could not finish the movie.');
+    },
+  };
 }
 
 async function encode(page, roster) {
@@ -144,7 +215,8 @@ async function encode(page, roster) {
         hardwareAcceleration: 'prefer-hardware',
         avc: { format: 'annexb' },
       };
-      if (!(await VideoEncoder.isConfigSupported(config)).supported) config.hardwareAcceleration = 'no-preference';
+      if (!(await VideoEncoder.isConfigSupported(config)).supported)
+        config.hardwareAcceleration = 'no-preference';
       if (!(await VideoEncoder.isConfigSupported(config)).supported)
         throw Error('Chrome does not offer the requested AVC profile.');
       let failed = null,
@@ -197,53 +269,18 @@ async function encode(page, roster) {
       if (failed) throw failed;
       if (chunks.length) await save(frames);
       if (packets !== frames) throw Error('Lost frames.');
-      return { packets, config, shots: s.shots };
+      return { packets, config, shots: s.shots, drumClearance: s.clearance };
     },
     { fps, width, height, start, frames, cuts, view: o.view, player: Number(o.player) - 1 },
   );
   writeFileSync(
     join(work, 'render.json'),
-    JSON.stringify({ roster, start, duration, frames, ...details }, null, 2),
+    JSON.stringify({ roster, start, duration, frames, piped: !!o.pipe, ...details }, null, 2),
   );
 }
 
 if (!inspect) {
-  const mp4 = join(work, 'film.mp4');
-  execFileSync(
-    'ffmpeg',
-    [
-      '-v',
-      'error',
-      '-r',
-      String(fps),
-      '-f',
-      'h264',
-      '-i',
-      stream,
-      '-ss',
-      String(start),
-      '-i',
-      audio,
-      '-t',
-      String(frames / fps),
-      '-map',
-      '0:v:0',
-      '-map',
-      '1:a:0',
-      '-c:v',
-      'copy',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '256k',
-      '-movflags',
-      '+faststart',
-      '-metadata',
-      'title=' + show.title,
-      mp4,
-    ],
-    { stdio: 'inherit' },
-  );
+  if (!o.pipe) execFileSync('ffmpeg', muxArgs, { stdio: 'inherit' });
   const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', mp4]));
   const [video, sound] = info.streams;
   if (

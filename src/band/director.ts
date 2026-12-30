@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import type { Hit } from '../types';
-import { at, before, ease, sat, type Show } from './model';
+import { at, before, ease, sat, type Show, type HandFrame } from './model';
 import { v } from './space';
 import type { stringPlayer } from './players';
 import type { singer } from './vocal';
@@ -26,12 +26,38 @@ function activity<T extends { time: number }>(events: T[], time: number, end: nu
   return events.slice(before(events, time - 0.0001, at) + 1, before(events, end - 0.0001, at) + 1);
 }
 
+// Reserve one detailed view of a recognisable right-hand texture.
+// Read the planned strokes. Six single notes, an inferred rest or a
+// muted legato finger change do not by themselves warrant this cut.
+function pickFeature(notes: HandFrame[]) {
+  const attacks = notes.filter(f => f.pick && f.notes.some(n => !n.tie && !n.legato));
+  const mute = attacks.filter(f => f.notes.some(n => n.palm && !n.tie && !n.legato)).length;
+  if (mute >= 6 && mute * 2 >= attacks.length) return 'mute';
+  const steps = [0, 1, 1.5, 2.5, 3, 3.5];
+  const direction = [1, 1, -1, -1, 1, -1];
+  if (
+    attacks.some((start, k) =>
+      steps.every((beat, j) => {
+        const f = attacks[k + j];
+        return (
+          f &&
+          f.pick === direction[j] &&
+          Math.abs(f.beat - start.beat - beat) < 0.016 &&
+          f.notes.filter(n => !n.tie && !n.legato && !n.palm).length >= 2
+        );
+      }),
+    )
+  )
+    return 'syncopation';
+}
+
 // Generate an edit once, from bars and local activity. Let a new voice,
 // fill, lead line or isolated passage take priority over the rotation.
 export function cutList(show: Pick<Show, 'bars' | 'voice' | 'parts'>, hits: Hit[]) {
   const shots: Shot[] = [];
   const end = show.bars.at(-1)!;
   const seen = new Map<string, number>();
+  const featured = new Set<string>();
   const identity = ({ lens, player }: View) =>
     ['fret', 'pick', 'portrait'].includes(lens)
       ? 'part' + player
@@ -99,7 +125,14 @@ export function cutList(show: Pick<Show, 'bars' | 'voice' | 'parts'>, hits: Hit[
       const count = shots.filter(s => identity(s) === 'drums').length;
       const kick = drums.filter(h => h.instrument === 'kick').length;
       const view = (
-        ['drums', 'overhead', 'hands', 'drums', 'overhead', kick >= 5 && fills <= 2 ? 'pedal' : 'hands'] as const
+        [
+          'drums',
+          'overhead',
+          'hands',
+          'drums',
+          'overhead',
+          kick >= 5 && fills <= 2 ? 'pedal' : 'hands',
+        ] as const
       )[count % 6];
       offer(view, 1.7 + Math.min(2.2, fills * 0.64) + sat(drums.length / 30));
     }
@@ -113,19 +146,24 @@ export function cutList(show: Pick<Show, 'bars' | 'voice' | 'parts'>, hits: Hit[
       pair && !establish ? 'pair' : nextFull,
       1.48 + Math.min(1, drums.length / 22) + Math.min(6, Math.max(0, (away - 25) * 0.47)),
     );
+    const techniques = new Map<number, string>();
     show.parts.forEach((p, j) => {
       const notes = activity(p.frames, time, stop);
       if (!notes.length) return;
       const gestures = notes.filter(f =>
         f.notes.some(n => n.bend.length || n.slide || n.hammer || n.vibrato),
       ).length;
-      const lead = p.kind === 'guitar' && notes.some(f => f.notes.length === 1 && f.notes.some(n => n.fret > 7));
+      const lead =
+        p.kind === 'guitar' && notes.some(f => f.notes.length === 1 && f.notes.some(n => n.fret > 7));
       const repeat = shots.filter(s => s.player === j && ['portrait', 'fret', 'pick'].includes(s.lens)).length;
       const lens =
         gestures && repeat % 2 === 0 ? 'fret' : (['portrait', 'fret', 'portrait', 'pick'] as const)[repeat % 4];
+      const cue = pickFeature(notes);
+      const focus = cue && !featured.has(j + cue);
+      if (cue) techniques.set(j, cue);
       offer(
-        lens,
-        1.1 +
+        focus ? 'pick' : lens,
+        (focus && cue === 'syncopation' ? 5.8 : 1.1) +
           (p.kind === 'bass' ? 0.28 : 0) +
           sat(notes.length / 12) +
           Math.min(1.5, 0.35 * gestures) +
@@ -134,6 +172,8 @@ export function cutList(show: Pick<Show, 'bars' | 'voice' | 'parts'>, hits: Hit[
         j,
       );
     });
+    if (choice.lens === 'pick' && techniques.has(choice.player))
+      featured.add(choice.player + techniques.get(choice.player)!);
     seen.set(identity(choice), time);
     shots.push({ ...choice, time, end: stop, side: shots.length % 2 ? -1 : 1 });
     i += count;
@@ -211,9 +251,9 @@ export function direct(
       aim = p.cameraTarget(t, fret);
       const relative = fret
         ? v(0.16 * sign + drift * 0.27, 0.063 + 0.11 * u, 0.69 - 0.1 * u)
-        : v(-0.23 + drift * 0.31, 0.093, 0.78);
+        : v(0.383 + drift * 0.096, -0.218 + 0.097 * drift, 0.325 - drift * 0.118);
       eye = aim.clone().add(relative.applyQuaternion(p.root.getWorldQuaternion(p.root.quaternion.clone())));
-      fov = fret ? 28 : 30;
+      fov = fret ? 28 : 29 - u * 2;
     }
   } else if (lens === 'room') {
     aim = v(sign > 0 ? 0.26 : -0.06, 0.69, 1.68);

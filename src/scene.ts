@@ -744,11 +744,21 @@ export class DrumScene {
     this.presentPose(this.rig, pose, songTime);
     this.lastPose = pose; this.songTime = songTime; this.updateHitResponses();
   }
-  private presentPose(rig: HumanoidRigAdapter, pose: Float32Array, time: number): void {
+  fitStickFlights(kit: KitGeometry, evaluate: (time: number) => Float32Array) {
+    if (this.plan && this.rig instanceof SharedHumanoidRigAdapter) {
+      return this.rig.fitFreeStrokes(this.plan, kit, t => pedalPose(evaluate(t), this.pedals, t),
+        (pose, t) => this.presentTools(pose, t));
+    }
+  }
+  private presentTools(pose: Float32Array, time: number) {
     const strength = this.plan && this.hitResponse.enabled && !this.reducedMotion.matches && !this.editorMode ? this.hitResponse.strength : 0;
+    const followed = followCymbal(pose, this.cymbalTracks, time, strength);
+    return strokePose(performancePose(followed, this.swings, time), this.strokeMotions, time);
+  }
+  private presentPose(rig: HumanoidRigAdapter, pose: Float32Array, time: number): void {
     pose=pedalPose(pose,this.pedals,time);
     this.boardPose=pose;
-    const present = (p: Float32Array) => strokePose(performancePose(followCymbal(p, this.cymbalTracks, time, strength),this.swings,time), this.strokeMotions, time);
+    const present = (p: Float32Array) => this.presentTools(p, time);
     const gesture = this.plan && this.gesturesEnabled && !this.reducedMotion.matches && !this.editorMode
       ? performerGesture(this.plan, time) : undefined;
     if (rig instanceof SharedHumanoidRigAdapter) rig.applyAt(pose, this.plan, time, present, gesture);

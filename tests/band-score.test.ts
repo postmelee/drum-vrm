@@ -409,3 +409,47 @@ it('validates inferred fields and all authored contacts across the Rust boundary
   ];
   for (const change of changes) expect(() => run(change)).toThrow(/authored contact/);
 });
+
+it('keeps the written stroke and validates a palm-muted downstroke independently of ties', () => {
+  const gp = fixture(
+    bar(
+      single(2, 4, { isPalmMute: true }, { pickStroke: m.PickStroke.Up }),
+      single(2, 4, { isTieDestination: true, isPalmMute: true }),
+      beat(
+        [note(2, 4, { isTieDestination: true, isPalmMute: true }), note(3, 0)],
+        { pickStroke: m.PickStroke.Up },
+      ),
+    ),
+  );
+  const original = unpack(gp, clock(), false).parts[0];
+  expect(original.frames.map(f => f.pick)).toEqual([-1, 0, -1]);
+  const run = (directions: number[]) =>
+    assign(original, json => {
+      const frames: HandFrame[] = JSON.parse(json).frames;
+      frames.forEach((f, i) => {
+        f.pick = directions[i];
+        f.position = 4;
+        for (const n of f.notes) n.finger = n.fret ? 1 : -1;
+      });
+      return JSON.stringify({ frames, warnings: ['Frame 0 has a written upstroke. Palm mute plays down.'] });
+    });
+  const played = run([1, 0, -1]);
+  expect(played.frames.map(f => f.pick)).toEqual([1, 0, -1]);
+  expect(played.warnings[0]).toMatch(/written upstroke/);
+  expect(original.frames[0].pick).toBe(-1);
+  expect(() => run([-1, 0, -1])).toThrow(/authored contact/);
+  expect(() => run([1, 1, -1])).toThrow(/authored contact/);
+  expect(() => run([1, 0, 1])).toThrow(/authored contact/);
+});
+
+it('ignores a silent voice direction when merging a simultaneous active voice', () => {
+  const gp = fixture([
+    [
+      [single(2, 5), single(2, 5, { isTieDestination: true }, { pickStroke: m.PickStroke.Down })],
+      [single(4, 0), single(4, 0, {}, { pickStroke: m.PickStroke.Up })],
+    ],
+  ]);
+  const part = unpack(gp, clock(), false).parts[0];
+  expect(part.frames[1].notes[0].tie).toBe(true);
+  expect(part.frames[1].pick).toBe(-1);
+});

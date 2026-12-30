@@ -33,6 +33,11 @@ enum Movement {
         angle: f64,
         joint: usize,
     },
+    Tuck {
+        axis: Vec3,
+        angle: f64,
+        shift: Vec3,
+    },
     Elbow(f64),
     Reach {
         pose: HandSolution,
@@ -111,6 +116,16 @@ impl Recovery {
                 let grip = out.turn_chain(out.end, axis, w * angle);
                 out.tip = grip.tip;
                 out.rotation = grip.rotation;
+                out
+            }
+            Movement::Tuck { axis, angle, shift } => {
+                let mut out = h.turn_chain(h.end, axis, w * angle);
+                let goal = add(h.end, mul(shift, w));
+                let (middle, end) = two_bone_lengths(root, goal, sub(h.middle, root), p.lengths[l]);
+                out.middle = middle;
+                out.end = end;
+                out.tip = add(out.tip, sub(end, h.end));
+                out.reachable = h.reachable && distance(end, goal) < 1e-8;
                 out
             }
             Movement::Elbow(a) => h.swivel_elbow(root, w * a),
@@ -216,6 +231,7 @@ impl Motion {
             .into_iter()
             .chain(&self.corrections[l])
             .chain(&self.contact_turns[l])
+            .chain([&self.tool_detours[l], &self.arm_detours[l]])
             .fold(h, |hand, lane| {
                 lane.get(lane.partition_point(|r| r.end <= t))
                     .map_or(hand, |r| r.at(l, t, p, hand))
@@ -584,6 +600,7 @@ impl Motion {
         // Solve between-sample peaks last. Otherwise a brief dip can use
         // the only non-overlapping window before a longer excursion.
         self.settle_contacts(&dense, ContactPass::BetweenSamples);
+        self.settle_tools(&dense);
     }
 
     /// Free-swing repairs stop at the musical endpoints. At a remaining
@@ -964,6 +981,9 @@ impl Motion {
 // the opposite hand. Reserve both arcs together or discard both of them.
 #[path = "choke_grab.rs"]
 mod choke_grab;
+
+#[path = "tool_detours.rs"]
+mod tool_detours;
 
 #[cfg(test)]
 #[test]
