@@ -159,9 +159,14 @@ npm run band:render -- take --label Live
 npm run band:render -- take --view boards --label Fretboards
 ```
 
-Choose **Instruments** to change the guitar, bass and kit. For two guitars
-and a bass in that order, try adding `--instruments tl62b,jazzmaster,4001 --kit tama`
-to a render command. For a separate 3D viewer without a take, run
+Choose **Instruments** to change the guitar, bass and kit. Compatible parts
+start with the TL62B, Jazzmaster, 4001 and Ludwig Classic Maple. Run
+`npm run --silent band:studio -- --list-instruments` for the IDs and defaults.
+For two guitars followed by bass, add `--instruments jazzmaster,tl62b,4001 --kit tama`
+to the studio build command to set a different starting lineup. The audit and
+renderer inherit it unless you override the corresponding option.
+
+For a separate 3D viewer without a take, run
 `npm run band:instruments` and open `.local/band.noindex/Instruments.html`
 in Chrome. Compare fingerboard finishes, inspect the tuners or save a
 static GLB. Switch among [six drum kits](specs/architecture/band-stage.md#instruments)

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { type BufferGeometry, Box3, Mesh, Raycaster, Vector3 } from 'three';
-import { chooseStrings, compatible, highestFret, stringModels, type ModelId } from '../src/band/gear/catalog';
+import {
+  applyGearDefaults,
+  chooseStrings,
+  compatible,
+  highestFret,
+  stringModels,
+  type ModelId,
+} from '../src/band/gear/catalog';
 import { clearPickup, createModel } from '../src/band/gear/model-instrument';
 import { boardFinish } from '../src/band/gear/timber';
 import { pegStep } from '../src/band/gear/tuning-machines';
@@ -60,6 +67,24 @@ describe('band model selection', () => {
       strings: ['original', 'original', 'original'],
       kit: 'original',
     });
+  });
+  it('combines embedded defaults and URL overrides independently and rejects bad overrides', () => {
+    const preset = select('instruments=jazzmaster,4001,tl62b&kit=pearl');
+    const open = (query: string) => {
+      const params = new URLSearchParams(query);
+      applyGearDefaults(params, preset);
+      expect(params.get('view')).toBe(new URLSearchParams(query).get('view'));
+      return selectGear({ parts }, params);
+    };
+    expect(open('view=rail-0')).toEqual(preset);
+    expect(open('kit=original')).toEqual({ ...preset, kit: 'original' });
+    expect(open('instruments=auto,original,auto')).toEqual({
+      kit: 'pearl',
+      strings: ['tl62b', 'original', 'jazzmaster'],
+    });
+    expect(() => open('kit=')).toThrow();
+    expect(() => open('instruments=')).toThrow();
+    expect(select('')).toEqual({ strings: ['tl62b', '4001', 'jazzmaster'], kit: 'ludwig' });
   });
   it.each(['yamaha', 'dw', 'pearl'])('preserves the selected shell family %s', kit => {
     expect(select('kit=' + kit)).toEqual({ strings: ['tl62b', '4001', 'jazzmaster'], kit });

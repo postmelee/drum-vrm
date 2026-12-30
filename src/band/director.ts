@@ -293,7 +293,6 @@ export function viewsFor(show: Pick<Show, 'parts' | 'voice'>, audience = false) 
     { lens: 'wide', player: 0 },
     { lens: 'room', player: 0 },
   ];
-  if (audience) all.push({ lens: 'pit', player: 0 }, { lens: 'rail', player: 0 }, { lens: 'floor', player: 0 });
   all.push({ lens: 'drums', player: 0 }, { lens: 'overhead', player: 0 });
   all.push({ lens: 'hands', player: 0 }, { lens: 'pedal', player: 0 });
   if (show.parts.length > 1) all.push({ lens: 'pair', player: 0 });
@@ -301,6 +300,8 @@ export function viewsFor(show: Pick<Show, 'parts' | 'voice'>, audience = false) 
   show.parts.forEach((_, player) => {
     for (const lens of ['portrait', 'fret', 'pick'] as const) all.push({ lens, player });
   });
+  // Keep the indices of all stage views stable when a take is rebuilt with a crowd.
+  if (audience) all.push({ lens: 'pit', player: 0 }, { lens: 'rail', player: 0 }, { lens: 'floor', player: 0 });
   return all;
 }
 

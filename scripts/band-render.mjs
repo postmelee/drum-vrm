@@ -76,7 +76,7 @@ try {
   });
   const studio = pathToFileURL(file);
   studio.searchParams.set('render', '1');
-  for (const key of ['kit', 'instruments']) if (o[key]) studio.searchParams.set(key, o[key]);
+  for (const key of ['kit', 'instruments']) if (o[key] !== undefined) studio.searchParams.set(key, o[key]);
   await page.goto(studio.href, { timeout: 120000, waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.band || window.err, null, { timeout: 120000 });
   const roster = await page.evaluate(() => {
@@ -88,6 +88,7 @@ try {
       models: show.models,
       names: stage.names,
       gear: stage.gear,
+      audience: Boolean(stage.audience),
       midi: show.midiHash,
       audio: show.audioHash,
       wasm: show.wasm,
@@ -222,7 +223,11 @@ async function encode(page, roster) {
   );
   writeFileSync(
     join(work, 'render.json'),
-    JSON.stringify({ roster, start, duration, frames, blur, ...details }, null, 2),
+    JSON.stringify(
+      { roster, start, duration, frames, blur, view: o.view ?? 'auto', player: Number(o.player), ...details },
+      null,
+      2,
+    ),
   );
 }
 

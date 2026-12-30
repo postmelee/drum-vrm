@@ -1,5 +1,21 @@
 # Work entrypoint
 
+## Integrate parallel band work
+
+Start new band work from the local `codex/band-integration` branch in a separate
+`codex/` task worktree. Keep a single writer for integration. Bring in named,
+reviewed commits from each session and leave active worktrees and private takes
+in place. The main Drum VRM checkout can stay on its own branch. No public
+deployment is implied.
+
+Use the [shared catalog](../src/band/gear/catalog.ts) for IDs and defaults.
+Run `npm run --silent band:studio -- --list-instruments` before scripting a take.
+Keep model geometry in `src/band/gear` and `src/band/kits`. When integrating
+new motion code, retain its arm solver, strap and cable anchors and feed it
+the selected model and bridge-side 4001 picking point. Preserve renderer
+options for both models and motion. Rebuild WASM and prepare again after Rust
+changes. Test model switching and edited cuts with both audience settings.
+
 ## Check a local band take
 
 Use [Band Studio](../specs/architecture/band-stage.md) for local GP, SMF

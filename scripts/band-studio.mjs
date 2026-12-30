@@ -3,14 +3,31 @@ import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { build } from 'vite';
+import { gearDefaults, kitModels, selectGear, stringModels } from '../src/band/gear/catalog.ts';
 
-const { values, positionals } = parseArgs({ options: { audience: { type: 'boolean' } }, allowPositionals: true });
-if (positionals.length > 1) throw Error('Expected a take name and optional --audience.');
+const { values, positionals } = parseArgs({
+  options: {
+    audience: { type: 'boolean' },
+    instruments: { type: 'string' },
+    kit: { type: 'string' },
+    'list-instruments': { type: 'boolean' },
+  },
+  allowPositionals: true,
+});
+if (values['list-instruments']) {
+  if (positionals.length || Object.keys(values).length > 1) throw Error('Use --list-instruments by itself.');
+  console.log(JSON.stringify({ defaults: gearDefaults, strings: stringModels, kits: kitModels }, null, 2));
+  process.exit(0);
+}
+if (positionals.length > 1) throw Error('Expected at most one take name.');
 const name = positionals[0] ?? 'take';
 if (!/^[\w-]{1,64}$/.test(name)) throw Error('Use the same take name as band:prepare.');
 const dir = resolve('.local/band.noindex', name);
 const source = read(join(dir, 'project.json'));
 const project = JSON.parse(source);
+const params = new URLSearchParams();
+for (const key of ['kit', 'instruments']) if (values[key] !== undefined) params.set(key, values[key]);
+const gear = selectGear(project, params);
 const hash = b => createHash('sha256').update(b).digest('hex');
 const wasm = read('src/wasm/drum_engine_bg.wasm');
 if (hash(wasm) !== project.wasm) throw Error('Engine changed. Run band:prepare again.');
@@ -51,6 +68,7 @@ add('kit', read('public/models/innerscene-drum-kit.glb'), project.kitHash);
 const recording = read(join(dir, 'recording'));
 const prepared = read(join(dir, 'drums'));
 add('project', source);
+add('gear-defaults', Buffer.from(JSON.stringify(gear)));
 add('prepared', prepared, project.drumHash);
 add(
   'notices',

@@ -1,18 +1,11 @@
 import * as THREE from 'three';
 import type { LibraryKit } from '../../model-library';
+import { kitModels, type KitId } from '../gear/catalog';
 import { bronze, projectBronze } from './alloy';
 import { coatHeads, wrapFinish } from './finishes';
 import { shell, type Drum } from './shell';
 
-export const kitModels = [
-  { id: 'ludwig', name: 'Ludwig Classic Maple', finish: 'Black Oyster Pearl' },
-  { id: 'gretsch', name: 'Gretsch USA Custom', finish: 'Satin Burnt Orange' },
-  { id: 'tama', name: 'TAMA Starclassic Walnut/Birch', finish: 'Lacquer Ocean Blue Ripple' },
-  { id: 'yamaha', name: 'Yamaha Recording Custom', finish: 'Solid Black' },
-  { id: 'dw', name: 'DW Collector’s Series', finish: 'Broken Glass' },
-  { id: 'pearl', name: 'Pearl Crystal Beat', finish: 'Tangerine Glass' },
-] as const;
-export type KitId = (typeof kitModels)[number]['id'];
+export { kitModels, type KitId } from '../gear/catalog';
 
 const drums: Drum[] = ['kick', 'tomHigh', 'tomMid', 'tomLow', 'snare'];
 const bronzePieces = ['crash', 'ride', 'hihat'] as const;

@@ -36,7 +36,20 @@ part order. Each choice changes the stage geometry, arm fit, strap pins and
 lead exit. Playback and video always use the supplied recording. In
 **Instruments**, **Apply & refit** reloads the page paused at the same time
 and restores the selected view and edited cuts. A cut file contains only
-camera choices. Give the renderer its own model selection.
+camera choices. Changing models in the browser updates the URL and leaves
+the file on disk unchanged.
+
+Run `npm run --silent band:studio -- --list-instruments` without a take to
+print the shared catalog and defaults as JSON. On a prepared take,
+`npm run band:studio -- take --kit pearl --instruments jazzmaster,tl62b,4001`
+sets the opening lineup for two guitars followed by bass. The builder checks
+compatibility before writing the offline HTML. It embeds the resolved IDs
+and leaves the prepared score and audio unchanged. The browser, audit and
+renderer inherit these IDs. An explicit `kit` or `instruments` URL parameter
+or matching CLI option replaces only that field. Rebuild without either
+option for automatic selection. Supply `--audience` on each build that needs a crowd.
+Audit and render reports include the chosen models and audience state.
+The render report also records the camera mode and one-based player number.
 
 | ID | Model | Scale | Strings × frets | Default board |
 | --- | --- | --- | --- | --- |
@@ -44,7 +57,7 @@ camera choices. Give the renderer its own model selection.
 | `jazzmaster` | Fender Jazzmaster | 648 mm | 6 × 21 | Uncoated rosewood |
 | `4001` | Rickenbacker 4001 | 845 mm | 4 × 20 | Finished rosewood |
 
-The renderer and audit accept `--instruments` with one comma-separated ID per
+The builder, renderer and audit accept `--instruments` with one comma-separated ID per
 part. `auto` alternates the two guitars in the order above and uses the 4001
 for bass. This is the default. A mismatch in instrument family, string count
 or highest fret including the capo selects `original` in auto mode.
@@ -317,7 +330,8 @@ grid. Shift plus an arrow moves to an adjacent cut. The preview supports
 The [director](../../src/band/director.ts) balances ensemble shots with
 vocal entries, fills, playing density and fretboard gestures. **Edit cuts**
 changes the view and side of the current interval. Loop, reset, save or
-reload cuts there. Save before reloading or changing language. A cut file
+reload cuts there. Save before a manual reload. Language and instrument changes
+restore edited cuts automatically, including the optional audience views. A cut file
 contains version 1, the MIDI identity and the ordered starts, lens, player
 and side. Import requires the same edit boundaries and available views.
 The browser limits the file to 512 KiB. The JSON contains no audio or poses.

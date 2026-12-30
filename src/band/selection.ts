@@ -1,22 +1,13 @@
-import { compatible, chooseStrings } from './gear/catalog';
-import { kitModels, type KitId } from './kits';
+import { compatible, kitModels, type GearSelection } from './gear/catalog';
 import type { Show } from './model';
 import { saveCuts, type View, type Shot } from './director';
 
-export function selectGear(show: Pick<Show, 'parts'>, params: URLSearchParams) {
-  const strings = chooseStrings(show.parts, params.get('instruments'));
-  const id = params.get('kit') ?? 'ludwig';
-  const kit = kitModels.find(k => k.id === id)?.id ?? (id === 'original' ? 'original' : undefined);
-  if (!kit) throw Error('Unknown drum model.');
-  return { strings, kit: kit as KitId | 'original' };
-}
-export type GearSelection = ReturnType<typeof selectGear>;
+export { selectGear, type GearSelection } from './gear/catalog';
 
 // A model change reloads the standalone document to refit the arms, leads,
 // and supporting hardware from rest. Carry only view indices and directions
 // across the reload. The existing cut importer validates the restored edit.
-// Both ends use the menu's view list. The optional audience inserts three
-// camera angles ahead of the drums, changing all later indices.
+// Both ends use the menu's view list, including optional audience cameras.
 export function shotCode(views: readonly View[], shots: Shot[]) {
   return shots
     .map(s => {

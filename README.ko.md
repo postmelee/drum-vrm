@@ -159,8 +159,13 @@ npm run band:render -- take --label Live
 npm run band:render -- take --view boards --label Fretboards
 ```
 
-**악기**에서 기타와 베이스, 드럼 세트를 바꾸세요. 기타 두 대와 베이스 순서라면
-렌더 명령에 `--instruments tl62b,jazzmaster,4001 --kit tama`를 추가할 수 있습니다.
+**악기**에서 기타와 베이스, 드럼 세트를 바꾸세요. 호환되는 파트에는
+TL62B, Jazzmaster, 4001, Ludwig Classic Maple을 기본으로 사용합니다.
+`npm run --silent band:studio -- --list-instruments`로 ID와 기본값을 확인하세요.
+기타 두 대와 베이스 순서라면 스튜디오 생성 명령에
+`--instruments jazzmaster,tl62b,4001 --kit tama`를 추가해 시작 조합을 바꿀 수 있습니다.
+검사와 렌더 명령도 옵션을 따로 지정한 항목만 바꾸고 나머지는 이 조합을 유지합니다.
+
 곡 없이 3D 뷰어를 사용하려면 `npm run band:instruments`를 실행한 뒤 Chrome에서
 `.local/band.noindex/Instruments.html`을 여세요. 악기를 돌려 보고 지판 마감을
 비교하거나 헤드머신을 확대하고 정적 GLB를 저장할 수 있습니다.

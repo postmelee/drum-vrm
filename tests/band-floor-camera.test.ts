@@ -14,7 +14,8 @@ const camera = () => new PerspectiveCamera(32, 16 / 9, 0.025, 40);
 it('offers the audience views to the editor and renderer only for a populated house', () => {
   const house = viewsFor(show, true);
   const empty = viewsFor(show);
-  expect(house.filter(v => v.lens !== 'pit' && v.lens !== 'rail' && v.lens !== 'floor')).toEqual(empty);
+  expect(house.slice(0, empty.length)).toEqual(empty);
+  expect(house.length).toBe(empty.length + 3);
   const edited = cuts.map((s, i) => ({ ...s, lens: lenses[i] }));
   const saved = saveCuts(show, edited);
   for (const lens of lenses) {
