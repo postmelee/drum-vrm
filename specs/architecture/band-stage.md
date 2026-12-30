@@ -52,11 +52,21 @@ Explicit incompatible choices fail. The original model fits up to 36 frets.
 The 4001 keeps its pick on the bridge side of the pickup cover, maintaining
 the string taper and stroke timing.
 
-`--kit` selects `ludwig` (default), `gretsch`, `tama` or `original`.
-The [three shell sets](../../docs/research/kit-models.md) use the same
-five-piece layout, contact surfaces, supports and cymbal positions.
-Their finishes, hoops, lugs and heads vary. Substitution keeps the prepared
-drum plan, including any diagnostic warnings.
+`--kit` selects a row below or `original` for the unmodified library.
+The default is `ludwig`. The [reference notes](../../docs/research/kit-models.md)
+explain the visual choices. Each cymbal finish is a studio pairing.
+All six sets share the calibrated five-piece layout, playing surfaces,
+pedal mechanisms, stand geometry and cymbal profiles. Changing the shells
+preserves the prepared drum plan and its diagnostic warnings.
+
+| ID | Shell family | Finish | Cymbal reference |
+| --- | --- | --- | --- |
+| `ludwig` | Ludwig Classic Maple | Black Oyster Pearl | Zildjian A |
+| `gretsch` | Gretsch USA Custom | Satin Burnt Orange | Zildjian K |
+| `tama` | TAMA Starclassic Walnut/Birch | Lacquer Ocean Blue Ripple | Meinl Classics Custom Dark |
+| `yamaha` | Yamaha Recording Custom | Solid Black | Paiste 2002 |
+| `dw` | DW Collector’s Series | Broken Glass | Sabian HHX Complex |
+| `pearl` | Pearl Crystal Beat | Tangerine Glass | Meinl Byzance Dual |
 
 ```sh
 npm run band:render -- take --instruments tl62b,jazzmaster,4001 --kit gretsch --label Custom
@@ -66,7 +76,10 @@ npm run band:instruments
 The second command builds `.local/band.noindex/Instruments.html` with the
 same geometry, materials, embedded kit and WASM, independent of a take.
 Open in Chrome, drag to orbit, scroll to zoom or use the named views.
-The guitar selector compares rosewood with a custom gloss maple board.
+Switching drum models retains the selected view. Use **Snare**, **Wires**,
+**Cymbal** and **Pedal** to compare the details. The acrylic and clear film
+use alpha blending or masking, so visibility through overlapping surfaces
+can vary by viewer. The guitar selector compares rosewood with a custom gloss maple board.
 This option applies to the viewer and its static GLB export. The stage
 uses the listed boards. GLB files use metres and exclude the light rig,
 performers, moving leads, animation and sound. Surface highlights depend

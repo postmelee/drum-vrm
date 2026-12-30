@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { initSync } from '../src/wasm/drum_engine';
 import { measureBackline, parseBackline } from '../src/band/backline';
 import { applyKitModel, kitModels, type KitId } from '../src/band/kits';
+import { bronzeFamilies } from '../src/band/kits/alloy';
 import { DEFAULT_KIT } from '../src/kit-default';
 import { solveKitGeometry } from '../src/kit-hardware';
 import { cloneModel, disposeModel } from '../src/model-procedural';
@@ -90,6 +91,28 @@ it.each(kitModels)(
             expect(geo.getAttribute(key).array.every(Number.isFinite)).toBe(true);
         }
       }
+      const cymbals = nodes.filter(
+        (n): n is THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> =>
+          n instanceof THREE.Mesh && n.name.endsWith('/brass') && n.userData.hitResponseRole === 'surface',
+      );
+      expect(cymbals).toHaveLength(4);
+      for (const { material, geometry } of cymbals) {
+        expect(material.name).toBe(bronzeFamilies[id]);
+        expect(material.map!.colorSpace).toBe(THREE.SRGBColorSpace);
+        expect(material.normalMap!.colorSpace).toBe(THREE.NoColorSpace);
+        expect(material.normalScale.toArray()).toEqual([1, -1]);
+        expect(material.roughnessMap).toBe(material.metalnessMap);
+        const uv = geometry.getAttribute('uv');
+        expect(uv.count).toBe(geometry.getAttribute('position').count);
+        expect(uv.array.every((n) => n >= -1e-6 && n <= 1.000001)).toBe(true);
+      }
+      const wrap = source.tomHigh!.getObjectByName(id + '/wrap') as THREE.Mesh<
+        THREE.BufferGeometry,
+        THREE.MeshPhysicalMaterial
+      >;
+      expect(wrap.material.transparent).toBe(id === 'pearl');
+      expect(wrap.material.depthWrite).toBe(id !== 'pearl');
+      if (id === 'pearl') expect(wrap.material.side).toBe(THREE.DoubleSide);
       const head = source.kick!.children.find((n) => n.userData.hitResponseRole === 'surface') as THREE.Mesh;
       const material = head.material as THREE.MeshStandardMaterial;
       expect(material.alphaTest > 0).toBe(id === 'tama');
@@ -103,7 +126,8 @@ it.each(kitModels)(
 it('changes actual fittings between models and can restore the original finish without duplication', () => {
   const kit = fresh();
   try {
-    const fingerprints = new Set<string>(),
+    const patinas = new Set<string>(),
+      fingerprints = new Set<string>(),
       counts = new Set<number>();
     const select = (id: KitId) => {
       applyKitModel(kit, id);
@@ -115,19 +139,55 @@ it('changes actual fittings between models and can restore the original finish w
       const tex = (shell.material as THREE.MeshStandardMaterial).map as THREE.DataTexture;
       const value = Array.from(tex.image.data!.slice(0, 160)).join(',');
       fingerprints.add(value);
-      return value;
+      const plate = kit.ride!.getObjectByName('ride/surface/brass') as THREE.Mesh;
+      const material = plate.material as THREE.MeshStandardMaterial;
+      expect(material.name).toBe(bronzeFamilies[id]);
+      const bytes = (material.map as THREE.DataTexture).image.data!;
+      const sample = Array.from({ length: 128 }, (_, i) => bytes[Math.floor(bytes.length / 2) + 4 * i]).join(
+        ',',
+      );
+      patinas.add(sample);
+      return value + ' / ' + sample;
     };
     const first = select('ludwig');
-    select('gretsch');
-    select('tama');
+    const originalMap = (
+      kit.ride!.getObjectByName('ride/surface/brass') as THREE.Mesh<
+        THREE.BufferGeometry,
+        THREE.MeshStandardMaterial
+      >
+    ).material.map!;
+    let releases = 0;
+    originalMap.addEventListener('dispose', () => releases++);
+    for (const { id } of kitModels.slice(1)) select(id);
+    expect(releases).toBe(1);
     expect(select('ludwig')).toBe(first);
-    expect(fingerprints.size).toBe(3);
-    expect(counts.size).toBe(3);
+    expect(fingerprints.size).toBe(kitModels.length);
+    expect(counts.size).toBe(kitModels.length);
+    expect(patinas.size).toBe(kitModels.length);
     expect(kit.tomHigh!.children.filter((n) => n.userData.hitResponseRole === 'shell')).toHaveLength(3);
   } finally {
     Object.values(kit).forEach(disposeModel);
   }
 }, 20000);
+
+it('clones packed metal and roughness images as one owned texture for glTF export', () => {
+  const kit = fresh();
+  applyKitModel(kit, 'pearl');
+  const display = cloneModel(kit.ride!);
+  try {
+    const material = (root: THREE.Group) =>
+      (root.getObjectByName('ride/surface/brass') as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    const owned = material(display),
+      source = material(kit.ride!);
+    expect(owned.roughnessMap).toBeInstanceOf(THREE.DataTexture);
+    expect(owned.roughnessMap).toBe(owned.metalnessMap);
+    expect(owned.roughnessMap).not.toBe(source.roughnessMap);
+    expect(owned.roughnessMap!.image).toBe(source.roughnessMap!.image);
+  } finally {
+    disposeModel(display);
+    Object.values(kit).forEach(disposeModel);
+  }
+});
 
 it('rejects unsupported kits before touching the decoded library', () => {
   const shells = original.kick!.children.filter((n) => n.userData.hitResponseRole === 'shell');

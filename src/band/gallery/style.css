@@ -162,6 +162,20 @@ nav .sample {
 #gretsch .sample {
   background: linear-gradient(125deg, #f6ac52, #c55512 65%, #752406);
 }
+#yamaha .sample {
+  background: linear-gradient(132deg, #070811 22%, #555862 38%, #0c0c0f 48%, #010103 77%, #555);
+}
+#dw .sample {
+  background:
+    radial-gradient(white 19%, transparent 29%) 0 0 / 4px 5px,
+    radial-gradient(#484956 16%, transparent 27%) 0 0 / 5px 4px,
+    linear-gradient(132deg, #878381, #ede7de, #999);
+}
+#pearl .sample {
+  background:
+    radial-gradient(circle at 33% 25%, #fff9b6 1%, transparent 20%),
+    linear-gradient(125deg, #983709, #ff8929, #e63d00 65%, #ffd987);
+}
 #tama .sample {
   background: repeating-radial-gradient(ellipse 56px 9px at 0 0, #16304b, #408cac 46%, #164064 70%, #132644);
 }

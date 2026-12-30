@@ -10,6 +10,7 @@ import { NotificationFeedback } from '../../notification-feedback';
 import { mountNotifications } from '../../notifications';
 import { stringModels } from '../gear/catalog';
 import { createModel } from '../gear/model-instrument';
+import { bronzeFamilies } from '../kits/alloy';
 import { kitModels } from '../kits';
 import { buildKit, light, read } from './scene';
 
@@ -19,16 +20,14 @@ document.documentElement.lang = ko ? 'ko' : 'en';
 const tr = (en: string, korean: string) => (ko ? korean : en);
 setLocale(ko ? 'ko' : 'en', { persist: false, updateUrl: false });
 const all = [...stringModels, ...kitModels];
-const tabNames = ['TL62B-75TX', 'Jazzmaster', '4001', 'Classic Maple', 'USA Custom', 'Starclassic'];
-const labels = ['Fender Japan', 'Fender', 'Rickenbacker', 'Ludwig', 'Gretsch', 'TAMA'];
-const choices = [
-  tr('Electric guitars', '일렉트릭 기타'),
-  '',
-  tr('Bass', '베이스'),
-  tr('Drums', '드럼 세트'),
-  '',
-  '',
+const tabNames = [
+  'TL62B-75TX',
+  'Jazzmaster',
+  '4001',
+  ...kitModels.map(k => (k.id === 'tama' ? 'Starclassic' : k.name.slice(k.name.indexOf(' ') + 1))),
 ];
+const labels = ['Fender Japan', 'Fender', 'Rickenbacker', ...kitModels.map(k => k.name.split(' ')[0])];
+const choices = [tr('Electric guitars', '일렉트릭 기타'), '', tr('Bass', '베이스'), tr('Drums', '드럼 세트')];
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id)! as T;
 const btn = (id: string) => el<HTMLButtonElement>(id);
 const main = document.querySelector('main')!;
@@ -136,6 +135,10 @@ const kitViews = [
   tr('Kick', '킥'),
   tr('Overhead', '상단'),
   tr('Player', '연주자'),
+  tr('Snare', '스네어'),
+  tr('Cymbal', '심벌'),
+  tr('Wires', '스내피'),
+  tr('Pedal', '페달'),
 ];
 
 function stop() {
@@ -223,7 +226,10 @@ resize();
 
 if (params.get('board') === 'maple') materialChoice.value = 'maple';
 materialChoice.onchange = () => void select(current, view);
-async function select(i: number, angle = 0) {
+async function select(
+  i: number,
+  angle = current >= 0 && !('scale' in all[current]) && all[i] && !('scale' in all[i]) ? view : 0,
+) {
   const item = all[i];
   if (!item) return;
   const keepView =
@@ -256,7 +262,11 @@ async function select(i: number, angle = 0) {
     floor(drum ? root : null);
     document.querySelector('h1')!.textContent = item.name;
     el('make').textContent =
-      '0' + (i + 1) + '    /    06     ·     ' + (drum ? choices[3] : i === 2 ? choices[2] : choices[0]);
+      String(i + 1).padStart(2, '0') +
+      '    /    ' +
+      String(all.length).padStart(2, '0') +
+      '     ·     ' +
+      (drum ? choices[3] : i === 2 ? choices[2] : choices[0]);
     el('spec').textContent =
       item.finish +
       ('scale' in item
@@ -266,7 +276,7 @@ async function select(i: number, angle = 0) {
           item.frets +
           tr(' frets', '프렛') +
           (item.id === '4001' ? tr('   ·   Finished rosewood', '   ·   코팅 로즈우드') : '')
-        : tr('   ·   5 pieces', '   ·   5기통'));
+        : tr('   ·   5 pieces', '   ·   5기통') + '   ·   ' + bronzeFamilies[item.id]);
     el('views').replaceChildren(
       ...(drum ? kitViews : facing).map((name, i) => {
         const b = document.createElement('button');
@@ -278,6 +288,7 @@ async function select(i: number, angle = 0) {
     buttons.forEach((b, j) => b.setAttribute('aria-pressed', String(j === current)));
     buttons[i].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     frame(angle);
+    el('views').children[angle]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (keepView) {
       camera.position.copy(keepView.pos);
       control.target.copy(keepView.target);

@@ -163,8 +163,9 @@ Choose **Instruments** to change the guitar, bass and kit. For two guitars
 and a bass in that order, try adding `--instruments tl62b,jazzmaster,4001 --kit tama`
 to a render command. For a separate 3D viewer without a take, run
 `npm run band:instruments` and open `.local/band.noindex/Instruments.html`
-in Chrome. Rotate the models, compare fingerboard finishes, inspect the
-tuners or save a static GLB.
+in Chrome. Compare fingerboard finishes, inspect the tuners or save a
+static GLB. Switch among [six drum kits](specs/architecture/band-stage.md#instruments)
+to inspect the snare, wires, cymbal or pedal from the same camera angle.
 `band:audit` measures the posed fingers against the wires in Chrome and
 writes contact and drum diagnostics to a private JSON file.
 For a full 60 fps contact check, run `npm run band:audit -- take --frames`.

@@ -121,14 +121,11 @@ body-centre projections must lie inside the host tripod triangle. Other supports
 the shell and the rod retain collision checks. A failed route stays unresolved;
 the preset does not hide legs and draw an unchecked connector.
 
-Boom stands use three nested tube diameters, locking collars, memory locks, a
-boom pivot, a straight boom with a rear tail, a separate cymbal tilter, sleeve and
-felt, and double-braced tripod legs with rubber feet. One leg points toward the
-boom within the bounded tripod-rotation search. A projected cymbal-centre check
-keeps the load within the support triangle;
-it is a geometric plausibility constraint, not a mass, torque or tipping analysis.
-Native cymbal mounts use the radial profile's local axis, not the sloped bow's
-contact normal. This keeps the mounting spindle aligned with the bell hole.
+Boom stands have three nested tube diameters, collars, memory locks, a pivot, a straight boom with a rear tail,
+a separate tilter, sleeve and felt, and double-braced rubber-footed legs. The bounded tripod rotation search
+points one leg toward the boom. The projected cymbal centre must lie inside the support triangle.
+This geometric check omits mass, torque and tipping. Native spindles align with the bell hole
+using the radial profile's axis independently of the sloped bow's contact normal.
 
 [Manufacturer references](../../docs/research/drum-hardware.md) separate published dimensions from our
 engineering bounds. [equipment_hardware.rs](../../crates/drum-engine/src/equipment_hardware.rs) routes
@@ -142,8 +139,11 @@ Orthogonal, equal-radius `tomArm` runs sharing an endpoint on one piece each dra
 their own capsule. The bend radius equals the capsule radius and the rod radius is 90% of it.
 Short or unmatched runs stay straight. The receiver locks outward. A gasket faces the shell radially.
 Tripod bars and pins follow the leg. Procedural acoustic lugs carry narrow tension rods to the hoops.
-The tapered footboard and rounded base stay inside the pedal boxes. The centre tread preserves the
-sole plane and hinge. These details add no planner queries, contact targets or load guarantees.
+The tapered footboard and rounded base fit the pedal boxes. The centre tread preserves the sole plane and hinge.
+Felt, washer and wing nut fit the cymbal support capsule. The kick has a rounded felt face within the beater
+sphere and rubber spur tips. The [pedal linkage](../../src/pedal-drive.ts) follows heel pivot and board yaw.
+Its strap joins the moving toe to the fixed axle at each pitch. The heel bracket, strap and cam are visual only.
+These details add no planner queries or contact targets. Belt winding, linkage collisions and load capacity are unmodelled.
 
 The direct hi-hat mast is constrained to the pedal's toe-side axis, 0.12 m ahead
 of the sole anchor **along its own horizontal direction**. Hi-hat tripod legs

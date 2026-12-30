@@ -73,8 +73,14 @@ export function cloneModel(root: THREE.Group): THREE.Group {
     node.geometry = node.geometry.clone();
     const copy = (source: THREE.Material) => {
       const mat = source.clone();
+      // Keep packed metal/roughness slots on a single owned texture. This
+      // also lets GLTFExporter embed DataTextures directly without canvas.
+      const maps = new Map<THREE.Texture, THREE.Texture>();
       for (const [key, value] of Object.entries(mat)) {
-        if (value instanceof THREE.Texture) (mat as unknown as Record<string, unknown>)[key] = value.clone();
+        if (!(value instanceof THREE.Texture)) continue;
+        const map = maps.get(value) ?? value.clone();
+        maps.set(value, map);
+        (mat as unknown as Record<string, unknown>)[key] = map;
       }
       return mat;
     };

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { markFinish } from './kit-finishes';
 import { kit_geometry } from './wasm/drum_engine';
 import { pieceInstrument, type KitPiece, type KitGeometry, type Vec3 } from './types';
+import { mountPedalDrive } from './pedal-drive';
 import { createHardwarePart } from './hardware-parts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -54,12 +55,25 @@ export function solveKitGeometry(kit: readonly KitPiece[]): KitGeometry {
  * hinge. The centre tread reaches exactly the planned sole plane. */
 function footboard([x, y, z]: Vec3): THREE.BufferGeometry {
   const plate = new RoundedBoxGeometry(2 * x, 1.84 * y, 2 * z, 1, y * .48).translate(0, -.08 * y, 0);
-  const grips = [-1, 0, 1].map(side =>
-    new RoundedBoxGeometry((side ? .34 : .72) * x, .18 * y, (side ? 1.45 : 1.76) * z, 1, .08 * y)
-      .translate(side * .61 * x, .91 * y, 0));
-  const parts = [plate, ...grips];
+  // A central strip carries the sole contact. The two rows of fluted
+  // tread, recessed channels and heel screws share its moving draw call.
+  const spine = new RoundedBoxGeometry(.39 * x, .18 * y, 1.38 * z, 1, .08 * y).translate(0, .91 * y, .08 * z);
+  const parts: THREE.BufferGeometry[] = [plate, spine];
+  for (const sign of [-1, 1]) {
+    for (let i = 0; i < 11; i++) {
+      const w = .52 - .15 * ((i - 5) / 5) ** 2;
+      parts.push(new RoundedBoxGeometry(w * x, .16 * y, .074 * z, 1, .07 * y)
+        .rotateY(sign * .21).translate(sign * .55 * x, .9 * y, (.08 + (i - 5) * .119) * z));
+    }
+    for (const height of [-.82, .87]) {
+      parts.push(new THREE.CylinderGeometry(.076 * x, .09 * x, y * .128, 12).toNonIndexed()
+        .translate(sign * .5 * x, .88 * y, height * z));
+      parts.push(new THREE.CylinderGeometry(.047 * x, .047 * x, y * .038, 6).toNonIndexed()
+        .translate(sign * .5 * x, .963 * y, height * z));
+    }
+  }
   for (const shape of parts) {
-    const pos = shape.getAttribute('position'), color = new THREE.Color(shape === plate ? 0xb4b8bb : 0x25272a);
+    const pos = shape.getAttribute('position'), color = new THREE.Color(shape === plate ? 0xb4b8bb : shape === spine ? 0x35393e : 0x1f2225);
     const colors = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
       pos.setX(i, pos.getX(i) * (1 + .27 * Math.min(0, pos.getZ(i) / z)));
@@ -112,6 +126,8 @@ export function createPieceHardware(piece: KitPiece, kit: readonly KitPiece[], g
       const pivot = new THREE.Group(); pivot.name = `${piece.id}/FootboardPivot`; pivot.userData.mechanismRole = 'footboardPivot'; pivot.userData.hitResponseRole = 'hardware';
       pivot.position.set(...mechanism.pivot); if (mechanism.boardRotation) pivot.quaternion.fromArray(mechanism.boardRotation);
       root.add(pivot); root.updateMatrixWorld(true); pivot.attach(board);
+      const base = root.children.find(node => node.userData.box?.kind === 'base');
+      if (base && board instanceof THREE.Mesh) mountPedalDrive(root, pivot, board, base, mechanism);
     }
     if (mechanism.kind === 'kick') {
       const center = new THREE.Vector3(...mechanism.contact).addScaledVector(new THREE.Vector3(...mechanism.normal), .028);

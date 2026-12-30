@@ -61,6 +61,9 @@ describe('band model selection', () => {
       kit: 'original',
     });
   });
+  it.each(['yamaha', 'dw', 'pearl'])('preserves the selected shell family %s', kit => {
+    expect(select('kit=' + kit)).toEqual({ strings: ['tl62b', '4001', 'jazzmaster'], kit });
+  });
   it.each([
     'kit=unknown',
     'instruments=tl62b',

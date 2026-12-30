@@ -4,7 +4,7 @@ import type { KitGeometry } from '../../types';
 const point = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const center = (obj: T.Object3D) => new T.Box3().setFromObject(obj, true).getCenter(point());
 
-// The three shell sets share measured mount positions. Offsets from the kit
+// The shell sets share measured mount positions. Offsets from the kit
 // centre compensate for the nearer tripod feet in the 31° perspective view.
 export function drumView(root: T.Group, i: number) {
   root.updateWorldMatrix(true, true);
@@ -22,6 +22,29 @@ export function drumView(root: T.Group, i: number) {
       target: piece('kick').add(point(0, -0.03, 0)),
       width: 0.92,
       height: 0.8,
+    };
+  if (i === 5 || i === 7) {
+    const below = i === 7;
+    return {
+      dir: below ? point(0.53, -0.86, -1) : point(0.34, 0.55, -1),
+      target: piece('snare').add(point(0, below ? -0.036 : 0.007, 0)),
+      width: 0.51,
+      height: below ? 0.36 : 0.405,
+    };
+  }
+  if (i === 6)
+    return {
+      dir: point(-0.28, 1, -0.96),
+      target: piece('crash').add(point(0, -0.035, 0)),
+      width: 0.54,
+      height: 0.43,
+    };
+  if (i === 8)
+    return {
+      dir: point(0.46, 0.38, -1),
+      target: piece('contactSurface').add(point(0, 0.085, 0.06)),
+      width: 0.68,
+      height: 0.49,
     };
   const target = center(root);
   if (i === 3)

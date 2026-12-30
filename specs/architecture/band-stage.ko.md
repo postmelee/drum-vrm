@@ -50,10 +50,20 @@ Rust MIDI 해석기와 공통 골격 드러머, 보정한 키트, 무대 시간 
 처리합니다. 기존 모델은 최대 36프렛에 맞출 수 있습니다. 4001의 피크는
 현 간격과 스트로크 시각을 유지하면서 픽업 커버와 브리지 사이를 지납니다.
 
-`--kit`에는 기본값 `ludwig` 또는 `gretsch`, `tama`, `original`을 지정합니다.
-[세 가지 드럼 세트](../../docs/research/kit-models.md)는 5기통 배치와 타격면,
-지지대, 심벌 위치를 공유합니다. 마감과 후프, 러그, 헤드가 서로 다릅니다.
-세트를 교체해도 진단 경고를 포함한 기존 드럼 연주 계획은 유지됩니다.
+`--kit`에는 아래 표의 ID를 지정합니다. 기본값은 `ludwig`이며 `original`을
+선택하면 라이브러리 원본을 사용합니다. [참고 자료](../../docs/research/kit-models.md)에
+모델별 구현 기준을 정리했습니다. 심벌은 이 무대에서 별도로 조합한 구성입니다.
+여섯 세트는 보정된 5기통 배치와 타격면, 페달 기구, 스탠드 형상과 심벌 단면을
+공유합니다. 세트를 교체해도 진단 경고를 포함한 기존 드럼 연주 계획은 유지됩니다.
+
+| ID | 셸 모델 | 마감 | 심벌 참고 모델 |
+| --- | --- | --- | --- |
+| `ludwig` | Ludwig Classic Maple | Black Oyster Pearl | Zildjian A |
+| `gretsch` | Gretsch USA Custom | Satin Burnt Orange | Zildjian K |
+| `tama` | TAMA Starclassic Walnut/Birch | Lacquer Ocean Blue Ripple | Meinl Classics Custom Dark |
+| `yamaha` | Yamaha Recording Custom | Solid Black | Paiste 2002 |
+| `dw` | DW Collector’s Series | Broken Glass | Sabian HHX Complex |
+| `pearl` | Pearl Crystal Beat | Tangerine Glass | Meinl Byzance Dual |
 
 ```sh
 npm run band:render -- take --instruments tl62b,jazzmaster,4001 --kit gretsch --label Custom
@@ -62,7 +72,10 @@ npm run band:instruments
 
 두 번째 명령은 같은 형상과 재질, 내장 드럼 세트와 WASM을 사용해 곡과 독립된
 `.local/band.noindex/Instruments.html`을 만듭니다. Chrome에서 열고 드래그로
-회전하거나 휠로 확대하고 원하는 시점을 선택하세요. 기타 지판 메뉴에서
+회전하거나 휠로 확대하고 원하는 시점을 선택하세요. 드럼 세트를 교체해도
+선택한 시점은 유지됩니다. **스네어**, **스내피**, **심벌**, **페달**에서 세부를
+비교하세요. 아크릴과 투명 필름에는 알파 혼합과 마스크를 사용하므로 겹치는 부분이
+뷰어에 따라 다르게 보일 수 있습니다. 기타 지판 메뉴에서
 로즈우드와 커스텀 유광 메이플을 비교할 수 있습니다. 이 선택은 뷰어와 정적
 GLB 저장에 적용되고 무대에서는 위 표의 지판을 사용합니다. 미터 단위 GLB에서
 조명과 연주자, 움직이는 케이블, 애니메이션, 소리는 제외됩니다. 하이라이트는

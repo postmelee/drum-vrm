@@ -37,6 +37,43 @@ describe('deterministic instrument mechanisms', () => {
     expect(new THREE.Vector3(...expected[0]).distanceTo(new THREE.Vector3(...pedal.position))).toBeLessThan(1e-8);
     hardware.dispose();
   });
+  it('keeps the drive between the moving toe and fixed axle for kicks and yawed hats on seek', () => {
+    const kit = structuredClone(DEFAULT_KIT), pedal = kit.find(piece => piece.id === 'pedalHat')!;
+    pedal.pedalForward = [-.6, 0, .8];
+    const geometry = solveKitGeometry(kit), snapshot = structuredClone(geometry);
+    const stage = new THREE.Group(), hardware = new KitHardwareLayer();
+    stage.scale.x = -1; stage.add(hardware.root); hardware.setGeometry(kit, geometry);
+    const layer = new KitMechanismLayer(hardware.root, [], geometry);
+    try {
+      for (const frame of geometry.mechanisms!) {
+        const kick = frame.kind === 'kick', owner = hardware.root.getObjectByName('Hardware/' + frame.pieceId)!;
+        const board = owner.getObjectByName(kick ? 'contactSurface' : 'pedalContactSurface')!;
+        const base = owner.children.find(node => node.userData.box?.kind === 'base')!;
+        const part = (name: string) => owner.getObjectByName(frame.pieceId + '/' + name)!;
+        const strap = part('DriveStrap'), heel = part('HeelAndAxle'), clevis = part('ToeClevis');
+        expect(heel.userData.box).toBeUndefined(); expect(strap.userData.segment).toBeUndefined();
+        const point = (mesh: THREE.Object3D, local = new THREE.Vector3()) =>
+          hardware.root.worldToLocal(mesh.localToWorld(local));
+        const samples = [];
+        for (const [time, pitch] of [[4, -.18], [1, 0], [6, -.09], [4, -.18]]) {
+          const pose = new Float32Array(77);
+          pose.set(pedalToolRotation(kick ? undefined : pedal, [0, 0, 0, 1], pitch).toArray(), kick ? 69 : 65);
+          layer.apply(time, .7, pose); stage.updateMatrixWorld(true);
+          expect(point(heel).distanceTo(new THREE.Vector3(...frame.pivot))).toBeLessThan(1e-8);
+          expect(new THREE.Box3().setFromObject(heel, true).min.y).toBeLessThanOrEqual(base.position.y + base.userData.box.halfExtents[1]);
+          const toe = point(board, new THREE.Vector3(0, 0, board.userData.box.halfExtents[2] + .006));
+          expect(point(clevis).distanceTo(toe)).toBeLessThan(1e-8);
+          expect(point(strap).distanceTo(toe)).toBeLessThan(1e-8);
+          const end = point(strap, new THREE.Vector3(0, 1, 0));
+          expect(end.distanceTo(new THREE.Vector3(...frame.axle))).toBeLessThan(1e-8);
+          samples.push([...strap.matrixWorld.elements]);
+        }
+        expect(samples[0]).not.toEqual(samples[1]);
+        expect(samples[3]).toEqual(samples[0]);
+      }
+      expect(geometry).toEqual(snapshot);
+    } finally { hardware.dispose(); }
+  });
   it('hits at immutable kick times with continuous preparation/recovery and seek-order independence', () => {
     const times = [1, 1.12, 2], queries = [.3,.94,1,1.04,1.12,1.3,2,3];
     const expected = queries.map(time => kickMechanismAmount(times,time));

@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import type { LibraryKit } from '../../model-library';
-import { bronze, coatHeads, wrapFinish } from './finishes';
+import { bronze, projectBronze } from './alloy';
+import { coatHeads, wrapFinish } from './finishes';
 import { shell, type Drum } from './shell';
 
 export const kitModels = [
   { id: 'ludwig', name: 'Ludwig Classic Maple', finish: 'Black Oyster Pearl' },
   { id: 'gretsch', name: 'Gretsch USA Custom', finish: 'Satin Burnt Orange' },
   { id: 'tama', name: 'TAMA Starclassic Walnut/Birch', finish: 'Lacquer Ocean Blue Ripple' },
+  { id: 'yamaha', name: 'Yamaha Recording Custom', finish: 'Solid Black' },
+  { id: 'dw', name: 'DW Collector’s Series', finish: 'Broken Glass' },
+  { id: 'pearl', name: 'Pearl Crystal Beat', finish: 'Tangerine Glass' },
 ] as const;
 export type KitId = (typeof kitModels)[number]['id'];
 
@@ -22,14 +26,14 @@ const surfaces = (group: THREE.Group) =>
  * Keep the actual contact meshes, response tags and source coordinates.
  * Body measurement, hardware routing and pedal animation remain shared. */
 export function applyKitModel(library: LibraryKit, id: KitId): void {
-  if (!kitModels.some((item) => item.id === id)) throw Error('Unknown acoustic kit');
-  const bodies = drums.map((drum) => {
+  if (!kitModels.some(item => item.id === id)) throw Error('Unknown acoustic kit');
+  const bodies = drums.map(drum => {
     const group = library[drum];
     if (group?.userData.asset !== 'library' || surfaces(group).length !== 1)
       throw Error('Expected the calibrated Innerscene drum bodies');
     return { drum, group, skin: surfaces(group)[0] };
   });
-  if (bodies.every((b) => b.group.userData.kitModel === id)) return;
+  if (bodies.every(b => b.group.userData.kitModel === id)) return;
 
   const retired = new Set<THREE.Material>();
   const wrap = wrapFinish(id);
@@ -47,15 +51,16 @@ export function applyKitModel(library: LibraryKit, id: KitId): void {
     group.userData.kitModel = id;
     group.add(...meshes);
   }
+  let alloy: THREE.MeshStandardMaterial | undefined;
   for (const kind of bronzePieces) {
     const group = library[kind];
-    if (!group || group.userData.turnedBronze) continue;
+    if (!group) continue;
     for (const skin of surfaces(group)) {
       if (!skin.name.endsWith('/brass')) continue;
       retired.add(skin.material);
-      skin.material = bronze(skin);
+      projectBronze(skin, kind);
+      skin.material = alloy ??= bronze(id);
     }
-    group.userData.turnedBronze = true;
   }
   // The source adapter shares maps between material batches. Dispose only
   // maps that have no owner in the retained library (including supports).
@@ -65,7 +70,7 @@ export function applyKitModel(library: LibraryKit, id: KitId): void {
     material.dispose();
   }
   for (const group of Object.values(library))
-    group.traverse((node) => {
+    group.traverse(node => {
       if (node instanceof THREE.Mesh)
         for (const map of Object.values(node.material))
           if (map instanceof THREE.Texture) textures.delete(map);

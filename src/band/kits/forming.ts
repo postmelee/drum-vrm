@@ -69,6 +69,13 @@ export class Form {
     );
   }
 
+  // A turned part with its axis normal to the shell. Profile pairs
+  // are the radius and the distance from the mounting face.
+  bezel(y: number, z: number, profile: Punch[], tint = steel, slices = 24) {
+    const points = profile.map(([radius, depth]) => new THREE.Vector2(radius, depth));
+    this.add(new THREE.LatheGeometry(points, slices).rotateX(Math.PI / 2).translate(0, y, z), tint);
+  }
+
   rim(profile: Punch[], tint = steel, finish: Finish = 'chrome', angle = 0, arc = 2 * Math.PI) {
     const pts = profile.map(([x, y]) => new THREE.Vector2(x, y));
     return this.add(
@@ -111,6 +118,20 @@ export class Form {
         }
       }
     });
+    // Close the two ends with a crease at the parting line. Reusing
+    // the outer vertices here would soften the reflection over that edge.
+    for (const first of [true, false]) {
+      const offset = first ? 0 : (rows.length - 1) * (slices + 1);
+      const base = points.length / 3;
+      for (let j = 0; j <= slices; j++) {
+        const k = (offset + j) * 3;
+        points.push(points[k], points[k + 1], points[k + 2]);
+        if (j >= 2) {
+          if (first === (direction === 1)) indices.push(base, base + j, base + j - 1);
+          else indices.push(base, base + j - 1, base + j);
+        }
+      }
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
     g.setIndex(indices);
@@ -123,7 +144,7 @@ export class Form {
     for (const key of ['wrap', 'chrome', 'enamel'] as const) {
       const batch = this.parts[key];
       const merged = mergeGeometries(batch, false);
-      batch.forEach((p) => p.dispose());
+      batch.forEach(p => p.dispose());
       const material =
         key === 'wrap'
           ? wrap
@@ -138,7 +159,9 @@ export class Form {
       const mesh = new THREE.Mesh(merged, material);
       mesh.name = material.name;
       mesh.userData.hitResponseRole = 'shell';
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.receiveShadow = true;
+      // The transparent acrylic must not cast an opaque cylinder shadow.
+      mesh.castShadow = key !== 'wrap' || !wrap.transparent;
       meshes.push(mesh);
     }
     return meshes;
