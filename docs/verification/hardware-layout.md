@@ -196,3 +196,129 @@ alone changed the wrist position by 0 mm.
   source frame was checked against the complete decode before slowing playback.
   The three-column view separates the reference result, final starting layout
   and final mounted layout. All recordings, projects and captures remain local.
+
+## Raised tom and arm motion
+
+This check compares the phase 2 engine at `dac9533` with `c732227`
+(planner v75) on the same machine. Use the shared character, score, recording,
+seat and 59-shot project from the previous check. Prepare each version
+from the original inputs. Rebuild older prepared data. Exact project replay
+requires the matching saved engine. Check the
+[arm and grip constraints](../../specs/architecture/rig-contract.md#hands-feet-and-repeatability)
+and the [transfer solver](../../specs/architecture/engine-contract.md) together.
+A raised outside stroke can turn around the wrist without sweeping the shaft
+as far sideways. If a long transfer fails, the planner can retry from feasible
+points on the route. Timing and source contacts remain constraints in both cases.
+
+1. Start with the floor tom on three legs at Y = 80 cm.
+2. Move only this tom to 82 cm. This raises its 156 targets by 20 mm.
+3. Review and approve the same clamp proposal in both builds. This moves
+   the ride by +5 mm along X and rotates its stand 15°. The score has no
+   ride hits, so this cannot test relocation of a played ride.
+
+The original time and assignment of each of the 1,720 hits stayed fixed.
+The fallback camera and look-at Y each rose 6.67 mm with the manual height
+change in both builds. The shot track, lock, playhead, seat, pedals and
+recording stayed fixed. Saving with the clamp pending kept the adjusted
+project. Within each build approval retained every hit and all 2,135 planned
+contacts. Undo restored the entire saved adjusted project.
+
+Across builds all hits still matched for each layout. At 82 cm with the
+clamp, 31 derived contact records changed. Five switched the contacting
+part of the stick. One of those also changed the playing surface, from an
+open hi-hat bow with the tip to the edge with the shoulder at 176.135 s.
+These are changes to the contact description used for playback.
+
+### Measure sensitivity to layout
+
+Sample world positions after the character adapter. At each of
+9,292 matching score times, measure the 3D distance between the wrist positions in
+two layouts within one version. The times include all 6,116 output frames,
+hits and nearby instants. A smaller distance indicates less sensitivity to
+the layout change. It cannot establish smoothness during playback.
+
+| Change or score time | Phase 2 | Phase 3 |
+| --- | ---: | ---: |
+| Height, right wrist maximum | 231.6 mm | 145.8 mm |
+| Height, right wrist 95th percentile | 48.1 mm | 48.9 mm |
+| Height, right wrist over 75 mm | 167 | 147 |
+| Height, left wrist maximum | 229.5 mm | 182.4 mm |
+| Height, left wrist 95th percentile | 50.6 mm | 48.7 mm |
+| Height, left wrist over 75 mm | 149 | 112 |
+| Right wrist at 142.582 s | 95.5 mm | 145.8 mm |
+| Left wrist at 154.133 s | 229.5 mm | 2.7 mm |
+| Right wrist at 158.467 s | 231.6 mm | 37.8 mm |
+| Left wrist at 159.633 s | 205.8 mm | 113.6 mm |
+| Left wrist at 185.533 s | 182.4 mm | 182.4 mm |
+| Mount at 82 cm, right wrist maximum | 60.9 mm | 0 mm |
+| Mount at 82 cm, right wrist over 1 mm | 161 | 0 |
+
+Repeat the measurement on a uniform 120 Hz grid of 24,464 samples. With
+the height change, the right wrist maximum fell from 240.0 to 159.7 mm
+and the left from 230.1 to 182.4 mm. The right wrist exceeded 150 mm at
+25 samples before and one after. The left exceeded it at 57 and eight.
+The new right-hand peak at 92.825 s falls between video frames. The two
+grids capture different instants.
+
+For comparison, measure the distance the right wrist travels between
+consecutive 30 fps frames at 82 cm after mounting. Its mean changed from
+20.62 to 20.70 mm, its 95th percentile from 67.15 to 67.86 mm and its
+maximum from 322.65 to 336.50 mm. Both peaks end at output time 153.667 s,
+within an 81 ms transfer from the low tom to the right crash. That fast
+motion remains a separate issue.
+
+With both layouts at 82 cm, mounting changed the engine's right wrist by
+up to 136.0 mm in phase 2. In phase 3 all 77 rig values matched across
+the mount operation at 49,986 distinct instants including a 240 Hz grid.
+Both adapted wrists and elbows matched as well. At all 9,292 comparison
+times the candidate reproduced the rig values in shuffled order and after
+prepared-data restore. Each version used its own kit and engine.
+
+### Separate the torso check from the visible surface
+
+After mounting at 82 cm, the planner reported 16 core penetrations up to
+31.1 mm before and zero after. The expanded grid of 49,986 instants found 28
+up to 30.8 mm before and zero after. The smallest remaining clearance on
+that grid was under 0.001 mm. The separate body and stick check at impact
+fell from eight hits (29.5 mm maximum) to six (3.4 mm). Posture samples fell
+from 42 to 28. The stick still crosses the equipment proxy by 2.1 mm at
+92.988 s. The broader equipment check fell from 11 to 10 samples and retained
+a 25 mm maximum.
+
+Inspect the skinned right forearm, upper arm and torso at 120 Hz for
+±150 ms around 20.678 and 142.558 s (37 poses per window and layout).
+Include visible triangles with at least 65% weight on the selected region
+at each vertex. Minimum forearm gaps changed from 21.0 to 84.3 mm and
+51.5 to 45.0 mm. Minimum upper arm distances changed from 7.6 to 7.7 mm
+and 7.5 to 6.6 mm. Neither window showed a surface intersection in either
+build. Both gaps narrowed in the second window. This check excludes shared
+shoulder seams and hair and covers only the two windows.
+
+### Controls and actual output
+
+Use the original 80 cm tom as a control. The impact check here increased
+from six hits (2.7 mm maximum) to seven (3.0 mm). Repeat from 80 cm with the
+ride at Z = 53 or 65 cm and approve the extra +5 mm along Z. Both retained
+the playhead, seat, pedals, hits, assignments, contact events and undo within
+the candidate. The engine's maximum right wrist difference across mounting
+was zero at 53 cm (9,294 times) and 0.122 mm at 65 cm (9,292 times).
+At 53 cm the posture count fell from 642 to 485, while the seven impact
+warnings deepened from 4.4 to 6.2 mm at worst. The 65 cm impact figures
+matched the 80 cm control. The changes are specific to the measured cases.
+
+All 542 Rust tests passed in release mode. Formatting, Clippy with
+warnings denied, WASM and production web builds, 1,053 web tests in 118
+files and paired document checks passed. Chromium 156 exercised the layout
+editor, approval, undo, project reload, playback and export. The measurement
+and production builds used byte-identical candidate WASM.
+
+The private video comparison used the same 37 locked cuts for every layout.
+Four normal-speed H.264 files decoded to 6,116 frames each at 30 fps.
+We compared each panel to its source at reduced resolution across all frames.
+The worst frame's mean absolute difference stayed below 0.7 on a 0–255
+grayscale. At 14 audible times through 199 s, both channels of each file
+matched the supplied recording with zero sample lag. The song clock is
+0.5 s behind output time. A separate silent 95.4 s comparison uses 120 Hz
+poses at quarter speed and held comparison frames. For the twelve close-ups, all
+4,872 comparisons with matching instants on the two reference grids agreed
+within 0.001 mm. Media and projects remain local.
