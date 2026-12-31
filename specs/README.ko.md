@@ -11,6 +11,7 @@
 | 목적과 불변 조건 | [제품 요구사항](requirements.ko.md) |
 | 구성 요소와 데이터 흐름 | [아키텍처 개요](architecture/overview.ko.md) |
 | Guitar Pro와 음원으로 로컬 합주 | [밴드 스튜디오](architecture/band-stage.ko.md) |
+| 기타와 베이스의 타브 운지, 피크와 파트 보정 | [String Studio](architecture/band-strings.ko.md) |
 | 보정한 드럼 연주 가져오기 | [드럼 파트](architecture/drum-part.ko.md) |
 | 간결한 메뉴와 통일된 피드백 | [알림 설계](architecture/notifications.ko.md) |
 | 원본 이벤트·매핑·연주 의도 | [MIDI 해석](architecture/midi-interpretation.ko.md) |

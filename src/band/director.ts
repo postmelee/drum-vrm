@@ -1,7 +1,8 @@
-import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { Hit } from '../types';
 import { at, before, ease, sat, type Show, type HandFrame } from './model';
 import { v } from './space';
+import { gripView } from './grip-camera';
 import type { stringPlayer } from './players';
 import type { singer } from './vocal';
 
@@ -19,6 +20,7 @@ export type Lens =
   | 'portrait'
   | 'fret'
   | 'pick'
+  | 'grip'
   | 'hands'
   | 'pedal'
   | 'pair';
@@ -268,6 +270,14 @@ export function direct(
     aim = v(0.02, 0.97, 0.47);
     eye = v(0.43 * drift, 3.15, 0.94 + 0.4 * drift);
     fov = 43;
+  } else if (lens === 'grip' && players[player]) {
+    const p = players[player];
+    const grip = gripView(p, t, drift);
+    aim = grip.aim;
+    fov = 26;
+    const distance = grip.height / (2 * Math.tan(fov * Math.PI / 360));
+    eye = grip.direction.applyQuaternion(p.root.getWorldQuaternion(new Quaternion()))
+      .multiplyScalar(distance).add(aim);
   } else if (['fret', 'portrait', 'pick'].includes(lens) && players[player]) {
     const p = players[player],
       rig = p.rig;
@@ -359,6 +369,8 @@ export function direct(
   camera.position.copy(eye);
   camera.fov = fov;
   camera.up.set(0, 1, 0);
+  if (lens === 'grip' && players[player])
+    camera.up.applyQuaternion(players[player].root.getWorldQuaternion(new Quaternion()));
   camera.lookAt(aim);
   camera.updateProjectionMatrix();
   return { i, aim, focus: eye.distanceTo(aim), lens, player };
@@ -375,6 +387,7 @@ export function viewsFor(show: Pick<Show, 'parts' | 'voice'>, audience = false) 
   show.parts.forEach((_, player) => {
     for (const lens of ['portrait', 'fret', 'pick'] as const) all.push({ lens, player });
   });
+  show.parts.forEach((_, player) => all.push({ lens: 'grip', player }));
   // Keep the indices of all stage views stable when a take is rebuilt with a crowd.
   if (audience)
     all.push({ lens: 'pit', player: 0 }, { lens: 'rail', player: 0 }, { lens: 'floor', player: 0 });

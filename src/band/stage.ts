@@ -2,7 +2,11 @@ import { PerspectiveCamera } from 'three';
 import { FocusPass } from '../crash-focus';
 import { StudioStage } from '../studio-stage';
 import { tempoTime } from '../tempo-sync';
-import { at, beatAt, before, ease, sat, type Show } from './model';
+import { at, beatAt, before, type Show } from './model';
+import { bandDrive } from './drive';
+import { bytes, stored, stringDocuments } from './embedded';
+import { plan_frets } from '../wasm/drum_engine';
+import { stringSession } from '../strings/session';
 import { actor, PlayerRig, enableShadows, liveLight } from './human';
 import { stringPlayer } from './players';
 import { singer } from './vocal';
@@ -19,18 +23,6 @@ import { prepareDrummer } from './drummer';
 import { stageLineup } from './lineup';
 import { auditFrames } from './frame-audit';
 import { auditHands } from './audit';
-
-export function bytes(id: string) {
-  const src = document.getElementById(id)!;
-  const decoded = atob(src.textContent!);
-  src.remove();
-  const out = new Uint8Array(decoded.length);
-  for (let i = 0; i < decoded.length; i++) out[i] = decoded.charCodeAt(i);
-  return out;
-}
-export function stored(id: string) {
-  return new TextDecoder().decode(bytes(id));
-}
 
 export async function prepareStage(
   canvas: HTMLCanvasElement,
@@ -70,6 +62,8 @@ export async function prepareStage(
     const rig = new PlayerRig(models[index + 1].vrm, placements[index], index * 1.73 + 0.31);
     return stringPlayer(scene, rig, part, index, show, amps[index], gear.strings[index]);
   });
+  const strings = await stringSession(show, plan_frets,
+    (index, part) => players[index].replace(part), stringDocuments());
   // Slot coordinates stay fixed, so the venue, ground shadows, drum kit and
   // vocalist never need rebuilding. Only the players changing slots move.
   function setStageOrder(value: string) {
@@ -87,11 +81,10 @@ export async function prepareStage(
   const shots = cutList(show, drum.original.hits);
   if (audience) floorCuts(shots, audience.cues, show);
   const original = shots.map(s => ({ ...s }));
-  const strong = () => drum.plan.hits.filter(h => ['kick', 'crash', 'snare'].includes(h.instrument));
-  let accents = strong();
+  let drive = bandDrive(drum.plan.hits);
   async function setDrumPart(pick?: File | 'embedded', options?: ImportOptions) {
     await drum.replace(pick, options);
-    accents = strong();
+    drive = bandDrive(drum.plan.hits);
   }
   let current = { i: 0, aim: v(), focus: 0, lens: 'wide', player: 0 } as ReturnType<typeof direct>;
   const monitor = createMonitor(show, canvas, partNames);
@@ -103,18 +96,7 @@ export async function prepareStage(
     beat = 0;
   function envelope(t: number) {
     beat = beatAt(show, t);
-    // Wind into the accent while leaving the exact contact clock intact.
-    accent = 0;
-    for (let k = before(accents, t + 0.055, at); k >= 0 && accents[k].time > t - 0.75; k--) {
-      const dt = t - accents[k].time;
-      const pulse = dt < 0 ? ease(1 + dt / 0.055) : (1 + 18 * dt) * Math.exp(-18 * dt);
-      accent = Math.max(accent, (pulse * accents[k].velocity) / 127);
-    }
-    const hits = drum.plan.hits;
-    let sum = 0;
-    for (let i = before(hits, t + 1.25, at); i >= 0 && hits[i].time > t - 1.25; i--)
-      sum += (hits[i].velocity / 127) * (1 - Math.abs(t - hits[i].time) / 1.25);
-    energy = sat(0.115 + sum / 10);
+    ({ energy, accent } = drive(t));
   }
   const lens = new FocusPass(drum.renderer);
   const exposure = () => drum.renderer.render(scene, camera);
@@ -129,6 +111,7 @@ export async function prepareStage(
         : {
             fret: 0.26,
             pick: 0.23,
+            grip: 0.045,
             hands: 0.18,
             pedal: 0.16,
             pair: 0.34,
@@ -244,6 +227,7 @@ export async function prepareStage(
     },
     setStageOrder,
     gear,
+    strings,
     players,
     vocals,
     names,

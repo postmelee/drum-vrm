@@ -303,6 +303,36 @@ describe('TAB to instrument motion', () => {
     expect(fits[0]).toBe(fits[1]);
   });
 
+  it.each([0, 0.1])('turns the knuckles to clear a held pinky with minimum roll %s', (roll) => {
+    const stops = [note({ string: 1, fret: 5, finger: 1 }), note({ string: 2, fret: 7, finger: 4 })];
+    const p = part(frame(0, stops), frame(0.5, stops));
+    const gear = createInstrument('guitar', 0, 6, 22);
+    const pads = [blankGrip(), blankGrip()];
+    const contact = (course: number): [Vector3, Vector3, Vector3] => {
+      const v = (x: number, y: number) => new Vector3(x, y, 0).add(gear.update.pads[course - 1]);
+      return [v(-0.004, -0.003), v(0.004, -0.003), v(0, 0.004)];
+    };
+    const result = fitPads(
+      () => [[contact(1)], [], [], [contact(2)]],
+      gear.root,
+      gear.root,
+      gear.update,
+      p,
+      pads,
+      (t) => gear.update(t, pose(p, t).contacts),
+      // Rotating alone clears the ring but presses the palm into the neck.
+      // Lowering without a turn still leaves the two fingers crossed.
+      () => ({ palm: pads[0].shape[1] - 0.047, thumb: 0, angle: 36, reach: 0 }),
+      () => Number(pads[0].shape[8] >= 0 || -pads[0].shape[7] < roll),
+    );
+    expect(result.fallback).toBe(0);
+    expect(pads[0].shape[1]).toBeGreaterThanOrEqual(0.047);
+    expect(pads[0].shape[8]).toBeLessThan(0);
+    expect(-pads[0].shape[7]).toBeGreaterThanOrEqual(roll);
+    expect(pads[1]).toBe(pads[0]);
+    expect(stops.map(n => [n.string, n.fret, n.finger])).toEqual([[1, 5, 1], [2, 7, 4]]);
+  });
+
   it('allows the index time to roll from a partial stop into a longer barre', () => {
     const bar = [note({ string: 2, finger: 1 }), note({ string: 3, finger: 1 })];
     const first = frame(0, bar);

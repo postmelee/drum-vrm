@@ -4,7 +4,7 @@ import { highestFret, type InstrumentId } from './gear/catalog';
 import { createModel, pickingFor } from './gear/model-instrument';
 import { collectPalm } from './palm';
 import { gatherSleeves } from './sleeves';
-import { arched, blankGrip, fitPads, collectPads, padGap, clearance } from './skin-fit';
+import { arched, blankGrip, fitPads, collectPads, padGap, clearance, type FitCache } from './skin-fit';
 import { pickingArm } from './picking-arm';
 import { singAndPlay } from './front';
 import { phrasing } from './phrasing';
@@ -22,17 +22,7 @@ import {
 } from './motion';
 import { basis, turn, v, type V } from './space';
 import { createStrap, playingPosition, suspension } from './strap';
-
-function plectrum() {
-  const s = new T.Shape();
-  s.moveTo(0, 0);
-  s.quadraticCurveTo(-0.022, 0.02, -0.012, 0.026);
-  s.quadraticCurveTo(0.007, 0.034, 0.013, 0.025);
-  s.quadraticCurveTo(0.015, 0.018, 0, 0);
-  const g = new T.ExtrudeGeometry(s, { depth: 0.001, bevelEnabled: false });
-  g.rotateX(0.72);
-  return new T.Mesh(g, new T.MeshStandardMaterial({ color: 0xffdda0, roughness: 0.33 }));
-}
+import { plectrum } from './gear/plectrum';
 
 export function stringPlayer(
   scene: T.Scene,
@@ -66,7 +56,7 @@ export function stringPlayer(
   }
   enableShadows(amp.root);
   enableShadows(root);
-  const right = pickLane(part, scale);
+  let right = pickLane(part, scale);
   const play = pickingArm(
     rig,
     root,
@@ -77,17 +67,18 @@ export function stringPlayer(
   const { drop: strapDrop, neckPitch } = playingPosition(rig.armLength, bass);
   const leadSinger = show.vocalPlayer === index ? singAndPlay(rig, show.voice) : undefined;
   const followScore = phrasing(part, seed);
-  const { posePart, touches } = dampSkipped(part, frets);
+  let { posePart, touches } = dampSkipped(part, frets);
+  const source = part, prepared = posePart;
   const fretFocus = new T.Object3D();
   root.add(fretFocus);
   // Leave room for the fretting wrist to turn around the neck. A fixed
   // distance from full extension asks too much of shorter arms at the nut.
   const reachReserve = rig.armLength * 0.84;
-  const fits = part.frames.map(() => blankGrip());
+  let fits = part.frames.map(() => blankGrip());
   const sizes = part.frames.map((f) => f.notes.length / part.strings);
   function poseAt(t: number) {
-    const { i, move, weight } = timeIn(part.frames, t);
-    const grip = fretting(posePart, scale, t, rig.fingerWidth);
+    const { i, move, weight } = timeIn(source.frames, t);
+    const grip = fretting(prepared, scale, t, rig.fingerWidth);
     const beat = beatAt(show, t);
     const phrase = followScore(t, beat, weight);
     const q = turn(
@@ -187,6 +178,10 @@ export function stringPlayer(
   const readPads = collectPads(rig.vrm);
   function update(t: number, energy: number, accent: number, perform = true) {
     const pose = mount(t);
+    if (part !== source) {
+      pose.grip = fretting(posePart, scale, t, rig.fingerWidth);
+      pose.move = pose.grip.parkedMove ?? timeIn(part.frames, t).move;
+    }
     const { q, body, force, grip, i: gripIndex, move } = pose;
     wear(t, pose, energy, accent);
     const point = (p: V) => p.clone().applyQuaternion(q).add(body);
@@ -422,46 +417,90 @@ export function stringPlayer(
     }
     return rig.world(point.multiplyScalar(1 / total));
   }
+  // Follow the lane through a change of technique. Counter the fast
+  // individual sweeps so the strings stay still under a close-up.
+  function pickCentre(t: number) {
+    const point = v();
+    let sum = 0;
+    for (let k = -6; k <= 6; k++) {
+      const w = 1 + Math.cos(k * Math.PI / 7);
+      const { tip, swing } = right(t + k * 0.036);
+      point.addScaledVector(v(tip.x - 0.008, (tip.y - swing) * 0.48 + 0.005, 0.032), w);
+      sum += w;
+    }
+    return root.localToWorld(point.divideScalar(sum));
+  }
   const checkPalm = collectPalm(rig.vrm, root, part.strings, scale, frets);
   const adjacent = adjacentFingers(rig, root);
-  const calibration = fitPads(
-    readPads,
-    rig.root,
-    root,
-    gear.update,
-    posePart,
-    fits,
-    (t) => update(t, 0.67, 0.4, false),
-    () => {
-      const wrist = rig.local(rig.arms.left.end);
-      const angle =
-        (wrist
-          .clone()
-          .sub(rig.local(rig.arms.left.b))
-          .angleTo(rig.local(rig.fingers.left[2].limb.a).sub(wrist)) *
-          180) /
-        Math.PI;
-      return { ...checkPalm(), angle, reach: rig.reachError };
-    },
-    adjacent.read,
-  );
+  const memory: FitCache = new Map();
+  function calibrate() {
+    return fitPads(
+      readPads,
+      rig.root,
+      root,
+      gear.update,
+      posePart,
+      fits,
+      (t) => update(t, 0.67, 0.4, false),
+      () => {
+        const wrist = rig.local(rig.arms.left.end);
+        const angle =
+          (wrist
+            .clone()
+            .sub(rig.local(rig.arms.left.b))
+            .angleTo(rig.local(rig.fingers.left[2].limb.a).sub(wrist)) *
+            180) /
+          Math.PI;
+        return { ...checkPalm(), angle, reach: rig.reachError };
+      },
+      adjacent.read,
+      memory,
+    );
+  }
+  let calibration = calibrate();
+
+  // Only validated finger assignments and directions may change. Keep the
+  // prepared body, strap, cable, singing stance and camera path continuous.
+  // All consumers (TAB, motion and audits) see the same applied revision.
+  function replace(next: TabPart) {
+    if (next === part) return;
+    const old = { part, right, fits, posePart, touches, calibration };
+    try {
+      right = pickLane(next, scale);
+      const changed = next.frames.some((f, i) =>
+        f.position !== part.frames[i].position ||
+        f.notes.some((n, j) => n.finger !== part.frames[i].notes[j].finger),
+      );
+      part = next;
+      ({ posePart, touches } = dampSkipped(part, frets));
+      if (changed) {
+        fits = part.frames.map(() => blankGrip());
+        calibration = calibrate();
+      }
+    } catch (error) {
+      ({ part, right, fits, posePart, touches, calibration } = old);
+      throw error;
+    }
+  }
   return {
     root,
     rig,
     sleeves,
     vocal,
-    posePart,
-    touches,
+    get posePart() { return posePart; },
+    get touches() { return touches; },
     scale,
     frets,
     wire: gear.update,
     update,
     pick,
     fretFocus,
-    part,
+    get part() { return part; },
+    replace,
     jackAt,
     relocate,
     cameraTarget,
-    calibration,
+    pickCentre,
+    get calibration() { return calibration; },
   };
 }

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
+import { clearStrings } from '../src/band/grip-clearance';
+import { pickFinger } from '../src/band/pick-grip';
 import { solveBentChain } from '../src/rig-humanoid';
 import {
-  alignBassGrip,
+  alignForearm,
   alignGrip,
   bridgeBearing,
   bridgeRoll,
-  pickFinger,
   pickingCurl,
 } from '../src/band/picking-arm';
 
@@ -52,9 +53,9 @@ describe('side grip on a plectrum', () => {
           grasp = relative(),
           before = bend();
         const original = offset.clone();
-        alignBassGrip(offset, hand, blade, middle, shoulder, lengths, pole, 0);
+        alignForearm(offset, hand, blade, middle, shoulder, lengths, pole, 0);
         expect(offset.distanceTo(original)).toBeLessThan(1e-9);
-        alignBassGrip(offset, hand, blade, middle, shoulder, lengths, pole, 1);
+        alignForearm(offset, hand, blade, middle, shoulder, lengths, pole, 0.59);
         expect(bend()).toBeLessThan(before * 0.75);
         expect(local().distanceTo(reach)).toBeLessThan(1e-9);
         expect(relative().angleTo(grasp)).toBeLessThan(1e-6);
@@ -124,8 +125,8 @@ describe('side grip on a plectrum', () => {
           .lerp(new Vector3(-0.012, -0.003, 0.032), mute)
           .multiplyScalar(scale)
           .add(centre);
-        const pad = pickFinger(0, a, thumb, 0.019 * scale, mute);
-        const side = pickFinger(1, b, index, 0.014 * scale, mute);
+        const pad = pickFinger(0, a, thumb, 0.019 * scale);
+        const side = pickFinger(1, b, index, 0.014 * scale);
         expect(pad.target.z).toBeLessThan(0);
         expect(side.target.z).toBeGreaterThan(0);
         expect(Math.hypot(pad.target.x - side.target.x, pad.target.y - side.target.y)).toBeLessThan(0.004);
@@ -165,8 +166,8 @@ describe('side grip on a plectrum', () => {
           .lerp(new Vector3(-0.028, 0.026, 0.004), mute)
           .multiplyScalar(scale)
           .add(centre);
-        const top = pickFinger(0, thumb, [0.039 * scale, 0.024 * scale], 0.019 * scale, mute);
-        const back = pickFinger(1, index, [0.028 * scale, 0.017 * scale], 0.014 * scale, mute);
+        const top = pickFinger(0, thumb, [0.039 * scale, 0.024 * scale], 0.019 * scale);
+        const back = pickFinger(1, index, [0.028 * scale, 0.017 * scale], 0.014 * scale);
         // Thumb extends across the blade, index folds toward its tip.
         const ends = [top, back].map((c, j) =>
           c.last.clone().addScaledVector(c.direction, (j ? 0.014 : 0.019) * scale),
@@ -229,9 +230,27 @@ describe('side grip on a plectrum', () => {
     }
   });
 
+  it('lifts a low fingertip while keeping the pick and loaded heel on the same axis', () => {
+    const plate = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 0.3);
+    const local = (x: number, y: number, z: number) =>
+      new Vector3(x, y, z).applyQuaternion(plate.clone().invert());
+    const heel = local(-0.041, 0.002, 0.0035);
+    const shapes = Array.from({ length: 6 }, (_, i) => [local(-0.016, -0.029, i % 2 ? 0 : 0.002)]);
+    const point = (p: Vector3, turn: Quaternion) => p.clone().applyQuaternion(plate).applyQuaternion(turn);
+    const loaded = clearStrings(shapes, plate, heel, 1, 1, 0.0024);
+    expect(point(heel, loaded).distanceTo(point(heel, new Quaternion()))).toBeLessThan(1e-8);
+    expect(point(shapes[5][0], loaded).z).toBeGreaterThan(0.0024);
+    expect(clearStrings(shapes, plate, heel, 1, 1, -0.003).angleTo(new Quaternion())).toBeLessThan(1e-7);
+    for (const b of [0, 0.1, 0.5, 0.72, 1]) {
+      const first = clearStrings(shapes, plate, heel, b, 0.23, 0.0024);
+      clearStrings(shapes, plate, heel, 0.83, 1, 0.0024);
+      expect(first.angleTo(clearStrings(shapes, plate, heel, b, 0.23, 0.0024))).toBeLessThan(1e-7);
+    }
+  });
+
   it('preserves an unreachable target for diagnostics without extending the finger', () => {
     const base = new Vector3(-0.14, 0, 0);
-    const result = pickFinger(1, base, [0.03, 0.017], 0.014, 0);
+    const result = pickFinger(1, base, [0.03, 0.017], 0.014);
     const contact = result.last.clone().addScaledVector(result.direction, result.bearing);
     expect(contact.distanceTo(base)).toBeLessThan(0.061);
     expect(contact.distanceTo(result.target)).toBeGreaterThan(0.07);

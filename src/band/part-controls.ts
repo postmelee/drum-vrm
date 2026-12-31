@@ -95,21 +95,30 @@ export function partControls(
   indicate();
   return {
     reopen(url: URL) {
-      if (!override) { location.href = url.href; return; }
+      const edits = stage.strings.overrides();
+      if (!override && !edits.length) { location.href = url.href; return; }
       try {
-        history.replaceState({ ...history.state, drumRefit: override }, '', url);
+        history.replaceState({ ...history.state, drumRefit: override, stringRefit: { revision, edits } }, '', url);
         location.reload();
       } catch {
-        feedback.fail(msg('This browser cannot carry the drum part across a refit. Export this take before changing models.',
-          '이 브라우저에서는 악기 변경 중 드럼 파트를 유지할 수 없습니다. 변경 전에 영상을 저장해 주세요.'));
+        feedback.fail(msg('This browser cannot carry the parts across a refit. Export this take before changing models.',
+          '이 브라우저에서는 악기 변경 중 파트를 유지할 수 없습니다. 변경 전에 영상을 저장해 주세요.'));
       }
     },
     async resume() {
       const state = history.state;
-      if (!state?.drumRefit) return;
-      const { drumRefit, ...rest } = state;
+      if (!state?.drumRefit && !state?.stringRefit) return;
+      const { drumRefit, stringRefit, ...rest } = state;
       history.replaceState(rest, '');
-      if (drumRefit.revision === revision && (drumRefit.file === null || drumRefit.file instanceof File))
+      if (stringRefit?.revision === revision && stringRefit.edits?.length) {
+        try {
+          stage.strings.install(stringRefit.edits);
+          refresh();
+        } catch (error) {
+          feedback.fail(error instanceof Error ? error.message : String(error));
+        }
+      }
+      if (drumRefit?.revision === revision && (drumRefit.file === null || drumRefit.file instanceof File))
         await apply(drumRefit.file);
     },
   };

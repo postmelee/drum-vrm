@@ -61,12 +61,12 @@ function edgeTest() {
 
 /** Skin intersections are a comparison aid for the same mesh. Resolution
  * and tessellation change the count even for identical physical contact. */
-export function fingerAudit() {
-  const digits = Array.from({ length: 4 }, region);
+export function fingerAudit(firstDigit: 0 | 1 = 1) {
+  const digits = Array.from({ length: 5 - firstDigit }, region);
   const hits = edgeTest();
   const crosses = (a: Face, [p, q, r]: Face) => hits(a, p, q) || hits(a, q, r) || hits(a, r, p);
-  const result = [1, 2, 3].map(first => ({
-    fingers: [first, first + 1],
+  const result = Array.from({ length: digits.length - 1 }, (_, i) => ({
+    fingers: [i + firstDigit, i + firstDigit + 1],
     sampled: 0,
     intersecting: 0,
     histogram: {} as Record<number, number>,
@@ -103,10 +103,10 @@ export function fingerAudit() {
 
 // The fitting pass and the frame audit use the same skin, coordinate
 // transform and web exclusion. Both callers have updated the world matrices.
-export function adjacentFingers(rig: PlayerRig, instrument: Object3D, side: Side = 'left') {
-  const skin = fingerAudit();
+export function adjacentFingers(rig: PlayerRig, instrument: Object3D, side: Side = 'left', first: 0 | 1 = 1) {
+  const skin = fingerAudit(first);
   const inverse = new Matrix4();
-  const fingers = rig.fingers[side].slice(1);
+  const fingers = rig.fingers[side].slice(first);
   const knuckles = fingers.map(() => new Vector3());
   function read(faces: Surfaces, frame = 0, seconds = 0) {
     inverse.copy(instrument.matrixWorld).invert();

@@ -171,6 +171,24 @@ For a reusable HTML file, run
 `npm run band:studio -- take --drum-part "take.drumpart.json"` before
 auditing or rendering. A live selection in a tab leaves the saved HTML unchanged.
 
+To refine guitar or bass, run `npm run string:studio -- take --player 1`
+and open `.local/band.noindex/take/String Studio.html` in Chrome.
+In [String Studio](specs/architecture/band-strings.md), choose **Pick grip**
+to inspect the thumb and index. Press **G** to find palm mutes or power chords.
+Change fretting fingers or stroke directions on the TAB and choose **Save part**
+for each track. Playback uses the full recording.
+
+In Band Studio for the same take, choose **String parts → Open parts…**
+to load several `.stringpart.json` files together. Include each file when
+building a movie with corrected drums. Use `--with-strings` to build both
+pages together. Under **String parts**, choose **String Studio ↗** for
+a track to inspect its grip at the same time and stage position.
+
+```sh
+npm run band:studio -- take --with-strings --drum-part take.drumpart.json --string-part lead.stringpart.json --string-part bass.stringpart.json
+npm run band:render -- take --view grip --player 1 --label Pick
+```
+
 Choose **Stage & gear** to change the guitar, bass and kit. Compatible parts
 start with the TL62B, Jazzmaster, 4001 and Ludwig Classic Maple. Run
 `npm run --silent band:studio -- --list-instruments` for the IDs and defaults.
@@ -204,8 +222,8 @@ the pick. Try 0.25× playback to see a grip change or a return in the air.
 `band:audit` measures the posed fingers against the wires in Chrome and
 writes contact and drum diagnostics to a private JSON file.
 For a full 60 fps contact check, run `npm run band:audit -- take --frames`.
-The report also gives the peak contact time for each adjacent pair of
-fretting fingers, including during rests.
+The report records peak overlap times for adjacent fingers on both hands,
+including rests, contact with both faces of the pick and maximum wrist bend.
 Open `.local/band.noindex/take/Band Studio.html` in Chrome. **All fretboards**
 compares the hands with scrolling TAB. **Follow fretboard** tracks one
 player. Edit the cuts, then use **Export video** to save a cut or the full

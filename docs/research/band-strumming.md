@@ -70,7 +70,7 @@ Both [Fender's grip lesson](https://www.fender.com/articles/techniques/get-a-gri
 and the TalkingBass demonstration above place the pick against the side
 of a bent index finger. The thumb bears on the opposite face. Keep some curl in the free
 fingers and leave room for a palm mute. The [hand
-solver](../../src/band/picking-arm.ts) places the index knuckle in blade
+solver](../../src/band/pick-grip.ts) places the index knuckle in blade
 coordinates before solving both digits. Their contact points fall partway
 along the distal segments, leaving the tips free to extend past the pick.
 The little-finger edge takes the load at the saddles. Letting that edge
@@ -87,6 +87,17 @@ To reduce wrist bend on a muted return, let the forearm carry more
 of the motion toward the bass strings. Check the blade against all
 courses during the sweep, then check the heel against the marked courses
 at the attack. A correct path for either contact alone misses the other.
+
+[Yamaha's illustrated right-hand lesson](https://sheetmusic.jp.yamaha.com/blogs/how-to/ggg056)
+compares grip depth and the effect of opening or closing the remaining
+fingers. We use a rounded, relaxed shape between the two extremes. The
+outer fingers open as the hand rests at the bridge. Check the exposed tip
+and both bearing surfaces from the side and then follow the hand through
+a return. A static front view can hide space between a pad and the blade.
+On bass a clearance correction that disappears as soon as the tip clears
+the wire has to be applied again on the next attack. Keeping clearance
+through the return removes that extra rotation. The measured angles and
+skin margins are engineering choices for the rigs under test.
 
 Grid tolerance, neighbourhood size, arm recovery and the estimate of rest
 length from local time and beat spans are engineering choices. The input

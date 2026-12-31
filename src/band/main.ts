@@ -6,7 +6,9 @@ import { NotificationStore } from '../notification-store';
 import { NotificationFeedback } from '../notification-feedback';
 import { mountNotifications } from '../notifications';
 import { tempoTime } from '../tempo-sync';
-import { bytes, prepareStage, stored, type BandStage } from './stage';
+import { prepareStage, type BandStage } from './stage';
+import { bytes, stored } from './embedded';
+import { stringControls } from './string-controls';
 import { before, type Show } from './model';
 import { viewsFor, restoreCuts, saveCuts, type View, type Shot } from './director';
 import { applyGearDefaults } from './gear/catalog';
@@ -87,6 +89,7 @@ shell.innerHTML = `
   <span class="xs"><kbd>Space</kbd> ${tr('Play', '재생')} &nbsp; <kbd>←</kbd> <kbd>→</kbd> ${tr('Frame', '프레임')}</span>
   <span class="optional">${tr('Click a tab number to scrub', '타브 숫자를 누르면 해당 음으로 이동합니다')}</span>
   <button class="push" id="gear" aria-haspopup="dialog">${tr('Stage & gear', '악기·배치')}</button>
+  <button id="stringPart" aria-haspopup="dialog">${tr('String parts', '기타·베이스')}</button>
   <button id="drumPart" aria-haspopup="dialog">${tr('Drum part', '드럼 파트')}</button>
   <button id="movie" aria-haspopup="dialog">${tr('Export video', '영상 저장')}</button>
   <button class="link" id="cancelMovie" hidden>${tr('Cancel export', '저장 취소')}</button>
@@ -99,6 +102,18 @@ shell.innerHTML = `
    <div class="actions"><button value="cancel">${tr('Cancel', '취소')}</button>
    <button value="apply">${tr('Apply', '적용')}</button></div>
   </form>
+</dialog>
+<dialog id="stringsDialog" aria-labelledby="stringsTitle">
+  <h2 id="stringsTitle">${tr('String parts', '기타·베이스')}</h2>
+  <div id="stringRows"></div>
+  <input id="stringFile" type="file" accept=".stringpart.json,.json" multiple hidden>
+  <form method="dialog">
+    <button id="chooseStrings" type="button">${tr('Open parts…', '파트 열기…')}</button>
+    <button>${tr('Close', '닫기')}</button>
+  </form>
+  <details><summary>${tr('From String Studio', 'String Studio에서 가져오기')}</summary>
+  <p>${tr('Choose one .stringpart.json file per edited track from this take. Each part follows its TAB track when players move.',
+    '이 곡의 트랙마다 String Studio에서 저장한 .stringpart.json 파일을 하나씩 선택하세요. 무대 배치를 바꿔도 파트는 원래 타브 트랙을 따라갑니다.')}</p></details>
 </dialog>
 <dialog id="partDialog" aria-labelledby="partTitle">
   <h2 id="partTitle">${tr('Drum part', '드럼 파트')}</h2>
@@ -178,6 +193,7 @@ const shotName = ({ lens, player }: View) =>
     portrait: partNames[player],
     fret: partNames[player] + tr(' · Frets', ' · 지판'),
     pick: partNames[player] + tr(' · Picking', ' · 피킹'),
+    grip: partNames[player] + tr(' · Pick grip', ' · 피크 그립'),
   })[lens];
 const lens = select('lens'),
   editor = select('editor');
@@ -418,7 +434,21 @@ async function start(stage: BandStage) {
     for (const [k, v] of Object.entries(options)) url.searchParams.set(k, v);
     return url;
   }
-  const drums = partControls(stage, shell, media, feedback, tr, () => { updateAnalysis(); render(); });
+  const refresh = () => { updateAnalysis(); render(); };
+  function soloURL(index: number) {
+    const url = new URL('String Studio.html', location.href);
+    url.search = new URLSearchParams({
+      time: String(now), player: String(index + 1), view: 'grip',
+      instruments: stage.gear.strings.join(','), 'stage-order': stage.stageOrder,
+      lang: ko ? 'ko' : 'en',
+    }).toString();
+    return url.href;
+  }
+  const paired = !!document.querySelector('meta[name="string-studio"]');
+  const markStrings = stringControls(
+    stage.strings, partNames, shell, media, feedback, tr, refresh, paired ? soloURL : undefined,
+  );
+  const drums = partControls(stage, shell, media, feedback, tr, refresh);
   function reopen(options: Record<string, string>) {
     drums.reopen(currentURL(options));
   }
@@ -639,6 +669,8 @@ async function start(stage: BandStage) {
       ...show.parts.map(
         (p, i) => partNames[i] + (show.vocalPlayer === i ? tr(' + vocal', ' + 보컬') : '') + ' · ' + p.frames.length + tr(' grips', '개 운지') + ' · ' + stage.names[i + 1],
       ),
+      ...stage.strings.active.flatMap((doc, i) => doc.edits.length
+        ? ['String Studio · ' + partNames[i] + ' · ' + doc.edits.length + tr(doc.edits.length === 1 ? ' edit' : ' edits', '개 수정')] : []),
       tr('Drums', '드럼') + ' · ' + stage.plan.hits.length + tr(' hits', '회') + ' · ' + stage.names[0],
       ...(show.voice.length && show.vocalPlayer === undefined ? [tr('Vocal', '보컬') + ' · ' + stage.names.at(-1)] : []),
       ...(part ? [
@@ -679,6 +711,7 @@ async function start(stage: BandStage) {
     }
     if (view && Array.from(lens.options).some(o => o.value === view)) changeView(view);
     await drums.resume();
+    markStrings();
     new ResizeObserver(resize).observe(frame);
   }
   Object.assign(window, { band: { show, stage, restore, jump } });

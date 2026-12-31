@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type BufferGeometry, Box3, Mesh, Raycaster, Vector3 } from 'three';
+import { type BufferGeometry, Box3, Group, Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import {
   applyGearDefaults,
   chooseStrings,
@@ -13,7 +13,7 @@ import { boardFinish } from '../src/band/gear/timber';
 import { pegStep } from '../src/band/gear/tuning-machines';
 import { createInstrument } from '../src/band/gear';
 import { gaugeRadius, stringY } from '../src/band/gear/neck';
-import { restoreCuts, viewsFor, type Shot } from '../src/band/director';
+import { direct, restoreCuts, viewsFor, type Shot } from '../src/band/director';
 import { pickLane } from '../src/band/motion';
 import { reapplyShots, selectGear, shotCode } from '../src/band/selection';
 import type { Show, StringNote, TabPart } from '../src/band/model';
@@ -155,6 +155,54 @@ describe('retained camera edits', () => {
       cuts.map(c => ({ ...c, time: c.time + 0.25, end: c.end + 0.25 })),
     );
     expect(original.every(c => c.lens === 'wide' && c.side === 1)).toBe(true);
+  });
+  it('frames the tilted playing plane, then restores the stage horizon on a seek', () => {
+    const root = new Group();
+    root.position.set(-1.1, 0.85, 1.4);
+    root.rotation.set(-0.13, 0.36, 0.3);
+    const focus = (t: number) => root.localToWorld(new Vector3(0.06 + t * 0.001, 0, 0.032));
+    const players = [{ root, pickCentre: focus, part: part('bass') }] as Parameters<typeof direct>[2];
+    const camera = new PerspectiveCamera(35, 16 / 9, 0.025, 40);
+    const shots: Shot[] = [
+      { time: 0, end: 4, lens: 'grip', player: 0, side: 1 },
+      { time: 4, end: 8, lens: 'wide', player: 0, side: 1 },
+    ];
+    function at(time: number) {
+      const result = direct(camera, shots, players, undefined, time);
+      camera.updateMatrixWorld(true);
+      if (result.lens === 'grip') {
+        const centre = focus(time).project(camera);
+        expect(Math.hypot(centre.x, centre.y)).toBeLessThan(1e-10);
+        expect(result.focus).toBeGreaterThan(camera.near);
+        expect(root.worldToLocal(camera.position.clone()).z).toBeGreaterThan(0.04);
+        expect(camera.up.x).toBeLessThan(-0.2);
+      } else expect(camera.up.toArray()).toEqual([0, 1, 0]);
+      return camera.matrixWorld.toArray();
+    }
+    const close = at(1.5);
+    const wide = at(6);
+    at(3.99);
+    expect(at(6)).toEqual(wide);
+    expect(at(1.5)).toEqual(close);
+  });
+  it('keeps old house cuts separate from grip shots across refits', () => {
+    const empty = viewsFor(show);
+    const house = viewsFor(show, true);
+    const original: Shot[] = [{ time: 0, end: 2, lens: 'wide', player: 0, side: 1 }];
+    const oldHouse = house.filter(view => view.lens !== 'grip');
+    for (const lens of ['pit', 'rail', 'floor'] as const) {
+      const code = String(-(oldHouse.findIndex(view => view.lens === lens) + 1));
+      const shot = { ...original[0], lens, side: -1 };
+      expect(shotCode(house, [shot])).toBe(code);
+      expect(restoreCuts(reapplyShots(code, show, original, house), show, original, true)).toEqual([shot]);
+      expect(() => reapplyShots(code, show, original, empty)).toThrow();
+    }
+    for (const player of [0, 1]) {
+      const shots: Shot[] = [{ ...original[0], lens: 'grip', player }];
+      expect(shotCode(empty, shots)).toBe(shotCode(house, shots));
+      expect(restoreCuts(reapplyShots(shotCode(house, shots), show, original, empty), show, original))
+        .toEqual(shots);
+    }
   });
   it('rejects incorrectly sized lists, missing views and unavailable players', () => {
     const single = { ...show, parts: [part()], voice: [] };

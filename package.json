@@ -17,6 +17,7 @@
     "band:prepare": "node scripts/band-prepare.mjs",
     "band:instruments": "node scripts/band-instruments.mjs",
     "band:studio": "node scripts/band-studio.mjs",
+    "string:studio": "node scripts/band-studio.mjs --strings-only",
     "band:render": "node scripts/band-render.mjs",
     "band:audit": "node scripts/band-render.mjs --audit-only",
     "sync:server": "node scripts/sync-server.ts",

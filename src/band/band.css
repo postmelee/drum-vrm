@@ -639,3 +639,44 @@ summary {
     font-size: 12px;
   }
 }
+
+#stringsDialog {
+  width: min(550px, 93vw);
+}
+#stringRows > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  border-bottom: 1px solid #393e45;
+  min-height: 54px;
+  padding: 10px 0;
+}
+#stringRows a {
+  color: var(--accent);
+  font-size: 13px;
+  text-underline-offset: 3px;
+  padding: 8px 0;
+}
+#stringRows span {
+  color: #c4c7cd;
+  margin-right: auto;
+  font-size: 13px;
+}
+#stringsDialog form {
+  display: flex;
+  gap: 8px;
+  margin: 18px 0 12px;
+  flex-wrap: wrap;
+}
+#chooseStrings {
+  background: var(--accent);
+  color: #131415;
+}
+@media (max-width: 1240px) {
+  footer .optional { display: none; }
+}
+@media (max-width: 990px) {
+  footer .xs { display: none; }
+  footer { flex-wrap: wrap; }
+}

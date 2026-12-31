@@ -5,6 +5,79 @@
 These rules govern the string players in [Band Studio](band-stage.md).
 The [contact checks](band-stage.md#checking-fretboard-contact) measure the resulting motion.
 
+## String Studio
+
+After `band:prepare`, run `npm run string:studio -- take --player 1`.
+Open `.local/band.noindex/take/String Studio.html` in desktop Chrome.
+The player number counts the prepared string parts from one. The editor
+shows one player at a time, including the singing stance, instrument,
+strap and amp. Playback uses the original full mix and sync map. Both
+studios use [the same rig and motion](../../src/band/players.ts).
+To reproduce body accents, use the same `--drum-part` in both builds.
+String Studio embeds only the drum hit times, velocities and instruments
+needed for [these accents](../../src/band/drive.ts).
+
+Choose a TAB note or step with the arrows. Press **G** to find a grip
+by number, power chord, palm mute, unpicked connection or edit. Loop the
+bar or step through frames at 60 fps with **Shift + ←/→**. Orbit by
+dragging and double-click to reset. **Pick grip** looks along the strings
+from below, following a weighted average of the playing area over ±216 ms.
+In Band Studio this is an optional camera for manual views and cut edits.
+The automatic edit keeps its previous lenses. Use `--view grip --player 1`
+for a close-up throughout a render.
+
+Edit the fingers of a whole chord together. The dyad controls set index
+plus ring or index plus little for eligible guitar power chords. Direction
+controls apply immediately. Palm mutes remain downstrokes and ties and
+pure slurs remain unpicked. Each track has up to 64 states for undo and
+redo. Save each track separately before closing. Editing changes the
+performance, preserving notes, frets, tempo, expression and audio.
+
+Add `--with-strings` to `band:studio` to build both pages in one pass
+through drum preparation. Keep the HTML files together. Each **String Studio ↗**
+link under **String parts** carries the time, instruments, stage order and
+language to the grip view. Changing a part in the tab hides its link until
+the included version is active again. String Studio accepts a track number,
+view and recording seconds as in `?player=3&view=grip&time=60.375`.
+Playback opens paused.
+
+### String part v1
+
+The [part format](../../src/strings/part.ts) is a UTF-8 JSON object up to
+2 MiB, normally saved as `.stringpart.json`. These are the only fields.
+
+| Field | Meaning |
+| --- | --- |
+| `format`, `version` | `"stringpart"` and the number `1` |
+| `track`, `kind` | Prepared score track ID and `guitar` or `bass`, independent of stage order |
+| `source` | SHA-256 of the UTF-8 JSON array defined by `stringSource` |
+| `edits` | Ordered list of differences from the original prepared part, possibly empty |
+
+The digest covers the engine hash, track identity, tuning, course count,
+capo, measured reach preferences and performed frames including timings,
+fingerings, positions, strokes, techniques and bends. The audio map, stage
+order, labels and drum corrections are independent. Treat a changed digest
+as a different source. The file contains no recording or character assets.
+
+Each edit has a strictly increasing zero-based `frame` in playback order
+and one or both of `pick` (1 down, −1 up) and `fingers` (a nonempty list
+of unique course assignments `[course, finger]`). The file counts courses
+from the thickest as 1. The UI numbers them from the thinnest. Fingers
+run from index 1 to little 4. Omit unchanged values. Linked ties and
+slides move as a group. The editor checks hammer direction, order and
+links, then [rechecks the complete fingering](../../src/band/assignment.ts)
+with the Rust planner via WASM, holding untouched fingers fixed. A
+direction-only change skips that search.
+
+Open one or several files under **String parts** in Band Studio. The
+[session](../../src/strings/session.ts) validates all inputs before fitting.
+A duplicate track, invalid edit or failed fit leaves the previous set
+active. Restore the original TAB or the included revision per track.
+A tab keeps edits through a gear refit. To include them in a saved HTML,
+pass one `--string-part file.stringpart.json` per track to `string:studio`
+or `band:studio`. The latter feeds the audit and command-line renderer.
+See the [round-trip checks](../../docs/verification/band-string-parts.md).
+
 ## Fingering and picking
 
 - The [fret planner](../../crates/fret-engine/src/fingering.rs) searches
@@ -46,20 +119,12 @@ The [contact checks](band-stage.md#checking-fretboard-contact) measure the resul
   The [picking arm](../../src/band/picking-arm.ts) rotates about the
   wrist on narrow strokes and shares wider motion with the forearm.
   A mute moves the pivot to the little-finger edge at the bridge.
-  The thumb pad and the outer edge of the curled index bear on opposite
-  sides of the pick. The knuckle and wrist blend into the mute together.
-  Curl the outer two joints progressively from middle to little. At
-  the base joints, blend from 24°, 28° and 26° in free picking to 5°,
-  12.4° and 3.8° in the bridge posture before pressure and force offsets.
-  Fan the little finger out by 12° at the base only. Roll that joint
-  around its own axis by up to −2° as the hand moves into the bridge
-  posture to maintain contact along the heel. In a free stroke the grip turns by
-  −0.24 radians around the pick tip in the instrument plane. Fade this
-  turn to zero as the heel takes the load. The heel uses the little-finger
-  side of the measured skin where available, with a 41.2 mm nominal
-  lever. Schedule less wrist rotation on the side of the arc toward the
-  thicker strings. The soft pads can overlap the blade slightly. Skin
-  compression is outside the model.
+  In a free stroke apply 72% of the planned wrist sweep. At the
+  bridge use 68% of the swing in the heel rotation. Turn the grip
+  in the string plane by −0.24 radians in free playing, fading to
+  −0.03 at a loaded mute, in addition to the local pick angle. Move
+  the elbow back over the bridge phrase. Leave more of the return to
+  the forearm on the side of the arc toward thicker strings.
 - Keep the hand near a palm mute for 300 ms on each side. Fade this
   preference out over the following 500 ms. Overlapping windows combine
   by multiplying the two release amounts. Only the actual mute loads the
@@ -68,12 +133,41 @@ The [contact checks](band-stage.md#checking-fretboard-contact) measure the resul
   On a muted return, once the blade clears the string plane, add up to
   0.75 mm of heel clearance over the next 3.4 mm of pick lift. This
   protects the short returns behind the saddles.
-- For a free bass stroke, estimate the elbow once using the intended wrist
-  and arm lengths. Rotate the hand, wrist offset and pick together about
-  the tip through half the angle between the middle knuckle direction and
-  the forearm. Recompute the elbow with that offset. Fade out the correction
-  as the grip takes up its bridge posture. The 4001 still uses the shared
-  [pickup clearance](../../src/band/gear/model-instrument.ts) before the arm solve.
+- Estimate the elbow once from the intended wrist and arm lengths.
+  Turn the hand, wrist offset and blade around the tip through 41% of
+  the angle between the middle knuckle direction and forearm on guitar
+  and 59% on bass. Recompute the elbow with that offset. Fade the
+  correction out near the bridge. The 4001 uses shared [pickup
+  clearance](../../src/band/gear/model-instrument.ts) before the arm solve.
+
+## Pick contact
+
+The [grip](../../src/band/pick-grip.ts) uses the thumb pad and side of a
+flexed index on opposite faces of a [1 mm blade](../../src/band/gear/plectrum.ts).
+Measure posed skin against its outline at fit time. Adjust the two contact
+depths toward 0.08 mm of overlap, with an offset search up to 4 mm if
+needed. Keep the fitted shape rigid through the stroke and return. The
+little-finger side of the measured hand supports the heel where available.
+Skin compression is not simulated.
+
+At the base of the middle, ring and little fingers the reference flexions
+are 23°, 28°, 7° in free picking and 6°, 11°, 4° at the bridge. Modulate
+by pressure and effort. Curl the outer joints progressively and fan the
+little finger at its base by 12.6° to 13.2° with up to −2° of axial roll.
+[Predict clearance](../../src/band/grip-clearance.ts) by interpolating
+six skin samples across effort and bridge load. Rotate around the tip
+toward the heel axis when needed. Allow the guitar clearance plane to
+follow 57% of pick lift. On bass maintain the next attack's clearance
+through the return.
+
+The frame audit records blade gap, overlap, missing projections and
+exposed length by face in `blade`. It reports the maximum angle between
+the forearm and wrist-to-middle-knuckle line in `pickingWristMaxDeg`
+and its time in `pickingWristPeak`. `pickingStrings` counts wire
+overlaps for every right digit including the thumb. A missing blade
+projection, absolute blade gap over 1 mm or right finger penetration
+over 1 mm is a finding. These checks do not establish grip force,
+audible muting or collision clearance for the complete body.
 
 ## Strings and fretboard
 
@@ -142,8 +236,12 @@ The [contact checks](band-stage.md#checking-fretboard-contact) measure the resul
   through the same [adjacent skin test](../../src/band/finger-audit.ts)
   as the frame audit, with a cost of 3 for an intersection. If a digit
   folds into another in a non-barred shape, try a slightly higher arch
-  with two amounts of forearm alignment. A grip with all four fingers
-  occupied can approach a ringing open string more steeply.
+  with two amounts of forearm alignment. If the regular poses still
+  fail and a finger is free, try two lower positions with the knuckles
+  turned 0.16 radians to give that finger a path around a held stop.
+  The second position adds 0.2 radians of roll for closer stops. Check
+  the palm, thumb, wires and pads at each position. A grip with
+  all four fingers occupied can approach a ringing open string more steeply.
   When the index is free, move support up to 6 mm towards the nut for
   a loaded little finger. Turn the palm under a short index barre with
   loaded middle and ring fingers. Fade that support at a full barre.

@@ -22,15 +22,16 @@ export function padGap(faces: Triangle[], q: Vector3) {
 
 // Capture only triangles driven principally by each selected digit. This works
 // for split skin/glove meshes and doesn't rely on model names or axis signs.
-export function collectPads(vrm: VRM, side: Side = 'left') {
+export function collectPads(vrm: VRM, side: Side = 'left', digits = ['Index', 'Middle', 'Ring', 'Little']) {
   const bones = new Map<Object3D, number>();
-  ['Index', 'Middle', 'Ring', 'Little'].forEach((digit, i) => {
-    for (const joint of ['Proximal', 'Intermediate', 'Distal']) {
+  digits.forEach((digit, i) => {
+    const first = digit === 'Thumb' ? 'Metacarpal' : 'Intermediate';
+    for (const joint of ['Proximal', first, 'Distal']) {
       const raw = vrm.humanoid.getRawBoneNode((side + digit + joint) as VRMHumanBoneName);
       if (raw) bones.set(raw, i);
     }
   });
-  const surfaces: Surfaces = [[], [], [], []];
+  const surfaces: Surfaces = digits.map(() => []);
   const readers: ((m: Matrix4) => void)[] = [];
   vrm.scene.traverse(mesh => {
     if (!(mesh instanceof SkinnedMesh)) return;
@@ -126,6 +127,10 @@ export function clearance(line: Vector3[], triangles: Surfaces[number]) {
 }
 
 export type PadFit = { shape: GripShape; unwind: number; depth: number[]; slope: number[]; slack?: number[] };
+// One entry per first occurrence, scoped to a single measured rig. A new
+// grip cannot reuse the old calibration if its approach or release changed.
+export type FitCache = Map<number, { signature: string; fit: PadFit; fallback: boolean }>;
+
 export function blankGrip(shape: GripShape = neutral, unwind = 0): PadFit {
   return { shape, unwind, depth: [0, 0, 0, 0], slope: [0, 0, 0, 0] };
 }
@@ -134,6 +139,14 @@ const clamp = (v: number, limit: number) => Math.max(-limit, Math.min(limit, v))
 // Support the hand a little higher while the outer fingers are curved.
 // This is also the unweighted wrist pose used between phrases.
 export const arched: GripShape = [0.15, 0.042, 0.07, 0.013, -0.004, -0.025, 0.008, -0.06, 0];
+
+// A held outer finger can crowd its neighbour even with clear fingertips.
+// Lower and turn the knuckles as a unit. The small yaw opens a path
+// for the free finger when the grip changes around the held pad.
+const lowered: GripShape = [0.06, 0.048, 0.07, 0.017, -0.004, -0.025, 0.008, 0, -0.16];
+// For narrower spacing, roll the palm as well and relax the forearm
+// correction. The contact solver still has the last word on both poses.
+const rolled: GripShape = [0.045, 0.05, 0.07, 0.016, -0.004, -0.025, 0.008, -0.2, -0.16];
 
 // A long barre can bear the load on the index. Turn the remaining
 // knuckles towards the strings, or tuck closer for a wide outer reach.
@@ -156,6 +169,7 @@ export function fitPads(
   pose: (time: number) => void,
   inspect: () => GripCheck,
   overlaps?: (faces: Surfaces) => number,
+  memory?: FitCache,
 ) {
   const cache = new Map<string, PadFit>();
   let fallback = 0,
@@ -188,6 +202,14 @@ export function fitPads(
     const prev = cache.get(key);
     if (prev) {
       offsets[i] = prev;
+      continue;
+    }
+    const signature = memory ? JSON.stringify([previous, f, part.frames[i + 1]]) : '';
+    const fitted = memory?.get(i);
+    if (fitted && fitted.signature === signature) {
+      offsets[i] = fitted.fit;
+      cache.set(key, fitted.fit);
+      if (fitted.fallback) fallback++;
       continue;
     }
     const targets = [1, 2, 3, 4].map(j =>
@@ -273,6 +295,10 @@ export function fitPads(
         penalty += 3;
         if (!triedArch && targets.every(notes => notes.length <= 1)) {
           candidates.splice(k + 1, 0, { shape: arched, unwind: 1 }, { shape: arched, unwind: 0.77 });
+          // Try the lower bearings only after the normal poses failed.
+          // Clear grips finish the search early and never change.
+          if (targets.some(notes => !notes.length))
+            candidates.push({ shape: lowered, unwind: 0.9 }, { shape: rolled, unwind: 0 });
           triedArch = true;
         }
       }
@@ -312,6 +338,7 @@ export function fitPads(
     if (cost > 0) fallback++;
     offsets[i] = selected;
     cache.set(key, selected);
+    memory?.set(i, { signature, fit: selected, fallback: cost > 0 });
   }
   return { shapes: cache.size, attempts, fallback };
 }

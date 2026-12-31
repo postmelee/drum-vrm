@@ -112,7 +112,7 @@ try {
   if (order !== undefined) studio.searchParams.set('stage-order', order);
   await page.goto(studio.href, { timeout: 120000, waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.band || window.err, null, { timeout: 120000 });
-  const roster = await page.evaluate(() => {
+  const roster = await page.evaluate(async () => {
     if (window.err) throw Error(window.err);
     const { stage, show } = window.band;
     const revision = document.querySelector('meta[name="project-sha256"]')?.content;
@@ -126,6 +126,12 @@ try {
       audience: Boolean(stage.audience),
       midi: show.midiHash,
       drumPart: stage.drumPart ?? null,
+      stringParts: await Promise.all((stage.strings?.active ?? []).map(async part => {
+        const bytes = new TextEncoder().encode(JSON.stringify(part));
+        const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+        const sha256 = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
+        return { track: part.track, kind: part.kind, source: part.source, edits: part.edits.length, sha256 };
+      })),
       audio: show.audioHash,
       wasm: show.wasm,
     };
@@ -143,6 +149,7 @@ try {
     throw Error('Rebuild Band Studio for stage positioning.');
   console.log('Drummer and players', roster.names, roster.gear);
   if (roster.drumPart) console.log('Drum Studio part', roster.drumPart);
+  for (const part of roster.stringParts) if (part.edits) console.log('String Studio part', part);
   if (roster.stageOrder) console.log('Stage order from audience left', roster.stageOrder);
   if (inspect) {
     const result = await page.evaluate(() => {

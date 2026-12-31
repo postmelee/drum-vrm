@@ -219,7 +219,8 @@ surface normals approximate the radius while all strings retain the
   at a protected boundary. Keep speed, hardware and hit guards intact.
 - [Guitar and bass performance](band-strings.md) preserves the written
   courses and frets, plans fingering and picking across the phrase and
-  fits the strap, arms and finger contacts to each measured player.
+  fits each player. Load String Studio edits under **String parts** or repeat
+  `--string-part file.stringpart.json` alongside any drum part at build time.
 - A prepared `vocalPlayer` is a zero-based index into the string parts.
   The drummer occupies model slot zero. For a shared role the singer is
   already at model index `vocalPlayer + 1`. A vocal line without that
@@ -428,7 +429,7 @@ npm run band:render -- take --view fret --player 1 --start 20 --duration 8 --hei
 Use seconds of the recording for `--start` and `--duration`. Choose 720 or
 1080 for height and 30 or 60 for fps. Manual subjects include `wide`,
 `room`, `pair`, `vocal`, `drums`, `overhead`, `hands`, `pedal`, `portrait`,
-`pick` and `fret`. The last three use a one-based `--player` index.
+`pick`, `fret` and `grip`. The last four use a one-based `--player` index.
 Omit `--view` to follow the director. Rebuild the studio after preparing
 a take or changing the viewer. Rebuild WASM before re-preparing Rust changes.
 
@@ -469,10 +470,10 @@ The JSON records counts and up to the first 100 examples per part. It
 also reports maximum arm reach and pick pinch errors at output times.
 
 [Adjacent finger checks](../../src/band/finger-audit.ts) include rests.
-Read `adjacent` for the fretting hand and `pickingAdjacent` for the
-picking hand. Each has three pairs in order, index and middle, middle
-and ring, then ring and little. The thumb and its contact with the
-pick are excluded. The tester omits each triangle whose centre
+Both hands include index–middle, middle–ring and ring–little in order.
+`pickingAdjacent` adds thumb–index before the three pairs in `adjacent`.
+See [pick contact and wrist measurements](band-strings.md#pick-contact).
+The tester omits each triangle whose centre
 is less than 12 mm from its own base knuckle to exclude the shared web.
 For faces with overlapping bounding boxes, test all edges against the
 opposite triangle in both directions. Ignore near-parallel determinants

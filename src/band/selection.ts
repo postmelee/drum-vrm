@@ -5,14 +5,23 @@ import { saveCuts, type View, type Shot } from './director';
 
 export { selectGear, type GearSelection } from './gear/catalog';
 
+// Keep the URL codes for old stage and audience views. Reserve the three
+// floor positions even in the empty room so a grip never reopens as a pit.
+function refitOrder(views: readonly View[]) {
+  const codes: (View | undefined)[] = views.filter(v => v.lens !== 'grip');
+  if (!views.some(v => v.lens === 'pit')) codes.push(undefined, undefined, undefined);
+  return codes.concat(views.filter(v => v.lens === 'grip'));
+}
+
 // A model change reloads the standalone document to refit the arms, leads,
 // and supporting hardware from rest. Carry only view indices and directions
 // across the reload. The existing cut importer validates the restored edit.
 // Both ends use the menu's view list, including optional audience cameras.
 export function shotCode(views: readonly View[], shots: Shot[]) {
+  const codes = refitOrder(views);
   return shots
     .map(s => {
-      const index = views.findIndex(x => x.lens === s.lens && x.player === s.player);
+      const index = codes.findIndex(x => x?.lens === s.lens && x.player === s.player);
       if (index < 0) throw Error('Unsupported view');
       return String((index + 1) * s.side);
     })
@@ -20,13 +29,14 @@ export function shotCode(views: readonly View[], shots: Shot[]) {
 }
 
 export function reapplyShots(code: string, show: Show, original: Shot[], views: readonly View[]) {
+  const codes = refitOrder(views);
   const values = code.split('.');
   if (values.length !== original.length) throw Error('Invalid shot count.');
   return saveCuts(
     show,
     original.map((s, i) => {
       const n = Number(values[i]),
-        view = views[Math.abs(n) - 1];
+        view = codes[Math.abs(n) - 1];
       if (!view) throw Error('Unknown shot.');
       return { ...s, ...view, side: Math.sign(n) };
     }),

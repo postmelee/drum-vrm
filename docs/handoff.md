@@ -15,7 +15,7 @@ new motion code, retain its arm solver, strap and cable anchors and feed it
 the selected model and bridge-side 4001 picking point. Preserve renderer
 options for both models and motion. Rebuild WASM and prepare again after Rust
 changes. Test model switching and edited cuts with both audience settings.
-Keep the [two studio entry points](decisions/0007-band-studio-boundary.md) independent.
+Keep the [studio entry points](decisions/0007-band-studio-boundary.md) independent.
 Use `--stage-order` for positions and preserve TAB indices for casts, gear and shots.
 
 ## Check a local band take
@@ -27,6 +27,13 @@ For a [drum part](../specs/architecture/drum-part.md), prepare once with the sam
 MIDI, then use **Drum part** in the tab or add `--drum-part file.drumpart.json`
 to `band:studio` for a persistent build. A `.drumvrm.json` project also works.
 See the [round-trip checks](verification/band-drum-part.md).
+Open the same take with `npm run string:studio -- take --player 1` to edit a
+[guitar or bass part](../specs/architecture/band-strings.md). Use **String parts**
+in Band Studio or repeat `--string-part file.stringpart.json` at build time.
+Use `band:studio -- take --with-strings` to build both with one drum fit.
+Test the **Pick grip**
+lens, seeks and model changes with both audience settings. See the
+[string checks](verification/band-string-parts.md).
 Use `npm run band:instruments` for the standalone [instrument viewer](../specs/architecture/band-stage.md#instruments).
 See [model and clearance checks](verification/band-instruments.md) when changing the hardware.
 Re-prepare older takes for the [corrected hi-hat assembly](verification/band-drums.md#hi-hat-seating-follow-up-2026-12-31-utc)

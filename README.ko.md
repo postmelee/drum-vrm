@@ -171,6 +171,23 @@ Band Studio의 **드럼 파트 → 파트 또는 프로젝트 열기…**에서 
 `npm run band:studio -- take --drum-part "take.drumpart.json"`을 실행하세요.
 탭에서 고른 파일은 저장된 HTML을 변경하지 않습니다.
 
+기타와 베이스의 손동작은 [String Studio](specs/architecture/band-strings.ko.md)에서
+한 파트씩 다듬을 수 있습니다. `npm run string:studio -- take --player 1`을 실행하고
+Chrome에서 `.local/band.noindex/take/String Studio.html`을 여세요. **피크 그립**으로
+엄지와 검지를 보고 **G** 키로 팜 뮤트나 파워코드를 찾으세요. 타브에서 왼손 운지와
+피킹 방향을 바꾼 뒤 파트마다 **파트 저장**을 누르세요. 소리는 원본 합주 음원입니다.
+
+같은 테이크의 Band Studio에서 **기타·베이스 → 파트 열기…**를 누르면
+여러 `.stringpart.json`을 한 번에 적용할 수 있습니다. 드럼까지 보정한 합주 영상을
+만들려면 다음과 같이 각 파일을 포함하세요. `--with-strings`는 두 스튜디오를
+함께 만듭니다. **기타·베이스**에서 파트 옆 **String Studio ↗**를 누르면
+같은 시각과 무대 배치로 피크를 볼 수 있습니다.
+
+```sh
+npm run band:studio -- take --with-strings --drum-part take.drumpart.json --string-part lead.stringpart.json --string-part bass.stringpart.json
+npm run band:render -- take --view grip --player 1 --label Pick
+```
+
 **악기·배치**에서 기타와 베이스, 드럼 세트를 바꾸세요. 호환되는 파트에는
 TL62B, Jazzmaster, 4001, Ludwig Classic Maple을 기본으로 사용합니다.
 `npm run --silent band:studio -- --list-instruments`로 ID와 기본값을 확인하세요.
@@ -205,8 +222,8 @@ TL62B, Jazzmaster, 4001, Ludwig Classic Maple을 기본으로 사용합니다.
 `band:audit`는 Chrome에서 손가락과 현의 간격을 측정하고 접촉 결과와 드럼
 진단을 비공개 JSON 파일에 기록합니다.
 60fps의 모든 프레임을 검사하려면 `npm run band:audit -- take --frames`를 실행하세요.
-이 보고서에는 쉼표 구간까지 포함해 왼손의 이웃한 두 손가락이 가장 많이
-겹친 시각도 기록합니다.
+보고서에는 쉼표를 포함해 양손의 이웃한 손가락이 가장 많이 겹친 시각,
+엄지와 검지가 피크 양면에 닿는 정도, 오른손목이 가장 많이 꺾인 각도도 기록합니다.
 Chrome에서 `.local/band.noindex/take/Band Studio.html`을 여세요.
 **지판 모아보기**에서 여러 연주자의 손과 움직이는 타브를 비교하고
 **지판 따라가기**에서 한 연주자의 손을 가까이 볼 수 있습니다. 컷을 편집한 뒤

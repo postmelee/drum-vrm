@@ -1,3 +1,5 @@
+import type { Vector3 } from 'three';
+import { bladeContact } from './gear/plectrum';
 import { adjacentFingers } from './finger-audit';
 import { clearance, collectPads, padGap } from './skin-fit';
 import { collectPalm } from './palm';
@@ -8,7 +10,7 @@ type Player = ReturnType<typeof stringPlayer>;
 interface Observation {
   frame: number;
   seconds: number;
-  kind: 'pad' | 'arrival' | 'crossing' | 'palm' | 'thumb';
+  kind: 'pad' | 'arrival' | 'crossing' | 'palm' | 'thumb' | 'blade' | 'pickingString';
   mm: number | null;
   string?: number;
   finger?: number;
@@ -23,12 +25,14 @@ export function classifyContact(digit: number, assigned: number, landing?: numbe
   return 'crossing';
 }
 
-function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) {
+function frameReader({ rig, root, pick, part, posePart, scale, frets, wire }: Player) {
   const palms = collectPalm(rig.vrm, root, part.strings, scale, frets);
   const surfaces = collectPads(rig.vrm);
   const skin = adjacentFingers(rig, root);
-  const pickingSurfaces = collectPads(rig.vrm, 'right');
-  const pickingSkin = adjacentFingers(rig, root, 'right');
+  const pickingSurfaces = collectPads(rig.vrm, 'right', ['Thumb', 'Index', 'Middle', 'Ring', 'Little']);
+  const pickingSkin = adjacentFingers(rig, pick, 'right', 0);
+  const contact = bladeContact();
+  let pickingVertices: Set<Vector3> | undefined;
   const issues: Observation[] = [];
   const result = {
     track: part.track,
@@ -46,6 +50,19 @@ function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) 
     thumbOverlapMm: 0,
     reachMaxMm: 0,
     pinchMaxMm: 0,
+    pickingWristMaxDeg: 0,
+    pickingWristPeak: 0,
+    pickingStrings: Array.from({ length: 5 }, (_, finger) => ({
+      finger, overlaps: 0, maxMm: 0, peak: null as number | null,
+    })),
+    blade: (['thumb', 'index'] as const).map(side => ({
+      side,
+      samples: 0,
+      unprojected: 0,
+      gapMaxMm: 0,
+      overlapMaxMm: 0,
+      exposedMinMm: null as number | null,
+    })),
     maxAdjacentPairs: 0,
     adjacent: skin.result,
     maxPickingPairs: 0,
@@ -64,8 +81,46 @@ function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) 
     const pairs = skin.read(faces, frame, seconds);
     result.maxAdjacentPairs = Math.max(result.maxAdjacentPairs, pairs);
     // A picking hand retains the pick through air strokes and rests.
-    const pickingPairs = pickingSkin.read(pickingSurfaces(root), frame, seconds);
+    const right = pickingSurfaces(pick);
+    const pickingPairs = pickingSkin.read(right, frame, seconds);
+    for (const [j, stats] of result.blade.entries()) {
+      const { gap, exposed } = contact(right[j], stats.side);
+      stats.samples++;
+      if (Number.isFinite(gap)) {
+        stats.gapMaxMm = Math.max(stats.gapMaxMm, gap * 1000);
+        stats.overlapMaxMm = Math.max(stats.overlapMaxMm, -gap * 1000);
+        stats.exposedMinMm = Math.min(stats.exposedMinMm ?? Infinity, exposed * 1000);
+      } else stats.unprojected++;
+      if (!Number.isFinite(gap) || Math.abs(gap) > 0.001) issue('blade', gap * 1000, undefined, j);
+    }
     result.maxPickingPairs = Math.max(result.maxPickingPairs, pickingPairs);
+    const wrist = rig.local(rig.arms.right.end);
+    const angle = wrist.clone().sub(rig.local(rig.arms.right.b))
+      .angleTo(rig.local(rig.fingers.right[2].limb.a).sub(wrist)) * 180 / Math.PI;
+    if (angle > result.pickingWristMaxDeg) {
+      result.pickingWristMaxDeg = angle;
+      result.pickingWristPeak = seconds;
+    }
+    // The skin reader reuses vertices across faces and reskins every
+    // frame. Transform each once after the checks in blade coordinates.
+    pickingVertices ??= new Set(right.flat(2));
+    let low = Infinity;
+    for (const v of pickingVertices) low = Math.min(low, v.applyMatrix4(pick.matrix).z);
+    for (let string = 1; string <= part.strings; string++) {
+      const line = wire.speakingSurface(string, false);
+      if (line.every(p => p.z < low)) continue;
+      for (const [finger, triangles] of right.entries()) {
+        const mm = -1000 * clearance(line, triangles);
+        if (mm <= 0) continue;
+        const stats = result.pickingStrings[finger];
+        stats.overlaps++;
+        if (mm > stats.maxMm) {
+          stats.maxMm = mm;
+          stats.peak = seconds;
+        }
+        if (mm > 1) issue('pickingString', -mm, string, finger);
+      }
+    }
     if (!press) return;
     result.activeFrames++;
     const grip = fretting(posePart, scale, t, rig.fingerWidth);
