@@ -505,7 +505,7 @@ export function choreograph(people: Listener[], q: Response, paths: Int16Array) 
   });
   const actors = withPalms(people, pairs, base, !!q.withdrawals);
   const cover = q.cover;
-  if (!cover && !q.withdrawals && !q.gestureRoom && !q.idleRoom) return actors;
+  if (!cover && !q.withdrawals && !q.gestureRoom && !q.idleRoom && !q.idleReach) return actors;
   // Resolve the spare elbow after the reach has prepared the arm. An
   // engaged palm fades this correction out before it takes the load.
   return actors.map((act, id) => (time: number, defer = false) => {
@@ -520,7 +520,7 @@ export function choreograph(people: Listener[], q: Response, paths: Int16Array) 
     if (!frame.solo && !defer) {
       drawIn(frame.pose, time, q.withdrawals?.[id]);
       gestureRoom(frame.pose, time, q.gestureRoom?.[id]);
-      idleRoom(frame.pose, time, q.idleRoom?.[id]);
+      idleRoom(frame.pose, time, q.idleRoom?.[id], q.idleReach?.[id]);
     }
     return frame;
   });

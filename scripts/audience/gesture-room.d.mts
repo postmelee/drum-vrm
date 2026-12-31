@@ -16,3 +16,5 @@ export function fitIdleRoom(
   paths: Int16Array,
   dress: typeof outfit,
 ): IdleRoom[];
+
+export const fitIdleReach: typeof fitIdleRoom;

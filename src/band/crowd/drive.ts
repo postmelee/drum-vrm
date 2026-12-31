@@ -25,6 +25,7 @@ export interface Response {
   returnHome?: boolean;
   gestureRoom?: import('./gesture-room.ts').GestureRoom[];
   idleRoom?: import('./gesture-room.ts').IdleRoom[];
+  idleReach?: import('./gesture-room.ts').IdleRoom[];
   withdrawals?: import('./withdrawal.ts').Withdrawal[][];
   cover?: import('./neighbours.ts').Cover[][];
   guards?: [number, number][][];

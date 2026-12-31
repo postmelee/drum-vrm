@@ -6,7 +6,7 @@ import { gestureRoom, idleHz } from '../../src/band/crowd/gesture-room.ts';
 import { envelopes, clearance as surface } from './cloth-envelope.mjs';
 import { groupWindow } from '../../src/band/crowd/withdrawal.ts';
 import { ease } from '../../src/band/model.ts';
-import { shirtRadii, sampler, clearance, shirt, offers, face, move } from './arm-space.mjs';
+import { shirtRadii, sampler, clearance, shirt, offers, face, move, leadArm, improvesArm } from './arm-space.mjs';
 
 const { abs, min, max, floor, ceil } = Math;
 
@@ -276,7 +276,7 @@ function review(people, acts, path, plan, dress) {
 
 export function fitGestureRoom(people, cues, paths, dress) {
   if (!cues.reference?.clips.length) return [];
-  const base = { ...cues, gestureRoom: undefined, idleRoom: undefined };
+  const base = { ...cues, gestureRoom: undefined, idleRoom: undefined, idleReach: undefined };
   const path = pathReader(paths, people.length),
     acts = choreograph(people, base, paths);
   const busy = protect(people, base, path);
@@ -324,16 +324,18 @@ function freeKnot(row, t) {
 
 // Fold isolated single-tick blips back into the original pose. Keep
 // short internal pauses as zero knots so adjacent splines never overlap.
-function packIdle(data) {
+function packIdle(data, width) {
   const arcs = [];
-  for (let i = 0; i < data.length; i += 3) {
-    if (data[i] <= 0 || !(data[i - 3] > 0 || data[i + 3] > 0)) continue;
-    const k = i / 3,
+  for (let i = 0; i < data.length; i += width) {
+    if (data[i] <= 0 || !(data[i - width] > 0 || data[i + width] > 0)) continue;
+    const k = i / width,
       last = arcs.at(-1);
-    if (!last || k - last[0] - (last.length - 1) / 3 > 3) arcs.push([k]);
+    if (!last || k - last[0] - (last.length - 1) / width > 3) arcs.push([k]);
     const arc = arcs.at(-1);
-    while (arc[0] + (arc.length - 1) / 3 < k) arc.push(0, 0, 0);
-    arc.push(data[i], data[i + 1], data[i + 2]);
+    while (arc[0] + (arc.length - 1) / width < k) {
+      for (let j = 0; j < width; j++) arc.push(0);
+    }
+    for (let j = 0; j < width; j++) arc.push(data[i + j]);
   }
   return arcs;
 }
@@ -342,14 +344,25 @@ function packIdle(data) {
 // both the unadjusted neighbours and their simultaneous candidate poses.
 // A blocked elbow vetoes nearby controls before the cubic blend is packed.
 export function fitIdleRoom(people, cues, paths, dress) {
-  const base = { ...cues, idleRoom: undefined };
+  return fitIdle(people, { ...cues, idleRoom: undefined, idleReach: undefined }, paths, dress, false);
+}
+
+// Re-evaluate a small forward reach after the first pass has settled.
+// Both passes share the same protected windows and neighbour sampling.
+export function fitIdleReach(people, cues, paths, dress) {
+  return fitIdle(people, { ...cues, idleReach: undefined }, paths, dress, true);
+}
+
+function fitIdle(people, base, paths, dress, reach) {
+  const width = reach ? 5 : 3;
+  const rest = reach ? choreograph(people, { ...base, idleRoom: undefined }, paths) : null;
   const path = pathReader(paths, people.length);
   const actors = choreograph(people, base, paths);
   const busy = reserveIdle(people, base, paths, path, actors);
   const radius = shirtRadii(people, dress);
   const at = sampler();
   const count = 1 + floor(((base.drive.length - 1) * idleHz) / hz);
-  const tracks = people.map(() => [new Int16Array(3 * count), new Int16Array(3 * count)]);
+  const tracks = people.map(() => [new Int16Array(width * count), new Int16Array(width * count)]);
   const previous = [];
   for (let k = 0; k < count; k++) {
     const t = k / idleHz;
@@ -357,11 +370,20 @@ export function fitIdleRoom(people, cues, paths, dress) {
       const frame = actors[id](t),
         { pose, mark } = frame;
       const raw = at(frame, scale);
-      const arms = [];
+      const arms = [],
+        shapes = [];
+      let neutral;
       if (!frame.solo && !pose.support && !pose.push && !pose.shoulders && !pose.palms) {
         for (let i = 0; i < 2; i++) {
           if (!freeKnot(busy[id][i], t)) continue;
           const shape = shirt(raw.arms[i], raw, radius[id]);
+          if (reach) {
+            neutral ??= at(rest[id](t), scale);
+            const v = leadArm(frame, raw, neutral, i, shape, people[id]);
+            if (v) arms[i] = v;
+            shapes[i] = shape;
+            continue;
+          }
           const arm = pose.arms[i],
             p = people[id];
           // The dominant side and a flexed elbow can lead a little more.
@@ -372,6 +394,11 @@ export function fitIdleRoom(people, cues, paths, dress) {
         }
       }
       const next = arms.length ? at(move(frame, arms), scale) : raw;
+      if (reach) {
+        for (let i = 0; i < 2; i++) {
+          if (arms[i] && !improvesArm(raw, next, i, shapes[i], radius[id], arms[i])) arms[i] = null;
+        }
+      }
       const busyNearby = busy[id].some(row => !freeKnot(row, t));
       const prior = previous[id];
       previous[id] = raw;
@@ -392,21 +419,49 @@ export function fitIdleRoom(people, cues, paths, dress) {
         const risk = (arm, q, margin) =>
           face(arm, raw.scale, q) || clearance(arm, raw.scale, q.body, false, margin) < margin;
         const close = (q, margin) => risk(raw.arms[i], q, margin) || (v && risk(next.arms[i], q, margin));
-        const blocked = frames.some(p => {
-          if (id === p.id || (mark.x - p.mark.x) ** 2 + (mark.z - p.mark.z) ** 2 > 1.35 ** 2) return false;
-          // Leave extra space for a projected forearm crossing between knots
-          // while the neighbour is performing a timed accent or recovery.
-          const margin = max(p.busyNearby ? 0.13 : 0.016, min(0.17, 0.64 * max(travel, p.travel) - 0.032));
-          return close(p.raw, margin) || (p.next !== p.raw && close(p.next, margin));
-        });
+        // A moving deltoid can meet the other sleeve even when the elbow
+        // is already separating. Check their arm against this shoulder too.
+        const upper = [raw.body[4 * i + 2]],
+          ahead = [next.body[4 * i + 2]];
+        const touches = q =>
+          q.arms.some(
+            a =>
+              clearance(a, q.scale, upper, false, 0.008) < 0.008 ||
+              (v && clearance(a, q.scale, ahead, false, 0.008) < 0.008),
+          );
+        let blocked = false,
+          pad = 2;
+        for (const p of frames) {
+          const distance2 = (mark.x - p.mark.x) ** 2 + (mark.z - p.mark.z) ** 2;
+          if (id === p.id || distance2 > 1.35 ** 2) continue;
+          if (reach && distance2 < 0.89 ** 2 && (touches(p.raw) || (p.next !== p.raw && touches(p.next)))) {
+            blocked = true;
+            pad = 2;
+            break;
+          }
+          // Give fast approaches and neighbours with a timed gesture extra room.
+          const speed = max(travel, p.travel);
+          const margin = reach
+            ? max(p.busyNearby ? 0.027 : 0.016, min(0.17, 0.47 * speed - 0.036))
+            : max(p.busyNearby ? 0.13 : 0.016, min(0.17, 0.64 * speed - 0.032));
+          if (!close(p.raw, margin) && (p.next === p.raw || !close(p.next, margin))) continue;
+          blocked = true;
+          // The reach can begin one tick sooner if both arms were clear.
+          // Keep two ticks free beside a face or an existing near contact.
+          if (!reach || risk(raw.arms[i], p.raw, 0.002)) {
+            pad = 2;
+            break;
+          }
+          pad = 1;
+        }
         const data = tracks[id][i];
         if (blocked) {
-          for (let j = max(0, k - 2); j <= min(count - 1, k + 2); j++) data[j * 3] = -1;
-        } else if (v && data[k * 3] >= 0) {
-          for (let j = 0; j < 3; j++) data[k * 3 + j] = Math.round(v[j + 1] * 10);
+          for (let j = max(0, k - pad); j <= min(count - 1, k + pad); j++) data[j * width] = -1;
+        } else if (v && data[k * width] >= 0) {
+          for (let j = 0; j < width; j++) data[k * width + j] = Math.round(v[j + (reach ? 0 : 1)] * 10);
         }
       }
     }
   }
-  return tracks.map(row => row.map(packIdle));
+  return tracks.map(row => row.map(data => packIdle(data, width)));
 }

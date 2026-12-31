@@ -8,7 +8,7 @@ import { choreograph } from '../../src/band/crowd/choreography.ts';
 import { planPushes } from './pushes.mjs';
 import { guardPlan } from './guard.mjs';
 import { planCover, planRoutes } from './rim-clearance.mjs';
-import { fitGestureRoom, fitIdleRoom } from './gesture-room.mjs';
+import { fitGestureRoom, fitIdleRoom, fitIdleReach } from './gesture-room.mjs';
 import { planWithdrawals } from './withdrawals.mjs';
 import { fitHolds } from './rear-support.mjs';
 import { fitCatches } from './back-contact.mjs';
@@ -51,6 +51,7 @@ export function clubPlan(reference) {
   planWithdrawals(people, cues, paths, outfit);
   if (cues.reference?.clips.length) cues.gestureRoom = fitGestureRoom(people, cues, paths, outfit);
   cues.idleRoom = fitIdleRoom(people, cues, paths, outfit);
+  cues.idleReach = fitIdleReach(people, cues, paths, outfit);
   const acts = choreograph(people, cues, paths);
   function sample(id, t) {
     const { pose, mark } = acts[id](t + pad);

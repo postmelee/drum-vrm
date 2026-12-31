@@ -57,8 +57,15 @@ export function gestureRoom(pose: Pose, t: number, plan?: GestureRoom) {
 export const idleHz = 8;
 export type IdleRoom = [left: number[][], right: number[][]];
 
-export function idleRoom(pose: Pose, t: number, plan?: IdleRoom) {
-  if (!plan || pose.support || pose.push || pose.palms?.some(p => p?.weight) || pose.shoulders) return;
+// The optional second pass has five independent channels. Each row stores
+// pitch, lateral angle, flexion, axial turn and clavicle yaw at the same rate.
+export function idleRoom(pose: Pose, t: number, plan?: IdleRoom, reach?: IdleRoom) {
+  if ((!plan && !reach) || pose.support || pose.push || pose.palms?.some(p => p?.weight) || pose.shoulders) return;
+  if (plan) groove(pose, t, plan, 3);
+  if (reach) groove(pose, t, reach, 5);
+}
+
+function groove(pose: Pose, t: number, plan: IdleRoom, width: 3 | 5) {
   const u = t * idleHz,
     step = Math.floor(u),
     f = u - step;
@@ -74,9 +81,10 @@ export function idleRoom(pose: Pose, t: number, plan?: IdleRoom) {
     const arc = spans[lo - 1];
     if (!arc) continue;
     const offset = step - arc[0],
-      n = (arc.length - 1) / 3;
+      n = (arc.length - 1) / width;
     if (offset < -2 || offset >= n + 1) continue;
     const arm = pose.arms[side];
+    let lead = 0;
     // Two zero controls past either end close both velocity and
     // acceleration. The packed controls never extend into a reservation.
     for (let k = -1; k <= 2; k++) {
@@ -84,10 +92,15 @@ export function idleRoom(pose: Pose, t: number, plan?: IdleRoom) {
       if (i < 0 || i >= n) continue;
       const d = Math.abs(k - f);
       const w = (d < 1 ? 4 - 6 * d * d + 3 * d ** 3 : (2 - d) ** 3) / 60;
-      arm[0] += 0.48 * w * arc[1 + i * 3];
-      arm[1] += w * arc[1 + i * 3];
-      arm[2] += w * arc[2 + i * 3];
-      arm[3] += w * arc[3 + i * 3];
+      const index = 1 + width * i;
+      if (width === 3) {
+        arm[0] += 0.48 * w * arc[index];
+        for (let j = 1; j < 4; j++) arm[j] += w * arc[index + j - 1];
+      } else {
+        for (let j = 0; j < 4; j++) arm[j] += w * arc[index + j];
+        lead += w * arc[index + 4];
+      }
     }
+    if (lead) (pose.shoulders ??= [])[side] = [lead, 0];
   }
 }

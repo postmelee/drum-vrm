@@ -9,7 +9,7 @@ import { listeners, appearanceCount } from '../../src/band/crowd/people.ts';
 import { planPushes } from './pushes.mjs';
 import { guardPlan } from './guard.mjs';
 import { planCover, planRoutes } from './rim-clearance.mjs';
-import { fitGestureRoom, fitIdleRoom } from './gesture-room.mjs';
+import { fitGestureRoom, fitIdleRoom, fitIdleReach } from './gesture-room.mjs';
 import { planWithdrawals } from './withdrawals.mjs';
 import { fitHolds } from './rear-support.mjs';
 import { fitCatches } from './back-contact.mjs';
@@ -66,6 +66,7 @@ export async function embedFloor(add, project, recording, prepared, reference) {
   planWithdrawals(people, cues, paths, outfit);
   if (cues.reference?.clips.length) cues.gestureRoom = fitGestureRoom(people, cues, paths, outfit);
   cues.idleRoom = fitIdleRoom(people, cues, paths, outfit);
+  cues.idleReach = fitIdleReach(people, cues, paths, outfit);
   const shapes = await skins();
   for (const [i, bytes] of shapes.entries()) add('audience-' + i, bytes);
   add('audience-cues', Buffer.from(JSON.stringify(cues)));

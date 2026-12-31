@@ -1,4 +1,4 @@
-import { Matrix4, Vector3 } from 'three';
+import { Matrix4, Quaternion, Vector3 } from 'three';
 import { applyPose, makeRig } from './rig.mjs';
 import { ease } from '../../src/band/model.ts';
 
@@ -159,4 +159,87 @@ export function move(frame, moves = []) {
     if (v[4]) (pose.shoulders ??= [])[side] = [v[4], 0];
   }
   return { pose, mark: frame.mark };
+}
+
+const Y = new Vector3(0, 1, 0);
+const rotation = (axis, degrees) => new Quaternion().setFromAxisAngle(axis, degrees * rad);
+const clamp = (v, lo, hi) => max(lo, min(hi, v));
+
+// Use the wrist as a guide when the upper arm follows a leading shoulder.
+// The clavicle and upper arm use the same local frames as swing() in rig.mjs.
+// Solve the elbow's bend and axial rotation in the proposed humerus frame.
+export function leadArm({ pose, mark }, raw, neutral, side, fit, person) {
+  if (pose.upperLocal) return;
+  const [pitch, out, fold, turn, , sweep = 0] = pose.arms[side];
+  if (pitch > 55 || pitch < -25 || out > 30 || fold > 110 || abs(turn) > 60) return;
+  // Ramp from 10 to 29 mm of rib overlap, with a separate cue for the cuff.
+  const sleeve = ease((fit.hem - 0.01) / 0.019);
+  const cuff = ease((fit.cloth - 0.008) / 0.044);
+  const gain = max(sleeve, 0.8 * cuff) * ease((0.01 - fit.p.y) / 0.08) * ease((36 - pitch) / 14);
+  if (gain < 0.05) return;
+  const s = side ? -1 : 1;
+  const accent = 0.94 + 0.06 * person.mood + 0.025 * s * person.handed;
+  const wrist = raw.arms[side][3],
+    original = neutral.arms[side][3];
+  const room = 1 - 0.14 * ease((wrist.distanceTo(original) - 0.04) / 0.08);
+  const lift = 13 * gain * accent * (0.72 + 0.28 * ease((fold - 8) / 20)) * room;
+  const open = min(max(0, 23.7 - out), 5.8) * gain * room;
+  const lead = -17.3 * gain * accent;
+  const reach = pitch + lift,
+    lateral = out + open;
+  const raise = clamp((max(lateral, abs(reach)) - 45) / 90, 0, 1);
+  const clavicle = rotation(Y, -s * (7 * sin(reach * rad) + 0.15 * max(0, -sweep)))
+    .multiply(rotation(Z, s * (18 * raise - 4)))
+    .multiply(rotation(Y, s * lead));
+  const origin = new Vector3(s * 0.118, 0, 0).applyQuaternion(clavicle).add(new Vector3(s * 0.072, 0.075, 0));
+
+  // Give back some motion already spent in the first pass, except near
+  // the hips where a wrist pulled too close can bury a thumb in the leg.
+  const blend = ease(gain / 0.83) * ease((0.003 - fit.cloth) / 0.034);
+  const goal = wrist
+    .clone()
+    .lerp(original, 0.64 * blend)
+    .applyMatrix4(raw.toChest);
+  goal.x += s * 0.026 * cuff;
+  goal.y += 0.015 * cuff;
+  goal.z += 0.033 * cuff;
+  // Rotate the chest-space displacement back to stage axes in rig units.
+  const m = raw.toChest.elements;
+  const { x, y, z } = goal.sub(origin);
+  goal
+    .set(m[0] * x + m[1] * y + m[2] * z, m[4] * x + m[5] * y + m[6] * z, m[8] * x + m[9] * y + m[10] * z)
+    .multiplyScalar(raw.scale);
+  const basis = rotation(Y, mark.yaw / rad + pose.yaw + s * sweep)
+    .multiply(rotation(Z, pose.roll * 0.83))
+    .multiply(rotation(X, 0.59 * pose.lean - reach))
+    .multiply(rotation(Z, s * lateral));
+  goal.applyQuaternion(basis.invert());
+  goal.y += 0.305;
+  const k = ease(hypot(goal.x, max(0, goal.z)) / 0.058);
+  const angle = atan2(-s * goal.x, max(0.004, goal.z)) / rad;
+  const limit = 69 - 7 * ease((fold - 20) / 18);
+  // A folded arm has a long lever. Limit its sideways wrist sweep to
+  // roughly the same distance as the elbow advances on the upper arm.
+  // At small bend angles the fingers still describe a 114 mm lever.
+  const lever = max(0.114, 0.26 * sin(fold * rad));
+  const allowance = (0.305 * lift) / lever;
+  const swivel = clamp(k * clamp(angle, -59, limit) + (1 - k) * turn, turn - 39, turn + min(38, allowance));
+  const along = max(0, goal.z * cos(swivel * rad) - s * goal.x * sin(swivel * rad));
+  const bend = clamp(atan2(along, -goal.y) / rad, max(10, min(14, 0.44 * fold)), 128);
+  return [lift, open, clamp(bend - fold, -25, 31), swivel - turn, lead];
+}
+
+// Reject a cosmetic sleeve gain that trades it for a new wrist or hip
+// crossing. Charge large angular changes even when the wrist barely moves.
+export function improvesArm(raw, next, side, prior, radius, v) {
+  const a = raw.arms[side],
+    b = next.arms[side];
+  const wrist = b[3].distanceTo(a[3]),
+    elbow = b[1].distanceTo(a[1]);
+  if (wrist > 0.126 * raw.scale || elbow > 0.114 * raw.scale) return false;
+  const fit = shirt(b, raw, radius);
+  if (fit.cloth > -0.012 && fit.cloth > prior.cloth + 0.005) return false;
+  const cost = r => max(0, r.hem - 0.01) ** 2 + 0.87 * max(0, r.cloth - 0.008) ** 2;
+  const effort = 0.008 * wrist ** 2 + 0.005 * elbow ** 2 + 2.5e-8 * (v[2] ** 2 + v[3] ** 2);
+  return cost(fit) + effort < cost(prior);
 }

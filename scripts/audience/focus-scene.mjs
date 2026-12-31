@@ -52,12 +52,17 @@ export function focusScene(canvas, { duration, cues, paths }) {
   const enabled = !!(
     cues.withdrawals?.some(r => r.length) ||
     cues.gestureRoom?.some(r => r.some(a => a.length)) ||
-    cues.idleRoom?.some(r => r.some(a => a.length))
+    cues.idleRoom?.some(r => r.some(a => a.length)) ||
+    cues.idleReach?.some(r => r.some(a => a.length))
   );
   // Selection changes the camera only. The same fitted poses, including
   // hidden surroundings, still determine a planted palm and its target.
   const raw = enabled
-    ? choreograph(people, { ...cues, withdrawals: undefined, gestureRoom: undefined, idleRoom: undefined }, paths)
+    ? choreograph(
+        people,
+        { ...cues, withdrawals: undefined, gestureRoom: undefined, idleRoom: undefined, idleReach: undefined },
+        paths,
+      )
     : normal;
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, stencil: true });
   renderer.shadowMap.enabled = true;

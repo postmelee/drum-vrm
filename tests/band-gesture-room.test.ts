@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
-import { fitGestureRoom, fitIdleRoom } from '../scripts/audience/gesture-room.mjs';
+import { fitGestureRoom, fitIdleRoom, fitIdleReach } from '../scripts/audience/gesture-room.mjs';
 import { inspectSleeves } from '../scripts/audience/sleeve-surface.mjs';
 import { outfit } from '../scripts/audience/live-assets.mjs';
 import { choreograph } from '../src/band/crowd/choreography';
@@ -252,7 +252,8 @@ describe('ordinary crowd arm clearance', () => {
     const fitted = { ...cues, gestureRoom: fitGestureRoom(people, cues, paths, outfit) };
     const idleRoom = fitIdleRoom(people, fitted, paths, outfit);
     const before = choreograph(people, fitted, paths)[0];
-    const after = choreograph(people, { ...fitted, idleRoom }, paths)[0];
+    const idleReach = fitIdleReach(people, { ...fitted, idleRoom }, paths, outfit);
+    const after = choreograph(people, { ...fitted, idleRoom, idleReach }, paths)[0];
     const free = fitted.gestureRoom[0].flat();
     expect(free.length).toBeGreaterThan(0);
     for (const { start, end } of free) {
@@ -289,5 +290,101 @@ describe('ordinary crowd arm clearance', () => {
     expect(after[0](1.2)).toEqual(frame);
     expect(after[0](1.2, true)).toEqual(before[0](1.2, true));
     expect(fitIdleRoom(people, ready, paths, outfit)).toEqual(plan);
+  });
+});
+
+describe('second-pass wrist and clavicle fit', () => {
+  it('closes both ends of a shoulder lead smoothly and leaves a loaded pose intact', () => {
+    const { pose } = scene();
+    const knot = [88, 34, -57, 103, -125];
+    const plan: IdleRoom = [[[12, ...knot, ...knot, ...knot]], []];
+    const frame = (tick: number, extra: Partial<Pose> = {}) => {
+      const p = { ...structuredClone(pose), ...extra };
+      idleRoom(p, tick / idleHz, undefined, plan);
+      return p;
+    };
+    for (const t of [9, 10, 16, 17]) expect(frame(t)).toEqual(pose);
+    for (const t of [10.001, 15.999]) expect(frame(t).shoulders?.[0]?.[0]).toBeCloseTo(0, 7);
+    const active = frame(13);
+    expect(active.shoulders?.[0]?.[0]).toBeCloseTo(-12.5);
+    expect(active.arms[1]).toEqual(pose.arms[1]);
+    for (let j = 0; j < 4; j++) expect(active.arms[0][j] - pose.arms[0][j]).toBeCloseTo(knot[j] / 10);
+    expect(frame(13, { shoulders: [[2, 0]] })).toEqual({ ...pose, shoulders: [[2, 0]] });
+    expect(frame(13)).toEqual(active);
+  });
+
+  it.each([-1, 1])('keeps the far arm free when a dancer passes on side %i', side => {
+    const { people, cues, paths } = scene([0, side * 1.8]);
+    cues.visits = [[], []];
+    cues.reference = undefined;
+    const count = 1 + 7 * pathRate;
+    for (let k = 0; k < count; k++) {
+      const far = Math.min(1, Math.max(0, Math.abs(k / pathRate - 3.5) - 0.8));
+      paths[2 * (count + k)] = Math.round(2000 * side * (0.672 + 1.18 * far));
+    }
+    const first = { ...cues, idleRoom: fitIdleRoom(people, cues, paths, outfit) };
+    const ready = { ...first, idleReach: fitIdleReach(people, first, paths, outfit) };
+    const acts = [first, ready].map(q => choreograph(people, q, paths));
+    const check = acts.map(actors => inspectSleeves(people, actors));
+    const near = side < 0 ? 0 : 1;
+    let before = 0,
+      after = 0,
+      blocked = 0,
+      free = 0;
+    const hits = [0, 0];
+    for (let k = 0; k < 7 * 12; k++) {
+      const t = k / 12;
+      const shoulders = acts[1][0](t).pose.shoulders;
+      if (Math.abs(t - 3.5) <= 0.8) {
+        if (!shoulders?.[near]) blocked++;
+        if (shoulders?.[1 - near]) free++;
+      } else if (shoulders?.[near]) {
+        if (t < 3.5) before++;
+        else after++;
+      }
+      for (const [i, inspect] of check.entries()) {
+        for (const guard of [0, 1]) {
+          const pair = { guard, visitor: 1 - guard, start: 0, end: 7, pads: [false, false] };
+          for (const h of inspect(pair, t).hits) {
+            expect(h.self).toBe(true);
+            if (guard === 0) hits[i]++;
+          }
+        }
+      }
+    }
+    expect(Math.min(before, after, blocked, free)).toBeGreaterThan(0);
+    expect(hits[1]).toBeLessThan(hits[0] / 2);
+  });
+
+  it('replays the same wrist fit after seeking without borrowing space from a guarded arm', () => {
+    const { people, cues, paths } = scene();
+    cues.reference = undefined;
+    cues.visits = [[]];
+    cues.guards = [[[2, 3]], []];
+    const first = { ...cues, idleRoom: fitIdleRoom(people, cues, paths, outfit) };
+    const plan = fitIdleReach(people, first, paths, outfit);
+    const ready = { ...first, idleReach: JSON.parse(JSON.stringify(plan)) as IdleRoom[] };
+    const before = choreograph(people, first, paths)[0];
+    const after = choreograph(people, ready, paths)[0];
+    let leads = 0;
+    for (let k = 0; k < 7 * 30; k++) {
+      const t = k / 30;
+      const a = before(t).pose,
+        b = after(t).pose;
+      if (b.shoulders?.[1]) leads++;
+      if (t >= 1.51 && t <= 3.58) {
+        expect(b.arms[0]).toEqual(a.arms[0]);
+        expect(b.shoulders?.[0]).toEqual(a.shoulders?.[0]);
+      }
+      expect(b.hip).toEqual(a.hip);
+      expect(b.feet).toEqual(a.feet);
+    }
+    expect(leads).toBeGreaterThan(0);
+    const frame = after(1.3);
+    after(5.4);
+    expect(after(1.3)).toEqual(frame);
+    expect(after(1.3, true)).toEqual(before(1.3, true));
+    expect(fitIdleRoom(people, ready, paths, outfit)).toEqual(first.idleRoom);
+    expect(fitIdleReach(people, ready, paths, outfit)).toEqual(plan);
   });
 });

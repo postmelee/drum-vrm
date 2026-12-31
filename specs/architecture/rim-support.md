@@ -263,6 +263,26 @@ them with a cubic B-spline. Allow the full two-knot support and 5 ms
 of clearance before a protected interval. These margins are planning
 estimates. They do not set a measured minimum distance between meshes.
 
+If the sleeve still presses into the ribs, a second 8 Hz fit can move
+the clavicle forward. Solve elbow flexion and upper arm rotation toward
+the previous wrist path. A folded forearm can swing the hand a long
+way, so limit its turn with the longer of the projected forearm and
+the 114 mm hand. Reject a candidate that moves the elbow over 114 mm
+or the wrist over 126 mm in unscaled rig space. Reject it too if the
+estimated gain does not cover the extra motion or it worsens an
+already close cuff by over 5 mm.
+
+Check both directions of an approach. For another dancer within
+0.89 m, test their arms against the moving upper arm with an 8 mm
+allowance. The forward test keeps 16 mm, or 27 mm beside a reserved
+action, and grows to 170 mm with speed. Suppress one adjacent knot
+on each side of a rejected sample, or two near a face, an existing
+close pass or an approaching sleeve. Store pitch, lateral angle,
+elbow flexion, upper arm turn and clavicle yaw separately in
+`idleReach`. Use the same cubic interpolation and protected intervals
+as the first fit. The player still accepts takes without this track.
+Both the concert and the looping club export use these passes.
+
 [Individual loops](../../scripts/audience/solo-sleeves.mjs) use their
 own outfit. Test the skin at 240 Hz and at the midpoint between exported
 keys after quaternion interpolation. Spread the correction along a
