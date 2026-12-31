@@ -51,20 +51,60 @@ export function screenChanges(first, second) {
   };
 }
 
+// The two ends have one-sided velocities. Measure acceleration at the
+// interior samples, including changes of direction at constant speed.
+export function wristAcceleration(positions, dt) {
+  assert(positions.length >= 3 && dt > 0 && Number.isFinite(dt), 'Invalid acceleration grid');
+  let peak = 0, sum = 0;
+  for (let i = 1; i < positions.length - 1; i++) {
+    const value = Math.hypot(...[0, 1, 2].map(k =>
+      positions[i + 1][k] - 2 * positions[i][k] + positions[i - 1][k])) / (dt * dt);
+    assert(Number.isFinite(value), 'Invalid wrist acceleration');
+    sum += value * value;
+    peak = Math.max(peak, value);
+  }
+  return { peak, rms: Math.sqrt(sum / (positions.length - 2)) };
+}
+
+// This screen covers same-piece strikes and isolated hits too. Keep
+// before/after separate and count both hands at a simultaneous impact.
+export function impactSteps(hits, at) {
+  const seconds = 1 / 960;
+  const assigned = hits.filter(hand);
+  const side = sign => {
+    let largest = null;
+    const flagged = [];
+    for (const { time, limb, sourceEventId, pieceId } of assigned) {
+      const contact = at(time), next = at(time + sign * seconds);
+      const wristMm = 1000 * distance(contact, next, limb * 12 + 6);
+      const tipMm = 1000 * distance(contact, next, limb * 12 + 9);
+      assert(Number.isFinite(wristMm + tipMm), 'Invalid impact at ' + time);
+      const sample = { time, limb, sourceEventId, pieceId, wristMm, tipMm };
+      if (!largest || wristMm > largest.wristMm) largest = sample;
+      if (wristMm > 8000 * seconds && wristMm > 2 * tipMm) flagged.push(sample);
+    }
+    return { largest, flagged };
+  };
+  return { seconds, hands: assigned.length, before: side(-1), after: side(1) };
+}
+
 // Sample the exact two endpoints even when neither lies on a video frame.
-export function peakSpeeds(player, event) {
+export function transferMotion(player, event) {
   const { start, end, limb } = event;
   const n = Math.ceil((end - start) * 3840), dt = (end - start) / n;
   let previous = poseAt(player, start);
+  const offset = limb * 12 + 6;
+  const wrist = [previous.slice(offset, offset + 3)];
   const peaks = { wrist: 0, elbow: 0, tip: 0 };
   for (let i = 1; i <= n; i++) {
     const pose = poseAt(player, i === n ? end : start + dt * i);
+    wrist.push(pose.slice(offset, offset + 3));
     peaks.wrist = Math.max(peaks.wrist, distance(previous, pose, limb * 12 + 6) / dt);
     peaks.elbow = Math.max(peaks.elbow, distance(previous, pose, limb * 12 + 3) / dt);
     peaks.tip = Math.max(peaks.tip, distance(previous, pose, limb * 12 + 9) / dt);
     previous = pose;
   }
-  return peaks;
+  return { peakMps: peaks, wristAccelerationMps2: wristAcceleration(wrist, dt) };
 }
 
 // A smaller subframe peak can still produce a larger visible step. Match

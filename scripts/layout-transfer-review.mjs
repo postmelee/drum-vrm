@@ -10,7 +10,7 @@ import * as demos from '../src/demo.ts';
 import { reviewStudy, preservesArrangement } from './lib/review-studies.mjs';
 import { motionValidity } from './lib/review-motion-metrics.mjs';
 import {
-  assertSameScore, comparePlans, screenTransfers, screenChanges, peakSpeeds, maxFrameStepMm, impactClearance, wristTrack, wristDifference,
+  assertSameScore, comparePlans, screenTransfers, screenChanges, transferMotion, impactSteps, maxFrameStepMm, impactClearance, wristTrack, wristDifference,
 } from './lib/review-transfers.mjs';
 
 const [beforePath, afterPath, file, ...extra] = process.argv.slice(2);
@@ -26,6 +26,9 @@ for (const key of ['studies', 'setups']) {
     'Expected unique, nonempty ' + key);
 }
 
+if (matrix.impactSteps !== undefined) {
+  assert.equal(typeof matrix.impactSteps, 'boolean', 'Expected a boolean impactSteps flag');
+}
 if (matrix.wristSensitivity !== undefined) {
   assert.equal(typeof matrix.wristSensitivity, 'boolean', 'Expected a boolean wristSensitivity flag');
   if (matrix.wristSensitivity) {
@@ -78,25 +81,31 @@ function run(wasm, study, setup, reference, shared, track) {
     const { transfers, belowThreshold } = screenTransfers(plan.hits, reference?.summary.transfers);
     const events = [...transfers, ...belowThreshold];
     const replay = wasm.Performance.from_prepared_json(player.prepared_json(), plan.midiHash, JSON.stringify(profile));
-    const probes = new Set([...plan.hits.map(h => h.time), ...events.map(e => (e.start + e.end) / 2)]);
-    const times = [...probes].sort((a, b) => a - b);
+    const poses = new Map();
+    const at = time => {
+      if (!poses.has(time)) poses.set(time, player.evaluate_rig_at(time));
+      return poses.get(time);
+    };
+    let steps;
     try {
       assert.deepEqual(JSON.parse(replay.plan_json()), plan);
-      const poses = times.map(time => player.evaluate_rig_at(time));
-      for (let i = times.length - 1; i >= 0; --i) {
-        assert.deepEqual(replay.evaluate_rig_at(times[i]), poses[i], 'Pose changed on reverse replay');
+      for (const hit of plan.hits) at(hit.time);
+      for (const event of events) at((event.start + event.end) / 2);
+      if (matrix.impactSteps) steps = impactSteps(plan.hits, at);
+      for (const time of [...poses.keys()].sort((a, b) => b - a)) {
+        assert.deepEqual(replay.evaluate_rig_at(time), poses.get(time), 'Pose changed on reverse replay');
       }
     } finally {
       replay.free();
     }
     const measure = event => ({
-      ...event, peakMps: peakSpeeds(player, event), maxFrameStepMm: maxFrameStepMm(player, event),
+      ...event, ...transferMotion(player, event), maxFrameStepMm: maxFrameStepMm(player, event),
     });
     const summary = {
       planner: plan.plannerVersion, hits: plan.hits.length, contacts: plan.contactEvents.length,
-      unassigned: plan.hits.filter(hit => hit.limb == null).length, replayed: times.length,
+      unassigned: plan.hits.filter(hit => hit.limb == null).length, replayed: poses.size,
       blockers: motionValidity(plan).blockingDiagnostics.map(d => d.code),
-      impacts: impactClearance(player, plan.hits),
+      impacts: impactClearance(player, plan.hits), impactSteps: steps,
       transfers: transfers.map(measure), belowThreshold: belowThreshold.map(measure),
     };
     if (shared) {

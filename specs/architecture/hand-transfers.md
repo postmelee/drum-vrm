@@ -112,3 +112,111 @@ below 95% of the original, no higher peak elbow or tip speed, tip speed
 ≤12 m/s and no increase in integrated squared acceleration of either
 joint on that grid. These are sampled acceptance criteria. Blocked
 transfers can still exceed them.
+
+If these timings all fail on a wide crossing, retry a = 0.65 once.
+Measure lateral travel from this hand's side to the opposite side.
+Require at least 6 m/s laterally and at least a quarter of the travel
+on each side of the centre. Space controls 2–22 by accumulated
+`√(|Δtip|² + 0.5 |Δpole|²)` between the unchanged end handles.
+Also try the shoulder turn with the time parameter reversed. For this
+retry, peak acceleration of the elbow and wrist must each stay at or
+below the original level as well.
+
+### Grip changes next to a hit
+
+After the torso turn, check the approach and release independently.
+The [impact pass](../../crates/drum-engine/src/impact_turn.rs) compares
+the actual contact with a pose exactly 1/960 s away. A fixed time grid
+alone can miss a grip change close to the hit. Try up to 64 sides per
+hand when that step exceeds both 8 m/s × 1/960 s and twice the tip step.
+Stay inside the free interval and stop halfway to the adjacent same-hand
+hit. Start with up to 40 ms, then try shorter widths of 32, 24, 16 and
+10 ms. Skip intervals shorter than 10 ms.
+
+Preserve the original contact, the other endpoint and the routed tip
+at every sample. Interpolate the elbow direction on the upper-arm sphere.
+Use a cubic with initial slope 0, 1 or 2 and final slope zero, plus a
+`4u(1−u)` offset in units of upper-arm length (forward 0, ±1 or ±4%,
+vertical 0, ±2.5, ±3.5 or ±5%). Turn the wrist around the elbow-to-tip
+line on the circle defined by the forearm and socket lengths. Unwrap
+the angle relative to the mean axis so it does not switch sides near a
+half turn. With u measured from the hit outwards, blend the elbow
+direction, radial direction of the forearm and grip back to the moving
+route with weight `u⁴`. This matches its velocity at the join. Align
+the grip with the tip and allow up to `4u(1−u)(1−u⁴)` rad of twist
+about the shaft to ease wrist flexion.
+
+Include the exact probe in the fast swing grid. Require the same joint
+speed and integrated acceleration tests, no rise in either joint's peak
+acceleration, reachable poses, clearance and a wrist step below 80%
+of the old one. At the first feasible width minimize peak wrist speed
+plus 0.25 times peak elbow speed and 0.5 times mean wrist speed over
+the first 1/960 s. Keep the prior motion on failure. These constraints
+apply to sampled primary motion. A rendered sleeve and a wrist mapped
+onto another body need their own checks.
+
+## Crossing on a shared body
+
+The [shared rig](rig-contract.md) keeps the source tip times and adapts
+the turn about the tip for a natural grip. [Index timed crossings](../../src/rig-wrist.ts)
+only from the planner's optional `pacedCrossings`. A cue identifies a
+wide crossing accepted by either timing search. Resolve `fromHitId`
+and `toHitId` against all hits. Within each hand the cues are sorted
+by time. The following timing blend requires a cue.
+The [sleeve clearance check](sleeve-clearance.md) still applies.
+
+Let S(x,a,b) be smoothstep from a to b. For `tipSpeedFraction` d,
+the straight-line target speed divided by 12 m/s, use weight
+`0.8 S(d,0.65,0.80) (1−S(d,0.85,0.90))`. Exclude both endpoints.
+
+During the swing, blend from the ordinary turn over normalized time
+0.15–0.40 and back over 0.90–1.00. Scale the height and parting term
+by S(u,0.40,1.12), S(shaft room,0,0.8) and S(tip gap,D,3D), where D
+is the shaft diameter from the [stick profile](../../shared/stick-profile.json).
+Beyond three diameters, a close pass no longer interrupts the turn.
+Shaft room is the midpoint separation eased from one diameter to
+80 mm. Multiply the crossing weight by both time fades. With this
+weight w, round the upper yaw limit over ±0.025w rad and the onset of
+wrist folding at 0.88 rad over ±0.015w rad. Both parabolas meet the
+adjoining lines tangentially. In cuff yaw, soften the switch between the
+two nearest hits with a tangent parabola centred on the midpoint.
+Limit its total width to 22 ms and keep 20 ms clear at each end.
+This adjusts the displayed arm, independently of primary acceleration
+checks. Check both rates and frame offsets on the selected rig.
+
+The timed turn and the following arm adjustment are mutually exclusive.
+On some bodies the forearm folds into the chest as a hand comes from
+its own side to the opposite side. For a pair of consecutive hits on
+the same hand with **no timing cue**, use the absolute lateral target
+speed v in m/s, duration d in seconds and normalized swing time u.
+The weight is the product of the following factors.
+
+- S(v,6,6.5) × (1−S(v,7.2,7.8)) and S(d,.045,.065) × (1−S(d,.130,.140)).
+- S(u,.27,.62) × (1−S(u,.66,1)).
+- S((forearm − upper arm) / total arm length,0,.03) and S(rest chest
+  centre depth ahead of the shoulder,0,15 mm).
+- 1−S(source wrist depth relative to the chest,0 mm,170 mm),
+  shaft room and S(tip separation,50 mm,150 mm). Positive depth is forward.
+
+With this weight, blend the magnitude of the ordinary inward turn
+toward 0.70 rad. Add 0.45 times the weight to both the outward and
+forward elbow bias. Read the source wrist before applying any of these
+turns. The plan and the hand's contact poses stay fixed.
+
+## Measuring a change
+
+The [layout review](../../scripts/layout-transfer-review.mjs) compares two
+WASM engines using the same checkout's adapter. Set the optional matrix
+flag `impactSteps` to `true` to record the largest step and all flagged
+steps on each side of a primary hand hit. It includes repeated strikes and
+counts both hands at a simultaneous hit. It checks the extra poses on
+reverse replay. Report an empty hand set separately.
+
+For each screened movement the review reports peak wrist, elbow and tip
+speed and the peak and RMS magnitude of wrist acceleration in m/s².
+It uses equal time steps including both endpoints. Acceleration is the
+second position difference divided by the squared step. With shared models,
+`wristSensitivity: true` also measures the displayed wrist at
+`ceil(960 × seconds)` intervals and four times as many intervals.
+Keep frame offsets and sample density fixed across versions. For a change
+to the adapter itself, replay each version with its matching adapter too.

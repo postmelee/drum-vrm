@@ -11,8 +11,8 @@ tip in separate steps.
 ## Boundary and order
 
 Use the native plan, original hit times and assignments. This is a
-display adjustment in shared mode. It keeps the v73 planner, prepared
-format 11 and the original pose layout. The hand lanes come from the
+display adjustment in shared mode. It uses the [current planner](engine-contract.md),
+prepared format 11 and the original pose layout. The hand lanes come from the
 plan, sorted by score time. Each evaluation reconstructs its own pose
 without looking at a previous frame.
 
@@ -104,9 +104,12 @@ deficit = c + (1 − ρ) ρ / length(n)
 ```
 
 The extra allowance for a wider cuff grows toward the wrist. Skip
-ρ below .1 or at least 1 + c/min(X+r,Z+r), and nonpositive deficits.
-Fade out from Y to Y+r in absolute height. Normalize n and rotate it
-back into the displayed frame.
+ρ below 1e−8 or at least 1 + c/min(X+r,Z+r), and nonpositive deficits.
+Fade out from Y to Y+r in absolute height. Multiply by S(0,w,ρ) so
+the turn and its slope vanish near the torso centre, where the normal
+can reverse. Use w = .35 − .18 S(.7,1,t). Near the wrist the shorter
+fade limits the combined effect of approaching the centre and the
+next strike. Normalize n and rotate it back into the displayed frame.
 
 Use the hand after its first hit only if it has at least two strikes.
 Fade in at 10–34 ms from the nearest own hit. Suppress the turn in
@@ -130,6 +133,29 @@ measured hands, opposite shaft or conservative wrist-to-tip lines
 would lose clearance. Use the measured hand capsule or its sphere
 fallback. Reject a final wrist within 1 µm of either reach limit.
 Reconstruct the elbow with the original segment lengths.
+
+For each [shaft turn](../../src/rig-sleeve.ts), let g be the starting
+surface gap and L the bound on the loss of separation along the
+starting normal, including a factor of 1.25. Use the full turn for
+L = 0, otherwise clamp g/L to [0,1]. Near the tip the closest point
+can move rapidly along the shaft. For a partial allowance on a fast
+lateral sweep, also test the entire arc in reverse from the requested
+end orientation. With reverse bounds g′, L′, raise the allowance to
+at least S(0,6 mm,g′−L′). This second plane only contributes when it
+certifies clearance through the complete rotation. Keep all hand and
+reach checks. A sweep here requires two consecutive same-hand strikes
+45–140 ms apart with absolute lateral target travel of at least 6 m/s
+on average. The time must fall strictly between them. This clearance
+test applies independently of any [planner cue](hand-transfers.md#crossing-on-a-shared-body).
+
+The preceding [elbow swivel](../../src/rig-elbow.ts) also uses this
+sweep interval. The closest point on the forearm can cross the torso
+centre and abruptly reverse the outward normal. Let ρ be the radius
+in the swivel's expanded torso ellipse and d the time to the nearest
+strike of that hand. Blend the clamped swivel toward its clamped
+outward term alone by (1 − S(0,.08,ρ)) × S(2 ms,8 ms,d). This fades
+the radial correction while preserving the existing swivel at each hit.
+The shoulder, wrist and tip stay fixed during this step.
 
 ## Upper arm
 

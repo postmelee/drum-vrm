@@ -58,3 +58,12 @@ test('includes straddling steps and does not extend an exact hit by an extra fra
   assert.equal(value({ ...event, end: 3 / 30 }), 250);
   assert.equal(value({ ...event, start: 1 / 30, end: 3 / 30 }), 0);
 });
+
+test('sensitivity measures acceleration on both time grids without changing the default keys', () => {
+  const at = t => [new Vector3(), new Vector3(1.5 * t * t, 0, -2 * t * t)];
+  const { sensitivity } = mappedWristMotion(at, event, true);
+  for (const a of [sensitivity.wristAccelerationMps2, sensitivity.fineWristAccelerationMps2]) {
+    close(a.peak, 5);
+    close(a.rms, 5);
+  }
+});

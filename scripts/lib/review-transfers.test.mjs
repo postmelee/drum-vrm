@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { comparePlans, screenTransfers, impactClearance, maxFrameStepMm, peakSpeeds, screenChanges, wristDifference, wristTrack } from './review-transfers.mjs';
+import { comparePlans, screenTransfers, impactClearance, maxFrameStepMm, transferMotion, impactSteps, wristAcceleration, screenChanges, wristDifference, wristTrack } from './review-transfers.mjs';
 
 const fastTransfers = hits => screenTransfers(hits).transfers;
 
@@ -58,7 +58,7 @@ test('changes to the hand or its intervening stroke break the matched pair', () 
 
 test('peak speeds use the named hand and include both subframe endpoints', () => {
   const event = { start: .213457, end: .294538, limb: 1 }, times = [];
-  const speeds = peakSpeeds({ evaluate_rig_at(t) {
+  const { peakMps: speeds, wristAccelerationMps2 } = transferMotion({ evaluate_rig_at(t) {
     times.push(t);
     const pose = new Float64Array(77);
     pose[6] = t * 70;
@@ -74,7 +74,8 @@ test('peak speeds use the named hand and include both subframe endpoints', () =>
   for (const [joint, speed] of Object.entries({ elbow: 2, wrist: 5, tip: 8 })) {
     assert(Math.abs(speeds[joint] - speed) < 1e-9);
   }
-  assert.throws(() => peakSpeeds({ evaluate_rig_at: () => new Float32Array(76) }, event));
+  assert(wristAccelerationMps2.peak < 1e-7);
+  assert.throws(() => transferMotion({ evaluate_rig_at: () => new Float32Array(76) }, event));
 });
 
 test('visible steps include the frames on either side of a non-aligned hit', () => {
@@ -153,4 +154,34 @@ test('a tool change can move the contact on the same cymbal edge', () => {
   b.contactEvents[0].frame = 'world';
   assert.equal(comparePlans(a, b).changedTools[0].shiftMm, null);
   assert.throws(() => comparePlans(a, { ...a, contactEvents: [contact, contact] }), /Duplicate contact/);
+});
+
+test('wrist acceleration includes reversals and normalizes by the interior sample count', () => {
+  const samples = [[0, 0, 0], [3, 4, 0], [6, 8, 0], [3, 4, 0]];
+  const result = wristAcceleration(samples, .5);
+  assert.equal(result.peak, 40);
+  assert.equal(result.rms, Math.sqrt(800));
+  assert.throws(() => wristAcceleration(samples, 0));
+  assert.throws(() => wristAcceleration([...samples, [NaN, 0, 0]], .5));
+});
+
+test('impact steps follow each assigned hand before and after an off-grid unison', () => {
+  const t = .213457;
+  const hits = [hit('sn', t, 0, 'snare', 0), hit('ft', t, 1, 'tomLow', .6),
+    hit('k', t, 3, 'kick', .1), hit('u', t, null, 'openHat', .2)];
+  const at = time => {
+    const p = new Float64Array(77);
+    if (time < t) p[7] = .012;
+    if (time > t) { p[18] = .021; p[22] = .002; p[6] = .013; p[10] = .009; }
+    return p;
+  };
+  const steps = impactSteps(hits, at);
+  assert.equal(steps.seconds, 1 / 960);
+  assert.equal(steps.hands, 2);
+  assert.deepEqual(steps.before.flagged.map(s => s.sourceEventId), ['sn']);
+  assert.deepEqual(steps.after.flagged.map(s => s.sourceEventId), ['ft']);
+  assert.equal(steps.after.largest.wristMm, 21);
+  assert.equal(steps.after.largest.tipMm, 2);
+  assert.deepEqual(impactSteps(hits.slice(2), at).after, { largest: null, flagged: [] });
+  assert.throws(() => impactSteps(hits, () => []));
 });

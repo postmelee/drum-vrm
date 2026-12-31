@@ -87,12 +87,15 @@ impl Motion {
     pub(super) fn playback_arms(&self, time: f64) -> Option<Arms> {
         let routed = self.routed_arms(time)?;
         let offset = carry(&self.turn_tangents, time);
-        if offset != 0. {
-            if let Some(continued) = self.continue_turn(&routed, offset) {
-                return Some(continued);
-            }
+        let mut arms = if offset != 0. {
+            self.continue_turn(&routed, offset).unwrap_or(routed)
+        } else {
+            routed
+        };
+        for (l, hand) in arms.hands.iter_mut().enumerate() {
+            *hand = hand.map(|h| self.at_impact(l, time, &arms.profile, h));
         }
-        Some(routed)
+        Some(arms)
     }
 
     fn turn_clear(&self, slopes: &[f64], time: f64) -> bool {

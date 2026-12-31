@@ -48,7 +48,7 @@ absolute-time mechanism state across motion, feedback and separate actual-marker
 inspection. The [equipment contact contract](equipment-contact.md#shared-contact-records-and-hi-hat-state)
 owns their fields, regeneration and capability limits.
 
-Planner `phrase-beam-8-beat-horizon-24-posture-v76` uses an eight-candidate beam with lookahead
+Planner `phrase-beam-8-beat-horizon-24-posture-v77` uses an eight-candidate beam with lookahead
 up to 24 events and two local quarter notes, with the time horizon clamped to
 0.35–1.20 s. The current simultaneous
 group can extend that horizon, capped at 32 events. Future hits consume limbs in each
@@ -209,11 +209,13 @@ At 240 Hz share the torso measurement for penetration and proximity. Cap upper a
 
 [prepared.rs](../../crates/drum-engine/src/prepared.rs) owns internal transfer format
 11, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,
-and an FNV-1a integrity checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v76` identifies
+and an FNV-1a integrity checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v77` identifies
 coupled count-in transitions, ordinary-body-aware hand assignment and selected
 fixed-bone hand curves, crash recovery, [accent-dependent preparation and rebound on snares and toms](performance-expression.md#stroke-articulation), [wrist-led hi-hat and ride repeats](cymbal-strokes.md), [continuous torso turns](shoulder-phrasing.md) and [wrist and elbow continuity](performance-expression.md#movement-between-hits) through rebound, hats, crash returns and repeated toms. Version 74 also stabilizes [rebound below overhead bodies](equipment-contact.md#complete-tool-approach-and-motion), [routed grip and inward transfers](rig-contract.md#hands-feet-and-repeatability) and short stick crossings. Version 75 adds a bounded retry for long transfers. Rebuild earlier prepared candidates. If the open grip has missing contacts or sampled path failures, the planner also tries the previous grip with identical equipment and body geometry. It retains the conservative plan for the song when opening the grip loses contacts or worsens a sampled failure count or depth in any class. Prepared data binds the requested profile and the selected grip.
 
-The [hand transfer rules](hand-transfers.md) cover the independent physical segments, paired retries and final motion between contacts. Version 76 checks the fitted route against the settled opposite hand. After grip, clearance and stroke recovery it can turn the waiting forearm at another hand’s impact and smooth a fast swing without changing either hit.
+The [hand transfer rules](hand-transfers.md) cover the independent physical segments, paired retries and final motion between contacts. Version 76 checks the fitted route against the settled opposite hand. After grip, clearance and stroke recovery it can turn the waiting forearm at another hand’s impact and smooth a fast swing without changing either hit. Version 77 retries wide crossings by path length only when the original search fails. After the torso turn, it checks both sides of each hand impact for a wrist jump. Both preparation paths derive these curves from the settled motion.
+
+The solved plan may expose `pacedCrossings` for shared rigs. These hit pairs and their straight-line speed fractions come from accepted curves. The engine ignores supplied cues when reading a plan, omits them from the prepared buffer and derives them again on restore.
 
 For an isolated strike at a strict positive minimum of [forearm roll](../../crates/drum-engine/src/forearm_roll.rs) weight w, limit the approach and release weights to w + (1 − w) × smoothstep of distance in time over 1.5 × (1 − w) / 8 seconds. Require at least 400 ms to adjacent strikes of that hand and no opposite-hand strike within twice that window. Retain the rate limit of 8 per second and certify the resulting poses.
 During roll smoothing, reuse a successful hand check only at the same sample and unchanged weight. Recheck the pair when either weight changes. The stick-pair rejection pass tries its most recent failure first within a search. Passing candidates retain the original sample order for scoring and ties.
@@ -287,7 +289,7 @@ Remaining torso penetration contributes 16 times its square to the cost
 alongside extra squared arm and costume proxy overlap. Advisory overlaps
 can increase. Failed searches leave the original route in place.
 
-The transfer shape remains format 11. Planner v76 retains the v64 rebuild of [articulation, snare returns, wrist and elbow timing, rebound and accents](performance-expression.md#stroke-articulation) after routing. Recompute turn tangents after recovery. Rebuild v75 and older buffers. The [saved project](project-format.md)
+The transfer shape remains format 11. Planner v77 retains the v64 rebuild of [articulation, snare returns, wrist and elbow timing, rebound and accents](performance-expression.md#stroke-articulation) after routing. Recompute turn tangents after recovery. Rebuild v76 and older buffers. The [saved project](project-format.md)
 also checks the exact engine module hash. Reopen an old project with its matching
 build or prepare a new performance from the original MIDI.
 

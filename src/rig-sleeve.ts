@@ -1,6 +1,6 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import { solveBentChain } from './rig-humanoid';
-import { freeTurn } from './rig-wrist';
+import { freeTurn, rapidSweep } from './rig-wrist';
 import { STICK_PROFILE } from './stick-geometry';
 import type { BodyGeometry, Hit, RigProfile } from './types';
 
@@ -40,20 +40,31 @@ function hand(geometry: BodyGeometry, limb: number, wrist: Vector3, grip: Quater
 /** Keep a separating plane between the complete shafts, including both
  * butts. Bound how far the rotating butt can travel toward the
  * opposite shaft along the initial separation normal. */
-function turnRoom(a: Capsule, b: Capsule, swing: Quaternion) {
+function planeRoom(a: Capsule, b: Capsule, swing: Quaternion) {
   const normal = separation(a, b);
   const gap = normal.length() - a.radius - b.radius;
   normal.normalize();
   const axis = new Vector3(swing.x, swing.y, swing.z);
   const theta = 2 * Math.atan2(axis.length(), swing.w);
-  if (!theta) return 1;
   // The projection derivative is sinusoidal. Its most negative value
   // is bounded by the worse endpoint rate divided by cos(theta / 2).
   const tangent = axis.normalize().cross(a.line);
   const rate = Math.min(0, tangent.dot(normal), tangent.applyQuaternion(swing).dot(normal));
-  if (rate === 0) return 1;
   const loss = -rate * theta / swing.w - Math.max(0, normal.dot(a.line));
-  return loss <= 0 ? 1 : fraction(gap / (1.25 * loss));
+  return { gap, loss: 1.25 * Math.max(0, loss) };
+}
+
+function turnRoom(a: Capsule, b: Capsule, swing: Quaternion, hits: readonly Hit[], limb: number, time: number) {
+  const { gap, loss } = planeRoom(a, b, swing);
+  if (!loss || gap >= loss) return 1;
+  const available = fraction(gap / loss);
+  if (!available || !rapidSweep(hits, limb, time)) return available;
+  // Near a tip, the closest point can switch to the shaft in a
+  // fraction of a millisecond. Check the reverse swing too. A positive
+  // reserve proves the entire arc clears a second separating plane.
+  const end = { ...a, line: a.line.clone().applyQuaternion(swing) };
+  const back = planeRoom(end, b, swing.clone().invert());
+  return Math.max(available, smooth(back.gap - back.loss, 0, .006));
 }
 
 function room(before: Capsule, after: Capsule, obstacle: Capsule) {
@@ -84,10 +95,17 @@ function sleevePressure(g: BodyGeometry, limb: number, center: Vector3, inverse:
   // forearm axis already clears it. Bound the reserve for a flared sleeve.
   const flare = Math.max(0, r - g.armRadii[limb][0]);
   const clearance = .024 + Math.min(.012, flare) * smooth(t, .36, .70);
-  if (radius >= 1 + clearance / Math.min(x + r, z + r) || height >= y + r || radius < .1) return;
+  if (radius >= 1 + clearance / Math.min(x + r, z + r) || height >= y + r || radius < 1e-8) return;
   normal.multiply(scale);
   const depth = clearance + (1 - radius) * radius / normal.length();
-  if (depth > 0) return { normal: normal.normalize(), depth, weight: 1 - smooth(height, y, y + r) };
+  if (depth <= 0) return;
+  // At the centre the escape normal is undefined. Fade both the
+  // correction and its slope before it reverses under a folded arm.
+  // Near the wrist, release pressure closer to the centre so it does
+  // not fall away twice as the wrist approaches its next strike.
+  const width = .35 - .18 * smooth(t, .7, 1);
+  const weight = smooth(radius, 0, width) * (1 - smooth(height, y, y + r));
+  return { normal: normal.normalize(), depth, weight };
 }
 
 function handDirection(body: RigProfile, limb: number, grip: Quaternion) {
@@ -154,7 +172,7 @@ export function easeSleeves(pose: Float32Array, body: RigProfile, torso: Quatern
     // Keep both the measured hand and the conservative wrist-to-tip
     // reach clear as the wrist turns around the fixed tip.
     const reachLine = (a: Vector3, b: Vector3) => ({ start: a, line: b.clone().sub(a), radius: shaftRadius });
-    const strength = Math.min(turnRoom(stick, opposite, swing),
+    const strength = Math.min(turnRoom(stick, opposite, swing, hits, limb, time),
       room(palm, nextPalm, opposite), room(palm, nextPalm, otherPalm),
       room(stick, shaft(body, limb, tip, nextGrip), otherPalm),
       room(palm, nextPalm, reachLine(otherWrist, otherTip)),

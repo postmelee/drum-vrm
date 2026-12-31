@@ -100,3 +100,111 @@ fn waiting_turn_leaves_the_striker_and_other_hits_alone() {
         assert_eq!(old.rotation, new.rotation);
     }
 }
+
+#[test]
+fn an_off_grid_grip_turn_keeps_the_bead_path_and_replays_on_either_side() {
+    // One tick to either side of the 200 ms pose knot at 480 PPQ.
+    // Include a following crash to exercise the incoming turn under load.
+    for (notes, dir) in [
+        (&[(191, 43, 96)][..], 1.),
+        (&[(193, 43, 95), (101, 57, 111)][..], -1.),
+    ] {
+        let (mut m, replay) = planned(notes, &[1, 1][..notes.len()]);
+        let hit = m.plan.hits[0].time;
+        assert_eq!(m.impacts[1].len(), 1, "{notes:?}");
+        m.impacts[1].clear();
+        let hand = |m: &Motion, t| m.playback_arms(t).unwrap().hands[1].unwrap();
+        let join = replay.impacts[1][0].edge;
+        let probe = join - dir * 1e-6;
+        let raw = hand(&m, probe);
+        let turned = hand(&replay, probe);
+        // Over a microsecond the moving join must match the old path
+        // to within 1 cm/s. A flat stop at this boundary fails this.
+        assert_eq!(hand(&m, join).end, hand(&replay, join).end);
+        assert!(distance(raw.end, turned.end) < 1e-8);
+        assert!(distance(raw.middle, turned.middle) < 1e-8);
+        let contact = hand(&m, hit);
+        let measure = |motion: &Motion| distance(contact.end, hand(motion, hit + dir / 960.).end);
+        assert!(measure(&m) > 0.030);
+        assert!(measure(&replay) < 0.008);
+        for t in [hit + dir * 0.060, hit, hit - dir * 0.006] {
+            assert_eq!(replay.evaluate_rig(t), m.evaluate_rig(t));
+        }
+        let mid = replay.evaluate_rig(hit + dir * 0.022);
+        let mut last = [contact; 2];
+        let mut peak = [[0_f64; 2]; 2];
+        for i in 1..=336 {
+            let t = hit + dir * i as f64 / 7680.;
+            let before = m.recovery_sample(1, t).unwrap();
+            let after = replay.recovery_sample(1, t).unwrap();
+            assert!(before.allows(after.before, crate::posture::MARGIN));
+            let old = before.hands[1];
+            let h = after.hands[1];
+            assert_eq!(h.tip, old.tip);
+            assert_eq!(before.hands[0].end, after.hands[0].end);
+            let p = &after.p;
+            let [upper, lower] = p.lengths[1];
+            assert!((distance(p.roots[1], h.middle) - upper).abs() < 1e-8);
+            assert!((distance(h.middle, h.end) - lower).abs() < 1e-8);
+            assert!(distance(add(h.end, p.offset(1, h.rotation)), h.tip) < 1e-8);
+            for (j, pose) in [old, h].into_iter().enumerate() {
+                peak[j][0] = peak[j][0].max(distance(last[j].middle, pose.middle));
+                peak[j][1] = peak[j][1].max(distance(last[j].end, pose.end));
+                last[j] = pose;
+            }
+        }
+        assert!(peak[1][0] < peak[0][0]);
+        assert!(peak[1][1] < 0.5 * peak[0][1]);
+        assert_eq!(replay.evaluate_rig(hit + dir * 0.022), mid);
+    }
+}
+
+#[test]
+fn only_a_solved_crossing_emits_a_shared_turn_and_restore_derives_it_again() {
+    // Both phrases cross the centre line. The slightly longer one already
+    // has a good path, so geometry alone must not trigger a shared turn.
+    for (ticks, accepted) in [(122, true), (124, false)] {
+        let (mut q, p) = reference_native_phrase(&[(180, 43, 90), (ticks, 46, 100)]);
+        for hit in &mut q.hits {
+            hit.limb = Some(1);
+            q.hand_overrides.insert(hit.source_event_id.clone(), 1);
+        }
+        let m = Motion::initialize_grip(q, p.clone(), p.conservative_grip().is_some())
+            .unwrap()
+            .finish_planning(None)
+            .unwrap();
+        assert!(m.path_failures.is_empty());
+        assert_eq!(m.plan.paced_crossings.len(), usize::from(accepted));
+        let json = serde_json::to_string(&m.plan).unwrap();
+        let source: crate::model::PerformancePlan = serde_json::from_str(&json).unwrap();
+        assert!(source.paced_crossings.is_empty());
+        let worker = m.prepared_json();
+        assert!(!worker.contains("pacedCrossings"));
+        let replay = Motion::from_prepared_json(
+            &worker,
+            &m.plan.midi_hash,
+            &serde_json::to_string(&p).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(replay.plan.paced_crossings, m.plan.paced_crossings);
+        if accepted {
+            let cue = &m.plan.paced_crossings[0];
+            assert_eq!((cue.from_hit_id, cue.to_hit_id), (0, 1));
+            let a = &m.plan.hits[0];
+            let b = &m.plan.hits[1];
+            let rate = distance(a.target, b.target) / (b.time - a.time);
+            assert!((cue.tip_speed_fraction * super::super::MAX_TIP_SPEED - rate).abs() < 1e-12);
+            assert_eq!(m.pacing[1].len(), 1);
+            for u in [1., 0.6, 0., 0.6] {
+                let t = a.time + u * (b.time - a.time);
+                assert_eq!(m.evaluate_rig(t), replay.evaluate_rig(t));
+            }
+        }
+    }
+}
+
+#[test]
+fn ordinary_contact_does_not_acquire_an_impact_turn() {
+    let (m, _) = planned(&[(192, 43, 96)], &[1]);
+    assert!(m.impacts.iter().all(Vec::is_empty));
+}

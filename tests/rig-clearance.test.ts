@@ -196,6 +196,58 @@ it('retains the separating plane when turning a wrist would swing the butt into 
   expect(pose.slice(9, 12)).toEqual(before.slice(9, 12));
 });
 
+it('keeps a fast wrist turn continuous when the closest point leaves the tip', () => {
+  const { body, pose } = fixture();
+  const start = hit(1, 0, 'tomLow', [-.45, .8, .55]);
+  const end = hit(1.1, 0, 'openHat', [.41, .95, .41]);
+  const tip = new Vector3().fromArray(pose, 9);
+  const spans: [number, number][] = [[1, 1.1], [Infinity, -Infinity]];
+  const at = (dx: number, dz: number) => {
+    const p = pose.slice();
+    // Sweep the perpendicular shaft past the tip. The rear section
+    // may stay clear even when the initial plane no longer proves it.
+    const opposite = tip.clone().add(new Vector3(-dx, .18, dz));
+    opposite.toArray(p, 21);
+    new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2).toArray(p, 61);
+    easeSleeves(p, body, new Quaternion(), [start, end], spans, 1.05, 1);
+    const butt = opposite.clone().add(new Vector3(0, -body.tipOffsets[1][2] - STICK_PROFILE.buttLength, 0));
+    const grip = new Quaternion().fromArray(p, 57);
+    for (let i = 0; i <= 20; i++) {
+      const axis = new Vector3(0, 0, -1).applyQuaternion(new Quaternion().slerp(grip, i / 20));
+      const d = new Ray(tip, axis).distanceSqToSegment(opposite, butt);
+      expect(Math.sqrt(d)).toBeGreaterThanOrEqual(2 * STICK_PROFILE.terminal.at(-1)![1] - 1e-7);
+    }
+    expect(p.slice(9, 12)).toEqual(pose.slice(9, 12));
+    return new Vector3().fromArray(p, 6);
+  };
+  const neutral = new Vector3().fromArray(pose, 6);
+  const before = at(.021, -.001), after = at(.021, .001);
+  expect(before.distanceTo(neutral)).toBeGreaterThan(.012);
+  expect(before.distanceTo(after)).toBeLessThan(1e-6);
+  expect(at(.0125, -.16).distanceTo(neutral)).toBeLessThan(.002);
+});
+
+it('fades the sleeve normal through the torso centre without moving the tip', () => {
+  const { body, pose } = fixture();
+  const wrist = new Vector3().fromArray(pose, 6);
+  let last: Vector3 | undefined;
+  for (let mm = -45; mm <= 45; mm++) {
+    body.bodyGeometry!.torso.center = [wrist.x + mm / 1000, .95, wrist.z];
+    const p = pose.slice();
+    easeSleeves(p, body, new Quaternion(), [low, high], [[1, 1.34], [Infinity, -Infinity]], 1.14, 1);
+    checkChain(p, body);
+    expect(p.slice(9, 12)).toEqual(pose.slice(9, 12));
+    const here = new Vector3().fromArray(p, 6);
+    if (last) expect(here.distanceTo(last)).toBeLessThan(.0035);
+    if (!mm) expect(here.distanceTo(wrist)).toBeLessThan(1e-6);
+    // On the wrist side the closest point is the end of the forearm.
+    // Recover most of its pressure before the next impact fades it out.
+    if (mm === 30) expect(here.distanceTo(wrist)).toBeGreaterThan(.055);
+    if (mm === 45) expect(here.distanceTo(wrist)).toBeGreaterThan(.03);
+    last = here;
+  }
+});
+
 it('lifts the crossing stick clear of a folded sleeve, counting its entire rear section', () => {
   const { body, pose } = fixture();
   const point = (i: number) => new Vector3().fromArray(pose, i);

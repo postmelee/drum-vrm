@@ -43,6 +43,10 @@ enum Movement {
 
 #[path = "transfer_pace.rs"]
 mod transfer_pace;
+
+#[path = "impact_turn.rs"]
+mod impact_turn;
+pub(super) use impact_turn::Impact;
 pub(super) use transfer_pace::Pace;
 
 fn align_forearm(
@@ -202,7 +206,7 @@ struct Sample {
 }
 impl Sample {
     fn allows(&self, values: [f64; 11], shaft_margin: f64) -> bool {
-        // Preserve existing deficits. For the two final passes retain
+        // Preserve existing deficits. For the final passes retain
         // available clearance up to the physical stick-pair margin too.
         values[10] >= self.before[10].min(shaft_margin) - 1e-11
             && values
@@ -286,7 +290,11 @@ impl Motion {
     }
 
     fn recovery_sample(&self, l: usize, t: f64) -> Option<Sample> {
-        let (p, mut hands) = self.technique_sample(t)?;
+        // Earlier passes have no turn tangents or impact curves yet.
+        // Later ones must include both in the reference and other hand.
+        let arms = self.playback_arms(t)?;
+        let p = arms.profile;
+        let mut hands = [arms.hands[0]?, arms.hands[1]?];
         hands[1 - l] = packed(hands[1 - l]);
         Some(Sample {
             t,

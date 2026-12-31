@@ -1,8 +1,61 @@
 import { Quaternion, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { easeWrist, freeCuff, freeTurn, settleFold } from '../src/rig-wrist';
+import { crossingAt, crossingSwings, crossingTurn, crossingYaw, easeWrist, freeCuff, freeTurn,
+  inwardSwings, inwardTurn, lateralBand, nearestStrike, rapidSweep, settleFold } from '../src/rig-wrist';
 import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
+import { STICK_PROFILE } from '../src/stick-geometry';
 import type { Hit } from '../src/types';
+
+it.each([0, 1])('leads the elbow across a tucked return without doubling a timed swing on hand %i', limb => {
+  const side = limb ? 1 : -1;
+  const strike = (time: number, x: number, h = limb) => ({ time, limb: h, target: [x * side, 1, .5] } as Hit);
+  const hits = [strike(1, .5), strike(1.08, -.1, 1 - limb), strike(1.13, -.41)];
+  const spans = inwardSwings({ hits }, hits);
+  expect(spans[1 - limb]).toEqual([]);
+  const at = (t: number, lower = .24, front = .02, depth = 0, room = 1, gap = .2) => {
+    const span = crossingAt(spans[limb], t);
+    return span ? inwardTurn(span, t, .22, lower, front, depth, room, gap) : 0;
+  };
+  const t = 1.083;
+  expect(at(t)).toBeCloseTo(1);
+  for (const contact of [1, 1.02, 1.13]) expect(at(contact)).toBe(0);
+  expect(at(t, .22)).toBe(0);
+  expect(at(t, .24, 0)).toBe(0);
+  expect(at(t, .24, .02, .18)).toBe(0);
+  expect(at(t, .24, .02, .025, 0)).toBe(0);
+  expect(at(t, .24, .02, .025, 1, .05)).toBe(0);
+  const middle = .085;
+  expect(at(t, .24, .02, middle)).toBeCloseTo(.5);
+  // One millimetre through the steepest part must not abruptly release the elbow.
+  const drop = at(t, .24, .02, middle - .0005) - at(t, .24, .02, middle + .0005);
+  expect(drop).toBeGreaterThan(0);
+  expect(drop).toBeLessThan(.009);
+  expect(at(t)).toBeCloseTo(1);
+  const tail = [hits[0], strike(1.135, -.41)];
+  expect(inwardSwings({ hits: tail }, tail)[limb][0].amount).toBeCloseTo(.5);
+  for (const tipSpeedFraction of [.60, .82, .91]) {
+    const cue = { fromHitId: 0, toHitId: 2, tipSpeedFraction };
+    expect(inwardSwings({ hits, pacedCrossings: [cue] }, hits)[limb]).toEqual([]);
+  }
+  for (const pair of [
+    [hits[0], strike(1.09, -.41)], [hits[0], strike(1.16, -.41)],
+    [hits[0], strike(1.13, -.2)], [strike(1, -.5), strike(1.13, .41)],
+    [hits[0], strike(1.06, -.03), hits[2]],
+  ]) expect(inwardSwings({ hits: pair }, pair)[limb]).toEqual([]);
+});
+
+it('uses only the surrounding strikes of the sweeping hand', () => {
+  const strike = (time: number, x: number, limb = 1) => ({ time, target: [x, 1, .5], limb } as Hit);
+  const pair = [strike(1, .42), strike(1.07, -.4, 0), strike(1.105, -.4)];
+  expect(rapidSweep(pair, 1, 1.07)).toBe(true);
+  expect(rapidSweep(pair, 0, 1.07)).toBe(false);
+  for (const t of [.9, 1, 1.105, 1.14]) expect(rapidSweep(pair, 1, t)).toBe(false);
+  expect(rapidSweep([strike(1, -.4, 0), strike(1.105, .42, 0)], 0, 1.065)).toBe(true);
+  expect(rapidSweep([strike(1, .4), strike(1.08, .3)], 1, 1.065)).toBe(false);
+  expect(rapidSweep([strike(1, .5), strike(1.15, -.5)], 1, 1.065)).toBe(false);
+  expect(rapidSweep([strike(1, .5), strike(1.04, -.5)], 1, 1.02)).toBe(false);
+  expect(rapidSweep([strike(1, .44), strike(1.05, -.3), strike(1.12, -.45)], 1, 1.06)).toBe(false);
+});
 
 it('keeps the sleeve pivot out of the attack and rebound for the active hand', () => {
   const hits = [{ time: 0, limb: 0 }, { time: .4, limb: 1 }, { time: .8, limb: 0 }] as Hit[];
@@ -270,4 +323,90 @@ it.each([0, 1])('opens a hanging cuff between hits with elbow, stick tip and wri
   expect(sample(1.1)).toEqual(open);
   body.bodyGeometry.armRadii[limb] = [.05, .05];
   expect(sample(1.1)).toEqual(pose);
+});
+
+it('holds the timed turn as two separated tips pass each other', () => {
+  const span = { start: 1, end: 1.1, amount: .8 };
+  const diameter = 2 * STICK_PROFILE.terminal.at(-1)![1];
+  const turn = (time: number, gap: number, shaft = 1) => crossingTurn(span, time, 0, 1, shaft, gap);
+  // A moving tip can pass the other by over three shaft widths.
+  // Releasing and restoring the yaw here creates a second speed peak.
+  for (let i = -24; i <= 24; ++i) {
+    const dt = i / 3840, t = 1.06 + dt;
+    const gap = Math.hypot(3.1 * diameter, 12 * dt);
+    expect(turn(t, gap)).toBe(turn(t, .2));
+  }
+  const open = turn(1.06, .2);
+  expect(open).toBeGreaterThan(0);
+  expect(turn(1.06, diameter)).toBe(0);
+  expect(turn(1.06, 2 * diameter)).toBeCloseTo(.5 * open, 12);
+  expect(turn(1.06, 3 * diameter)).toBe(open);
+  expect(turn(1.06, .2, 0)).toBe(0);
+});
+
+it.each([0, 1])('spreads a fast outside crossing for hand %i without changing either strike', limb => {
+  const sign = limb ? 1 : -1;
+  const hits = [
+    { time: 1, limb, pieceId: 'tomLow', target: [.48 * sign, .8, .52] },
+    { time: 1.04, limb: 1 - limb, pieceId: 'snare', target: [0, .85, .63] },
+    { time: 1.1, limb, pieceId: 'openHat', target: [-.4 * sign, .95, .51] },
+  ] as Hit[];
+  const cue = { fromHitId: 0, toHitId: 2, tipSpeedFraction: .82 };
+  const plan = { hits, pacedCrossings: [cue] };
+  const lanes = crossingSwings(plan);
+  const turn = (time: number, shaft = 1, gap = .20) => {
+    const span = crossingAt(lanes[limb], time);
+    return span ? crossingTurn(span, time, 0, 1, shaft, gap) : 0;
+  };
+  expect(lanes[1 - limb]).toEqual([]);
+  const moving = turn(1.07);
+  expect(moving).toBeGreaterThan(0);
+  expect(moving).toBeLessThan(.5);
+  expect(turn(1.06)).toBeLessThan(turn(1.08));
+  expect(turn(1.08, 0)).toBe(0);
+  expect(turn(1.08, 1, .01)).toBe(0);
+  for (const t of [1.1, 1.4, 1, .97]) {
+    expect(crossingAt(lanes[limb], t)).toBeUndefined();
+  }
+  expect(turn(1.07)).toBe(moving);
+  const inactive = (tipSpeedFraction: number) =>
+    crossingSwings({ hits, pacedCrossings: [{ ...cue, tipSpeedFraction }] })[limb];
+  expect(inactive(.90)).toEqual([]); // no spare speed
+  expect(inactive(.65)).toEqual([]); // already has time
+  // Identical geometry can be refused by the planner. Keep the
+  // ordinary grip when a turn is missing or references a different hand.
+  expect(crossingSwings({ hits })[limb]).toEqual([]);
+  for (const toHitId of [0, 1, 3]) {
+    expect(crossingSwings({ hits, pacedCrossings: [{ ...cue, toHitId }] })[limb]).toEqual([]);
+  }
+  const span = lanes[limb][0];
+  const yaw = (request: number) => crossingYaw(request, .4, span, 1.05);
+  expect(yaw(-.1)).toBe(0);
+  expect(yaw(.36)).toBe(.36);
+  expect(yaw(.4)).toBeLessThan(.4);
+  expect(yaw(.44)).toBe(.4);
+  expect(crossingYaw(.4, .4, undefined, 1.05)).toBe(.4);
+  for (const t of [1, 1.1]) expect(crossingYaw(.4, .4, span, t)).toBe(.4);
+  // Either tangent at the former hard stop gives the same speed.
+  const h = 1e-6;
+  for (const x of [.38, .4, .42]) {
+    expect((yaw(x + h) - yaw(x)) / h).toBeCloseTo((yaw(x) - yaw(x - h)) / h, 4);
+  }
+  const release = (t: number, round: boolean) =>
+    freeTurn(hits, limb, t, .02, .11, round ? crossingAt(lanes[limb], t) : undefined);
+  expect(release(1.05, true)).toBeLessThan(release(1.05, false));
+  expect(release(1.046, true)).toBeCloseTo(release(1.054, true), 10);
+  for (const t of [1, 1.019, 1.036, 1.067, 1.089, 1.1]) expect(release(t, true)).toBe(release(t, false));
+});
+
+it('rounds the reach switch on a lateral return only near the moving hand’s strike', () => {
+  const hits = [{ limb: 1, time: 1 }, { limb: 0, time: 1.016 }] as Hit[];
+  const band = (t: number, a = .06, b = .06) => lateralBand(a, b, nearestStrike(hits, 1, t, .08));
+  for (const t of [.94, .996, 1, 1.004, 1.041]) expect(band(t)).toBe(.06);
+  expect(band(1.016)).toBeCloseTo(.063, 12);
+  expect(band(.984)).toBe(band(1.016));
+  expect(band(1.016, .08)).toBe(.08);
+  expect(band(1.016, .06, 0)).toBe(.06);
+  const h = 1e-7, at = (x: number) => band(1.016, .06 + x);
+  expect((at(h) - at(0)) / h).toBeCloseTo((at(0) - at(-h)) / h, 4);
 });

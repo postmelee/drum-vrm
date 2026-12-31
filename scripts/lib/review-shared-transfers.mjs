@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Vector3 } from 'three';
 import { createServer } from 'vite';
 import { geometryBytes } from './review-vrm.mjs';
+import { wristAcceleration } from './review-transfers.mjs';
 import { sticksIntersect } from './review-stick-mesh.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -82,7 +83,13 @@ export function mappedWristMotion(at, { source, start, end, limb }, sensitivity 
   };
   const result = { source, limb, start, end, peakMps: peak(intervals), maxFrameStepMm: frame(4, 0).maxFrameStepMm };
   if (sensitivity) {
+    const acceleration = n => {
+      const dt = (end - start) / n;
+      const points = Array.from({ length: n + 1 }, (_, i) => wrist(i === n ? end : start + i * dt).toArray());
+      return wristAcceleration(points, dt);
+    };
     result.sensitivity = {
+      wristAccelerationMps2: acceleration(intervals), fineWristAccelerationMps2: acceleration(4 * intervals),
       intervals, fineIntervals: 4 * intervals, finePeakMps: peak(4 * intervals),
       frames: [4, 2, 1].flatMap(stride => Array.from({ length: stride }, (_, i) => frame(stride, i))),
     };
