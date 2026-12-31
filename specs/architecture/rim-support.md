@@ -81,6 +81,14 @@ and planned palm seats without approach, withdrawal, shoulder-turn,
 free-gesture and idle arm corrections. This control is disabled without
 fitted curves. The comparison uses the same version of the planner.
 
+**Compare** shows the same recording instant before and after the fit.
+The first pane is uncorrected. Both panes share the camera and zoom.
+On a portrait canvas the uncorrected pose appears above the fitted one.
+Read the left and right elbow angles in each pane or select a neighbour
+in either. Closing the comparison restores the previous **Arm fit**
+setting. Append `&compare=1&upper=1&bones=1` to the fragment to start
+with the two upper bodies and their skeletons in view.
+
 A fragment such as `#p=2&t=15.3&lang=en` selects the second listener
 at 15.3 s. If several review windows overlap, the closest active interval
 wins, then the closest anchor time. With no matching interval the viewer

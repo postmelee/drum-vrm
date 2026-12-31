@@ -6,6 +6,7 @@ import { pathReader } from '../../src/band/crowd/flow.ts';
 import { listeners } from '../../src/band/crowd/people.ts';
 import { ease } from '../../src/band/model.ts';
 import { actor } from './rim-actor.mjs';
+import { focusPanes, focusPoint } from '../../src/band/crowd/focus-panes.ts';
 
 const v = (...xyz) => new T.Vector3(...xyz);
 function light(scene) {
@@ -95,12 +96,21 @@ export function focusScene(canvas, { duration, cues, paths }) {
   markers.renderOrder = 101;
   scene.add(markers);
   const hit = new T.Raycaster();
+  let view = focusPanes(1, 1, false),
+    last;
   function pick(x, y) {
+    if (!last) return;
     const box = canvas.getBoundingClientRect();
-    hit.setFromCamera(
-      { x: (2 * (x - box.left)) / box.width - 1, y: 1 - (2 * (y - box.top)) / box.height },
-      camera,
+    const point = focusPoint(
+      view,
+      ((x - box.left) * canvas.clientWidth) / box.width,
+      ((y - box.top) * canvas.clientHeight) / box.height,
     );
+    if (!point) return;
+    // The two panes reuse the same skins. Pose the clicked version before
+    // raycasting so a hand that moved cannot select the person behind it.
+    if (view.panes.length > 1) poseCast(last.id, last.t, last.nearby, point.index === 1);
+    hit.setFromCamera(point, camera);
     const meshes = [];
     for (const [id, a] of cast)
       if (a.root.visible) {
@@ -111,14 +121,16 @@ export function focusScene(canvas, { duration, cues, paths }) {
     const hits = hit.intersectObjects(meshes, false);
     return (hits.find(h => h.object === foreground) ?? hits[0])?.object.userData.listener;
   }
-  function resize() {
+  function resize(compare = false) {
     const w = Math.max(1, canvas.clientWidth),
       h = Math.max(1, canvas.clientHeight);
     renderer.setSize(w, h, false);
-    camera.aspect = w / h;
+    view = focusPanes(w, h, compare);
+    camera.aspect = view.panes[0].width / view.panes[0].height;
     const half = (36 * Math.PI) / 360;
     camera.fov = T.MathUtils.radToDeg(2 * Math.atan(Math.tan(half) * Math.max(1, 0.87 / camera.aspect)));
     camera.updateProjectionMatrix();
+    return view.layout;
   }
   function reset(id, t, upper) {
     const brace = rows[id].some(m => m.number && t >= m.lo && t <= m.hi);
@@ -141,7 +153,7 @@ export function focusScene(canvas, { duration, cues, paths }) {
     skeleton.renderOrder = 100;
     scene.add(skeleton);
   }
-  function draw(id, t, { fit, bones, nearby, upper }) {
+  function poseCast(id, t, nearby, fit) {
     acts = fit ? normal : raw;
     // Translate the floor under the camera. The spine can still lean,
     // bounce or turn relative to the planned ground path.
@@ -183,12 +195,12 @@ export function focusScene(canvas, { duration, cues, paths }) {
     }
     const item = cast.get(id);
     foreground = nearby === 'ghost' ? item.mesh : null;
-    if (upper) {
-      // Track the spine, leaving both hands free to move across the frame.
-      const torso = v().setFromMatrixPosition(item.bones.Chest.matrixWorld);
-      camera.position.add(torso).sub(controls.target);
-      controls.target.copy(torso);
-    }
+    return item;
+  }
+  function drawPane(item, pane, bones) {
+    const bottom = canvas.clientHeight - pane.top - pane.height;
+    renderer.setViewport(pane.left, bottom, pane.width, pane.height);
+    renderer.setScissor(pane.left, bottom, pane.width, pane.height);
     joints(item);
     skeleton.visible = markers.visible = bones;
     if (bones) {
@@ -201,6 +213,23 @@ export function focusScene(canvas, { duration, cues, paths }) {
     }
     renderer.render(scene, camera);
     return [elbow(item.bones, 'Left'), elbow(item.bones, 'Right')];
+  }
+  function draw(id, t, { fit, bones, nearby, upper }) {
+    const pair = view.panes.length === 2;
+    const item = poseCast(id, t, nearby, pair || fit);
+    last = { id, t, nearby };
+    if (upper) {
+      // Track only once. Following two different torsos independently
+      // would hide the movement that made room for the elbow.
+      const torso = v().setFromMatrixPosition(item.bones.Chest.matrixWorld);
+      camera.position.add(torso).sub(controls.target);
+      controls.target.copy(torso);
+    }
+    renderer.setScissorTest(pair);
+    const angles = drawPane(item, view.panes.at(-1), bones);
+    const before = pair ? drawPane(poseCast(id, t, nearby, false), view.panes[0], bones) : undefined;
+    renderer.setScissorTest(false);
+    return { angles, before };
   }
   function observer(fn) {
     controls.addEventListener('change', fn);

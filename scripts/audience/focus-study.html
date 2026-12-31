@@ -38,7 +38,13 @@
         <canvas id="stage" tabindex="0"></canvas>
         <div class="badge"><b id="actor"></b><span id="caption"></span></div>
         <p id="loading" role="status">3D…</p>
-        <output id="bend"><span data-label="elbows"></span> <span id="angles"></span></output>
+        <output class="reading" id="before" hidden>
+          <b data-label="before"></b><span id="beforeAngles"></span>
+        </output>
+        <output class="reading" id="bend">
+          <span id="elbows" data-label="elbows"></span><b id="after" data-label="after" hidden></b>
+          <span id="angles"></span>
+        </output>
       </div>
       <div id="timeline">
         <time id="position"></time>
@@ -72,6 +78,7 @@
           ></label>
           <button id="bones" aria-pressed="false" data-label="bones"></button>
           <button id="fit" aria-pressed="true" data-label="fit"></button>
+          <button id="compare" aria-pressed="false" data-label="compare"></button>
           <button id="upper" aria-pressed="false" data-label="upper"></button>
           <button id="reset" data-label="reset"></button>
         </div>

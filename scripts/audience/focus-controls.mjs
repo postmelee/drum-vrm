@@ -33,6 +33,9 @@ const labels = {
   reset: ['시점 초기화', 'Reset view'],
   fit: ['팔 보정', 'Arm fit'],
   elbows: ['팔꿈치 굽힘', 'Elbow bend'],
+  compare: ['나란히 비교', 'Compare'],
+  before: ['보정 전', 'Before'],
+  after: ['보정 후', 'After'],
   full: ['공연 전체', 'Full performance'],
   catch: ['양손으로 받기', 'Catch'],
   arrival: ['밀려왔다가 돌아가기', 'Rebound at edge'],
@@ -43,8 +46,8 @@ const labels = {
   crowd: ['주변 관객', 'Surrounding row'],
   more: ['조작과 표시 기준', 'Controls and measurements'],
   help: [
-    '드래그로 회전하고 휠이나 두 손가락으로 확대합니다. 다른 관객을 누르면 시각을 유지한 채 그 사람을 따라갑니다. 스페이스바로 재생하거나 멈추고 ← →로 한 프레임씩 이동합니다.\n구간은 배정된 동작입니다. 실제 움직임은 주변 공간에 따라 작아질 수 있습니다. 민트색 선은 동작 구간입니다. 팔을 곧게 펴면 굽힘은 0°입니다.\n팔 보정을 끄면 받기 전후의 팔과 몸통 경로, 춤과 대기 자세의 팔 보정을 제외합니다. 사람의 이동과 손을 대는 위치는 유지합니다. 반투명일 때는 선택한 관객이 가려지지 않습니다. 실제로 가려지는 부분은 주변에서 ‘원래 모습’을 선택해 확인하세요.',
-    'Drag to orbit, scroll or pinch to zoom. Select a neighbour to follow them at the same time. Space toggles playback. Step one frame with the left and right arrows.\nThe list shows scheduled actions. Crowding can limit their amplitude. The mint line marks the action interval. A straight arm has zero bend.\nDisabling Arm fit removes fitted approaches, returns, torso turns and arm corrections during gestures and idle motion. It retains the paths on the floor and the planned palm seats. Faded keeps the selected person visible through the crowd. Choose Solid to check occlusion.',
+    '드래그로 회전하고 휠이나 두 손가락으로 확대합니다. 다른 관객을 누르면 시각을 유지한 채 그 사람을 따라갑니다. 스페이스바로 재생하거나 멈추고 ← →로 한 프레임씩 이동합니다.\n구간은 배정된 동작입니다. 실제 움직임은 주변 공간에 따라 작아질 수 있습니다. 민트색 선은 동작 구간입니다. 팔을 곧게 펴면 굽힘은 0°입니다.\n팔 보정을 끄면 받기 전후의 팔과 몸통 경로, 춤과 대기 자세의 팔 보정을 제외합니다. 사람의 이동과 손을 대는 위치는 유지합니다. 나란히 비교는 시각과 카메라를 맞춰 보정 전후를 보여 줍니다. 두 화면 모두에서 관객을 선택할 수 있습니다. 반투명일 때는 선택한 관객이 가려지지 않습니다. 실제로 가려지는 부분은 주변에서 ‘원래 모습’을 선택해 확인하세요.',
+    'Drag to orbit, scroll or pinch to zoom. Select a neighbour to follow them at the same time. Space toggles playback. Step one frame with the left and right arrows.\nThe list shows scheduled actions. Crowding can limit their amplitude. The mint line marks the action interval. A straight arm has zero bend.\nDisabling Arm fit removes fitted approaches, returns, torso turns and arm corrections during gestures and idle motion. It retains the paths on the floor and the planned palm seats. Compare shows both versions at the same time from one camera. Pick a person in either view. Faded keeps the selected person visible through the crowd. Choose Solid to check occlusion.',
   ],
 };
 const text = k => tr(...labels[k]);
@@ -80,16 +83,18 @@ async function start() {
     stamp = 0,
     dirty = true,
     pointer;
-  const options = { fit: view.enabled, bones: false, nearby: 'ghost', upper: false };
+  const options = { compare: false, fit: view.enabled, bones: false, nearby: 'ghost', upper: false };
   const windowFor = () => rows[id][index] ?? { lo: 0, hi: duration };
   for (let i = 0; i < rows.length; i++) $('person').add(new Option(person(i), String(i)));
   function transport() {
     $('play').textContent = text(playing ? 'pause' : 'play');
     $('play').setAttribute('aria-pressed', String(playing));
-    $('fit').setAttribute('aria-pressed', String(options.fit));
+    $('compare').setAttribute('aria-pressed', String(options.compare));
+    $('compare').disabled = !view.enabled;
+    $('fit').setAttribute('aria-pressed', String(options.compare || options.fit));
     $('bones').setAttribute('aria-pressed', String(options.bones));
     $('upper').setAttribute('aria-pressed', String(options.upper));
-    $('fit').disabled = !view.enabled;
+    $('fit').disabled = !view.enabled || options.compare;
   }
   function update() {
     $('actor').textContent = person(id);
@@ -114,10 +119,13 @@ async function start() {
     dirty = true;
   }
   function draw() {
-    const angles = view.draw(id, seconds, options);
+    const { angles, before } = view.draw(id, seconds, options);
     const current = rows[id][index] ?? rows[id].find(m => m.start <= seconds && seconds <= m.end);
     $('caption').textContent = current ? describe(current) : text('full');
-    $('angles').textContent = tr('왼쪽 ', 'L ') + angles[0] + '° · ' + tr('오른쪽 ', 'R ') + angles[1] + '°';
+    const separator = $('view').dataset.layout === 'down' ? '\n' : ' · ';
+    const bend = pair => tr('왼쪽 ', 'L ') + pair[0] + '°' + separator + tr('오른쪽 ', 'R ') + pair[1] + '°';
+    $('angles').textContent = bend(angles);
+    if (before) $('beforeAngles').textContent = bend(before);
     $('seek').value = String(seconds);
     $('position').textContent = clock(seconds);
     $('seek').setAttribute('aria-valuetext', clock(seconds));
@@ -180,6 +188,11 @@ async function start() {
     dirty = true;
   };
   $('reset').onclick = face;
+  $('compare').onclick = () => {
+    options.compare = !options.compare;
+    resize();
+    transport();
+  };
   $('person').onchange = e => setPerson(+e.target.value);
   $('moment').onchange = e => {
     index = +e.target.value;
@@ -225,13 +238,21 @@ async function start() {
     dirty = true;
   });
   const resize = () => {
-    view.resize();
+    const layout = view.resize(options.compare);
+    $('view').dataset.layout = layout;
+    const pair = layout !== 'single';
+    $('before').hidden = $('after').hidden = !pair;
+    $('elbows').hidden = pair;
     dirty = true;
   };
   new ResizeObserver(resize).observe(canvas);
   function openMoment() {
     const query = params();
     en = locale();
+    options.compare = view.enabled && query.get('compare') === '1';
+    if (query.has('upper')) options.upper = query.get('upper') === '1';
+    if (query.has('bones')) options.bones = query.get('bones') === '1';
+    resize();
     const asked = Number(query.get('p')) - 1;
     id = Number.isInteger(asked) && rows[asked] ? asked : fallback;
     const time = query.get('t');
@@ -245,7 +266,6 @@ async function start() {
   }
   // A link can also replace the current fragment without a page load.
   window.addEventListener('hashchange', openMoment);
-  resize();
   openMoment();
   $('loading').hidden = true;
   requestAnimationFrame(tick);
