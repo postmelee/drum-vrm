@@ -37,7 +37,7 @@ import { NotificationStore } from './notification-store';
 import { NotificationFeedback } from './notification-feedback';
 import { mountNotifications } from './notifications';
 import { studioTemplate, mountStudioChrome } from './studio-template';
-import { prepareAutomaticFit, fittedCalibration, layoutViolationMessage } from './automatic-fit';
+import { prepareAutomaticFit, fittedCalibration, layoutViolationMessage, losesAllHandHits } from './automatic-fit';
 import { DrumTimeline, createTimelineNotes } from './timeline';
 import { arrangementOf, nearestNoteGroup, noteSources, withArrangementEdit, type Arrangement } from './arrangement';
 import { DrumScene, type CameraView } from './scene';
@@ -557,6 +557,17 @@ async function adoptRig(model: HumanoidRigAdapter, mode: MotionMode = motionMode
         kit=result.kit;
       }
       staged=await prepareSetupInBackground(adapter.measureCalibration(seat,kit),kit);
+      // A retained kit can still be unplayable at the newly measured seat.
+      // Reject this switch before replacing the rig, evaluator or undo state.
+      if(mode==='fitted' && previous instanceof SharedHumanoidRigAdapter && previous.model===model
+          && plan && staged.plan && losesAllHandHits(plan.hits,staged.plan.hits)) {
+        staged.dispose();
+        updateFrame(time);
+        feedback.warn(msg('No hand hits could be assigned. Kept the shared skeleton.',
+          '손 타격을 하나도 배정할 수 없어 공통 스켈레톤을 유지했습니다.'),
+          { label: msg('Edit drum layout', '드럼 배치 조정'), run: () => openPanel('drums') }, true);
+        return;
+      }
       layoutChanged=true;
       scene.setKitLayout(kit);
       await scene.whenEquipmentReady();

@@ -802,6 +802,8 @@ export const japanese: ReadonlyMap<string, string> = new Map([
   ["Check browser storage and try again","ブラウザの空き容量を確認して再試行してください"],
   ["Preparing motion…","モーションを準備中…"],
   ["Motion mode changed","モーションモードを変更しました"],
+  ["No hand hits could be assigned. Kept the shared skeleton.","手で叩く打音を割り当てられなかったため、共通スケルトンを維持しました。"],
+  ["Edit drum layout","ドラムの配置を調整"],
   ["VRM optimized · {0} → {1} MiB","VRMを最適化しました · {0} → {1} MiB"],
   ["Preparing character…","キャラクターを準備中…"],
   ["Character ready","キャラクターの準備ができました"],

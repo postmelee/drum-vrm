@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { layoutViolationMessage, prepareAutomaticFit } from '../src/automatic-fit';
+import { layoutViolationMessage, losesAllHandHits, prepareAutomaticFit } from '../src/automatic-fit';
 import { applyKitHardwarePreset } from '../src/kit-layout-presets';
 import { setLocale, translate } from '../src/i18n';
 import type { KitFitProposal, KitPiece, PieceId, RigProfile } from '../src/types';
@@ -8,6 +8,28 @@ const ids: PieceId[]=['kick','snare','hihat','openHat','pedalHat','tomHigh','tom
 const layout=(radius=.2):KitPiece[]=>ids.map(id=>({id,label:id,position:[0,id==='kick'||id==='pedalHat'?.08:1,.5],radius}));
 const profile={id:'body',lengths:[[.2,.3],[.2,.3],[.4,.4],[.4,.4]]} as RigProfile;
 const proposal=(kit:KitPiece[],complete=true):KitFitProposal=>({kit,complete,scale:.8,translation:[0,0,0],pieceAdjustments:[],unreachablePieceIds:complete?[]:['ride'],clearancePieceIds:[]});
+
+describe('switching a playing character to fitted motion', () => {
+  const hits = (...limbs: (number | null)[]) => limbs.map(limb => ({ limb }));
+
+  it('detects loss of the last hand assignment even when pedal hits remain', () => {
+    const feetOnly = hits(null, 2, null, 3, null);
+    expect(losesAllHandHits(hits(0, 2, null, 3, null), feetOnly)).toBe(true);
+    expect(losesAllHandHits(hits(null, 2, 1, 3, null), feetOnly)).toBe(true);
+    expect(losesAllHandHits(hits(0, 1), hits(null, null))).toBe(true);
+  });
+
+  it('permits hand changes and leaves partial assignments to diagnostics', () => {
+    expect(losesAllHandHits(hits(0, 0), hits(1, null))).toBe(false);
+    expect(losesAllHandHits(hits(1), hits(0))).toBe(false);
+  });
+
+  it('does not require a hand for an empty, unassigned or pedal-only score', () => {
+    expect(losesAllHandHits([], [])).toBe(false);
+    expect(losesAllHandHits(hits(null), hits(null))).toBe(false);
+    expect(losesAllHandHits(hits(2, 3), hits(2, 3))).toBe(false);
+  });
+});
 
 describe('automatic import fitting',()=>{
   it('retains layout advisories on a complete fit and explains head access in both languages',async()=>{

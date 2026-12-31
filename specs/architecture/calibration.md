@@ -262,14 +262,14 @@ return the **original layout unchanged**, `scale: 1`, zero translation, `pieceAd
 `clearancePieceIds` identifies unresolved common equipment geometry. `layoutViolations` separates
 arrangement and structural lower-limb failures. Optional `advisoryLayoutViolations` lists measured leg/foot
 envelopes and broad `head-approach:<head>:<obstacle>` warnings, excluding reported hard failures. It never gates
-`complete`; absence in an older response means unreported, not clear. The browser shows these in Analysis,
-not as fit-failure toasts. The browser automatically applies a complete fit when
-importing a character in fitted mode, and offers persistent undo. Incomplete fitting retains
-a usable previous layout and explicit warnings. Repeated imports start from the last explicit layout
-baseline rather than repeatedly shrinking an automatic result. Saved project reopening bypasses fitting and
-restores the recorded setup exactly. Fitting a successful result again leaves the layout unchanged and
-returns no local adjustments. These numeric guards do not establish universal fit across VRM or FBX body
-shapes; rendered comparisons remain necessary.
+`complete`; absence in an older response means unreported, not clear. Review these in Analysis without raising a fit-failure notification.
+In fitted mode a complete import fit applies with persistent undo.
+An incomplete fit keeps the current kit and warns. Repeated imports use the last explicit layout to avoid
+compounding scale changes. On a shared-to-fitted switch for the same loaded character, reject the staged
+plan if the current song has hand hits and the candidate assigns none. Keep the shared plan, kit and seat,
+and offer layout editing. Partial assignments still use diagnostics. Saved projects bypass fitting and restore
+their recorded setup. Repeating a successful fit leaves the layout unchanged with no local adjustments.
+Verify rendered motion across VRM and FBX shapes separately from the numeric guards.
 
 The result includes `capabilities`: a bounded ordered left/right target-pair audit, geometry source,
 checked-target/pair counts and the required-pair outcome. The canonical eight hand-played surfaces produce
