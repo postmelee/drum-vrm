@@ -22,8 +22,7 @@
 }
 body {
   margin: 0;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
-    env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   height: 100dvh;
   min-height: 330px;
   min-width: 320px;
@@ -256,8 +255,7 @@ output {
   appearance: none;
   -webkit-appearance: none;
   background:
-    linear-gradient(to right, var(--text) var(--amount, 0%), #424954 var(--amount, 0%)) center/100% 3px
-      no-repeat,
+    linear-gradient(to right, var(--text) var(--amount, 0%), #424954 var(--amount, 0%)) center/100% 3px no-repeat,
     repeating-linear-gradient(90deg, #687080 0 1px, transparent 1px var(--step)) center/100% 11px no-repeat;
 }
 #time::-webkit-slider-thumb {
@@ -291,6 +289,7 @@ output {
 }
 @media (max-width: 1060px) {
   #rig span,
+  #pair-file span,
   #frame {
     display: none;
   }
@@ -434,5 +433,101 @@ output {
     padding-inline: 3px;
     min-width: auto;
     font-size: 11px;
+  }
+}
+
+#moves.pair-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(390px, 48vw);
+  gap: 5px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.pair-grid label {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.pair-grid label:first-child span {
+  color: var(--ny);
+}
+.pair-grid label:last-child span {
+  color: var(--fl);
+}
+.pair-grid span {
+  margin-left: 5px;
+  font-weight: 650;
+}
+#moves.pair-grid select {
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+  margin-left: 0;
+  color: var(--text);
+}
+@media (max-width: 775px) and (min-height: 470px) {
+  #moves.pair-grid {
+    width: 100%;
+  }
+}
+@media (max-height: 469px) and (max-width: 775px) {
+  #moves.pair-grid {
+    width: min(53vw, 370px);
+  }
+}
+@media (max-height: 469px) and (max-width: 555px) {
+  #moves.pair-grid {
+    width: calc(100% - 140px);
+  }
+}
+.pair-grid select,
+#clip {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 570;
+  min-height: 36px;
+  padding: 0 8px;
+  margin-left: 4px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  background: var(--surface);
+  border-radius: 8px;
+  max-width: clamp(98px, 17vw, 160px);
+  cursor: pointer;
+}
+#clip.active {
+  color: var(--bg);
+  background: var(--text);
+}
+.pair-grid select:focus-visible,
+#clip:focus-visible {
+  outline: 2px solid var(--ny);
+  outline-offset: 2px;
+}
+@media (max-width: 775px) {
+  .pair-grid select,
+  #clip {
+    font-size: 12px;
+    padding: 0 2px;
+    max-width: 32vw;
+    margin-left: 0;
+  }
+  #moves.club {
+    max-width: 380px;
+  }
+}
+@media (max-height: 469px) and (max-width: 775px) {
+  #clip {
+    min-height: 29px;
+    max-width: 23vw;
+  }
+  #moves.club button {
+    min-width: 0;
+    font-size: 11px;
+    padding-inline: 3px;
   }
 }

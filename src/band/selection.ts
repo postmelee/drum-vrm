@@ -5,12 +5,14 @@ import { saveCuts, type View, type Shot } from './director';
 
 export { selectGear, type GearSelection } from './gear/catalog';
 
-// Keep the URL codes for old stage and audience views. Reserve the three
-// floor positions even in the empty room so a grip never reopens as a pit.
+// URL cut codes predate both the fretboard close-ups and the tracking
+// cameras. Keep the three original floor slots even for an empty room.
+// Append the tracking shots after every grip so the old codes still fit.
 function refitOrder(views: readonly View[]) {
-  const codes: (View | undefined)[] = views.filter(v => v.lens !== 'grip');
+  const tracking = (v: View) => v.lens === 'contact' || v.lens === 'dancer' || v.lens === 'rim';
+  const codes: (View | undefined)[] = views.filter(v => v.lens !== 'grip' && !tracking(v));
   if (!views.some(v => v.lens === 'pit')) codes.push(undefined, undefined, undefined);
-  return codes.concat(views.filter(v => v.lens === 'grip'));
+  return codes.concat(views.filter(v => v.lens === 'grip'), views.filter(tracking));
 }
 
 // A model change reloads the standalone document to refit the arms, leads,

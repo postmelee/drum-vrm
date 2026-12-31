@@ -1,10 +1,11 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { traffic } from './traffic.mjs';
+import { loadFloor } from './load-floor.mjs';
 import { parseArgs } from 'node:util';
 import { Matrix4, Vector3 } from 'three';
 import { applyPose, makeRig } from './rig.mjs';
 import { choreograph } from '../../src/band/crowd/choreography.ts';
 import { listeners } from '../../src/band/crowd/people.ts';
+import { selectClip } from '../../src/band/crowd/reference.ts';
 import { rounds } from '../../src/band/crowd/turns.ts';
 
 // Read the embedded trajectories as data. Pose evaluation uses the
@@ -14,23 +15,9 @@ const { positionals, values } = parseArgs({
   options: { start: { type: 'string' }, duration: { type: 'string' }, fps: { type: 'string' } },
 });
 const [name = 'take'] = positionals;
-if (positionals.length > 1 || !/^[-\w]{1,64}$/.test(name)) throw Error('Expected a local take name.');
+if (positionals.length > 1) throw Error('Expected a local take name.');
 
-function loadFloor() {
-  const html = readFileSync(join('.local/band.noindex', name, 'Band Studio.html'), 'utf8');
-  function data(id) {
-    const start = '<script id="' + id + '" type="application/octet-stream">';
-    const index = html.indexOf(start);
-    const end = html.indexOf('</script>', index);
-    if (index < 0 || end < 0) throw Error('Build this studio with --audience before checking its floor.');
-    return Buffer.from(html.slice(index + start.length, end), 'base64');
-  }
-  const { duration } = JSON.parse(data('project'));
-  const cues = JSON.parse(data('audience-cues'));
-  const paths = new Int16Array(Uint8Array.from(data('audience-paths')).buffer);
-  return { duration, cues, paths };
-}
-const { duration, cues, paths } = loadFloor();
+const { duration, cues, paths } = loadFloor(name);
 const start = Number(values.start ?? 0);
 const seconds = Math.min(duration - start, Number(values.duration ?? duration));
 const fps = Number(values.fps ?? 60);
@@ -113,12 +100,21 @@ for (let frame = 0; frame < frames; frame++) {
     for (let j = 0; j < p.id; j++) spacing(row, rows[j], t);
   }
 }
+const phrases = people.flatMap(person => rounds(cues, person));
+const visits = cues.visits ?? [];
 const report = {
   interval: { start, seconds, fps, frames, poses, pairs, measures },
   take: {
     people: people.length,
     openings: cues.bursts,
-    soloPhrases: people.reduce((n, p) => n + rounds(cues, p).length, 0),
+    plannedVisits: visits.reduce((n, list) => n + list.length, 0),
+    visitors: visits.filter(list => list.length).length,
+    soloPhrases: phrases.length,
+    soloists: people.filter(person => rounds(cues, person).length).length,
+    referenceClips: cues.reference?.clips.length ?? 0,
+    matchedPhrases: cues.reference ? phrases.filter(s => selectClip(cues.reference, s)).length : 0,
+    ...traffic(people, cues, paths),
+    directedReaches: (cues.pushes ?? []).reduce((n, list) => n + list.length, 0),
     guardedGestures: cues.guards.flat().length,
     adjustedSteps: cues.sites.reduce((n, row) => n + Object.keys(row).length, 0),
   },

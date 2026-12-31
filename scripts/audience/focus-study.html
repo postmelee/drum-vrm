@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Band Studio</title>
+    <!-- css -->
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="identity">
+          <svg
+            width="27"
+            height="27"
+            viewBox="0 0 32 32"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3.5"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M3 9v14M9 4v24M15 11v10M21 6v20M27 12v8" />
+          </svg>
+          <h1 data-label="title"></h1>
+        </div>
+        <label
+          ><span data-label="who"></span
+          ><select id="person"></select
+        ></label>
+        <label class="grow"
+          ><span data-label="what"></span
+          ><select id="moment"></select
+        ></label>
+        <button id="lang" data-label="lang"></button>
+      </header>
+      <div id="view">
+        <canvas id="stage" tabindex="0"></canvas>
+        <div class="badge"><b id="actor"></b><span id="caption"></span></div>
+        <p id="loading" role="status">3D…</p>
+        <output id="bend"><span data-label="elbows"></span> <span id="angles"></span></output>
+      </div>
+      <div id="timeline">
+        <time id="position"></time>
+        <div class="track">
+          <div id="span" hidden></div>
+          <input id="seek" type="range" min="0" max="1" value="0" step="any" />
+        </div>
+        <time id="end"></time>
+      </div>
+      <section id="buttons">
+        <div class="row">
+          <button id="back">‹</button>
+          <button id="play" data-label="play"></button>
+          <button id="next">›</button>
+          <label
+            ><span data-label="speed"></span
+            ><select id="speed">
+              <option value="0.25">¼×</option>
+              <option value="0.5" selected>½×</option>
+              <option value="1">1×</option>
+            </select></label
+          >
+        </div>
+        <div class="row">
+          <label
+            ><span data-label="nearby"></span
+            ><select id="nearby">
+              <option value="ghost" data-label="ghost"></option>
+              <option value="natural" data-label="natural"></option>
+              <option value="hide" data-label="hide"></option></select
+          ></label>
+          <button id="bones" aria-pressed="false" data-label="bones"></button>
+          <button id="fit" aria-pressed="true" data-label="fit"></button>
+          <button id="upper" aria-pressed="false" data-label="upper"></button>
+          <button id="reset" data-label="reset"></button>
+        </div>
+      </section>
+      <details>
+        <summary data-label="more"></summary>
+        <p data-label="help"></p>
+      </details>
+    </main>
+    <!-- data -->
+    <!-- license -->
+    <!-- js -->
+  </body>
+</html>

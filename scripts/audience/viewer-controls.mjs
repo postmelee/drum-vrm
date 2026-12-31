@@ -2,29 +2,51 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { lightRoom } from './viewer-room.mjs';
+import { pairPicker, sharedPhase } from './viewer-pairs.mjs';
+import { motionLabels } from './motion-labels.mjs';
 
 const el = id => document.getElementById(id);
 const canvas = document.querySelector('canvas');
 const club = JSON.parse(el('club')?.textContent ?? 'null');
+const pairs = JSON.parse(el('pairs')?.textContent ?? 'null');
+const isGroup = i => club && !pairs && i < 2;
+let selector, picker;
 if (club) {
-  document.title = 'Pit Room';
-  document.querySelector('h1').lastChild.textContent = 'Pit Room';
+  document.title = pairs ? 'Pairs' : 'Pit Room';
+  document.querySelector('h1').lastChild.textContent = document.title;
   el('moves').classList.add('club');
-  el('moves').replaceChildren(
-    ...club.map((key, i) => {
-      const button = document.createElement('button');
-      button.dataset.text = key;
-      if (i === 2) button.className = 'separate';
-      return button;
-    }),
-  );
+  if (pairs) picker = pairPicker(el('moves'), pairs);
+  else {
+    el('moves').replaceChildren(
+      ...club.slice(0, 2).map(key => {
+        const button = document.createElement('button');
+        button.dataset.text = key;
+
+        return button;
+      }),
+    );
+    selector = document.createElement('select');
+    selector.id = 'clip';
+    selector.dataset.label = 'single';
+    for (let i = 1; i < club.length; i++) {
+      const option = document.createElement('option');
+      option.value = String(i);
+      if (i === 1) option.disabled = true;
+      selector.append(option);
+    }
+    selector.selectedIndex = 0;
+    selector.hidden = club.length === 2;
+    el('moves').append(selector);
+  }
   el('view').hidden = true;
   el('angles').hidden = false;
   document.querySelectorAll('.name').forEach(n => (n.hidden = true));
 }
 const words = {
   Club: ['전체 관객', 'Crowd'],
-  Quartet: ['4인', 'Quartet'],
+  Entrants: ['진입 관객', 'Entrants'],
+  single: ['개인 동작', 'Solo moves'],
+  glb: ['선택한 조합을 GLB로 저장', 'Save selected GLB'],
   Windmill: ['윈드밀', 'Windmill'],
   Slam: ['슬램', 'Slam'],
   Rebound: ['점프', 'Rebound'],
@@ -78,6 +100,15 @@ function locale() {
     e.setAttribute('aria-label', label);
     if (e.tagName === 'BUTTON') e.title = label;
   });
+  if (selector)
+    Array.from(selector.options).forEach((o, index) => {
+      const key = club[index + 1];
+      const name = index ? motionLabels.get(key) : words.single;
+      const layer = club.length - Number(el('club').dataset.layers ?? 0);
+      const prefix = index + 1 >= layer ? ['상체 · ', 'Upper · '][lang] : '';
+      o.textContent = prefix + (name?.[lang] ?? key);
+    });
+  picker?.locale(lang);
   canvas.title = words.keys[lang];
 }
 function select(group, value) {
@@ -149,6 +180,7 @@ async function actor(i, scene, room) {
   const raw = atob(source.textContent);
   const data = new Uint8Array(raw.length);
   for (let k = 0; k < data.length; k++) data[k] = raw.charCodeAt(k);
+  const file = pairs ? new Blob([data], { type: 'model/gltf-binary' }) : undefined;
   source.remove();
   const model = await new GLTFLoader().parseAsync(data.buffer, '');
   const root = model.scene;
@@ -170,7 +202,7 @@ async function actor(i, scene, room) {
     const overlay = rigOverlay(root, scene, voices > 1 ? j % 2 : i, prefix);
     // The two larger groups have prefixed skeletons and a single
     // instanced overlay. Use the directional shadow map for their feet.
-    const contact = club && i < 2 ? () => {} : room.attach(root, prefix);
+    const contact = isGroup(i) ? () => {} : room.attach(root, prefix);
     return (visible, rig) => {
       contact();
       overlay(visible && rig);
@@ -192,6 +224,7 @@ async function actor(i, scene, room) {
   const name = document.querySelector(i ? '.name.fl' : '.name.ny');
   return {
     name,
+    file,
     durations: clips.map(c => c.duration),
     pose(id, seconds, lane, show, rig) {
       if (show && id !== active) {
@@ -219,7 +252,7 @@ async function start() {
     el('requirements').hidden = false;
     canvas.hidden = true;
     document.querySelectorAll('.name').forEach(label => (label.hidden = true));
-    document.querySelectorAll('input, button:not(#lang)').forEach(control => (control.disabled = true));
+    document.querySelectorAll('input, select, button:not(#lang)').forEach(control => (control.disabled = true));
     return;
   }
   renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -239,9 +272,11 @@ async function start() {
   const actors = await Promise.all(Array.from({ length: club?.length ?? 4 }, (_, i) => actor(i, scene, room)));
   const [ny, fl, pit, duel] = actors;
   const dancers = [ny, fl];
-  const durations = club ? actors.flatMap(a => a.durations) : [...ny.durations, ...pit.durations, ...duel.durations];
-  let family = 0,
-    time = club ? 10 : 0,
+  const durations = club
+    ? actors.flatMap(a => a.durations)
+    : [...ny.durations, ...pit.durations, ...duel.durations];
+  let family = picker?.initial ?? 0,
+    time = isGroup(0) ? 10 : 0,
     who = 1,
     rate = 1,
     rig = false,
@@ -260,35 +295,29 @@ async function start() {
       [0.377, 0.54],
       [0.384, 0.478],
     ],
-    [
-      [0.229, 0.337],
-      [0.236, 0.32],
-      [0.332, 0.353],
-    ],
-    [
-      [0.277, 0.241],
-      [0.249, 0.216],
-      [0.21, 0.222],
-    ],
-    [
-      [0.294, 0.289],
-      [0.26, 0.251],
-      [0.222, 0.292],
-    ],
-    [
-      [0.325, 0.245],
-      [0.287, 0.205],
-      [0.224, 0.261],
-    ],
   ];
   let direction = 0;
   function focusHeight(id) {
     if (!club) return id === 4 ? 0.69 : 0.92;
-    return [0.8, 0.83, 1, 1, 1.205][id];
+    return isGroup(id) ? (id === 0 ? 0.8 : 0.86) : 1.01;
   }
   function fit(aspect, duo, pit, id = family, view = direction) {
     if (club) {
-      const [height, span] = framing[id][view];
+      if (pairs) id = 2;
+      const [height, span] =
+        id === 0
+          ? framing[0][view]
+          : id === 1
+            ? [
+                [0.32, 0.589],
+                [0.38, 0.56],
+                [0.489, 0.544],
+              ][view]
+            : [
+                [0.306, 0.304],
+                [0.29, 0.298],
+                [0.264, 0.28],
+              ][view];
       return T.MathUtils.radToDeg(2 * Math.atan(Math.max(height, span / aspect)));
     }
     if (pit) return T.MathUtils.radToDeg(2 * Math.atan(Math.max(0.263, 0.475 / aspect)));
@@ -296,9 +325,9 @@ async function start() {
     return T.MathUtils.radToDeg(2 * Math.atan(size / 8.84));
   }
   function preset(index) {
-    const all = club && family === 0;
-    const group = club ? family === 1 : family === 4;
-    orbit.maxDistance = all ? 21 : group ? 13 : 5.8;
+    const all = isGroup(family) && family === 0;
+    const group = club ? isGroup(family) && family === 1 : family === 4;
+    orbit.maxDistance = all ? 21 : group ? 17 : 5.8;
     orbit.minDistance = group ? 2.5 : 1.35;
     const eye = all
       ? [
@@ -308,9 +337,9 @@ async function start() {
         ]
       : group
         ? [
-            [0, 4.35, 8.6],
-            [4.4, 5.6, 7.6],
-            [0.25, 9.65, 1.55],
+            [0, 5.21, 10.2],
+            [5.08, 6.31, 9.25],
+            [0.25, 11.85, 1.55],
           ]
         : [
             [0, 1.37, 4.4],
@@ -346,7 +375,7 @@ async function start() {
   const point = new T.Vector3();
   function draw(cam, id, t, view, showBones, pane = -1) {
     if (club) {
-      room.lanes(id === 0 ? -2 : id === 1 ? -1 : 0);
+      room.lanes(isGroup(id) ? id - 2 : 0);
       actors.forEach((a, index) => a.pose(0, t, 0, index === id, showBones));
       renderer.render(scene, cam);
       return;
@@ -394,9 +423,11 @@ async function start() {
     slider.style.setProperty(
       '--step',
       club
-        ? family < 2
-          ? '2.5%'
-          : '12.5%'
+        ? pairs
+          ? 100 / pairs[family].gestures + '%'
+          : isGroup(family)
+            ? '2.5%'
+            : '12.5%'
         : family === 5
           ? 100 / 44 + '%'
           : family === 2 || family === 4
@@ -414,6 +445,7 @@ async function start() {
   function buttons(group, value, action) {
     select(group, value);
     [...el(group).children].forEach((button, i) => {
+      if (button === selector) return;
       button.onclick = () => {
         select(group, i);
         action(i);
@@ -421,7 +453,12 @@ async function start() {
       };
     });
   }
-  buttons('moves', family, i => {
+  function switchMove(i) {
+    if (selector) {
+      selector.selectedIndex = Math.max(0, i - 1);
+      selector.classList.toggle('active', i > 1);
+      selector.removeAttribute('aria-pressed');
+    }
     const reframe = i !== family && (club || i >= 4 || family >= 4);
     family = i;
     time = 0;
@@ -431,7 +468,32 @@ async function start() {
       resize();
       reset();
     }
-  });
+    dirty = true;
+  }
+  if (picker) {
+    const save = el('pair-file');
+    save.hidden = false;
+    save.onclick = () => {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(actors[family].file);
+      link.download = club[family] + '.glb';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    };
+    picker.listen(i => {
+      time = durations[i] * sharedPhase(pairs[family], pairs[i], time / durations[family]);
+      family = i;
+      dirty = true;
+    });
+  } else buttons('moves', family, switchMove);
+  if (selector) {
+    selector.removeAttribute('aria-pressed');
+    selector.onchange = () => {
+      const i = Number(selector.value);
+      select('moves', i);
+      switchMove(i);
+    };
+  }
   buttons('angles', 0, preset);
   buttons('view', who, i => {
     who = i;
@@ -474,7 +536,7 @@ async function start() {
     if (e.detail && e.target.closest('button')) canvas.focus({ preventScroll: true });
   });
   document.addEventListener('keydown', e => {
-    if (e.altKey || e.ctrlKey || e.metaKey || exporting) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || exporting || e.target.tagName === 'SELECT') return;
     if (e.code === 'Space' && e.target.tagName !== 'BUTTON') {
       if (!e.repeat) toggle();
     } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') step(e.code === 'ArrowLeft' ? -1 : 1);
@@ -505,17 +567,17 @@ async function start() {
       exporting = true;
       if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
       lens.aspect = w / h;
-      if (club && id === 0) {
+      if (isGroup(id) && id === 0) {
         lens.position.set(7.4, 8.3, 11.87);
         lens.lookAt(0, focusHeight(id), -0.94);
-      } else if (club ? id === 1 : id === 4) {
-        lens.position.set(1.43 * Math.cos((seconds * 2 * Math.PI) / durations[id]), 4.2, 8.46);
+      } else if (club ? isGroup(id) && id === 1 : id === 4) {
+        lens.position.set(1.43 * Math.cos((seconds * 2 * Math.PI) / durations[id]), 5.21, 10.2);
         lens.lookAt(0, focusHeight(id), 0);
       } else {
         lens.position.set(0, 1.37, 4.4);
         lens.lookAt(0, focusHeight(id), 0);
       }
-      lens.fov = fit(lens.aspect, true, id === 4, id, id === 0 ? 1 : 0);
+      lens.fov = fit(lens.aspect, true, id === 4, id, isGroup(id) && id === 0 ? 1 : 0);
       lens.updateProjectionMatrix();
       draw(lens, id, seconds, 1, false);
       return canvas;

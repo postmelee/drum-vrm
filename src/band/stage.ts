@@ -79,7 +79,7 @@ export async function prepareStage(
   const vocals = show.vocalPlayer === undefined ? dedicated : players[show.vocalPlayer].vocal;
   // Preserve the cut IDs and edited camera track even if the drummer omitted a hit.
   const shots = cutList(show, drum.original.hits);
-  if (audience) floorCuts(shots, audience.cues, show);
+  if (audience) floorCuts(shots, audience.cues, show, audience.contact);
   const original = shots.map(s => ({ ...s }));
   let drive = bandDrive(drum.plan.hits);
   async function setDrumPart(pick?: File | 'embedded', options?: ImportOptions) {
@@ -102,7 +102,10 @@ export async function prepareStage(
   const exposure = () => drum.renderer.render(scene, camera);
   let clock = 0;
   const draw = () => {
-    const distant = !orbit && !compare && ['wide', 'room', 'pit', 'rail', 'floor'].includes(current.lens);
+    const distant =
+      !orbit &&
+      !compare &&
+      ['wide', 'room', 'pit', 'rail', 'floor', 'contact', 'dancer', 'rim'].includes(current.lens);
     audience?.draw(clock, orbit || distant, distant && current.lens !== 'rail');
     drum.drape?.apply();
     try {
@@ -124,6 +127,9 @@ export async function prepareStage(
             pit: 0,
             rail: 0,
             floor: 0,
+            contact: 0,
+            dancer: 0,
+            rim: 0,
           }[current.lens];
       if (blur) lens.render(drum.renderer, camera, 1 / current.focus, blur, exposure);
       else exposure();
@@ -150,6 +156,8 @@ export async function prepareStage(
             drum.plan.kit,
             !!audience,
             audience ? sample(audience.cues.open, clock) : 0,
+            audience?.contact,
+            clock,
           );
       },
     ],

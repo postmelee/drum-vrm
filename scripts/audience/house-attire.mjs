@@ -1,3 +1,4 @@
+import { digits } from './digits.mjs';
 import { blend } from './wardrobe-geometry.mjs';
 
 const torso = (_, y) =>
@@ -7,7 +8,7 @@ const torso = (_, y) =>
       ? blend('Spine', 'Chest', (y - 1060) / 150)
       : blend('Chest', 'UpperChest', (y - 1210) / 145);
 
-function arm({ loft, cord, fabric }, { skin, shirt, accent, top, broad, slim, name }, side, sign) {
+function arm({ loft, cord, oval, fabric }, { skin, shirt, accent, top, broad, slim, name }, side, sign) {
   const shoulder = side + 'Shoulder',
     upper = side + 'UpperArm';
   const lower = side + 'LowerArm',
@@ -17,7 +18,7 @@ function arm({ loft, cord, fabric }, { skin, shirt, accent, top, broad, slim, na
     if (radius < 158) return blend('UpperChest', shoulder, (radius - 92) / 66);
     if (radius < 357) return blend(shoulder, upper, (radius - 158) / 103);
     if (radius < 655) return blend(upper, lower, (radius - 434) / 122);
-    return blend(lower, hand, (radius - 719) / 74);
+    return blend(lower, hand, (radius - 719) / 54);
   };
   const fit = broad ? 1.1 : slim ? 0.86 : 1;
   const across = (x, y, z) => {
@@ -51,6 +52,7 @@ function arm({ loft, cord, fabric }, { skin, shirt, accent, top, broad, slim, na
           ]),
       [699, 29, 30],
       [751, 23, 32],
+      [773, 19, 36],
       [791, 25, 42],
       [828, 26, 42],
       [848, 18, 38],
@@ -76,7 +78,10 @@ function arm({ loft, cord, fabric }, { skin, shirt, accent, top, broad, slim, na
           [356, 77, 85, 0, 6],
           [378, 75, 84, 0, 6],
         ];
-    fabric('shirt', () =>
+    fabric('shirt', () => {
+      // Retain the cap of the sleeve when a full overhead swing folds
+      // the upper-arm rings across the clavicle.
+      oval([sign * 183, 1430, 0], [70 * fit, 64 * fit, 74 * fit], shirt, shoulder);
       loft(
         [
           [105, 53, 78],
@@ -89,8 +94,8 @@ function arm({ loft, cord, fabric }, { skin, shirt, accent, top, broad, slim, na
         shirt,
         rig,
         opts,
-      ),
-    );
+      );
+    });
   }
   if (sign === 1 && !hood)
     loft(
@@ -114,33 +119,7 @@ function arm({ loft, cord, fabric }, { skin, shirt, accent, top, broad, slim, na
         opts,
       );
   }
-  for (let i = 0; i < 4; i++) {
-    const z = 30 - i * 20,
-      tip = 866 + [0, 4, 0, -8][i];
-    cord(
-      [
-        [sign * 825, 1436, z],
-        [sign * tip, 1420, z],
-        [sign * (tip - 5), 1389, z],
-        [sign * (tip - 33), 1380, z],
-      ],
-      [12, 11, 10, 7],
-      skin,
-      hand,
-      4,
-    );
-  }
-  cord(
-    [
-      [sign * 783, 1420, 20],
-      [sign * 815, 1405, 45],
-      [sign * 844, 1393, 32],
-    ],
-    [17, 14, 10],
-    skin,
-    hand,
-    5,
-  );
+  digits(cord, skin, side, sign);
 }
 
 function hood({ loft, cord, fabric }, { shirt, accent }) {

@@ -183,6 +183,9 @@ const shotName = ({ lens, player }: View) =>
     room: tr('Side view', '사이드'),
     pit: tr('Pit overview', '모시핏 전경'),
     floor: tr('In the crowd', '관객 시점'),
+    rim: tr('Follow catches', '양손 받기 따라가기'),
+    dancer: tr('Follow dancer', '동작 따라가기'),
+    contact: tr('Follow collisions', '충돌 따라가기'),
     rail: tr('From the stage', '무대에서 본 피트'),
     drums: tr('Drums', '드럼'),
     hands: tr('Snare & hats', '스네어 · 하이햇'),
@@ -217,10 +220,7 @@ const clock = (t: number, precise = false) => {
   const ticks = Math.floor(Math.max(0, t) * 1000 + 0.00001);
   const two = (n: number) => String(Math.floor(n)).padStart(2, '0');
   return (
-    two(ticks / 60000) +
-    ':' +
-    two((ticks / 1000) % 60) +
-    (precise ? '.' + String(ticks % 1000).padStart(3, '0') : '')
+    two(ticks / 60000) + ':' + two((ticks / 1000) % 60) + (precise ? '.' + String(ticks % 1000).padStart(3, '0') : '')
   );
 };
 const videoTime = (t: number) => Math.min(show.duration, Math.max(0, tempoTime(t, show.sync, 'midi')));
@@ -230,7 +230,7 @@ const color = (s: View) =>
     ? '#c16c83'
     : ['drums', 'overhead', 'hands', 'pedal'].includes(s.lens)
       ? '#577eb9'
-      : ['room', 'wide', 'pair', 'pit', 'rail', 'floor'].includes(s.lens)
+      : ['room', 'wide', 'pair', 'pit', 'rail', 'floor', 'contact', 'dancer', 'rim'].includes(s.lens)
         ? '#738092'
         : ['#bc794f', '#4c998a', '#9c7fbb'][s.player];
 const setPressed = (id: string, on: boolean) => button(id).setAttribute('aria-pressed', String(on));
@@ -658,9 +658,7 @@ async function start(stage: BandStage) {
       movie.focus();
     }
   };
-  for (const control of shell.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>(
-    ':disabled',
-  ))
+  for (const control of shell.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>(':disabled'))
     control.disabled = false;
   function updateAnalysis() {
     const part = stage.drumPart;

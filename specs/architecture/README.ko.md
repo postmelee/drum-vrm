@@ -14,6 +14,8 @@
 | [로컬 프로젝트 형식](project-format.ko.md) | 버전별 설정, 원본 근거, 동일 파일 연결과 복원 검증 |
 | [밴드 스튜디오](band-stage.ko.md) | 로컬 합주, 타브, 음원 정렬과 시점 선택 |
 | [드럼 파트](drum-part.ko.md) | Drum Studio의 보정한 연주를 합주로 가져오기 |
+| [공연 관객](audience.ko.md) | 음원에 맞춘 관객, 동작 추출, 추적 카메라와 반복 GLB |
+| [모시핏 양손 받기](rim-support.ko.md) | 양손 접촉과 뒷줄의 충격 전달, 장면별 GLB |
 | [알림](notifications.ko.md) | 간결한 메뉴 문구, 공통 토스트 배치·수명·모션·접근성 |
 
 상세 문서는 [체형·도구·키트 보정](calibration.ko.md),

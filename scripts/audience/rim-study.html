@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>모시핏 · 양손 접촉</title>
+    <!-- css -->
+  </head>
+  <body>
+    <header>
+      <h1>
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path
+            d="M3 9v14M9 4v24M15 11v10M21 6v20M27 12v8"
+            stroke="currentColor"
+            stroke-width="3.5"
+            stroke-linecap="round"
+          />
+        </svg>
+        <span data-label="title"></span>
+      </h1>
+      <nav id="views">
+        <button id="palms" data-label="palms"></button>
+        <button id="side" data-label="side"></button>
+        <button id="relay" data-label="relay"></button>
+      </nav>
+      <nav id="events">
+        <button id="prev">
+          <svg viewBox="0 0 20 20"><path d="m12 4-6 6 6 6" /></svg>
+        </button>
+        <select id="event"></select>
+        <button id="next">
+          <svg viewBox="0 0 20 20"><path d="m8 4 6 6-6 6" /></svg>
+        </button>
+      </nav>
+      <button id="lang" data-label="lang"></button>
+    </header>
+    <main>
+      <canvas id="stage"></canvas>
+      <div id="legend">
+        <span class="visitor" data-label="visitor"></span>
+        <span class="guard" data-label="guard"></span>
+        <span class="rear" data-label="rear"></span>
+      </div>
+      <nav id="actions">
+        <button id="ghosts" data-label="ghosts" aria-pressed="false"></button>
+        <button id="natural" data-label="natural" aria-pressed="false"></button>
+        <button id="clip"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10M6 8l4 4 4-4M3 13v4h14v-4" /></svg><span>GLB</span></button>
+        <button id="reset">
+          <svg viewBox="0 0 20 20"><path d="M3 8a7.2 7.2 0 1 1 .6 6M3 3v5h5" /></svg>
+        </button>
+      </nav>
+      <div id="readout">
+        <span id="phase"></span>
+        <time id="clock"></time>
+      </div>
+      <div id="info">
+        <span id="duration"></span>
+        <span id="impulse"></span>
+      </div>
+      <div id="loading" role="status">3D 화면 준비 중…</div>
+    </main>
+    <footer>
+      <div id="scrub">
+        <div id="marks" aria-hidden="true"></div>
+        <input type="range" id="seek" step="any" />
+      </div>
+      <div id="buttons">
+        <nav id="transport">
+          <button id="back">
+            <svg viewBox="0 0 20 20"><path d="M4 4v12m12-12L7 10l9 6Z" /></svg>
+          </button>
+          <button id="play">
+            <svg viewBox="0 0 20 20"><path id="icon" /></svg>
+          </button>
+          <button id="step">
+            <svg viewBox="0 0 20 20"><path d="M16 4v12M4 4l9 6-9 6Z" /></svg>
+          </button>
+        </nav>
+        <nav id="jumps">
+          <button id="start" data-label="start"></button>
+          <button id="time" data-label="time"></button>
+          <button id="end" data-label="end"></button>
+          <div id="relays"></div>
+        </nav>
+        <nav id="playback">
+          <button id="repeat" aria-pressed="true">
+            <svg viewBox="0 0 22 22">
+              <path d="M3 10V8q0-3 3-3h12l-3-3m3 3-3 3m4 4v2q0 3-3 3H4l3 3m-3-3 3-3" />
+            </svg>
+          </button>
+          <select id="rate">
+            <option value=".25">0.25×</option>
+            <option value=".5" selected>0.5×</option>
+            <option value="1">1×</option>
+          </select>
+          <details id="more">
+            <summary>?</summary>
+            <div>
+              <p id="tip" data-label="tip"></p>
+              <p data-label="clipHelp"></p>
+              <p id="keys" data-label="keys"></p>
+            </div>
+          </details>
+        </nav>
+      </div>
+    </footer>
+    <!-- data -->
+    <!-- license -->
+    <!-- js -->
+  </body>
+</html>

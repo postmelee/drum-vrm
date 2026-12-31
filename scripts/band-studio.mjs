@@ -9,6 +9,7 @@ import { gearDefaults, kitModels, selectGear, stringModels } from '../src/band/g
 const { values, positionals } = parseArgs({
   options: {
     audience: { type: 'boolean' },
+    motion: { type: 'string' },
     instruments: { type: 'string' },
     kit: { type: 'string' },
     'stage-order': { type: 'string' },
@@ -21,6 +22,7 @@ const { values, positionals } = parseArgs({
   },
   allowPositionals: true,
 });
+if (values.motion !== undefined && !values.audience) throw Error('Use --motion with --audience.');
 const stringsOnly = !!values['strings-only'];
 const paired = !!values['with-strings'];
 if (stringsOnly && (values.audience || values.kit || paired))
@@ -133,7 +135,8 @@ async function assemble(solo) {
   add('mix', recording, project.audioHash);
   if (!solo && values.audience) {
     const { embedFloor } = await import('./audience/live-assets.mjs');
-    await embedFloor(add, project, recording, prepared);
+    const { readMotion } = await import('./audience/motion-bank.mjs');
+    await embedFloor(add, project, recording, prepared, readMotion(values.motion));
   }
   project.models.forEach((digest, i) => {
     if (!solo || (i >= 1 && i <= project.parts.length))

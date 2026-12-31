@@ -4,7 +4,7 @@ import type { Listener } from './people.ts';
 import type { choreograph } from './choreography.ts';
 import { floorY, type house } from './room.ts';
 
-// A texture row holds the 22 skin matrices of one person. Only the
+// A texture row holds the 28 skin matrices of one person. Only the
 // poses and world matrices change when the transport moves. Garment
 // multipliers use a vertex mask, preserving the ink, skin and seams.
 const attributes = `

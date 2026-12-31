@@ -204,6 +204,31 @@ describe('retained camera edits', () => {
         .toEqual(shots);
     }
   });
+  it('appends tracking codes after the legacy grip codes for every stage size', () => {
+    for (const parts of [[part()], show.parts, [...show.parts, part()]]) {
+      const setup = { ...show, parts };
+      const empty = viewsFor(setup);
+      const house = viewsFor(setup, true);
+      const firstGrip = empty.findIndex(view => view.lens === 'grip') + 3;
+      const original: Shot[] = [{ time: 0, end: 2, lens: 'wide', player: 0, side: 1 }];
+      for (const [player] of parts.entries()) {
+        const shot: Shot = { ...original[0], lens: 'grip', player };
+        const legacy = String(firstGrip + player + 1);
+        for (const views of [house, empty]) {
+          expect(shotCode(views, [shot])).toBe(legacy);
+          expect(restoreCuts(reapplyShots(legacy, setup, original, views), setup, original, views === house))
+            .toEqual([shot]);
+        }
+      }
+      for (const [i, lens] of (['contact', 'dancer', 'rim'] as const).entries()) {
+        const shot: Shot = { ...original[0], lens, side: -1 };
+        const code = String(-(firstGrip + parts.length + i + 1));
+        expect(shotCode(house, [shot])).toBe(code);
+        expect(restoreCuts(reapplyShots(code, setup, original, house), setup, original, true)).toEqual([shot]);
+        expect(() => reapplyShots(code, setup, original, empty)).toThrow('Unknown shot');
+      }
+    }
+  });
   it('rejects incorrectly sized lists, missing views and unavailable players', () => {
     const single = { ...show, parts: [part()], voice: [] };
     const shots: Shot[] = [{ lens: 'portrait', player: 0, time: 0, end: 2, side: 1 }];

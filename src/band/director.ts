@@ -5,6 +5,9 @@ import { v } from './space';
 import { gripView } from './grip-camera';
 import type { stringPlayer } from './players';
 import type { singer } from './vocal';
+import { rimFrame } from './crowd/rim-camera';
+import { dancerFrame } from './crowd/dancer-camera';
+import { contactFrame, type ContactCamera } from './crowd/contact-camera';
 
 type Strings = ReturnType<typeof stringPlayer>;
 type Vocals = Pick<ReturnType<typeof singer>, 'rig' | 'active'>;
@@ -14,6 +17,9 @@ export type Lens =
   | 'pit'
   | 'rail'
   | 'floor'
+  | 'contact'
+  | 'rim'
+  | 'dancer'
   | 'drums'
   | 'overhead'
   | 'vocal'
@@ -207,6 +213,8 @@ export function direct(
   kit?: readonly { id: string; position: readonly number[] }[],
   audience = false,
   aperture = 0,
+  contact?: ContactCamera,
+  seconds = t,
 ) {
   const i = Math.max(0, before(shots, t, at));
   const shot = shots[i],
@@ -305,6 +313,15 @@ export function direct(
       eye = aim.clone().add(relative.applyQuaternion(p.root.getWorldQuaternion(p.root.quaternion.clone())));
       fov = fret ? 28 : 29 - u * 2;
     }
+  } else if (lens === 'rim') {
+    if (!audience) throw Error('This camera needs an audience.');
+    ({ eye, aim, fov } = rimFrame(contact?.rim, seconds, manual ? 0 : sign));
+  } else if (lens === 'dancer') {
+    if (!audience) throw Error('This camera needs an audience.');
+    ({ eye, aim, fov } = dancerFrame(contact?.dancers, seconds, manual ? 0 : sign));
+  } else if (lens === 'contact') {
+    if (!audience) throw Error('This camera needs an audience.');
+    ({ eye, aim, fov } = contactFrame(contact, seconds, manual ? 0 : sign));
   } else if (lens === 'pit' || lens === 'rail' || lens === 'floor') {
     if (!audience) throw Error('This camera needs an audience.');
     // A held camera sweeps continuously through edits. A directed shot
@@ -389,8 +406,10 @@ export function viewsFor(show: Pick<Show, 'parts' | 'voice'>, audience = false) 
   });
   show.parts.forEach((_, player) => all.push({ lens: 'grip', player }));
   // Keep the indices of all stage views stable when a take is rebuilt with a crowd.
-  if (audience)
-    all.push({ lens: 'pit', player: 0 }, { lens: 'rail', player: 0 }, { lens: 'floor', player: 0 });
+  if (audience) {
+    for (const lens of ['pit', 'rail', 'floor', 'contact', 'dancer', 'rim'] as const)
+      all.push({ lens, player: 0 });
+  }
   return all;
 }
 

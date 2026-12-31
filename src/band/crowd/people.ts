@@ -9,7 +9,9 @@ export interface Listener {
   id: number;
   x: number;
   z: number;
+  // The original quartet retains its wardrobe and gait while rotating through the floor.
   core: boolean;
+  rosterSize: number;
   style: number;
   scale: number;
   mood: number;
@@ -26,6 +28,8 @@ export interface Listener {
   pants: number;
   cap: number;
 }
+export const bodyMass = (p: Listener) => 73 * p.scale ** 2.6 + 4.2 * p.roll;
+
 const tees = [
   0x201f25, 0x292930, 0x20282a, 0x292729, 0x232329, 0x303842, 0x41434d, 0x252732, 0x393544, 0x262124, 0x574d44,
   0x71383f, 0xb64438, 0xd0cbbd, 0x374841, 0x263846, 0x384f5c, 0x704632, 0xb8b4a5, 0x523746, 0x283035,
@@ -73,6 +77,7 @@ export function listeners(count = 228) {
     const shirt = core ? [0x504c50, 0xb0a69a, 0x213143, 0x8e3d39][id] : pick(tees);
     people.push({
       id,
+      rosterSize: count,
       x,
       z,
       core,

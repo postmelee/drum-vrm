@@ -234,16 +234,39 @@ Chrome에서 `.local/band.noindex/take/Band Studio.html`을 여세요.
 들어가므로 비공개로 보관하세요. [입력 형식과 단축키, 한계](specs/architecture/band-stage.ko.md)
 
 공연에 관객 228명을 넣으려면 `npm run band:studio -- take --audience`를
-실행하세요. 음원과 악보의 강약에 맞춰 모시핏이 열리고 닫힙니다.
-카메라 메뉴에서 **모시핏 전경**, **무대에서 본 피트**, **관객 시점**을
-고를 수 있습니다. 기존 컷 경계는 그대로 유지됩니다. 빈 객석으로 돌아가려면
-`--audience` 없이 다시 만드세요.
+실행하세요. 음원과 악보의 강약에 맞춰 모시핏에 들어오고 서로 부딪힌 뒤
+균형을 잡고 빠져나갑니다. 카메라 메뉴에서 **모시핏 전경**, **충돌 따라가기**,
+**동작 따라가기**, **양손 받기 따라가기**를 써 보세요. 자동 연출은 기존 컷 경계를 유지합니다.
+빈 객석으로 돌아가려면 `--audience` 없이 다시 만드세요.
+관객이 있는 공연에서 `npm run band:render -- take --replay auto`를 실행하면
+최대 여섯 장면을 ⅓배속으로 보여주는 무음 `Replay.mp4`가 만들어집니다.
+공연 장면과 두 사람만 분리한 화면을 나란히 놓고 발마다 디딘 시간을 표시합니다.
+`npm run band:render -- take --visits auto`로 만드는 `Visits.mp4`에서는
+민트색 상의를 입은 관객마다 들어오고 나가는 과정을 ½배속으로 따라갑니다.
 
-무음 반복 동작만 만들려면 `npm run audience:live`와
-`npm run audience:live:check`를 실행하세요. `.local/audience.noindex/Live/Pit Room.html`을
-열거나 3D 장면에서 `Club.glb`를 반복 재생할 수 있습니다.
-[관객 안내](specs/architecture/band-stage.ko.md)에서 4인·개인 동작과
-`npm run audience:build`로 만드는 기존 6인용 `Pit.glb`도 확인할 수 있습니다.
+양손으로 받아내는 장면을 보려면 `--audience`로 공연을 만든 다음
+`npm run audience:rim -- take`를 실행하고 `.local/band.noindex/take/Hands.html`을
+여세요. **1**, **2**, **3**으로 손바닥, 옆모습, 뒷줄까지 번갈아 봅니다.
+**주변 관객**을 켜면 손을 뗀 뒤 팔꿈치가 지나갈 자리를 확인할 수 있습니다.
+**GLB**는 해당 인물이 균형을 되찾는 과정까지 원래 속도로 저장합니다.
+`npm run audience:sleeves:check -- take --fps 240 --group`로 처음 손을 뻗을 때부터 뒷줄이 균형을 되찾을 때까지 양팔과 옷이 겹치는지 확인하세요.
+[받기 동작과 검사](specs/architecture/rim-support.ko.md)에서 자세한 내용을 확인하세요.
+
+[관객 한 사람을 따라가려면](specs/architecture/rim-support.ko.md#관객-한-사람-보기)
+`npm run audience:focus -- take`를 실행하고 `.local/band.noindex/take/Focus.html`을
+여세요. 춤이나 받기 구간을 골라 상체를 확대하고 같은 녹음 시각에서 팔 보정과
+뼈대 표시를 켜거나 끌 수 있습니다.
+
+무음 반복 동작은 `npm run audience:live`와
+`npm run audience:live:check`로 만들고 검사합니다. `.local/audience.noindex/Live/Pit Room.html`을
+열거나 3D 장면에서 `Club.glb`를 반복 재생할 수 있습니다. `--motion`을 쓰면
+전신 동작은 `Loops/`에, 상체 관절 회전만 있는 동작은 `Layers/`에 저장합니다.
+[스텝과 상체를 조합](specs/architecture/rim-support.ko.md#스텝과-상체-조합)하려면
+각 조합을 `--mix StepName+UpperName`으로 지정하고 `Pairs.html`을 여세요.
+[관객 안내](specs/architecture/band-stage.ko.md)에서 로컬 영상의 동작 추출과
+`--motion`으로 여러 관객에게 동작을 나누는 방법, 기존 걸음에 상체 동작만
+입히는 방법, 개별 충돌 확인, 진입자와 개인 동작 내보내기,
+`npm run audience:build`로 기존 6인용 `Pit.glb`를 만드는 방법을 확인하세요.
 
 ## 동작 구조
 
