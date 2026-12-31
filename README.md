@@ -161,6 +161,16 @@ npm run band:render -- take --label Live
 npm run band:render -- take --view boards --label Fretboards
 ```
 
+To use a [corrected drum performance](specs/architecture/drum-part.md),
+open the same MIDI in Drum Studio and choose **Files / Audio → Export drum part**.
+In Band Studio choose **Drum part → Open part or project…**. You can also
+pick an existing `.drumvrm.json` project. **Restore original** returns to
+the drums prepared with the score. Both paths keep the band recording and cuts.
+
+For a reusable HTML file, run
+`npm run band:studio -- take --drum-part "take.drumpart.json"` before
+auditing or rendering. A live selection in a tab leaves the saved HTML unchanged.
+
 Choose **Stage & gear** to change the guitar, bass and kit. Compatible parts
 start with the TL62B, Jazzmaster, 4001 and Ludwig Classic Maple. Run
 `npm run --silent band:studio -- --list-instruments` for the IDs and defaults.

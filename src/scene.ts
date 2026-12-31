@@ -14,6 +14,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hitPieceId, pieceInstrument, type Hit, type Instrument, type PieceId, type KitPiece, type KitGeometry, type PerformancePlan, type RigProfile, type Vec3 } from './types';
 import { activeGrab, createRestRigPose, NativeHumanoidRigAdapter, NormalizedHumanoidRigAdapter, type HumanoidRigAdapter, type RigContactSample } from './rig-humanoid';
 import { SharedHumanoidRigAdapter } from './rig-shared';
+import type { StickFit } from './stick-fit';
 import { sameKitLayout, validateKitLayout } from './kit-calibration';
 import { applyKitHardwarePreset, type KitHardwarePresetId } from './kit-layout-presets';
 import { canonicalPieceId, disposeModel, disposeModelSource, resolvePieceVisual, type KitPresetId, type PieceVisualOptions, type PieceVisualSettings, type PieceModel } from './model-procedural';
@@ -26,7 +27,7 @@ import { StudioFloor, StudioLights, type SpacePreset } from './studio-environmen
 import { bindEquipmentShadows, StudioThrone } from './studio-equipment';
 export { DEFAULT_KIT } from './kit-default';
 import { contactFeedbackEvents, latestContactEvent, measurePlannedContact, rigContactMarker, shaftElevationDegrees, resolveContactEvent, sampleHihatOpening } from './contact-events';
-import { createContactResponseTrack, placeContactMarker } from './hit-response';
+import { createContactResponseTrack, placeContactMarker, responseOrigin } from './hit-response';
 import { cymbalContacts, followCymbal, mountedContact, type CymbalContacts } from './cymbal-contact';
 import type { ContactEvent } from './types';
 import { KitHardwareLayer, solveKitGeometry } from './kit-hardware';
@@ -258,6 +259,7 @@ export class DrumScene {
   private boardPose?:Float32Array;
   private correctionSource?:PerformancePlan;
   private moveKey='';
+  private strokeKey='';
   setCorrections(plan:PerformancePlan|null,edits:Correction){
     if(plan)edits={...edits,moves:expandMoves(edits.moves,plan.hits)};
     const {first,second}=pairContacts(this.strokeMotions);
@@ -271,6 +273,8 @@ export class DrumScene {
     this.moveKey=key;
     this.pedals=plan&&this.plan?preparePedals(this.plan,edits):undefined;
     this.swings=plan&&this.plan?performanceSwings(this.plan,edits,plan):[];
+    this.strokeKey=JSON.stringify([edits, this.strokeMotions]);
+    this.syncStickFit();
   }
   readonly canvas: HTMLCanvasElement;
   readonly renderer: THREE.WebGLRenderer;
@@ -579,9 +583,26 @@ export class DrumScene {
     this.refreshResponsePose();
   }
   setHitResponse(settings: HitResponseSettings): void {
-    this.hitResponse = validateHitResponse(settings); this.refreshResponsePose();
+    this.hitResponse = validateHitResponse(settings); this.syncStickFit(); this.refreshResponsePose();
   }
   getHitResponse(): HitResponseSettings { return { ...this.hitResponse }; }
+  /** Use the original strike moment arms and pivots for a transferred performance.
+   * Keep the selected stage kit mounted on its own display hardware. */
+  followPerformanceKit(fixed: readonly PieceId[] = []): void {
+    const plan = this.plan;
+    if (!plan) return;
+    const mounts = this.visuals.map(visual => {
+      const piece = plan.kit.find(p => p.id === visual.id);
+      if (!piece || !['hihat', 'crash', 'ride'].includes(visual.instrument)) return visual;
+      const mounted = !fixed.includes(visual.id);
+      const response = { ...visual.response, origin: responseOrigin(piece), mounted };
+      visual.responseTrack = createContactResponseTrack(
+        visual.contacts, visual.instrument, piece, plan.hihatMotion, plan.hits,
+      );
+      return { contacts: visual.contacts, response, responseTrack: visual.responseTrack };
+    });
+    this.cymbalTracks = cymbalContacts(plan, mounts);
+  }
   setEditorMode(enabled: boolean): void {
     if (this.editorMode === enabled || this.exportMode) return;
     this.updateCameraTransition();this.stickTrace.visible=!enabled;
@@ -749,6 +770,40 @@ export class DrumScene {
       return this.rig.fitFreeStrokes(this.plan, kit, t => pedalPose(evaluate(t), this.pedals, t),
         (pose, t) => this.presentTools(pose, t));
     }
+  }
+  private get fitKey() {
+    return JSON.stringify([this.strokeKey, this.hitResponse.enabled, this.hitResponse.strength, this.reducedMotion.matches]);
+  }
+  private syncStickFit() {
+    if (this.rig instanceof SharedHumanoidRigAdapter)
+      this.rig.syncFlights(this.correctionSource, this.plan, this.fitKey);
+  }
+  get stickFit() {
+    return this.rig instanceof SharedHumanoidRigAdapter ? this.rig.savedFlights(this.plan) : undefined;
+  }
+  clearStickFit() {
+    if (this.rig instanceof SharedHumanoidRigAdapter) this.rig.clearFlights();
+    this.refreshResponsePose();
+  }
+  /** Resolve clearances on the score's measured hardware. Alternate finishes on
+   * the band stage must not select different turns from the solo performance. */
+  async adjustStickPaths(evaluate: (time: number) => Float32Array, expected?: StickFit) {
+    const rig = this.rig, plan = this.plan, source = this.correctionSource, settings = this.fitKey;
+    if (!(rig instanceof SharedHumanoidRigAdapter) || !source || !plan ||
+        !rig.model.getProfile().id.startsWith('vrm1:'))
+      throw Error(msg('Select a VRM with Shared skeleton.', 'VRM과 공통 스켈레톤을 선택하세요.'));
+    try {
+      const result = this.fitStickFlights(solveKitGeometry(plan.kit), evaluate);
+      if (!result) throw Error(msg('This VRM lacks the measurements for stick paths.',
+        '이 VRM에는 스틱 경로 보정에 필요한 체형 정보가 없습니다.'));
+      await rig.confirmFlights(source, settings, expected);
+      if (this.rig !== rig || this.plan !== plan || settings !== this.fitKey)
+        throw new DOMException('Fit cancelled', 'AbortError');
+      return result;
+    } catch (error) {
+      rig.clearFlights();
+      throw error;
+    } finally { this.refreshResponsePose(); }
   }
   private presentTools(pose: Float32Array, time: number) {
     const strength = this.plan && this.hitResponse.enabled && !this.reducedMotion.matches && !this.editorMode ? this.hitResponse.strength : 0;
@@ -1098,7 +1153,7 @@ export class DrumScene {
     if (!this.editorMode) this.savedCamera = null;
     this.controls.update(); this.controls.enabled = !this.exportMode;
   }
-  private motionPreferenceChanged = (): void => { if (this.reducedMotion.matches) this.finishCameraTransition(); this.refreshResponsePose(); };
+  private motionPreferenceChanged = (): void => { this.syncStickFit(); if (this.reducedMotion.matches) this.finishCameraTransition(); this.refreshResponsePose(); };
   private clearSelection(): void {
     if (this.selectionBox) { this.scene.remove(this.selectionBox); this.selectionBox.geometry.dispose(); this.selectionBox.material.dispose(); this.selectionBox = null; }
   }

@@ -32,6 +32,32 @@ function fixture(){
   return {requests,engine,...inputs()};
 }
 
+it('fingerprints only the committed evaluator across project restores', async () => {
+  const {engine, rig, bytes, selection, profile, kit} = fixture();
+  try {
+    await engine.setSetup(profile,kit);
+    const candidate = await engine.plan(bytes,selection,false);
+    await expect(engine.motionHashFor(candidate)).rejects.toThrow();
+    const plan = await engine.restorePlan(candidate,profile,kit);
+    const hash = await engine.motionHashFor(plan);
+    const times = [.415, .731, .017, .415];
+    const samples = await engine.withRigEvaluator(plan, async evaluate => times.map(evaluate));
+    expect(samples).toEqual((await engine.exact(times)).map(frame => frame.pose));
+    await expect(engine.withRigEvaluator({ ...plan, duration: plan.duration + 2 }, async () => null)).rejects.toThrow();
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    await expect(engine.motionHashFor({ ...plan, duration: plan.duration + 1 })).rejects.toThrow();
+    const other = engine.forkForProject();
+    try {
+      await expect(other.motionHashFor(plan)).rejects.toThrow();
+      const reopened = await other.restorePlan(structuredClone(plan),profile,kit);
+      expect(await other.motionHashFor(reopened)).toBe(hash);
+      other.clearPerformance();
+      await expect(other.motionHashFor(reopened)).rejects.toThrow();
+    } finally { other.dispose(); }
+    expect(await engine.motionHashFor(plan)).toBe(hash);
+  } finally { engine.dispose(); rig.dispose(); }
+}, WASM_SHORT_PLAN_MS);
+
 it('accepts only a matching, validated landing performance and falls back to the worker', async () => {
   const { requests, rig, profile, kit, bytes, selection, engine } = fixture();
   try {

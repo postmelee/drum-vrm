@@ -1,4 +1,5 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
+import { stickGripSlide } from './rig-humanoid';
 import { hand, separation, shaft, type Capsule } from './rig-sleeve';
 import { STICK_PROFILE } from './stick-geometry';
 import type { KitGeometry, PerformancePlan, RigProfile } from './types';
@@ -25,6 +26,15 @@ const radians = Math.PI / 180;
 const point = (pose: Pose, k: number) => new Vector3().fromArray(pose, k);
 const delta = (a: Capsule, b: Capsule) => separation(a, b).length() - a.radius - b.radius;
 
+/** The arm solver clamps a distant wrist to its measured reach. In flight
+ * the planned target may still be centimetres beyond the tool. Evaluate
+ * the stick rigidly attached to the hand, including any grip slide. */
+function heldTip(body: RigProfile, pose: Pose, id: number, rotation: Quaternion) {
+  const local = new Vector3(...body.gripOffsets[id]).add(new Vector3(...body.tipOffsets[id]));
+  local.z -= stickGripSlide(pose, body, id);
+  return local.applyQuaternion(rotation).add(point(pose, id * 12 + 6));
+}
+
 function arm(body: RigProfile, pose: Pose, id: number) {
   const i = id * 12,
     q = new Quaternion().fromArray(pose, 57 + 4 * id);
@@ -34,7 +44,7 @@ function arm(body: RigProfile, pose: Pose, id: number) {
   const geo = body.bodyGeometry!;
   const [a, b] = geo.armRadii[id];
   return {
-    rod: shaft(body, id, point(pose, i + 9), q),
+    rod: shaft(body, id, heldTip(body, pose, id, q), q),
     upper: { start: root, line: elbow.clone().sub(root), radius: a },
     lower: { start: elbow, line: wrist.clone().sub(elbow), radius: b },
     fist: hand(geo, id, wrist, q),
@@ -113,7 +123,7 @@ function gain(f: Flight, t: number) {
 
 // A rigid rotation of the distal chain leaves the offset to the grip,
 // the tool roll relative to the fingers and every bone length intact.
-function turnFlight(pose: Pose, flight: Flight, time: number) {
+function turnFlight(pose: Pose, flight: Flight, time: number, body: RigProfile) {
   const { hand, pivot, axis, angle } = flight;
   const amount = gain(flight, time) * angle;
   if (!amount) return;
@@ -123,15 +133,16 @@ function turnFlight(pose: Pose, flight: Flight, time: number) {
   const end = 12 * hand + 9;
   // Follow the moving line, even during rebound. Leave the exact tip
   // sample untouched, including at subframe attack times.
-  const direction = flight.pinTip ? point(pose, end).sub(center).normalize() : axis;
+  const direction = flight.pinTip
+    ? heldTip(body, pose, hand, new Quaternion().fromArray(pose, q)).sub(center).normalize() : axis;
   const turn = new Quaternion().setFromAxisAngle(direction, amount);
   for (let k = start + 3; k <= end - (flight.pinTip ? 3 : 0); k += 3)
     point(pose, k).sub(center).applyQuaternion(turn).add(center).toArray(pose, k);
   new Quaternion().fromArray(pose, q).premultiply(turn).normalize().toArray(pose, q);
 }
 
-export function applyFlights(pose: Pose, flights: readonly Flight[], time: number) {
-  for (const f of flights) if (time > f.start && time < f.end) turnFlight(pose, f, time);
+export function applyFlights(pose: Pose, flights: readonly Flight[], time: number, body: RigProfile) {
+  for (const f of flights) if (time > f.start && time < f.end) turnFlight(pose, f, time, body);
 }
 
 function kitTest(kit: KitGeometry) {
@@ -219,6 +230,7 @@ function search(
   samples: Witness[],
   bounds: Pick<Flight, 'start' | 'enter' | 'exit' | 'end'>,
   limit: number,
+  small = false,
 ) {
   const { start, enter, exit, end } = bounds;
   // Start the recovery within 46 ms. The test still covers every
@@ -242,7 +254,7 @@ function search(
   function valid(f: Flight) {
     for (const s of test) {
       const p = s.pose.slice();
-      turnFlight(p, f, s.time);
+      turnFlight(p, f, s.time, body);
       const a = arm(body, p, id);
       if (Math.min(gap(a, s.arms[1 - id]), coreGap(a, s.core)) < s.needed) return false;
       if (f.pivot === 2 && wrist(body, id, p, a) > s.wristLimit) return false;
@@ -259,7 +271,7 @@ function search(
     if (choice) break;
     for (const pivot of [2, 1, 0]) {
       const i = 12 * id;
-      const toward = point(base, i + 9)
+      const toward = test[0].arms[id].rod.start.clone()
         .sub(point(base, i + pivot * 3))
         .normalize();
       const across = new Vector3(0, 1, 0).cross(toward);
@@ -267,7 +279,7 @@ function search(
       const normal = toward.clone().cross(across.normalize()).normalize();
       const price = [1.55, 1.23, 1][pivot] * (1 + 0.045 / ramp);
       // Prefer a smaller turn and a longer lead. Bound extra angular speed.
-      for (let steps = 1; steps <= (full ? 29 : 21); steps++) {
+      for (let steps = 1; steps <= (small ? 1 : full ? 29 : 21); steps++) {
         const angle = 2 * steps * radians,
           cost = price * angle;
         if (angle * 1.5 > 8 * ramp || cost >= limit) break;
@@ -297,42 +309,52 @@ function swivel(
   exit: number,
   check: ReturnType<typeof kitTest>,
   free: (t: number) => boolean,
+  torso = false,
 ) {
-  const start = enter - 0.086,
-    end = exit + 0.086;
-  const test = samples.filter(s => s.time > start && s.time < end);
-  if (!test.length || !test.every(s => free(s.time))) return;
   for (const id of [0, 1]) {
-    if (!test.some(s => buttGap(s.arms[id], s.core) < 0.001)) continue;
-    for (let degrees = 1; degrees <= 6; degrees++)
-      for (const sign of [-1, 1]) {
-        const candidate: Flight = {
-          hand: id,
-          pivot: 0,
-          pinTip: true,
-          axis: new Vector3(),
-          angle: sign * degrees * radians,
-          start,
-          enter,
-          exit,
-          end,
-        };
-        if (
-          test.every(s => {
-            const p = s.pose.slice();
-            turnFlight(p, candidate, s.time);
-            const a = arm(body, p, id),
-              other = s.arms[1 - id];
-            const aim = s.time >= enter - 0.01 && s.time <= exit + 0.01 ? 0.005 : Math.min(0.003, s.gap);
-            return (
-              Math.min(gap(a, other), coreGap(a, s.core), coreGap(other, s.core)) >= aim &&
-              shoulder(a) <= Math.max(88 * radians, shoulder(s.arms[id]) + 0.001) &&
-              !check(a.rod, s.arms[id].rod)
-            );
-          })
-        )
-          return candidate;
-      }
+    // A near pass of two beads and a torso contact may form one group.
+    // Centre a torso recovery on the deepest contact, not the earlier
+    // approach. Both beads still follow the original path throughout.
+    const peak = torso ? samples.find(s => s.time >= enter - 1e-8 && s.time <= exit + 1e-8 &&
+      delta(s.arms[id].rod, s.core.torso) < 0.001) : undefined;
+    if (torso && !peak) continue;
+    const first = peak?.time ?? enter, last = peak?.time ?? exit;
+    for (const ramp of torso ? [0.12, 0.086, 0.064, 0.05] : [0.086]) {
+      const start = first - ramp, end = last + ramp;
+      const test = samples.filter(s => s.time > start && s.time < end);
+      if (!test.length || !test.every(s => free(s.time))) continue;
+      if (!torso && !test.some(s => buttGap(s.arms[id], s.core) < 0.001)) continue;
+      // 15° in 50 ms with smoothstep adds at most 7.86 radians/s.
+      for (let degrees = 1; degrees <= (torso ? 15 : 6); degrees++)
+        for (const sign of [-1, 1]) {
+          const candidate: Flight = {
+            hand: id,
+            pivot: 0,
+            pinTip: true,
+            axis: new Vector3(),
+            angle: sign * degrees * radians,
+            start,
+            enter: first,
+            exit: last,
+            end,
+          };
+          if (
+            test.every(s => {
+              const p = s.pose.slice();
+              turnFlight(p, candidate, s.time, body);
+              const a = arm(body, p, id),
+                other = s.arms[1 - id];
+              const aim = s.time >= first - 0.01 && s.time <= last + 0.01 ? 0.005 : Math.min(0.003, s.gap);
+              return (
+                Math.min(gap(a, other), coreGap(a, s.core), coreGap(other, s.core)) >= aim &&
+                shoulder(a) <= Math.max(88 * radians, shoulder(s.arms[id]) + 0.001) &&
+                !check(a.rod, s.arms[id].rod)
+              );
+            })
+          )
+            return candidate;
+        }
+    }
   }
 }
 
@@ -344,6 +366,7 @@ export function planFlights(
   kit: KitGeometry,
   at: (t: number) => Pose,
   free: (t: number) => boolean,
+  nearFree?: (t: number) => boolean,
 ) {
   const flights: Flight[] = [];
   let unresolved = 0;
@@ -387,7 +410,7 @@ export function planFlights(
       const t = i / 480;
       if (t < 0 || t > plan.duration) continue;
       const pose = at(t).slice();
-      applyFlights(pose, flights, t);
+      applyFlights(pose, flights, t, body);
       local.push(witness(body, t, pose));
     }
     local.sort((a, b) => a.gap - b.gap);
@@ -411,9 +434,22 @@ export function planFlights(
           if (s.time > exit && check(s.arms[id].rod)) end = s.time;
           if (span === 0.14 && s.time < enter && check(s.arms[id].rod)) start = s.time;
         }
-        const samples = local.filter(w => w.time > start && w.time < end);
-        if (!samples.every(s => free(s.time))) continue;
-        const result = search(body, id, check, samples, { start, end, enter, exit }, cost);
+        let samples = local.filter(w => w.time > start && w.time < end);
+        const small = !samples.every(s => free(s.time));
+        if (small) {
+          // A positive gap just below the safety margin can need only
+          // one 2° step. Finish it before the hand takes up its special
+          // grip. The full clearance, speed and contact tests still apply.
+          if (worst <= 0 || !nearFree) continue;
+          for (const s of samples) {
+            if (nearFree(s.time)) continue;
+            if (s.time < enter) start = Math.max(start, s.time + 1 / 480);
+            else end = Math.min(end, s.time - 1 / 480);
+          }
+          if (start >= enter || end <= exit) continue;
+          samples = samples.filter(s => s.time > start && s.time < end);
+        }
+        const result = search(body, id, check, samples, { start, end, enter, exit }, cost, small);
         if (result) {
           selected = result.flight;
           cost = result.cost;
@@ -422,6 +458,7 @@ export function planFlights(
       }
     }
     selected ??= swivel(body, local, enter, exit, check, free);
+    selected ??= swivel(body, local, enter, exit, check, free, true);
     if (selected) flights.push(selected);
     else unresolved++;
   }

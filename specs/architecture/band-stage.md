@@ -9,8 +9,11 @@ drum app keeps its own import, project and export contracts. The two reuse
 the Rust MIDI reader, shared humanoid drummer, calibrated kit, stage clock
 dispatcher, camera focus pass and browser encoders.
 The [drum adapter](../../src/band/drummer.ts) loads the prepared performance,
-fits the kit and shared rig, and returns a track for the band clock. The two
-studios have separate entry points, document loaders, controls and builds.
+fits the kit and drummer, and returns a track for the band clock. The two
+studios have separate entry points, controls and builds. A validated
+[drum part or saved project](drum-part.md) can replace that one track.
+The inline worker and the private builder share the document reader.
+The original score keeps its recording map and camera cut IDs.
 
 ## Inputs and ownership
 
@@ -176,9 +179,12 @@ surface normals approximate the radius while all strings retain the
   For remaining clearance or posture warnings, it tests additional spacing
   with the full solver. A change must preserve hit identities and times.
   Diagnostics can remain. Inspect the performance at output times as well.
-- After fitting a measured shared drummer, the band stage checks the
+- The original take fits paths automatically. A [drum part](drum-part.md)
+  repeats this fit only when the user applied it in Drum Studio.
+  After fitting a measured shared drummer, the band stage checks the
   [displayed stick paths](../../src/rig-flight.ts) once for this cast,
-  kit and response setting. A full-radius shaft and butt are tested
+  kit and response setting. Use the measured wrist, grip depth and tool
+  rotation even beyond arm reach. Test a full-radius shaft and butt
   against the other stick, hand and arm, plus face and torso capsules.
   The scan uses score seconds at 120 Hz, adding 480 Hz samples after
   a gap below 65 mm. Group gaps under 3 mm within 65 ms and consider
@@ -206,6 +212,11 @@ surface normals approximate the radius while all strings retain the
   interval must pass the phrase guard. The swivel may preserve an existing
   tip contact with an expanded kit box only without increasing the length
   inside it. Check both arms and stand capsules as above.
+- If a shaft still crosses the torso, test a tip-pinned swivel about the
+  deepest sample, 1–15° with 120, 86, 64 or 50 ms ramps. For a **positive**
+  gap below 1 mm near a special grip, allow one 2° turn only within the
+  interval where arm freedom stays at least 95%. Trim by one 480 Hz step
+  at a protected boundary. Keep speed, hardware and hit guards intact.
 - [Guitar and bass performance](band-strings.md) preserves the written
   courses and frets, plans fingering and picking across the phrase and
   fits the strap, arms and finger contacts to each measured player.

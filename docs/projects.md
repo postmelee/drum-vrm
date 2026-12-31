@@ -20,6 +20,20 @@ Selecting or dropping a MIDI starts playback when the browser allows it. For a l
    camera, hit response, WAV offset, tempo sync and ending choice, visibility and playhead.
    Play and seek to check the result.
 
+## Play the drums in Band Studio
+
+In the local builds, choose **Files / Audio → Export drum part** to save
+a `.drumpart.json` for the ensemble. You can also open your existing
+`.drumvrm.json` directly under **Drum part** in Band Studio.
+Use the same MIDI and engine build. For **Fit to character**, use the
+same VRM. With a shared VRM, you can also use **Character → Adjust stick
+paths** before saving. This adjustment belongs to that VRM. To play with
+a different cast, undo it and export with **Shared skeleton**.
+The [part](../specs/architecture/drum-part.md) carries your drum edits.
+Keep the full project to resume editing the solo setup, WAV sync and camera.
+
+## Restoring corrections
+
 **Review → Phrases** saves an accepted group as one choice. Reopening restores the selected hand, paired kick times and snare choice, or the softened or omitted fill. When the source notes or limbs change, an incompatible group is discarded as a whole. Analyze the same stereo recording again to restore waveform comparisons and unselected suggestions.
 
 **Apply recommendations** groups the available timing, hit and dynamics changes. **Undo recommendations** keeps your individual choices and the initial WAV sync. This shortcut lasts for the current analysis. After reopening, the saved edits are individual choices. Analyze the same WAV to compare them again. Save before changing the WAV or turning off tempo sync, as either clears ending edits.

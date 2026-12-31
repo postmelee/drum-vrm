@@ -5,12 +5,15 @@
 [project.ts](../../src/project.ts)가 `drum-vrm-project` 스키마 1을 정의합니다.
 앱은 공백을 줄인 UTF-8 JSON을 검사한 그대로 다운로드합니다. 저장과 열기에
 동일한 32 MiB 한도를 적용하며 저장·재연결 시 파일을 전송하지 않습니다.
-[사용 흐름](../../docs/projects.ko.md)을 참고하세요.
+[사용 흐름](../../docs/projects.ko.md)을 참고하세요. 로컬 Band Studio의
+[드럼 파트 해석기](drum-part.ko.md)도 이 문서의 연주 데이터를 읽습니다.
+드럼 파트를 저장해도 프로젝트 스키마는 그대로 유지됩니다.
 
 | 필드 | 책임 |
 | --- | --- |
 | `format`, `schemaVersion`, `engineModuleSha256` | 컨테이너 식별자와 재생에 사용한 정확한 WASM 바이너리 |
 | `plan` | 선택된 원본 메시지·해석·제어·원래 시각·손발 배정을 포함한 스키마 2 연주 계획 |
+| `stickFit` | 공통 골격 VRM의 선택적 [스틱 경로 보정](drum-part.ko.md)입니다. VRM과 결과의 해시를 기록하고 다시 열 때 재계산합니다. 복원에 실패하면 경고합니다. |
 | `selection` | 트랙·채널, 매핑 프로필, 카운트인 선택, 하이햇 정책·열림 값, 제외할 원본 ID와 수동 손 지정 |
 | `profile`, `motionMode`, `rig` | 연주 계획에 쓴 체형 프로필, 공통 또는 맞춤 동작 선택, 기본/VRM/FBX 캐릭터 원본 종류 |
 | `calibration`, `kit` | 연주 계획에 쓴 프로필의 좌석·손바닥 설정과 물리 배치 |

@@ -163,6 +163,17 @@ export interface HitResponseBinding {
   pivot: THREE.Group; fallback: boolean; origin: THREE.Vector3; mounted: boolean;
   restPositions: { node: THREE.Object3D; position: THREE.Vector3 }[];
 }
+/** A saved arm path follows the measured mount in the performance kit,
+ * even when the visible cymbal uses a different shell or finish. */
+export function responseOrigin(piece: KitPiece, contact: Vec3 = piece.position) {
+  const origin = new THREE.Vector3(...contact);
+  if (piece.geometry) {
+    const { surface, referenceRadius } = piece.geometry;
+    origin.addScaledVector(new THREE.Vector3(...(surface.radialProfile?.origin ?? surface.center)), piece.radius / referenceRadius);
+  }
+  return origin;
+}
+
 /** Reparent known moving parts while retaining their authored transform and static hardware. */
 export function bindHitResponse(root: THREE.Group, contact: Vec3, imported = false, piece?: KitPiece): HitResponseBinding {
   const instrument = piece && pieceInstrument(piece);
@@ -179,10 +190,7 @@ export function bindHitResponse(root: THREE.Group, contact: Vec3, imported = fal
   if (fallback && !hat) moving.push(...root.children.filter(node => node.userData.hitResponseRole !== 'marker' && !node.userData.fixedContact));
   const pivot = new THREE.Group(); pivot.name = 'ContactResponsePivot'; pivot.position.set(...contact);
   const mounted = !fallback && (hat || instrument === 'crash' || instrument === 'ride');
-  if (mounted && piece?.geometry) {
-    const { surface, referenceRadius } = piece.geometry;
-    pivot.position.addScaledVector(new THREE.Vector3(...(surface.radialProfile?.origin ?? surface.center)), piece.radius / referenceRadius);
-  }
+  if (mounted && piece) pivot.position.copy(responseOrigin(piece, contact));
   if (mounted && hat) {
     // Translate the pivot along the shaft, then rock only its upper plate.
     pivot.userData.mechanismRole = 'hihatTop';

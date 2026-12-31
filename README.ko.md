@@ -161,6 +161,16 @@ npm run band:render -- take --label Live
 npm run band:render -- take --view boards --label Fretboards
 ```
 
+[보정한 드럼 연주](specs/architecture/drum-part.ko.md)를 쓰려면 Drum Studio에서
+같은 MIDI를 열고 **파일 · 오디오 → 드럼 파트 내보내기**를 선택하세요.
+Band Studio의 **드럼 파트 → 파트 또는 프로젝트 열기…**에서 내보낸 파일이나
+기존 `.drumvrm.json` 프로젝트를 열 수 있습니다. **기본 연주 복원**을 누르면
+악보와 함께 준비한 드럼으로 돌아갑니다. 합주 음원과 컷은 모두 유지됩니다.
+
+보정한 드럼을 HTML에 포함하려면 검사나 렌더링 전에
+`npm run band:studio -- take --drum-part "take.drumpart.json"`을 실행하세요.
+탭에서 고른 파일은 저장된 HTML을 변경하지 않습니다.
+
 **악기·배치**에서 기타와 베이스, 드럼 세트를 바꾸세요. 호환되는 파트에는
 TL62B, Jazzmaster, 4001, Ludwig Classic Maple을 기본으로 사용합니다.
 `npm run --silent band:studio -- --list-instruments`로 ID와 기본값을 확인하세요.

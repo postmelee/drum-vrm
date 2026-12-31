@@ -3,7 +3,7 @@ import { mountLanguageControl } from './language-control';
 import { analyseRecording } from './recording-analysis';
 import { tempoTime, validTempo, tempoFrames, tempoDuration } from './tempo-sync';
 import { mountStrokeReview } from './stroke-review';
-import { strokeMotions } from './stroke-motion';
+import { applyDrumEdits, serializeDrumPart } from './drum-part';
 import { mountArrival } from './bookmark-arrival';
 import { mcpEnabled, mountStudioLink } from './studio-link';
 import { takeBookmark, convertBookmark } from './score-bookmark';
@@ -245,8 +245,7 @@ const strokes=mountStrokeReview({
   },
   volume:()=>get<HTMLInputElement>('volume').valueAsNumber,
   apply:(edits,correction,preview)=>{
-    scene.strokeMotions=plan?strokeMotions(plan,edits):[];
-    scene.setCorrections(plan,{...correction,moves:[...correction.moves,...strokes.endingMoves()]});
+    applyDrumEdits(scene, plan, edits, correction, strokes.endingMoves());
     if(!preview)invalidateVideo();
     if(plan){if(!preview)invalidateReview();updateFrame(strokes.time()??audio?.currentTime??0);}
   },
@@ -879,6 +878,44 @@ get<HTMLInputElement>('model-file').onchange=async e=>{
   if(await changeEquipment(async()=>{reference=await fileReference('drumPart',file,id);await scene.loadPieceModel(id,file);},()=>{commitProjectFile(reference,file);}))bindText(get('model-message'), raw(file.name));
 };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const stickButton = get<HTMLButtonElement>('adjust-sticks');
+function refreshStickButton() {
+  stickButton.hidden = !(scene.rig instanceof SharedHumanoidRigAdapter &&
+    scene.rig.model.getProfile().id.startsWith('vrm1:'));
+  stickButton.disabled = !plan || !!opening || busy || exporting || modelBusy;
+  bindText(stickButton, scene.stickFit ? msg('Undo stick path adjustment', '스틱 경로 보정 해제')
+    : msg('Adjust stick paths', '스틱 경로 보정'));
+}
+async function adjustSticks(current: PerformancePlan, expected?: DrumProject['stickFit']) {
+  const result = await engine.withRigEvaluator(current, evaluate => scene.adjustStickPaths(evaluate, expected));
+  if (result.unresolved) feedback.warn(
+    msg('Adjusted {0} paths. Review {1} remaining groups.', '경로 {0}건 보정, {1}개 구간 확인 필요', result.turns, result.unresolved),
+    panelAction('analysis'));
+  else if (!expected) feedback.success(msg('Adjusted {0} stick paths', '스틱 경로 {0}건을 보정했습니다', result.turns));
+}
+stickButton.onclick = async () => {
+  if (!plan || stickButton.disabled || stickButton.hidden) return;
+  const current = plan, time = audio?.pause() ?? 0;
+  busy = true;
+  controls();
+  try {
+    await feedback.run('layout', msg('Checking stick paths…', '스틱 경로 확인 중…'),
+      msg('Stick path adjustment removed', '스틱 경로 보정을 해제했습니다'), panelAction('character', 'adjust-sticks'), async () => {
+        if (scene.stickFit) scene.clearStickFit();
+        else {
+          await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+          await adjustSticks(current);
+        }
+        invalidateVideo();
+        invalidateReview();
+      });
+  } finally {
+    busy = false;
+    controls();
+    updateFrame(time);
+    status(msg('Paused', '일시정지'));
+  }
+};
 const gestures = get<HTMLInputElement>('performer-gesture');
 const spacePreset = get<HTMLSelectElement>('space-preset');
 const lighting = get<HTMLInputElement>('lighting');
@@ -902,6 +939,7 @@ get<HTMLInputElement>('hit-response').checked = !reducedMotion.matches;
 function updateHitResponse() {
   const enabled = get<HTMLInputElement>('hit-response').checked;
   scene.setHitResponse({enabled, strength:Number(get<HTMLInputElement>('hit-strength').value)});
+  if (plan) { invalidateVideo(); invalidateReview(); }
   controls();
 }
 get<HTMLInputElement>('hit-response').onchange = () => { responseChosen = true; updateHitResponse(); };
@@ -934,6 +972,7 @@ function controls() {
   for (const id of ['start-upload','start-demo']) get<HTMLButtonElement>(id).disabled=loadingSong;
   for (const el of document.querySelectorAll<HTMLInputElement>('#panel-character input, #panel-character select, #panel-character button')) el.disabled=locked || exporting || modelBusy;
   get<HTMLButtonElement>('character-cancel').disabled=!characterDownload;get('character-cancel').hidden=!characterDownload;
+  refreshStickButton();
   gestures.disabled = exporting || modelBusy || reducedMotion.matches;
   get<HTMLInputElement>('hit-strength').disabled = exporting || modelBusy || !get<HTMLInputElement>('hit-response').checked;
   get<HTMLButtonElement>('export').disabled = !plan || locked || exporting || modelBusy;
@@ -961,7 +1000,7 @@ function controls() {
   for(const el of document.querySelectorAll<HTMLInputElement>('#arrangement-editor input, #arrangement-editor select, #arrangement-editor button'))el.disabled=!plan||locked||exporting||modelBusy;
   updateArrangementControls();
   for(const id of ['project-open','project-relink'])get<HTMLButtonElement>(id).disabled=locked||exporting||modelBusy;
-  get<HTMLButtonElement>('project-save').disabled=!plan||!preparedSelection||locked||exporting||modelBusy;
+  for(const id of ['project-save','part-save'])get<HTMLButtonElement>(id).disabled=!plan||!preparedSelection||locked||exporting||modelBusy;
   get('cancel-analysis').hidden = !busy||projectBusy||!!openingSong;
   get('cancel-fit').hidden = !fitRunning&&!setupRunning;
   bindText(get('cancel-fit'), setupRunning?msg("Cancel preparation", "준비 취소"):msg("Cancel fitting", "맞춤 취소"));
@@ -1687,23 +1726,30 @@ function downloadJson(blob:Blob,name:string) {
   const url=URL.createObjectURL(blob);
   const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-get('project-save').onclick=async()=>{
+get('project-save').onclick=()=>savePerformance(false);
+get('part-save').onclick=()=>savePerformance(true);
+async function savePerformance(part: boolean) {
   if(!plan||opening||!preparedSelection||busy||exporting||modelBusy)return;
   const current=plan,selection=structuredClone(preparedSelection),outputTime=audio?.pause()??0;
   busy=true;projectBusy=true;controls();
   try {
     const project:DrumProject={format:'drum-vrm-project',schemaVersion:1,engineModuleSha256:await projectEngineHash(),plan:current,profile:scene.getRigProfile(),selection,motionMode,
+      ...(scene.stickFit ? { stickFit: scene.stickFit } : {}),
       calibration:scene.getCalibration(),kit:scene.getKitLayout(),rig:currentFBX?'fbx':sourceReferences.some(ref=>ref.kind==='vrm')?'vrm':'native',...(currentFBX?{fbx:structuredClone(currentFBX)}:{}),assets:structuredClone(sourceReferences),
       appearance:{preset:committedPreset as KitPresetId,pieces:current.kit.filter(piece=>!['openHat','pedalHat'].includes(piece.id)).map(piece=>({id:piece.id,settings:scene.getPieceVisual(piece.id)}))},
       ...(strokes.correction().moves.length||strokes.correction().accents.length?{correction:strokes.correction()}:{}),
       ...(strokes.edits().length?{strokeEdits:strokes.edits()}:{}),youtube:youtube.settings,camera:camera.projectView(),cameraTrack:camera.snapshot(),hitResponse:scene.getHitResponse(),audio:{source:wav?'wav':'synthesized',offsetSeconds:wavOffset,...(wavTempo?{tempo:wavTempo}:{}),...(wavTempo&&strokes.endingMoves().length?{ending:strokes.endingMoves()}:{}),...(wav&&keepWavEnding?{keepEnding:true}:{}),volume:Number(get<HTMLInputElement>('volume').value)},
       view:{theme,space:spacePreset.value as SpacePreset,lighting:lighting.valueAsNumber,gestures:gestures.checked,motionBlur:motionBlur.checked,
         background:get<HTMLInputElement>('background').value,skeleton:get<HTMLInputElement>('skeleton-visible').checked,model:get<HTMLInputElement>('model-visible').checked,character:get<HTMLInputElement>('character-visible').checked,timelineZoom:Number(get<HTMLInputElement>('timeline-zoom').value)},outputTime};
-    downloadJson(projectDownload(project),`${fileName.replace(/\.(mid|midi)$/i,'')}.drumvrm.json`);
+    const base=fileName.replace(/\.(mid|midi)$/i,'');
+    if (part) {
+      const json=serializeDrumPart(project,await engine.motionHashFor(current));
+      downloadJson(new Blob([json],{type:'application/json'}),base+'.drumpart.json');
+    } else downloadJson(projectDownload(project),base+'.drumvrm.json');
     bindText(get('project-message'), '');
   }catch(error){reportError(error, 'project-message');}
   finally{busy=false;projectBusy=false;controls();status(msg("Paused", "일시정지"));}
-};
+}
 function showMissingProjectAssets() {
   if(!pendingProject)return;
   const missing=missingProjectAssets(pendingProject,projectFiles);
@@ -1792,6 +1838,14 @@ async function restorePendingProject() {
     youtube.restore(project.youtube);
     replaceAudio(nextBuffer,project.outputTime);strokes.sync(plan,true,project.strokeEdits??[],project.correction);
     strokes.setEnding(nextWav?.buffer,picks,ending);showWavInfo(aligned?.info);showModelInfo(modelInfo,characterPreset);
+    if (project.stickFit) {
+      try { await adjustSticks(restored, project.stickFit); }
+      catch {
+        feedback.warn(msg('Project opened without the saved stick adjustment. Check and refit.',
+          '저장한 스틱 보정을 적용하지 못했습니다. 열린 프로젝트에서 확인하고 다시 보정하세요.'),
+          panelAction('character', 'adjust-sticks'), true);
+      }
+    }
     if(setMaterialMode)showFBXInfo(project.assets.find(a=>a.kind==='fbx')!.name,setMaterialMode);
     bindText(get('character-message'), project.rig==='fbx'?msg("Project FBX", "프로젝트 FBX"):project.rig==='vrm'?msg("Project VRM", "프로젝트 VRM"):msg("Default skeleton", "기본 스켈레톤"));
     bindText(get('metric-duration'), clockText(plan.duration));bindText(get('metric-hits'), plan.hits.length.toLocaleString());bindText(get('metric-tempos'), String(plan.tempoCount));bindText(get('plan-label'), 'READY');get('stage-empty').hidden=true;
@@ -2093,6 +2147,7 @@ notifyHandler('replan','onclick','performance',msg('Preparing MIDI…','MIDI 준
 notifyHandler('wav-file','onchange','audio',msg('Reading WAV…','WAV를 읽는 중…'),msg('WAV loaded','WAV를 불러왔습니다'),'source');
 notifyHandler('wav-apply','onclick','audio',msg('Aligning audio…','오디오 정렬 중…'),msg('Audio settings applied','오디오 설정을 적용했습니다'),'source');
 notifyHandler('wav-remove','onclick','audio',msg('Restoring audio…','오디오 복원 중…'),msg('Synthesized drums restored','합성 드럼으로 복원했습니다'),'source');
+notifyHandler('part-save','onclick','project-save',msg('Exporting drum part…','드럼 파트 내보내는 중…'),msg('Drum part ready for Band Studio','Band Studio용 드럼 파트를 준비했습니다'),'source');
 notifyHandler('project-save','onclick','project-save',msg('Saving project…','프로젝트 저장 중…'),msg('Project file ready','프로젝트 파일을 준비했습니다'),'source');
 notifyHandler('project-file','onchange','project',msg('Opening project…','프로젝트 여는 중…'),msg('Project restored','프로젝트를 복원했습니다'),'source');
 notifyHandler('project-assets','onchange','project',msg('Checking source files…','원본 파일 확인 중…'),msg('Source files linked','원본 파일을 연결했습니다'),'source');

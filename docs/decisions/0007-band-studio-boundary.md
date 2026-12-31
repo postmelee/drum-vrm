@@ -1,6 +1,6 @@
 # 0007. Drum Studio and Band Studio
 
-**Status** Recommended boundary for local band work, 2026-12-31 UTC.
+**Status** Implemented for local band work, 2026-12-31 UTC.
 Extends [0001](0001-engine-and-rig-boundary.md) and
 [0003](0003-minimal-studio-and-models.md). The public release process is unchanged.
 
@@ -13,7 +13,7 @@ Neither workflow requires opening the other editor.
 
 | Owner | Inputs and responsibilities | Output |
 | --- | --- | --- |
-| [Drum Studio](../../src/main.ts) | MIDI, drum mapping and edits, calibrated rig, kit and solo camera | Versioned [drum project](../../src/project.ts) and drum export |
+| [Drum Studio](../../src/main.ts) | MIDI, drum mapping and edits, calibrated rig, kit and solo camera | Versioned [drum project](../../src/project.ts), [drum part](../../src/drum-part.ts) and solo export |
 | [Band Studio](../../src/band/main.ts) | Guitar Pro, recording, optional matching MIDI, vocals, cast, gear, stage order, crowd and concert cuts | [Private take and standalone HTML](../../scripts/band-studio.mjs), shot edits and concert export |
 | Shared runtime | Rust drum planning, WASM evaluation, humanoid calibration, kit contact, time mapping, focus and encoding | Prepared data and repeatable poses at a supplied song time |
 | String parts | [Fret planning](../../crates/fret-engine/src/lib.rs), string motion, picking and contact geometry | One playing track per TAB part |
@@ -49,10 +49,20 @@ repositories today would force coordinated releases of WASM, measured kit
 geometry, rig calibration and the prepared plan even for a one-line contact
 fix. Both approaches would expand the failure surface for the current work.
 
-If projects must pass from one studio to the other, first specify a versioned
-drum part with input hashes, timing, mapping, calibration and compatibility
-rules. Verify round trips on an independently authored fixture. Keep file
-paths and private model bytes under the owner's control.
+The [drum part](../../specs/architecture/drum-part.md) is the first interchange
+contract. The user can also supply a saved project. Both enter through the
+same validated data conversion. The band owns the recording map. Solo WAV
+and camera edits stay with the solo project. The [regression exercise](../../tests/band-drum-part.test.ts)
+is independent of the owner's recordings.
+
+Guitar and bass already share authored string and fret assignments, hand
+measurements, neck geometry, pose solving and pick contacts. Keep technique
+choices, tuning ranges and regression examples instrument-specific in the
+shared string modules. A separate string editor becomes useful when players
+need to audition and save TAB corrections outside a full performance. Give
+both instruments one editor and a versioned part contract first. Split the
+repository only if the editor needs independent releases and consumers can
+verify a stable interchange without a matching checkout.
 
 Consider packaging the runtime independently when the studios actually need
 different release schedules, a consumer can load and evaluate a versioned

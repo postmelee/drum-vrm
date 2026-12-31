@@ -59,6 +59,8 @@ export interface Show {
   sync: SyncPoints;
   profile: RigProfile;
   midiHash: string;
+  midiSha256?: string;
+  drumTracks?: number[];
   models: string[];
   labels: string[];
   audioType: string;

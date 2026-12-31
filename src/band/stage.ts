@@ -14,6 +14,7 @@ import { floorCuts, loadAudience } from './audience';
 import { v } from './space';
 import { selectGear } from './selection';
 import { createMonitor, neckCamera } from './monitor';
+import type { ImportOptions } from './part-file';
 import { prepareDrummer } from './drummer';
 import { stageLineup } from './lineup';
 import { auditFrames } from './frame-audit';
@@ -44,12 +45,18 @@ export async function prepareStage(
   const drum = await prepareDrummer(canvas, models[0].vrm, {
     midiHash: show.midiHash,
     profile: show.profile,
-    wasm: bytes('wasm'),
+    wasm: show.wasm,
+    wasmBytes: bytes('wasm'),
+    models: show.models,
+    midiSha256: show.midiSha256,
+    drumTracks: show.drumTracks,
+    midi: show.midiSha256 ? bytes('score-midi') : undefined,
+    embedded: document.getElementById('drum-document') ? stored('drum-document') : undefined,
     prepared: stored('prepared'),
     kit: bytes('kit').buffer,
     model: gear.kit,
   });
-  const { scene, plan, drape } = drum;
+  const { scene } = drum;
   enableShadows(scene);
   const camera = new PerspectiveCamera(32, 16 / 9, 0.025, 40);
   camera.layers.enable(10);
@@ -76,11 +83,16 @@ export async function prepareStage(
   // A performer who sings and plays has one humanoid update. Running the
   // solo singer pass here would replace both hands after string contact.
   const vocals = show.vocalPlayer === undefined ? dedicated : players[show.vocalPlayer].vocal;
-  const shots = cutList(show, plan.hits);
+  // Preserve the cut IDs and edited camera track even if the drummer omitted a hit.
+  const shots = cutList(show, drum.original.hits);
   if (audience) floorCuts(shots, audience.cues, show);
   const original = shots.map(s => ({ ...s }));
-  const accents = plan.hits.filter(h => ['kick', 'crash', 'snare'].includes(h.instrument));
-  const hits = plan.hits;
+  const strong = () => drum.plan.hits.filter(h => ['kick', 'crash', 'snare'].includes(h.instrument));
+  let accents = strong();
+  async function setDrumPart(pick?: File | 'embedded', options?: ImportOptions) {
+    await drum.replace(pick, options);
+    accents = strong();
+  }
   let current = { i: 0, aim: v(), focus: 0, lens: 'wide', player: 0 } as ReturnType<typeof direct>;
   const monitor = createMonitor(show, canvas, partNames);
   let view: View | undefined,
@@ -98,6 +110,7 @@ export async function prepareStage(
       const pulse = dt < 0 ? ease(1 + dt / 0.055) : (1 + 18 * dt) * Math.exp(-18 * dt);
       accent = Math.max(accent, (pulse * accents[k].velocity) / 127);
     }
+    const hits = drum.plan.hits;
     let sum = 0;
     for (let i = before(hits, t + 1.25, at); i >= 0 && hits[i].time > t - 1.25; i--)
       sum += (hits[i].velocity / 127) * (1 - Math.abs(t - hits[i].time) / 1.25);
@@ -109,7 +122,7 @@ export async function prepareStage(
   const draw = () => {
     const distant = !orbit && !compare && ['wide', 'room', 'pit', 'rail', 'floor'].includes(current.lens);
     audience?.draw(clock, orbit || distant, distant && current.lens !== 'rail');
-    drape?.apply();
+    drum.drape?.apply();
     try {
       const blur = orbit
         ? 0
@@ -132,7 +145,7 @@ export async function prepareStage(
       if (blur) lens.render(drum.renderer, camera, 1 / current.focus, blur, exposure);
       else exposure();
     } finally {
-      drape?.restore();
+      drum.drape?.restore();
     }
   };
   const stage = new StudioStage(
@@ -151,7 +164,7 @@ export async function prepareStage(
             vocals,
             t,
             view,
-            plan.kit,
+            drum.plan.kit,
             !!audience,
             audience ? sample(audience.cues.open, clock) : 0,
           );
@@ -234,7 +247,10 @@ export async function prepareStage(
     players,
     vocals,
     names,
-    plan,
+    get plan() { return drum.plan; },
+    get drumPart() { return drum.part; },
+    embeddedPart: drum.embeddedHash,
+    setDrumPart,
     render,
     draw,
     resize,
@@ -245,8 +261,8 @@ export async function prepareStage(
     },
     frames: (start: number, count: number, fps: number) => auditFrames(players, start, count, fps, render),
     audit: () => auditHands(players, show, t => stage.applyAt(t)),
-    rig: drum.rig,
-    clearance: drum.clearance,
+    get rig() { return drum.rig; },
+    get clearance() { return drum.clearance; },
     drawCalls: () => drum.renderer.info.render.calls,
   };
 }

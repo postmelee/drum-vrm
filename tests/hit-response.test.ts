@@ -132,6 +132,15 @@ describe('response pivots preserve targets and hardware', () => {
     const responseTrack = createContactResponseTrack(contacts, 'hihat', piece, hihatMotion);
     const visual = { ...model, contacts, response, responseTrack, id: piece.id };
     const tracks = cymbalContacts(plan, [visual]);
+    // The stage model can have its own, offset mounting. The hands follow
+    // the original plate, except for an imported part with no moving mount.
+    const stage = Object.create(DrumScene.prototype) as DrumScene;
+    const offset = response.origin.clone().addScalar(.05);
+    Object.assign(stage, { plan, visuals: [{ ...visual, instrument: 'hihat', response: { ...response, origin: offset } }] });
+    stage.followPerformanceKit();
+    expect(Reflect.get(stage, 'cymbalTracks')).toEqual(tracks);
+    stage.followPerformanceKit(['hihat']);
+    expect(Reflect.get(stage, 'cymbalTracks')).toEqual([[], []]);
     // The pedal has already moved the pivot before the response is applied.
     response.pivot.position.y += .025;
     const target = new THREE.Vector3(...resolveContactEvent(contacts[1], kit)!.position);

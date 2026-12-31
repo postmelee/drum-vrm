@@ -9,6 +9,7 @@ import { armFreedom, followPhrase, reachSwing } from './rig-phrase';
 import { sharedModelSeat } from './rig-seat';
 import { shoulderReach } from './rig-shoulder';
 import { applyFlights, planFlights, type Flight } from './rig-flight';
+import { verifyStickFit, type StickFit } from './stick-fit';
 import { easeSleeves } from './rig-sleeve';
 import { easeWrist, freeCuff, freeTurn, settleFold } from './rig-wrist';
 import { carryBeadPitch, carryRimPitch, snareRollAt, snareRolls } from './rig-snare';
@@ -977,7 +978,12 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
 export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
   private readonly reference = new NativeHumanoidRigAdapter();
   private body?: RigProfile;
-  private flightPlan?: { plan: PerformancePlan; flights: Flight[] };
+  private flightPlan?: {
+    plan: PerformancePlan | null;
+    flights: Flight[];
+    unresolved: number;
+    saved?: { source: PerformancePlan; settings: string; fit: StickFit };
+  };
   private leans: Vector3[] = [];
   private detached = false;
   readonly model: HumanoidRigAdapter;
@@ -1021,18 +1027,39 @@ export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
     this.flightPlan = undefined;
     if (!body || !levers) return;
     const { hands } = gripHits(plan);
+    const freedom = (t: number) => armFreedom(body, levers, plan, hands, t);
     const { flights, unresolved } = planFlights(body, plan, kit,
       t => present(this.attach(evaluate(t), plan, t, activeGrab(plan, t)), t),
-      t => armFreedom(body, levers, plan, hands, t) === 1);
-    this.flightPlan = { plan, flights };
+      t => freedom(t) === 1, t => freedom(t) >= .95);
+    this.flightPlan = { plan, flights, unresolved };
     return { turns: flights.length, unresolved };
+  }
+  clearFlights() {
+    this.flightPlan = undefined;
+  }
+  async confirmFlights(source: PerformancePlan, settings: string, expected?: StickFit) {
+    const fit = this.flightPlan!;
+    const result = await verifyStickFit(this.model.getProfile().id, fit.flights, fit.unresolved, expected);
+    if (this.flightPlan !== fit) throw new DOMException('Fit cancelled', 'AbortError');
+    fit.saved = { source, settings, fit: result };
+  }
+  savedFlights(plan: PerformancePlan | null) {
+    if (plan && this.flightPlan?.plan === plan) return this.flightPlan.saved?.fit;
+  }
+  /** A preview may temporarily replace the display plan. Returning to the
+   * same approved edits reattaches it. A new source must be fitted anew. */
+  syncFlights(source: PerformancePlan | undefined, display: PerformancePlan | null, settings: string) {
+    const current = this.flightPlan;
+    if (!current?.saved) return;
+    if (source !== current.saved.source) this.clearFlights();
+    else current.plan = current.saved.settings === settings ? display : null;
   }
   applyAt(pose: Float32Array, plan: PerformancePlan | null, songTime: number,
     present?: (attached: Float32Array) => Float32Array, gesture?: PerformerGesture) {
     const grab = activeGrab(plan, songTime);
     const attached = this.attach(pose, plan, songTime, grab);
     const displayed = present ? present(attached) : attached;
-    if (this.flightPlan?.plan === plan && !grab) applyFlights(displayed, this.flightPlan.flights, songTime);
+    if (plan && this.flightPlan?.plan === plan && !grab) applyFlights(displayed, this.flightPlan.flights, songTime, this.body!);
     this.model.applyPose(displayed, true, gesture, grab);
   }
   getContactSamples() { return this.model.getContactSamples(); }

@@ -11,6 +11,7 @@ import { before, type Show } from './model';
 import { viewsFor, restoreCuts, saveCuts, type View, type Shot } from './director';
 import { applyGearDefaults } from './gear/catalog';
 import { gearPicker, shotCode, reapplyShots } from './selection';
+import { drumModeLabel, partControls } from './part-controls';
 import { tabStrip } from './tab';
 import { studioMovie } from './movie';
 import { EXPORT_WIDTH, EXPORT_HEIGHT } from '../export';
@@ -86,6 +87,7 @@ shell.innerHTML = `
   <span class="xs"><kbd>Space</kbd> ${tr('Play', '재생')} &nbsp; <kbd>←</kbd> <kbd>→</kbd> ${tr('Frame', '프레임')}</span>
   <span class="optional">${tr('Click a tab number to scrub', '타브 숫자를 누르면 해당 음으로 이동합니다')}</span>
   <button class="push" id="gear" aria-haspopup="dialog">${tr('Stage & gear', '악기·배치')}</button>
+  <button id="drumPart" aria-haspopup="dialog">${tr('Drum part', '드럼 파트')}</button>
   <button id="movie" aria-haspopup="dialog">${tr('Export video', '영상 저장')}</button>
   <button class="link" id="cancelMovie" hidden>${tr('Cancel export', '저장 취소')}</button>
   <button class="link" id="info">${tr('Analysis & credits', '분석 및 출처')}</button>
@@ -97,6 +99,30 @@ shell.innerHTML = `
    <div class="actions"><button value="cancel">${tr('Cancel', '취소')}</button>
    <button value="apply">${tr('Apply', '적용')}</button></div>
   </form>
+</dialog>
+<dialog id="partDialog" aria-labelledby="partTitle">
+  <h2 id="partTitle">${tr('Drum part', '드럼 파트')}</h2>
+  <p id="partName"></p>
+  <p id="partSummary"></p>
+  <input id="drumFile" type="file" accept=".drumpart.json,.drumvrm.json,.json" hidden>
+  <form method="dialog">
+    <button id="choosePart" type="button">${tr('Open part or project…', '파트 또는 프로젝트 열기…')}</button>
+    <button id="includedPart" type="button">${tr('Use embedded part', '포함된 파트 사용')}</button>
+    <button id="resetPart" type="button">${tr('Restore original', '기본 연주 복원')}</button>
+    <button>${tr('Close', '닫기')}</button>
+  </form>
+  <details><summary>${tr('From Drum Studio', 'Drum Studio에서 가져오기')}</summary>
+  <p>${tr('Use the same MIDI and engine. Open a saved .drumvrm.json project or export a .drumpart.json part in Files / Audio. The band keeps its recording, timing and cuts.', '같은 MIDI와 엔진을 사용하세요. 저장한 .drumvrm.json 프로젝트나 파일 · 오디오에서 내보낸 .drumpart.json 파트를 열 수 있습니다. 합주 음원과 싱크, 컷은 유지됩니다.')}</p>
+  </details>
+</dialog>
+<dialog id="partWait" aria-label="${tr('Drum part', '드럼 파트')}">
+  <h2 id="partFileName"></h2>
+  <ol id="partSteps">
+    <li data-step="check">${tr('Check score', '악보 확인')}</li>
+    <li data-step="restore">${tr('Restore motion', '동작 복원')}</li>
+    <li data-step="install">${tr('Apply to stage', '무대 적용')}</li>
+  </ol>
+  <button id="cancelPart">${tr('Cancel import', '가져오기 취소')}</button>
 </dialog>
 <dialog id="movieDialog">
   <h2>${tr('Export video', '영상 저장')}</h2>
@@ -123,7 +149,7 @@ mountNotifications(store, frame, button('bell'));
 const feedback = new NotificationFeedback(store, detail => ({
   label: msg('Details', '상세 보기'),
   run() {
-    el('errorText').textContent = detail;
+    el('errorText').textContent = translate(detail);
     el<HTMLDialogElement>('errorDialog').showModal();
   },
 }));
@@ -202,7 +228,7 @@ for (const c of shell.querySelectorAll<HTMLButtonElement | HTMLSelectElement | H
   if (!['lang', 'info', 'bell'].includes(c.id) && !c.closest('dialog')) c.disabled = true;
 }
 
-function start(stage: BandStage) {
+async function start(stage: BandStage) {
   const { shots, original } = stage;
   const orbit = new OrbitControls(stage.camera, screen);
   orbit.enabled = false;
@@ -392,8 +418,9 @@ function start(stage: BandStage) {
     for (const [k, v] of Object.entries(options)) url.searchParams.set(k, v);
     return url;
   }
+  const drums = partControls(stage, shell, media, feedback, tr, () => { updateAnalysis(); render(); });
   function reopen(options: Record<string, string>) {
-    location.href = currentURL(options).href;
+    drums.reopen(currentURL(options));
   }
   const pickModels = gearPicker(
     show, partNames, stage.gear, tr,
@@ -501,6 +528,7 @@ function start(stage: BandStage) {
     );
   };
   document.addEventListener('keydown', e => {
+    if (shell.inert) return;
     if (encoding) {
       if (e.key === 'Escape') encoding.abort();
       return;
@@ -604,19 +632,31 @@ function start(stage: BandStage) {
     ':disabled',
   ))
     control.disabled = false;
-  el('facts').textContent = [
-    show.title + ' · ' + show.bars.length + tr(' bars', '마디') + ' · ' + shots.length + tr(' cuts', '컷'),
-    ...show.parts.map(
-      (p, i) => partNames[i] + (show.vocalPlayer === i ? tr(' + vocal', ' + 보컬') : '') + ' · ' + p.frames.length + tr(' grips', '개 운지') + ' · ' + stage.names[i + 1],
-    ),
-    tr('Drums', '드럼') + ' · ' + stage.plan.hits.length + tr(' hits', '회') + ' · ' + stage.names[0],
-    ...(show.voice.length && show.vocalPlayer === undefined ? [tr('Vocal', '보컬') + ' · ' + stage.names.at(-1)] : []),
-    '',
-    tr('Mix attacks within ±25 ms', '±25ms 안의 음원 어택') + '   ' + show.coverage + ' / ' + show.groups,
-    tr('These peaks can come from any instrument.', '다른 악기의 소리도 검출될 수 있습니다.'),
-    ...stage.plan.diagnostics.map(d => d.code),
-    ...show.parts.flatMap(p => p.warnings),
-  ].join('\n');
+  function updateAnalysis() {
+    const part = stage.drumPart;
+    el('facts').textContent = [
+      show.title + ' · ' + show.bars.length + tr(' bars', '마디') + ' · ' + shots.length + tr(' cuts', '컷'),
+      ...show.parts.map(
+        (p, i) => partNames[i] + (show.vocalPlayer === i ? tr(' + vocal', ' + 보컬') : '') + ' · ' + p.frames.length + tr(' grips', '개 운지') + ' · ' + stage.names[i + 1],
+      ),
+      tr('Drums', '드럼') + ' · ' + stage.plan.hits.length + tr(' hits', '회') + ' · ' + stage.names[0],
+      ...(show.voice.length && show.vocalPlayer === undefined ? [tr('Vocal', '보컬') + ' · ' + stage.names.at(-1)] : []),
+      ...(part ? [
+        'Drum Studio · ' + translate(drumModeLabel(part.motionMode)) + ' · ' + part.sha256.slice(0, 12),
+        [
+          [tr('Hands', '손 지정'), part.hands], [tr('Omissions', '제외'), part.omissions],
+          [tr('Strokes', '스트로크'), part.strokes], [tr('Accents', '강세'), part.accents],
+          [tr('Moves', '추가 동작'), part.moves], [tr('Ending', '엔딩'), part.ending],
+        ].map(([name, count]) => name + ' ' + count).join(' · '),
+      ] : []),
+      '',
+      tr('Mix attacks within ±25 ms', '±25ms 안의 음원 어택') + '   ' + show.coverage + ' / ' + show.groups,
+      tr('These peaks can come from any instrument.', '다른 악기의 소리도 검출될 수 있습니다.'),
+      ...stage.plan.diagnostics.map(d => d.code),
+      ...show.parts.flatMap(p => p.warnings),
+    ].join('\n');
+  }
+  updateAnalysis();
   el('key').textContent = tr(
     'Rows run high to low. Open strings show 0. × means muted. The values in parentheses are the proposed fingers, from index (1) to little finger (4). The arrows indicate picking direction. Shift + ← / → jumps between cuts.',
     '위에서 아래로 가는 줄부터 굵은 줄 순입니다. 0은 개방현, ×는 뮤트입니다. 괄호는 검지(1)부터 새끼손가락(4)까지 추정한 운지입니다. 화살표는 피킹 방향입니다. Shift + ← / → 로 컷을 이동합니다.',
@@ -638,6 +678,7 @@ function start(stage: BandStage) {
       }
     }
     if (view && Array.from(lens.options).some(o => o.value === view)) changeView(view);
+    await drums.resume();
     new ResizeObserver(resize).observe(frame);
   }
   Object.assign(window, { band: { show, stage, restore, jump } });

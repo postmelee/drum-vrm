@@ -12,6 +12,7 @@ for the public app and quick start.
 | Purpose and invariants | [Product requirements](requirements.md) |
 | Components and data flow | [Architecture overview](architecture/overview.md) |
 | Local performance from Guitar Pro and a recording | [Band Studio](architecture/band-stage.md) |
+| Import a corrected drum performance | [Drum part](architecture/drum-part.md) |
 | Concise menus and unified feedback | [Notification design](architecture/notifications.md) |
 | Source events, mapping and performer intent | [MIDI interpretation](architecture/midi-interpretation.md) |
 | Local save/reopen and source relinking | [Project format](architecture/project-format.md) |

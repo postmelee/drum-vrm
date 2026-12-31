@@ -5,12 +5,15 @@
 [project.ts](../../src/project.ts) owns schema 1 of `drum-vrm-project`.
 The app validates and downloads the same compact UTF-8 JSON, with a 32 MiB
 limit on both save and open. Saving and relinking keep files local.
-See the [user workflow](../../docs/projects.md).
+See the [user workflow](../../docs/projects.md). The local Band Studio
+[drum part reader](drum-part.md) can also use the performance in this
+document. Saving a part keeps the project schema unchanged.
 
 | Field | Responsibility |
 | --- | --- |
 | `format`, `schemaVersion`, `engineModuleSha256` | Container identity and exact WASM binary used for replay |
 | `plan` | Full schema-2 performance plan, including selected source messages, interpretation, controls, original timing and assignment |
+| `stickFit` | Optional [stick path adjustment](drum-part.md) for one shared VRM. Holds the VRM and result digests. Recompute on reopen and warn if the paths cannot be restored. |
 | `selection` | Tracks/channel, mapping profile, count-in choice, hi-hat policy/aperture, omitted source IDs and manual hand overrides |
 | `profile`, `motionMode`, `rig` | Planning profile, choice of shared or fitted motion, and native/VRM/FBX character source |
 | `calibration`, `kit` | Seat and palm settings and physical layout for the planning profile |

@@ -12,6 +12,7 @@ const { values, positionals } = parseArgs({
     instruments: { type: 'string' },
     kit: { type: 'string' },
     'stage-order': { type: 'string' },
+    'drum-part': { type: 'string' },
     'list-instruments': { type: 'boolean' },
   },
   allowPositionals: true,
@@ -34,6 +35,14 @@ const order = stageOrderCode(selectStageOrder(project, values['stage-order']));
 const hash = b => createHash('sha256').update(b).digest('hex');
 const wasm = read('src/wasm/drum_engine_bg.wasm');
 if (hash(wasm) !== project.wasm) throw Error('Engine changed. Run band:prepare again.');
+const midi = project.midiSha256 ? read(join(dir, 'score.mid')) : undefined;
+if (midi && hash(midi) !== project.midiSha256) throw Error('MIDI changed. Prepare again.');
+let drumPart;
+if (values['drum-part'] !== undefined) {
+  if (!midi) throw Error('Prepare this take again to enable drum import.');
+  const { packDrumPart } = await import('./band-part.mjs');
+  drumPart = await packDrumPart(values['drum-part'], project, midi, wasm);
+}
 // Independent one-file build. It never calls the production Vite config or
 // writes the public directory. Inline bytes also work with file:// offline.
 const result = await build({
@@ -74,6 +83,8 @@ add('project', source);
 add('gear-defaults', Buffer.from(JSON.stringify(gear)));
 add('stage-order', Buffer.from(order));
 add('prepared', prepared, project.drumHash);
+if (midi) add('score-midi', midi, project.midiSha256);
+if (drumPart) add('drum-document', drumPart);
 add(
   'notices',
   Buffer.from([read(join(dir, 'model-credits'), 'utf8'), read('public/licenses.txt', 'utf8')].join('\n\n')),

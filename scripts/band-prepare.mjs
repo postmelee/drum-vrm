@@ -305,6 +305,8 @@ const project = {
   sync: points,
   profile: JSON.parse(profile),
   midiHash: drum.midiHash,
+  midiSha256: hash(midi),
+  drumTracks: gp.drums,
   models: actors.map(a => a.hash),
   labels,
   audioType: ext === '.wav' ? 'audio/wav' : 'audio/mpeg',
@@ -320,6 +322,8 @@ const project = {
 actors.forEach(({ bytes }, i) => write(join(out, 'actor-' + i + '.vrm'), bytes));
 write(join(out, 'model-credits'), [...credits].join('\n\n'));
 write(join(out, 'recording'), audio);
+// Also exposes the exact GP-generated SMF when no external MIDI was supplied.
+write(join(out, 'score.mid'), midi);
 write(join(out, 'drums'), best.prepared);
 write(join(out, 'project.next'), JSON.stringify(project));
 renameSync(join(out, 'project.next'), join(out, 'project.json'));

@@ -125,6 +125,7 @@ try {
       stageOrder: stage.stageOrder,
       audience: Boolean(stage.audience),
       midi: show.midiHash,
+      drumPart: stage.drumPart ?? null,
       audio: show.audioHash,
       wasm: show.wasm,
     };
@@ -140,7 +141,8 @@ try {
   if (!roster.gear) throw Error('Rebuild Band Studio for instrument selection.');
   if (order !== undefined && roster.stageOrder !== order)
     throw Error('Rebuild Band Studio for stage positioning.');
-  console.log('Shared drummer and players', roster.names, roster.gear);
+  console.log('Drummer and players', roster.names, roster.gear);
+  if (roster.drumPart) console.log('Drum Studio part', roster.drumPart);
   if (roster.stageOrder) console.log('Stage order from audience left', roster.stageOrder);
   if (inspect) {
     const result = await page.evaluate(() => {

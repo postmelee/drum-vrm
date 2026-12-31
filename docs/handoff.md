@@ -23,6 +23,10 @@ Use `--stage-order` for positions and preserve TAB indices for casts, gear and s
 Use [Band Studio](../specs/architecture/band-stage.md) for local GP, SMF
 and recording work. Build WASM, then run `band:prepare`, `band:studio`,
 `band:audit` and `band:render` as in the [quick start](../README.md#band-studio-on-your-computer).
+For a [drum part](../specs/architecture/drum-part.md), prepare once with the same
+MIDI, then use **Drum part** in the tab or add `--drum-part file.drumpart.json`
+to `band:studio` for a persistent build. A `.drumvrm.json` project also works.
+See the [round-trip checks](verification/band-drum-part.md).
 Use `npm run band:instruments` for the standalone [instrument viewer](../specs/architecture/band-stage.md#instruments).
 See [model and clearance checks](verification/band-instruments.md) when changing the hardware.
 Re-prepare older takes for the [corrected hi-hat assembly](verification/band-drums.md#hi-hat-seating-follow-up-2026-12-31-utc)

@@ -365,7 +365,7 @@ it('plans an absolute-time turn between rebounds without changing either pair of
   expect(1.5 * angle / Math.min(enter - start, end - exit)).toBeLessThanOrEqual(8);
   const sample = (t: number) => {
     const p = at(t);
-    applyFlights(p, flights, t);
+    applyFlights(p, flights, t, body);
     return p;
   };
   const peak = sample(.5);
@@ -404,11 +404,91 @@ it('clears the side of a jacket during a strike by swivelling around a moving ti
   expect(flights[0].pinTip).toBe(true);
   for (const t of [.5, .476, .523, .51, .4, .5]) {
     const source = at(t), result = source.slice();
-    applyFlights(result, flights, t);
+    applyFlights(result, flights, t, body);
     expect(result.slice(0, 15)).toEqual(source.slice(0, 15));
     expect(result.slice(21, 24)).toEqual(source.slice(21, 24));
     expect(flightClearance(body, result)).toBeGreaterThan(0);
     checkChain(result, body);
+  }
+});
+
+it('measures hand-mounted sticks when the requested point is out of reach', () => {
+  const { body, at, plan, kit } = freeCrossing();
+  const pastReach = (t: number) => {
+    const pose = at(t);
+    // The two unattainable markers are far apart. The held shafts still cross.
+    pose[10] += .04;
+    pose[22] -= .04;
+    return pose;
+  };
+  expect(flightClearance(body, pastReach(.5))).toBeCloseTo(flightClearance(body, at(.5)), 7);
+  const { flights, unresolved } = planFlights(body, plan, kit, pastReach, () => true);
+  expect(unresolved).toBe(0);
+  expect(flights).toHaveLength(1);
+  const middle = pastReach(.5);
+  applyFlights(middle, flights, .5, body);
+  expect(flightClearance(body, middle)).toBeGreaterThan(0);
+});
+
+it('keeps a torso recovery centred on the crossing while the tips stay on their paths', () => {
+  const { body, pose } = fixture();
+  const { plan, kit } = freeCrossing();
+  pose.set(body.chest, 51);
+  pose.set(body.head, 54);
+  const root = new Vector3(...body.roots[1]);
+  const at = (t: number) => {
+    const p = pose.slice();
+    const width = .105 * (1 - Math.exp(-(((t - .5) / .046) ** 2)));
+    const wrist = new Vector3(.034 + width, .95, .33);
+    const elbow = solveBentChain(root, wrist, body.lengths[1], new Vector3(1, -.45, -.1));
+    elbow.toArray(p, 15);
+    wrist.toArray(p, 18);
+    wrist.add(new Vector3(...body.gripOffsets[1])).add(new Vector3(...body.tipOffsets[1])).toArray(p, 21);
+    return p;
+  };
+  plan.hits = [hit(.5, 1, 'hihat', new Vector3().fromArray(at(.5), 21).toArray())];
+  expect(flightClearance(body, at(.5))).toBeLessThan(-.01);
+  const { flights, unresolved } = planFlights(body, plan, kit, at, () => true);
+  expect(unresolved).toBe(0);
+  expect(flights).toHaveLength(1);
+  const turn = flights[0];
+  expect(turn.pinTip).toBe(true);
+  expect(1.5 * Math.abs(turn.angle) / (turn.enter - turn.start)).toBeLessThanOrEqual(8);
+  let least = Infinity;
+  for (let i = 0; i <= 960; i++) {
+    const original = at(i / 960), p = original.slice();
+    applyFlights(p, flights, i / 960, body);
+    if (i % 12 === 0) {
+      expect(p.slice(9, 12)).toEqual(original.slice(9, 12));
+      expect(p.slice(21, 24)).toEqual(original.slice(21, 24));
+      checkChain(p, body);
+    }
+    least = Math.min(least, flightClearance(body, p));
+  }
+  expect(least).toBeGreaterThan(.005);
+});
+
+it('reserves only a two-degree margin turn in the permitted part of a phrase transition', () => {
+  const { body, plan, kit, at } = freeCrossing();
+  const near = (time: number) => {
+    const pose = at(time);
+    for (let i = 13; i < 24; i += 3) pose[i] += .0127;
+    return pose;
+  };
+  const permitted = (t: number) => t > .3 && t < .7;
+  expect(flightClearance(body, near(.5))).toBeGreaterThan(0);
+  expect(flightClearance(body, near(.5))).toBeLessThan(.001);
+  expect(planFlights(body, plan, kit, near, () => false).unresolved).toBe(1);
+  expect(planFlights(body, plan, kit, at, () => false, permitted).unresolved).toBe(1);
+  const { flights, unresolved } = planFlights(body, plan, kit, near, () => false, permitted);
+  expect(unresolved).toBe(0);
+  expect(flights).toHaveLength(1);
+  expect(flights[0].angle).toBeCloseTo(Math.PI / 90);
+  for (const t of [.7, .75, .25, .3, .5, .7]) {
+    const original = near(t), p = original.slice();
+    applyFlights(p, flights, t, body);
+    if (!permitted(t)) expect(p).toEqual(original);
+    else expect(flightClearance(body, p)).toBeGreaterThan(.005);
   }
 });
 

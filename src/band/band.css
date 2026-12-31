@@ -285,12 +285,73 @@ time {
   width: min(540px, 92vw);
 }
 #analysis form,
+#partDialog form,
 #movieDialog form {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+#partDialog {
+  width: min(520px, 92vw);
+}
+#partName {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+#partSummary {
+  margin: 0 0 20px;
+  color: #bdc4cf;
+  word-break: keep-all;
+}
+#partDialog details {
+  margin-top: 18px;
+}
+@media (max-width: 540px) {
+  #partDialog form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #partDialog form button {
+    white-space: normal;
+    height: auto;
+    min-height: 40px;
+    word-break: keep-all;
+  }
+  #partDialog form #choosePart,
+  #partDialog form #includedPart:not([hidden]),
+  #partDialog form #resetPart[hidden] + button {
+    grid-column: 1 / -1;
+  }
+}
+#partWait {
+  width: min(360px, 90vw);
+  text-align: center;
+}
+#partSteps {
+  display: flex;
+  gap: 4px;
+  padding: 0;
+  margin: 22px 0;
+  list-style: none;
+  color: #a6aebb;
+  font-size: 12px;
+}
+#partSteps li {
+  flex: 1;
+  padding: 7px 1px;
+  border-top: 3px solid var(--border);
+  word-break: keep-all;
+}
+#partSteps [aria-current] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+#partFileName,
+#partName {
+  overflow-wrap: anywhere;
+}
+#choosePart,
 #movieAll {
   background: var(--accent);
   color: #17191e;
@@ -404,6 +465,9 @@ dialog pre {
 }
 summary {
   cursor: pointer;
+}
+@media (max-width: 1090px) {
+  footer .optional { display: none; }
 }
 @media (max-width: 900px) {
   .optional,

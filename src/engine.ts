@@ -1,3 +1,4 @@
+import { assertSameSource, textDigest } from './performance-source';
 import { engineMessage } from './engine-messages';
 import { msg } from './i18n';
 import { WorkerPerformance, type ExactFrame } from './worker-performance';
@@ -46,6 +47,31 @@ export class EngineClient {
     const cache=this.cache;
     if (!cache?.request || cache.preflight || !this.performance || cache.installed!==this.performance) return;
     return {...cache.request,bytes:[...cache.request.bytes],prepared:cache.prepared};
+  }
+  /** Bind a part to the committed motion without exporting the engine's private
+   * worker cache. Project restores and kit refits may lack a MIDI request. */
+  private committedMotion(plan: PerformancePlan) {
+    const cache = this.cache;
+    if (!cache || cache.preflight || this.reject || !this.performance || cache.installed !== this.performance ||
+        JSON.stringify(JSON.parse(this.performance.plan_json())) !== JSON.stringify(plan)) {
+      throw new Error(msg('Finish preparing this performance first.', '현재 연주 준비를 먼저 완료해 주세요.'));
+    }
+    return cache.prepared;
+  }
+  async motionHashFor(plan: PerformancePlan) {
+    return textDigest(this.committedMotion(plan));
+  }
+
+  /** Real-time worker previews can interpolate. The path fitter needs exact
+   * random access, including the adaptive samples in between display frames. */
+  async withRigEvaluator<T>(plan: PerformancePlan, work: (evaluate: (t: number) => Float32Array) => Promise<T>): Promise<T> {
+    const prepared = this.committedMotion(plan);
+    const current = this.performance!;
+    if (!(current instanceof WorkerPerformance)) return work(t => current.evaluate_rig_at(t));
+    const exact = Performance.from_prepared_json(prepared, plan.midiHash ?? '',
+      this.profile ? JSON.stringify(this.profile) : '');
+    try { return await work(t => exact.evaluate_rig_at(t)); }
+    finally { exact.free(); }
   }
   private readonly fitter = new FitClient();
   private worker: Worker | null = null;
@@ -147,9 +173,7 @@ export class EngineClient {
   inspect(bytes:Uint8Array){return this.request<MidiInfo>({kind:'inspect',bytes},this.begin());}
   async validateProjectSource(bytes:Uint8Array,selection:Selection,stored:PerformancePlan):Promise<void> {
     const generation=this.begin(),parsed=await this.request<PerformancePlan>({kind:'source',bytes,selection},generation);this.assertCurrent(generation);
-    for(const key of ['midiHash','sourceEvents','tempoMap','timeSignatures','duration','ppq','mappingProfile','mappingVersion','countInNote75','hihatPolicy','hihatOpenness','controls','interpretations','omittedSourceEventIds','handOverrides'] as const){
-      if(JSON.stringify(parsed[key])!==JSON.stringify(stored[key]))throw new Error(msg("The relinked MIDI does not match the project's source and interpretation.", "프로젝트의 원본·해석과 다시 연결한 MIDI가 일치하지 않습니다."));
-    }
+    assertSameSource(parsed,stored);
   }
   private key(plan:PerformancePlan,profile:RigProfile|null){return JSON.stringify([plan,profile]);}
   private async prepareEvaluator(source:PerformancePlan,profile:RigProfile|null,generation:number) {
