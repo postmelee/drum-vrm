@@ -26,6 +26,13 @@ for (const key of ['studies', 'setups']) {
     'Expected unique, nonempty ' + key);
 }
 
+if (matrix.wristSensitivity !== undefined) {
+  assert.equal(typeof matrix.wristSensitivity, 'boolean', 'Expected a boolean wristSensitivity flag');
+  if (matrix.wristSensitivity) {
+    assert(Array.isArray(matrix.models) && matrix.models.length, 'Wrist sensitivity needs shared models');
+  }
+}
+
 if (matrix.probes !== undefined) {
   assert(matrix.models && matrix.probes && typeof matrix.probes === 'object' && !Array.isArray(matrix.probes),
     'Probes need a model list and a map of study IDs to times');
@@ -94,7 +101,7 @@ function run(wasm, study, setup, reference, shared, track) {
     };
     if (shared) {
       const times = Object.hasOwn(matrix.probes ?? {}, study.id) ? matrix.probes[study.id] : [];
-      summary.models = shared.measure(player, plan, setup, events, times);
+      summary.models = shared.measure(player, plan, setup, events, times, matrix.wristSensitivity);
     }
     return { plan, summary, wrists: track ? wristTrack(player, plan) : undefined };
   } finally {

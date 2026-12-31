@@ -51,29 +51,48 @@ function cymbalTracks(plan, appearance, api) {
   return cymbal.cymbalContacts(plan, mounts);
 }
 
-function motion(at, { source, start, end, limb }) {
-  const first = Math.floor(start * 30), last = Math.ceil(end * 30);
+// Measure the same wrist on nested time grids. Cache only this transfer,
+// including the frames straddling its endpoints. Neither grid moves a hit.
+export function mappedWristMotion(at, { source, start, end, limb }, sensitivity = false) {
   const intervals = Math.ceil((end - start) * 960);
-  const peak = (n, time) => {
-    let old = at(time(0))[limb], maximum = 0;
+  const cache = new Map();
+  const wrist = t => {
+    if (!cache.has(t)) cache.set(t, at(t)[limb]);
+    return cache.get(t);
+  };
+  const largestStep = (n, time) => {
+    let old = wrist(time(0)), maximum = 0;
     for (let i = 1; i <= n; i++) {
-      const wrist = at(time(i))[limb];
-      maximum = Math.max(maximum, wrist.distanceTo(old));
-      old = wrist;
+      const current = wrist(time(i));
+      maximum = Math.max(maximum, current.distanceTo(old));
+      old = current;
     }
     return maximum;
   };
-  const dt = (end - start) / intervals;
-  return {
-    source, limb, start, end,
-    peakMps: peak(intervals, i => i === intervals ? end : start + i * dt) / dt,
-    maxFrameStepMm: peak(last - first, i => (first + i) / 30) * 1000,
+  const peak = n => {
+    const dt = (end - start) / n;
+    return largestStep(n, i => i === n ? end : start + i * dt) / dt;
   };
+  // Express all seven frame grids in ticks of 1/120 s on the song clock.
+  const frame = (stride, offset) => {
+    const first = Math.floor((start * 120 - offset) / stride);
+    const last = Math.ceil((end * 120 - offset) / stride);
+    const step = largestStep(last - first, i => ((first + i) * stride + offset) / 120);
+    return { fps: 120 / stride, offsetSeconds: offset / 120, maxFrameStepMm: step * 1000 };
+  };
+  const result = { source, limb, start, end, peakMps: peak(intervals), maxFrameStepMm: frame(4, 0).maxFrameStepMm };
+  if (sensitivity) {
+    result.sensitivity = {
+      intervals, fineIntervals: 4 * intervals, finePeakMps: peak(4 * intervals),
+      frames: [4, 2, 1].flatMap(stride => Array.from({ length: stride }, (_, i) => frame(stride, i))),
+    };
+  }
+  return result;
 }
 
 // Apply the archived planner poses through the same current adapter for
 // both engines. No fitted mode, user corrections or alternative kit meshes.
-function measure(api, bodies, player, plan, setup, events, times) {
+function measure(api, bodies, player, plan, setup, events, times, sensitivity = false) {
   const { hitResponse, calibration, profile, motionMode } = setup;
   assert(motionMode === 'shared' && calibration && hitResponse, 'Shared review needs a shared Studio save');
   const strength = hitResponse.enabled ? hitResponse.strength : 0;
@@ -96,7 +115,7 @@ function measure(api, bodies, player, plan, setup, events, times) {
       const wrists = at(t).map(p => p.toArray());
       return { time: t, wrists, crossing: sticksIntersect(rig.root) };
     });
-    return { id, hash, probes, transfers: events.map(e => motion(at, e)) };
+    return { id, hash, probes, transfers: events.map(e => mappedWristMotion(at, e, sensitivity)) };
   });
 }
 
