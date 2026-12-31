@@ -122,10 +122,13 @@ export function hammerSupport(source: HandFrame | undefined, frame: HandFrame) {
     return n;
   }
 }
+// The selected physical neck can be shorter than the input format limit.
+type FretboardPart = TabPart & { boardFrets?: number };
+
 function stops(
   frame: HandFrame,
   t: number,
-  part: TabPart,
+  part: FretboardPart,
   scale: number,
   handWidth: number,
   source?: HandFrame,
@@ -135,6 +138,20 @@ function stops(
   const fingers: Point[] = [];
   const contacts: StringContact[] = [];
   const distance = (f: number) => behindWire(scale, f + part.capo);
+  // A simple slide has no written destination. Limit a chord's travel
+  // as a unit so the outer finger cannot slide past a neighbour at the
+  // nut. Independent directions and linked slides keep their own paths.
+  const slideEdge = (fret: number, field: 'into' | 'slide', code: number) => {
+    const lower = field === 'into' ? code === 1 : code === 4;
+    let travel = 3;
+    for (const n of notes) {
+      if (n[field] !== code) continue;
+      const stop = n.fret || (n.dead ? frame.position : 0);
+      if (stop)
+        travel = Math.min(travel, Math.max(0, lower ? stop - 1 : (part.boardFrets ?? 36) - part.capo - stop));
+    }
+    return fret + (lower ? -travel : travel);
+  };
   const offset = part.strings / 2 + 0.5;
   // Roll a double-stop as a unit even when it straddles the board centre.
   // Alternating directions there would have the same hand pulling apart.
@@ -146,14 +163,9 @@ function stops(
     let position = fret;
     // AlphaTab's simple slide spans three semitones and one quarter of
     // the note. A low entrance may only use the available fretboard.
-    if (n.into && fret)
-      position = mix(Math.min(36 - part.capo, Math.max(1, fret - 3 * n.into)), fret, ease(u / 0.25));
-    if ((n.slide === 3 || n.slide === 4) && u >= 0.75)
-      position = mix(
-        fret,
-        Math.min(36 - part.capo, Math.max(1, fret + (n.slide === 3 ? 3 : -3))),
-        ease((u - 0.75) / 0.25),
-      );
+    if (n.into && fret) position = mix(slideEdge(fret, 'into', n.into), fret, ease(u / 0.25));
+    if ((n.slide === 3 || n.slide === 4) && fret && u >= 0.75)
+      position = mix(fret, slideEdge(fret, 'slide', n.slide), ease((u - 0.75) / 0.25));
     let x = position ? distance(position) : fretX(scale, part.capo);
     // Stagger fingertips within the moving fret, including light damping
     // contacts. A single finger spanning several strings stays in one line.
@@ -316,7 +328,7 @@ export function fretPole(index: number, finger: { load: number; roll: number }, 
   return v(0.02 + fan + roll, 0.25, 1 - roll * 0.92);
 }
 
-export function fretting(part: TabPart, scale: number, t: number, handWidth: number) {
+export function fretting(part: FretboardPart, scale: number, t: number, handWidth: number) {
   const clock = timeIn(part.frames, t);
   const { a, b, press } = clock;
   // Only the left-hand shape changes in the quiet part of a long rest.
@@ -447,7 +459,7 @@ export function fretting(part: TabPart, scale: number, t: number, handWidth: num
   if (relax > 0) {
     for (const [i, f] of fingers.entries()) {
       f.tip.lerp(
-        v(home + (1.5 - i) * handWidth * 0.36, 0.002 - (i - 1) * 0.003, 0.014 + Math.abs(i - 1) * 0.002),
+        v(home + (1.5 - i) * handWidth * 0.36, (1 - i) * 0.003, 0.014 + Math.abs(i - 1) * 0.002),
         relax,
       );
       f.load *= 1 - relax;
@@ -495,6 +507,9 @@ export function fretting(part: TabPart, scale: number, t: number, handWidth: num
     fingers,
     heldStrings,
     parkedMove: parking ? move : undefined,
+    // The wrist unrolls before the hand travels back up the neck.
+    // Leave any pressure or connected slide on the authored clock.
+    resting: parking ? ease((t - a.end) / 0.2) * ease((b.time - t - prepareDelay) / prepareDuration) : 0,
     bearing: {
       from: support(prev.bar),
       to: support(next.bar),
@@ -538,7 +553,7 @@ export function supportCurve(duration: number, need: (t: number) => number) {
 /** A pick crossing a gap between two stopped courses also sweeps an
  * unwritten string. Rest a free pad lightly on that string if the hand
  * has room. This creates no score event, sound, pick or displayed note. */
-export function dampSkipped(part: TabPart) {
+export function dampSkipped(part: TabPart, boardFrets?: number) {
   const touches: { string: number; finger: number }[][] = [];
   const frames = part.frames.map((frame) => {
     const held = frame.notes;
@@ -597,5 +612,5 @@ export function dampSkipped(part: TabPart) {
     touches.push(gaps);
     return notes.length === held.length ? frame : { ...frame, notes };
   });
-  return { posePart: { ...part, frames }, touches };
+  return { posePart: { ...part, frames, boardFrets }, touches };
 }

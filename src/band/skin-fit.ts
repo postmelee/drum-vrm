@@ -1,6 +1,7 @@
 import { Matrix4, SkinnedMesh, Vector3, type Object3D } from 'three';
 import type { VRM, VRMHumanBoneName } from '@pixiv/three-vrm';
 import type { TabPart } from './model';
+import type { Side } from './human';
 import type { addStrings } from './gear/neck';
 import { hammerSupport, timeIn } from './motion';
 import { neutral, shapesFor, poseCost, type GripCheck, type GripShape } from './palm';
@@ -19,13 +20,13 @@ export function padGap(faces: Triangle[], q: Vector3) {
   return clearance([a, b], faces);
 }
 
-// Capture only triangles driven principally by each left digit. This works
+// Capture only triangles driven principally by each selected digit. This works
 // for split skin/glove meshes and doesn't rely on model names or axis signs.
-export function collectPads(vrm: VRM) {
+export function collectPads(vrm: VRM, side: Side = 'left') {
   const bones = new Map<Object3D, number>();
   ['Index', 'Middle', 'Ring', 'Little'].forEach((digit, i) => {
     for (const joint of ['Proximal', 'Intermediate', 'Distal']) {
-      const raw = vrm.humanoid.getRawBoneNode(('left' + digit + joint) as VRMHumanBoneName);
+      const raw = vrm.humanoid.getRawBoneNode((side + digit + joint) as VRMHumanBoneName);
       if (raw) bones.set(raw, i);
     }
   });
@@ -130,10 +131,18 @@ export function blankGrip(shape: GripShape = neutral, unwind = 0): PadFit {
 }
 const clamp = (v: number, limit: number) => Math.max(-limit, Math.min(limit, v));
 
+// Support the hand a little higher while the outer fingers are curved.
+// This is also the unweighted wrist pose used between phrases.
+export const arched: GripShape = [0.15, 0.042, 0.07, 0.013, -0.004, -0.025, 0.008, -0.06, 0];
+
 // A long barre can bear the load on the index. Turn the remaining
 // knuckles towards the strings, or tuck closer for a wide outer reach.
 const longBarre: GripShape = [0.5, 0.048, 0.07, 0.018, 0.005, -0.0245, 0.006, 0.45, 0.21];
 const tuckedBarre: GripShape = [0.215, 0.048, 0.07, 0.018, 0.001, -0.025, 0.011, 0.255, 0.28];
+
+// When every fingertip is occupied, turn the palm toward the nut
+// and let the pad approach a ringing course on a steeper arc.
+const overOpen: GripShape = [0, 0.042, 0.07, 0.021, -0.004, -0.025, 0.008, 0, -0.18];
 
 /** Calibrate each distinct grip once. Include open strings, since they
  * constrain the rest of the hand even when their fingers are free. */
@@ -146,6 +155,7 @@ export function fitPads(
   offsets: PadFit[],
   pose: (time: number) => void,
   inspect: () => GripCheck,
+  overlaps?: (faces: Surfaces) => number,
 ) {
   const cache = new Map<string, PadFit>();
   let fallback = 0,
@@ -197,7 +207,11 @@ export function fitPads(
       candidates.unshift({ shape: neutral, unwind: 1 }, { shape: neutral, unwind: 0.56 });
     else if (targets.some(notes => notes.length > 1 && notes.at(-1)!.string - notes[0].string > 1))
       candidates.unshift({ shape: longBarre, unwind: 0 }, { shape: tuckedBarre, unwind: 0 });
-    for (const { shape, unwind } of candidates) {
+    if (open.length && targets.every(notes => notes.length === 1))
+      candidates.push({ shape: overOpen, unwind: 0.56 });
+    let triedArch = false;
+    for (let k = 0; k < candidates.length; k++) {
+      const { shape, unwind } = candidates[k];
       attempts++;
       const fit = (offsets[i] = blankGrip(shape, unwind));
       let best = Infinity,
@@ -252,6 +266,16 @@ export function fitPads(
           if (j + 1 !== landing) drag = Math.min(drag, clearance(line, tris) - 0.00025);
       }
       let penalty = poseCost(inspect(), gap, crossed) - drag * 5000;
+      // A good pad fit can still fold a free digit into a loaded one.
+      // Try a small roll first, then the other normal alternatives. A
+      // hard wire obstruction still outweighs any finger preference.
+      if (overlaps && penalty < cost && overlaps(faces)) {
+        penalty += 3;
+        if (!triedArch && targets.every(notes => notes.length <= 1)) {
+          candidates.splice(k + 1, 0, { shape: arched, unwind: 1 }, { shape: arched, unwind: 0.77 });
+          triedArch = true;
+        }
+      }
       if (spans.length && penalty < cost) {
         // A descending chord can converge at the nut. Its closest
         // approach to a neighbouring finger can precede the endpoint.

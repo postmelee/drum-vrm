@@ -1,5 +1,4 @@
-import { Matrix4, Vector3 } from 'three';
-import { fingerAudit } from './finger-audit';
+import { adjacentFingers } from './finger-audit';
 import { clearance, collectPads, padGap } from './skin-fit';
 import { collectPalm } from './palm';
 import { fretting, timeIn } from './motion';
@@ -27,9 +26,9 @@ export function classifyContact(digit: number, assigned: number, landing?: numbe
 function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) {
   const palms = collectPalm(rig.vrm, root, part.strings, scale, frets);
   const surfaces = collectPads(rig.vrm);
-  const skin = fingerAudit();
-  const inverse = new Matrix4();
-  const knuckles = rig.fingers.left.slice(1).map(() => new Vector3());
+  const skin = adjacentFingers(rig, root);
+  const pickingSurfaces = collectPads(rig.vrm, 'right');
+  const pickingSkin = adjacentFingers(rig, root, 'right');
   const issues: Observation[] = [];
   const result = {
     track: part.track,
@@ -49,6 +48,8 @@ function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) 
     pinchMaxMm: 0,
     maxAdjacentPairs: 0,
     adjacent: skin.result,
+    maxPickingPairs: 0,
+    pickingAdjacent: pickingSkin.result,
     findings: 0,
     issues,
   };
@@ -60,12 +61,11 @@ function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) 
     // a rest, even when there is no sounding course to check.
     rig.root.updateMatrixWorld(true);
     const faces = surfaces(root);
-    inverse.copy(root.matrixWorld).invert();
-    knuckles.forEach((point, j) =>
-      point.setFromMatrixPosition(rig.fingers.left[j + 1].limb.a.matrixWorld).applyMatrix4(inverse),
-    );
-    const pairs = skin.read(frame, seconds, faces, knuckles);
+    const pairs = skin.read(faces, frame, seconds);
     result.maxAdjacentPairs = Math.max(result.maxAdjacentPairs, pairs);
+    // A picking hand retains the pick through air strokes and rests.
+    const pickingPairs = pickingSkin.read(pickingSurfaces(root), frame, seconds);
+    result.maxPickingPairs = Math.max(result.maxPickingPairs, pickingPairs);
     if (!press) return;
     result.activeFrames++;
     const grip = fretting(posePart, scale, t, rig.fingerWidth);
@@ -101,7 +101,7 @@ function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) 
       }
       if (n.dead) continue;
       result.speaking++;
-      const landing = grip.contacts.find((c) => c.string === n.string)?.landingFinger;
+      const landing = grip.contacts.find(c => c.string === n.string)?.landingFinger;
       const line = wire.speakingSurface(n.string, n.fret + part.capo > 0);
       for (const [j, tris] of faces.entries()) {
         const role = classifyContact(j + 1, n.finger, landing);
@@ -138,5 +138,5 @@ export function auditFrames(
     const { t } = render(seconds, false);
     for (const capture of readers) capture.read(i, seconds, t);
   }
-  return { start, frames, fps, parts: readers.map((r) => r.result) };
+  return { start, frames, fps, parts: readers.map(r => r.result) };
 }

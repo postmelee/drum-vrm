@@ -1,4 +1,5 @@
-import { Box3, Vector3 } from 'three';
+import { Box3, Matrix4, Vector3, type Object3D } from 'three';
+import type { PlayerRig, Side } from './human';
 import type { Surfaces } from './skin-fit';
 
 type Face = Surfaces[number][number];
@@ -64,7 +65,7 @@ export function fingerAudit() {
   const digits = Array.from({ length: 4 }, region);
   const hits = edgeTest();
   const crosses = (a: Face, [p, q, r]: Face) => hits(a, p, q) || hits(a, q, r) || hits(a, r, p);
-  const result = [1, 2, 3].map((first) => ({
+  const result = [1, 2, 3].map(first => ({
     fingers: [first, first + 1],
     sampled: 0,
     intersecting: 0,
@@ -98,4 +99,21 @@ export function fingerAudit() {
     return maximum;
   }
   return { read, result };
+}
+
+// The fitting pass and the frame audit use the same skin, coordinate
+// transform and web exclusion. Both callers have updated the world matrices.
+export function adjacentFingers(rig: PlayerRig, instrument: Object3D, side: Side = 'left') {
+  const skin = fingerAudit();
+  const inverse = new Matrix4();
+  const fingers = rig.fingers[side].slice(1);
+  const knuckles = fingers.map(() => new Vector3());
+  function read(faces: Surfaces, frame = 0, seconds = 0) {
+    inverse.copy(instrument.matrixWorld).invert();
+    fingers.forEach(({ limb }, i) =>
+      knuckles[i].setFromMatrixPosition(limb.a.matrixWorld).applyMatrix4(inverse),
+    );
+    return skin.read(frame, seconds, faces, knuckles);
+  }
+  return { read, result: skin.result };
 }

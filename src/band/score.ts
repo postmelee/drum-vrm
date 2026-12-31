@@ -79,7 +79,8 @@ function noteOf(n: alpha.model.Note, curves: Map<alpha.model.Note, Curve>): Stri
     palm: n.isPalmMute,
     bend: curves.get(n) ?? [],
     vibrato: !!(n.vibrato || n.beat.vibrato || n.tieOrigin?.vibrato),
-    into: n.slideInType === SlideInType.IntoFromBelow ? 1 : n.slideInType === SlideInType.IntoFromAbove ? -1 : 0,
+    into:
+      n.slideInType === SlideInType.IntoFromBelow ? 1 : n.slideInType === SlideInType.IntoFromAbove ? -1 : 0,
   };
 }
 
@@ -120,7 +121,15 @@ export function readScore(bytes: Uint8Array) {
     }
     return events;
   });
-  return { score, drums, bars, attacks, division: file.division, tickShift: file.tickShift, midi: file.toBinary() };
+  return {
+    score,
+    drums,
+    bars,
+    attacks,
+    division: file.division,
+    tickShift: file.tickShift,
+    midi: file.toBinary(),
+  };
 }
 
 // Lookup slices already reflect swing, pickups, alternate endings and repeats.
@@ -187,7 +196,8 @@ function mergeFrames(frames: Chord[]) {
       if (
         (n.tie || n.legato) &&
         !(
-          prior?.end === frame.time && prior.notes.some(p => p.string === n.string && (!n.tie || p.fret === n.fret))
+          prior?.end === frame.time &&
+          prior.notes.some(p => p.string === n.string && (!n.tie || p.fret === n.fret))
         )
       )
         throw Error('A tie or legato needs an adjacent origin on the same string.');
@@ -259,7 +269,9 @@ export function unpack(gp: ReturnType<typeof readScore>, plan: Timeline, verify 
       // Require one consistent interpretation for the entire track.
       if (!matching(emitted, evidence) && !(drums && matching(written, evidence)))
         throw Error(
-          'GP/MIDI attack mismatch in track ' + (tr.index + 1) + '. Use matching parts or omit the optional MIDI.',
+          'GP/MIDI attack mismatch in track ' +
+            (tr.index + 1) +
+            '. Use matching parts or omit the optional MIDI.',
         );
     }
     matches.push(emitted.length);
@@ -321,10 +333,10 @@ function validPick(frame: Chord, pick: number) {
 
 export function assign(part: TabInput, plan: (json: string) => string): TabPart {
   const { kind, strings, frames } = part;
-  const result = JSON.parse(plan(JSON.stringify({ kind, strings, frames, capo: part.capo }))) as Pick<
-    TabPart,
-    'frames' | 'warnings'
-  >;
+  const powerGrip = part.powerGrip && { ...part.powerGrip, tuning: part.tuning };
+  const result = JSON.parse(
+    plan(JSON.stringify({ kind, strings, frames, capo: part.capo, powerGrip })),
+  ) as Pick<TabPart, 'frames' | 'warnings'>;
   if (
     !Array.isArray(result?.warnings) ||
     !result.warnings.every(w => typeof w === 'string') ||

@@ -246,6 +246,7 @@ export class PlayerRig {
     voice = 0,
     anchor = 0,
     phrase?: Phrasing,
+    stance?: Vector3,
   ) {
     const playingStrings = (this.frets = !!phrase);
     this.reachError = this.tipError = 0;
@@ -270,6 +271,7 @@ export class PlayerRig {
       ? 0.051 * phrase.balance - 0.026 * phrase.lean + 0.02 * phrase.breath
       : 0.056 * Math.sin(phase * 0.125 + s);
     this.hips.position.copy(this.restHips).add(v(sway, -drop - this.v0, advance));
+    if (stance) this.hips.position.add(stance);
     this.hips.quaternion.copy(turn(0.032, hipTurn, (-0.042 * sway) / 0.05));
     const spine = this.node('spine'),
       chest = h.getNormalizedBoneNode('chest') ?? spine;

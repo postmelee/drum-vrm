@@ -116,6 +116,7 @@ try {
       revision,
       models: show.models,
       names: stage.names,
+      vocalPlayer: show.vocalPlayer ?? null,
       gear: stage.gear,
       audience: Boolean(stage.audience),
       midi: show.midiHash,
@@ -148,7 +149,7 @@ try {
         )
       : undefined;
     writeFileSync(report, JSON.stringify({ roster, ...result, grid }, null, 2));
-    if (grid) console.table(grid.parts.map(({ issues, adjacent, ...summary }) => summary));
+    if (grid) console.table(grid.parts.map(({ issues, adjacent, pickingAdjacent, ...summary }) => summary));
     console.table(result.parts.map(({ issues, ...x }) => ({ ...x, issues: issues.length })));
     console.log(
       'Drum diagnostics',

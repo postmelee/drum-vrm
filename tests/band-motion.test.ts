@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { shapesFor } from '../src/band/palm';
-import { blankGrip, fitPads, padGap } from '../src/band/skin-fit';
+import { arched, blankGrip, fitPads, padGap } from '../src/band/skin-fit';
 import { createInstrument, stringY } from '../src/band/gear';
 import { beatAt, type HandFrame, type Show, type StringNote, type TabPart } from '../src/band/model';
 import {
@@ -283,6 +283,26 @@ describe('TAB to instrument motion', () => {
     expect(fits[0].unwind).toBeLessThan(1);
   });
 
+  it('retries a crowded grip once per shape without adding finger candidates to playback', () => {
+    const p = part(frame(0, [note({ fret: 0, finger: -1 })]), frame(1, [note({ fret: 0, finger: -1 })]));
+    const gear = createInstrument('guitar', 0, 6, 22);
+    const fits = [blankGrip(), blankGrip()];
+    const result = fitPads(
+      () => [[], [], [], []],
+      gear.root,
+      gear.root,
+      gear.update,
+      p,
+      fits,
+      (t) => gear.update(t, pose(p, t).contacts),
+      () => ({ palm: 0.001, thumb: 0, angle: 40, reach: 0 }),
+      () => Number(fits[0].shape !== arched),
+    );
+    expect(result).toEqual({ shapes: 1, attempts: 2, fallback: 0 });
+    expect(fits[0].shape).toBe(arched);
+    expect(fits[0]).toBe(fits[1]);
+  });
+
   it('allows the index time to roll from a partial stop into a longer barre', () => {
     const bar = [note({ string: 2, finger: 1 }), note({ string: 3, finger: 1 })];
     const first = frame(0, bar);
@@ -328,6 +348,61 @@ describe('TAB to instrument motion', () => {
     expect(x(0.49999)).toBeCloseTo(behindWire(0.648, 10), 6);
     const approach = part(frame(0, [note({ into: 1, fret: 2 })]));
     expect(pose(approach, 0).contacts[0].x).toBeCloseTo(behindWire(0.648, 1), 9);
+  });
+
+  it('keeps an unconnected slide inside the selected neck, including a capo', () => {
+    const p = part(
+      frame(0, [
+        note({ string: 3, finger: 1, fret: 15, into: -1, slide: 3 }),
+        note({ string: 4, finger: 3, fret: 17, into: -1, slide: 3 }),
+      ]),
+    );
+    p.capo = 3;
+    for (const last of [20, 21, 22]) {
+      const { posePart } = dampSkipped(p, last);
+      for (const time of [0, 0.49999999]) {
+        const { contacts } = fretting(posePart, 0.648, time, 0.044);
+        expect(contacts[0].x).toBeCloseTo(behindWire(0.648, last - 2), 8);
+        expect(contacts[1].x).toBeCloseTo(behindWire(0.648, last), 8);
+      }
+    }
+  });
+
+  it('limits simple chord slides by direction at both ends and keeps open strings fixed', () => {
+    for (const [capo, low, high] of [
+      [2, 2, 6],
+      [12, 18, 23],
+    ]) {
+      const p = part(
+        frame(0, [
+          note({ string: 1, finger: 1, fret: low, into: 1, slide: 4 }),
+          note({ string: 2, finger: 2, fret: low + 1, into: 1, slide: 4 }),
+          note({ string: 3, finger: 3, fret: high - 1, into: -1, slide: 3 }),
+          note({ string: 4, finger: 4, fret: high, into: -1, slide: 3 }),
+          note({ string: 5, fret: 0, finger: -1 }),
+        ]),
+      );
+      p.capo = capo;
+      const down = Math.min(3, low - 1);
+      const up = Math.min(3, 36 - capo - high);
+      for (const [t, weight] of [
+        [0, 1],
+        [0.0625, 0.5],
+        [0.125, 0],
+        [0.375, 0],
+        [0.4375, 0.5],
+        [0.49999999, 1],
+      ]) {
+        const { contacts, fingers } = pose(p, t);
+        const a = low - weight * down;
+        const b = high + weight * up;
+        [a, a + 1, b - 1, b].forEach((fret, j) => {
+          expect(contacts[j].x).toBeCloseTo(behindWire(0.648, fret + capo), 9);
+          expect(fingers[j].tip.x).toBe(contacts[j].x);
+        });
+        expect(contacts[4].x).toBe(fretX(0.648, capo));
+      }
+    }
   });
 
   it('bends opposed strings towards the middle, with silent dead contacts', () => {
@@ -406,6 +481,13 @@ describe('TAB to instrument motion', () => {
     expect(timeIn(p.frames, 3).move).toBe(0);
     expect(waiting.fingers.every((f) => f.load === 0)).toBe(true);
     expect(waiting.contacts).toEqual([]);
+    expect(waiting.resting).toBe(1);
+    expect(pose(p, a.end).resting).toBe(0);
+    expect(pose(p, a.end + 0.1).resting).toBeCloseTo(0.5, 8);
+    expect(pose(p, a.end + 0.21).resting).toBe(1);
+    expect(entering.resting).toBeGreaterThan(0);
+    expect(entering.resting).toBeLessThan(1);
+    expect(pose(p, b.time - 0.05).resting).toBe(0);
     expect(pose(p, b.time).contacts).toHaveLength(1);
   });
 
@@ -425,7 +507,7 @@ describe('TAB to instrument motion', () => {
         const t = 0.5 - ahead - (1 - phase) * duration;
         const hand = pose(track, t);
         const pad = hand.fingers[0];
-        const contact = hand.contacts.find(c => c.string === anchor.string)!;
+        const contact = hand.contacts.find((c) => c.string === anchor.string)!;
         expect(hand.heldStrings).toContain(anchor.string);
         expect(pad.pressed).toBe(true);
         expect(pad.tip.z).toBeCloseTo(0.0035, 8);
@@ -439,7 +521,10 @@ describe('TAB to instrument motion', () => {
   });
   it('releases for a new fret, changed course or rest even when the assigned digit stays the same', () => {
     const stop = note({ finger: 1, string: 2, fret: 5 });
-    for (const dest of [{ ...stop, fret: 6 }, { ...stop, string: 3 }]) {
+    for (const dest of [
+      { ...stop, fret: 6 },
+      { ...stop, string: 3 },
+    ]) {
       const track = part(frame(0, [stop]), frame(0.5, [dest]));
       const mid = pose(track, 0.5 - timeIn(track.frames, 0).duration / 2);
       expect(mid.heldStrings).not.toContain(stop.string);
@@ -479,6 +564,10 @@ describe('TAB to instrument motion', () => {
       note({ string: 4, finger: 2, fret: 2 }),
     ]);
     const p = part(a, b);
+    const [index, , ring, little] = pose(p, a.end - 1e-7).fingers;
+    expect(index.tip.x).toBeCloseTo(behindWire(0.648, 1), 8);
+    expect(index.tip.x - ring.tip.x).toBeGreaterThan(0.04);
+    expect(ring.tip.x - little.tip.x).toBeGreaterThan(0.012);
     const leaving = pose(p, a.end + 0.12);
     for (let j = 1; j < 4; j++)
       expect(leaving.fingers[j - 1].tip.x - leaving.fingers[j].tip.x).toBeGreaterThan(0.012);

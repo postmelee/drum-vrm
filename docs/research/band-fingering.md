@@ -185,3 +185,43 @@ tolerances are engineering choices. The sources above inform the design.
 No third-party recordings, exercises, code, weights or motion datasets
 enter the planner. The [synthetic tests](../../crates/fret-engine/tests/planner.rs)
 check preservation and continuity independently of a recording.
+
+## Reach, bridge contact and a shared mic
+
+- The [Sound House power chord lesson](https://www.soundhouse.co.jp/en/contents/column/index?post=2478)
+  demonstrates both ring and little finger options. For an undecorated
+  fifth on neighbouring strings, compare the actual separation at the
+  written frets to two estimates from the player's rest hand. A longer
+  finger can help offset a narrower gap between the base joints. Share
+  this cost with the existing search so a later change of position can
+  still influence the choice. Preserve explicit fingers and the common
+  scale, string paths and hardware of the selected instrument.
+- In [Punkettaro's palm mute demonstration](https://commons.wikimedia.org/wiki/File:Palm_mute_by_punkettaro.gif)
+  the spare fingers open as the side of the hand comes to rest by
+  the bridge. The [Guitar World lesson](https://www.guitarworld.com/lessons/techniques/palm-muting)
+  describes how the bearing point changes the result. Separate pressure
+  on the strings from distance along them. Between alternating muted and
+  ringing notes, lift the heel while keeping the wrist in the same area.
+  Measure each course on the actual mesh. The edge of the palm can move
+  when a joint that shares its skin rotates, even with an identical wrist.
+- In the [White Reaper close-up](https://tenor.com/view/bassist-playing-bass-guitar-electric-bass-might-be-right-white-reaper-gif-14364232)
+  the hand rolls relative to the cuff in a confined arc. Compare that
+  with the [Andy Wood wrist loop](https://troygrady.com/reference/motion-mechanics-reference/identifying-wrist-motion/)
+  above. Let the pick stay at the string crossing and allow the elbow
+  to share the turn. A straight line throughout a sweep would remove
+  useful wrist motion. Check both the peak and the distribution over all
+  strokes, including the return from the lowest course.
+- In the [fretting close-up](https://tenor.com/view/rocking-out-cole-rolland-playing-guitar-plucking-chords-making-music-gif-26835690)
+  the idle fingers approach in stages. Inspect their path between
+  attacks, including releases, grouped slides and the final approach
+  from a rest. Two fingertips can be clear while their proximal segments
+  cross. Measure the deformed surfaces on each side of the hand.
+- In [this singing bass player excerpt](https://tenor.com/view/bassist-bass-guitar-rickenbacker-bass-music-performing-gif-14311141)
+  the head and shoulders change their relation to the fixed microphone
+  while the hands continue to play. Apply the approach to the torso
+  and rig before solving either arm. Use note activity to time the
+  movement and leave the microphone in the same place through the break.
+
+These are qualitative observations from public player demonstrations.
+The numerical fit and checks are specific to the [local study](../verification/band-playing-fit.md).
+No footage or performance data from those clips is included.

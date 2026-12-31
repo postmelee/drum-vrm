@@ -11,6 +11,25 @@ The [contact checks](band-stage.md#checking-fretboard-contact) measure the resul
   across successive grips with physical spans, position changes, finger
   order and barre constraints. The planner respects written finger choices.
   Bass uses a longer scale and a different reach cost.
+- During preparation, [hand span](../../src/band/hand-span.ts) reads the
+  three rest joints of the left index, ring and little fingers in world
+  space. Let `L` be the proximal link plus 1.83 times the next link.
+  For each outer finger the estimated span is the distance between base
+  knuckles plus `0.255 × (Li + Lo) − 0.45 × max(0, Li − Lo)`, with
+  `Li` for index and `Lo` for the other digit. This is a grip preference.
+  Bone lengths, neck width and frets remain fixed.
+  The optional `plan_frets` input `powerGrip` contains `ring` and `little`
+  in metres (0.01–0.25 each) and `tuning` (one MIDI pitch 0–127 per
+  open course, lowest first). Omission retains the original search.
+- Apply the preference to two newly stopped guitar notes on adjacent
+  courses tuned five semitones apart, with the higher note two frets up.
+  Exclude open, held, dead, tied, sliding, legato, hammer, bent and
+  vibrato notes. Measure between fret wires including capo and tapered
+  spacing. The extra cost is the squared excess over the span in 6 mm
+  units, capped at 4. Use the little-finger span for index and little
+  and the ring span for closer pairs. Compute both costs once per eligible
+  chord. No new search states or per-frame finger reassignment are needed.
+  A written finger or the neighbouring grips may favour another pair.
 - The [stroke planner](../../crates/fret-engine/src/picking.rs) treats
   a palm mark on any newly struck course as a downstroke. A conflicting
   upstroke generates a warning. Other written directions take precedence
@@ -29,15 +48,32 @@ The [contact checks](band-stage.md#checking-fretboard-contact) measure the resul
   A mute moves the pivot to the little-finger edge at the bridge.
   The thumb pad and the outer edge of the curled index bear on opposite
   sides of the pick. The knuckle and wrist blend into the mute together.
-  Curl the idle fingers progressively from middle to little. Open them
-  away from the strings during a mute. Both joints of each free finger
-  retain their own angles. In a free stroke the entire grip turns by
+  Curl the outer two joints progressively from middle to little. At
+  the base joints, blend from 24°, 28° and 26° in free picking to 5°,
+  12.4° and 3.8° in the bridge posture before pressure and force offsets.
+  Fan the little finger out by 12° at the base only. Roll that joint
+  around its own axis by up to −2° as the hand moves into the bridge
+  posture to maintain contact along the heel. In a free stroke the grip turns by
   −0.24 radians around the pick tip in the instrument plane. Fade this
   turn to zero as the heel takes the load. The heel uses the little-finger
   side of the measured skin where available, with a 41.2 mm nominal
   lever. Schedule less wrist rotation on the side of the arc toward the
   thicker strings. The soft pads can overlap the blade slightly. Skin
   compression is outside the model.
+- Keep the hand near a palm mute for 300 ms on each side. Fade this
+  preference out over the following 500 ms. Overlapping windows combine
+  by multiplying the two release amounts. Only the actual mute loads the
+  heel. The nominal stroke centre is 47 mm from the bridge for the mute
+  and 51 mm for a nearby open attack. The free heel lifts about 6 mm.
+  On a muted return, once the blade clears the string plane, add up to
+  0.75 mm of heel clearance over the next 3.4 mm of pick lift. This
+  protects the short returns behind the saddles.
+- For a free bass stroke, estimate the elbow once using the intended wrist
+  and arm lengths. Rotate the hand, wrist offset and pick together about
+  the tip through half the angle between the middle knuckle direction and
+  the forearm. Recompute the elbow with that offset. Fade out the correction
+  as the grip takes up its bridge posture. The 4001 still uses the shared
+  [pickup clearance](../../src/band/gear/model-instrument.ts) before the arm solve.
 
 ## Strings and fretboard
 
@@ -48,6 +84,11 @@ The [contact checks](band-stage.md#checking-fretboard-contact) measure the resul
   with the thinnest string first. The wire lies at `scale × 2^(-fret/12)`.
   Slides retain contact where possible, bends move laterally and muted
   notes suppress vibration. Tied bend curves follow the playback duration.
+  An unlinked entry or exit slide spans up to three frets during the
+  first or last quarter of the note. Contacts sliding the same way travel
+  the same number of frets. The earliest stop at fret one above the capo
+  or the last physical fret limits the whole group. Linked slides keep
+  their written destinations.
   For a pick crossing one unwritten course between stopped notes, a free
   finger can rest lightly on the skipped string. This inferred gesture
   never changes the displayed TAB, attacks or score. During a change, a
@@ -79,7 +120,8 @@ The [contact checks](band-stage.md#checking-fretboard-contact) measure the resul
   quarter of an incoming slide and in the last quarter of a release
   slide held by the grip. It checks the landing and approach with the
   live pressure correction. In rests over 1.42 seconds after an
-  unconnected release, the free fingers spread over 120 ms. The hand
+  unconnected release, the free fingers spread over 120 ms and the
+  wrist relaxes into a lightly arched posture over 200 ms. The hand
   settles toward the middle of the neck over 540 ms after an 80 ms delay.
   It changes shape there in at most 480 ms and starts approaching the
   next grip 515 ms before its entry. The original timing still governs
@@ -96,7 +138,16 @@ The [contact checks](band-stage.md#checking-fretboard-contact) measure the resul
   The [hand solver](../../src/band/palm.ts) tests curved
   and flattened poses with the measured hand. It scores palm and thumb
   clearance against a tapered neck, wrist deviation, reach, pad pressure
-  and contact with neighbouring wires. A feasible pose is cached per
+  and contact with neighbouring wires. A better candidate also passes
+  through the same [adjacent skin test](../../src/band/finger-audit.ts)
+  as the frame audit, with a cost of 3 for an intersection. If a digit
+  folds into another in a non-barred shape, try a slightly higher arch
+  with two amounts of forearm alignment. A grip with all four fingers
+  occupied can approach a ringing open string more steeply.
+  When the index is free, move support up to 6 mm towards the nut for
+  a loaded little finger. Turn the palm under a short index barre with
+  loaded middle and ring fingers. Fade that support at a full barre.
+  A feasible pose is cached per
   rig and grip. If all candidates violate a constraint it retains the
   lowest penalty and counts a fallback. It never edits a score position.
   During a change, slide, bend or vibrato each loaded finger can receive up to

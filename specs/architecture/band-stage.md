@@ -19,7 +19,8 @@ dispatcher, camera focus pass and browser encoders.
 | `--name` | Take directory under `.local/band.noindex/`. The default is `take`. Use 1–64 ASCII letters, digits, underscores or hyphens. |
 | `--mapping` | Optional drum mapping override. Select `gm`, `logicDkdGm` or `songsterrDownloader` if automatic selection fails. |
 | `--drummer` | Optional path to a local VRM. The default is the bundled Jungle Pocket in shared mode. |
-| `--models` | Comma-separated model basenames under `public/characters`, without extensions. Slots 1–3 follow TAB track order. Slot 4 is the singer. |
+| `--models` | Comma-separated model basenames under `public/characters`, without extensions. Slots 1–3 follow TAB track order. Slot 4 is used only for a separate singer. |
+| `--vocalist` | At preparation, `auto` (default) assigns vocals to the first guitar, or to a separate singer if there is no guitar. `solo` requests the separate singer. A one-based string part number (`1`, `2` or `3`) requires that part and a vocal line. |
 
 Each model is limited to 50 MiB. The standing players need normalized arm,
 leg and finger chains, including the VRM thumb metacarpals. The models have
@@ -137,7 +138,11 @@ surface normals approximate the radius while all strings retain the
   evaluate that position before drawing. The common [stage dispatcher](../../src/studio-stage.ts)
   knows no strings, kit pieces or scene node names. The [lineup](../../src/band/lineup.ts)
   places each amplifier outside the riser and spaces the front line for
-  the number of available parts and the presence of a singer.
+  the number of available parts and the presence of a singer. A singing
+  instrumentalist takes the front position. The other parts keep their
+  score indices and move to the wings. The camera pairs physical neighbours
+  and counts each performer once. On a shared lead, repeated vocal, pair,
+  portrait and pick shots alternate sides per view and part.
 - The [backline adapter](../../src/band/backline.ts) measures the same
   Innerscene kit for planning and display, including a radial ride profile.
   The local CLI checks assignments and kit overlap before full planning.
@@ -178,9 +183,21 @@ surface normals approximate the radius while all strings retain the
 - [Guitar and bass performance](band-strings.md) preserves the written
   courses and frets, plans fingering and picking across the phrase and
   fits the strap, arms and finger contacts to each measured player.
-- The [vocal module](../../src/band/vocal.ts) owns the microphone, stand,
-  lead and phrase-based gestures. The singer uses pitch and duration
-  without lyric or phoneme recognition.
+- A prepared `vocalPlayer` is a zero-based index into the string parts.
+  The drummer occupies model slot zero. For a shared role the singer is
+  already at model index `vocalPlayer + 1`. A vocal line without that
+  field retains the separate [singer](../../src/band/vocal.ts) in older takes.
+  Without a vocal line neither mode adds a person or a microphone.
+- [Singing while playing](../../src/band/front.ts) keeps both playing arms
+  and updates one humanoid. Pitches and durations drive mouth opening.
+  Same-pitch ties with a gap of at most 60 ms share an envelope. Gaps above
+  1.07 s start a new phrase. The head approaches the mic up to 740 ms early
+  and relaxes over the following 770 ms. No lyric or phoneme analysis runs.
+  A neutral `aa` morph estimates the lips in head space, with an eye or
+  head-height fallback. The strap sampling pass sets the fixed boom position.
+  Filter the stance over five samples, shifting hips, instrument and jack
+  together by at most 81 mm sideways, 13 mm down, 9 mm up, 40 mm back or
+  49 mm forward. Plant the feet again and aim obliquely across the mic.
 - The instruments and amplifiers have cable sockets. Each [lead](../../src/band/gear/cable.ts)
   uses 48 constrained links with a 120 Hz gravity and friction solver,
   deck, shoe, cabinet and riser proxies. Interpolate 30 Hz stored positions
@@ -415,8 +432,10 @@ The JSON records counts and up to the first 100 examples per part. It
 also reports maximum arm reach and pick pinch errors at output times.
 
 [Adjacent finger checks](../../src/band/finger-audit.ts) include rests.
-The three entries in `adjacent` compare index and middle, middle and ring,
-then ring and little finger. The tester omits each triangle whose centre
+Read `adjacent` for the fretting hand and `pickingAdjacent` for the
+picking hand. Each has three pairs in order, index and middle, middle
+and ring, then ring and little. The thumb and its contact with the
+pick are excluded. The tester omits each triangle whose centre
 is less than 12 mm from its own base knuckle to exclude the shared web.
 For faces with overlapping bounding boxes, test all edges against the
 opposite triangle in both directions. Ignore near-parallel determinants
@@ -425,8 +444,8 @@ each intersecting pair of triangles once. An empty surface on either
 side leaves the frame unsampled for that pair. Each entry reports the
 sample count, frames with an intersection, a histogram of counts per
 frame and the first maximum or `null` when there was no intersection.
-`maxAdjacentPairs` is the largest count on any one interface in one
-frame. Compare the same rig across versions. Counts depend on mesh
+`maxAdjacentPairs` and `maxPickingPairs` are the largest counts for a
+single finger pair in one frame on the respective hands. Compare the same rig across versions. Counts depend on mesh
 density and do not measure contact depth. They are separate from the
 wire and neck findings.
 
@@ -436,5 +455,6 @@ See [fingering and reference footage](../../docs/research/band-fingering.md),
 [strumming](../../docs/research/band-strumming.md),
 [instrument and cable design](../../docs/research/band-gear.md),
 [recording alignment](../../docs/research/band-alignment.md),
-[local validation](../../docs/verification/band-stage.md) and the
-[hand, strap and stick checks](../../docs/verification/band-motion.md).
+[local validation](../../docs/verification/band-stage.md),
+[hand, strap and stick checks](../../docs/verification/band-motion.md) and
+[combined playback checks](../../docs/verification/band-playing-fit.md).

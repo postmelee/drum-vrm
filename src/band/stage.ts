@@ -13,6 +13,7 @@ import { at, beatAt, before, ease, sat, type Show } from './model';
 import { actor, PlayerRig, enableShadows, liveLight } from './human';
 import { stringPlayer } from './players';
 import { singer } from './vocal';
+import { singerModel } from './roles';
 import { cutList, direct, type View } from './director';
 import { createVenue } from './venue';
 import { sample } from './crowd/drive';
@@ -74,16 +75,19 @@ export async function prepareStage(
   const camera = new PerspectiveCamera(32, 16 / 9, 0.025, 40);
   camera.layers.enable(10);
   models.forEach(m => liveLight(m.vrm));
-  const { placements, amps, front } = lineup(show.parts.length, !!show.voice.length);
-  const venue = createVenue(scene, drum.renderer, [...placements, ...(show.voice.length ? [front] : [])]);
+  const model = singerModel(show);
+  const solo = model !== undefined && show.vocalPlayer === undefined;
+  const { placements, amps, front } = lineup(show.parts.length, !!show.voice.length, show.vocalPlayer);
+  const venue = createVenue(scene, drum.renderer, [...placements, ...(solo ? [front] : [])]);
   const audience = document.getElementById('audience-cues') ? await loadAudience(scene, bytes) : undefined;
   const players = show.parts.map((part, index) => {
     const rig = new PlayerRig(models[index + 1].vrm, placements[index], index * 1.73 + 0.31);
     return stringPlayer(scene, rig, part, index, show, amps[index], gear.strings[index]);
   });
-  const vocals = show.voice.length
-    ? singer(scene, new PlayerRig(models.at(-1)!.vrm, front, 4.34), show)
-    : undefined;
+  const dedicated = solo ? singer(scene, new PlayerRig(models[model].vrm, front, 4.34), show) : undefined;
+  // A performer who sings and plays has one humanoid update. Running the
+  // solo singer pass here would replace both hands after string contact.
+  const vocals = show.vocalPlayer === undefined ? dedicated : players[show.vocalPlayer].vocal;
   const shots = cutList(show, plan.hits);
   if (audience) floorCuts(shots, audience.cues, show);
   const original = shots.map(s => ({ ...s }));
@@ -148,7 +152,7 @@ export async function prepareStage(
       envelope,
       t => drum.applyPose(perf.evaluate_rig_at(t), t),
       ...players.map(p => (t: number) => p.update(t, energy, accent)),
-      t => vocals?.update(t, energy, accent),
+      t => dedicated?.update(t, energy, accent),
       t => venue.update(t, beat, energy, accent),
       t => {
         if (!orbit)

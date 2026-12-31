@@ -148,7 +148,7 @@ const shotName = ({ lens, player }: View) =>
     pedal: tr('Bass drum pedal', '킥 페달'),
     pair: tr('Two-shot', '두 연주자'),
     overhead: tr('Overhead', '드럼 위'),
-    vocal: tr('Vocal', '보컬'),
+    vocal: show.vocalPlayer === undefined ? tr('Vocal', '보컬') : partNames[show.vocalPlayer] + tr(' · Vocal', ' · 보컬'),
     portrait: partNames[player],
     fret: partNames[player] + tr(' · Frets', ' · 지판'),
     pick: partNames[player] + tr(' · Picking', ' · 피킹'),
@@ -590,10 +590,10 @@ function start(stage: BandStage) {
   el('facts').textContent = [
     show.title + ' · ' + show.bars.length + tr(' bars', '마디') + ' · ' + shots.length + tr(' cuts', '컷'),
     ...show.parts.map(
-      (p, i) => partNames[i] + ' · ' + p.frames.length + tr(' grips', '개 운지') + ' · ' + stage.names[i + 1],
+      (p, i) => partNames[i] + (show.vocalPlayer === i ? tr(' + vocal', ' + 보컬') : '') + ' · ' + p.frames.length + tr(' grips', '개 운지') + ' · ' + stage.names[i + 1],
     ),
     tr('Drums', '드럼') + ' · ' + stage.plan.hits.length + tr(' hits', '회') + ' · ' + stage.names[0],
-    ...(show.voice.length ? [tr('Vocal', '보컬') + ' · ' + stage.names.at(-1)] : []),
+    ...(show.voice.length && show.vocalPlayer === undefined ? [tr('Vocal', '보컬') + ' · ' + stage.names.at(-1)] : []),
     '',
     tr('Mix attacks within ±25 ms', '±25ms 안의 음원 어택') + '   ' + show.coverage + ' / ' + show.groups,
     tr('These peaks can come from any instrument.', '다른 악기의 소리도 검출될 수 있습니다.'),

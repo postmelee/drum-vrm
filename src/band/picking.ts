@@ -131,20 +131,39 @@ function pose(
   pressure: number,
   size: number,
   rake: number,
+  bridge = 0,
 ) {
   const stroke = drive * swing;
-  return { tip: v(x + 0.29 * stroke, y + swing, z), swing, stroke, mute: palm, pressure, size, rake };
+  return { tip: v(x + 0.29 * stroke, y + swing, z), swing, stroke, mute: palm, bridge, pressure, size, rake };
 }
 const idle = (x: number) => pose(x, 0.024, 0.025, 0, 0, 0, 0, 0, 0);
 
+// Keep the playing position at the saddles through nearby open notes.
+// The two smooth tails combine without a cusp halfway between mutes.
+// Use performed time so seeks and tempo changes need no previous state.
+function bridgeWindow(strokes: Stroke[]) {
+  const mutes = strokes.filter(s => s.palm);
+  const release = (dt: number) => ease((dt - 0.3) / 0.5);
+  return (t: number) => {
+    const i = before(mutes, t, at);
+    const past = mutes[i],
+      future = mutes[i + 1];
+    return 1 - (past ? release(t - past.time) : 1) * (future ? release(future.time - t) : 1);
+  };
+}
+
 export function pickLane(part: TabPart, scale: number) {
   const list = strokes(part, scale);
+  const atBridge = bridgeWindow(list);
+  const near = 0.051;
+  const along = (f: Stroke, bridge: number) => (f.palm ? f.x : mix(f.x, near, bridge));
   const centre = (s: Stroke, x: number) => stringY(part.strings, s.centre, x, scale);
   const high = (f: Stroke) => (f.air ? 0.012 : f.palm ? 0.0035 : 0.0048);
-  const sample = (f: Stroke, u: number) => {
+  const sample = (f: Stroke, u: number, bridge: number) => {
     const offset = -f.dir * Math.sin(Math.PI * 0.5 * u);
     const swing = f.arc * offset;
-    const x = f.x + 0.29 * f.rotation * swing;
+    const pivot = along(f, bridge);
+    const x = pivot + 0.29 * f.rotation * swing;
     // Leave the string plane only after sweeping the outer course.
     // Start a gentle escape before the turnover, avoiding a jump in depth.
     const edge = Math.max(0, (Math.asin(f.half / f.arc) * 2) / Math.PI - 0.035);
@@ -152,7 +171,7 @@ export function pickLane(part: TabPart, scale: number) {
       ? 0.012
       : mix(-0.00165 - 0.0003 * f.strength, high(f), ease((Math.abs(u) - edge) / (1 - edge)));
     return pose(
-      f.x,
+      pivot,
       centre(f, x),
       depth,
       swing,
@@ -161,15 +180,17 @@ export function pickLane(part: TabPart, scale: number) {
       f.strength * (1 - 0.44 * ease(Math.abs(u))),
       f.span,
       f.rake,
+      bridge,
     );
   };
   return (t: number) => {
     if (!list.length) return idle(0.09);
     const i = before(list, t, at);
+    const bridge = atBridge(t);
     const a = list[i],
       b = list[i + 1];
-    if (a && t - a.time <= a.width) return sample(a, (t - a.time) / a.width);
-    if (b && b.time - t <= b.width) return sample(b, (t - b.time) / b.width);
+    if (a && t - a.time <= a.width) return sample(a, (t - a.time) / a.width, bridge);
+    if (b && b.time - t <= b.width) return sample(b, (t - b.time) / b.width, bridge);
     const after = a ? t - a.time - a.width : Infinity;
     const until = b ? b.time - t - b.width : Infinity;
     const flowing =
@@ -187,13 +208,14 @@ export function pickLane(part: TabPart, scale: number) {
     if (!flowing && after + until > 0.49) {
       const f = after < until ? a : b;
       const u = ease(Math.min(after, until) / 0.182);
-      const end = sample(f, after < until ? 1 : -1);
-      const rest = idle(part.kind === 'bass' ? 0.119 : 0.092);
+      const end = sample(f, after < until ? 1 : -1, bridge);
+      const rest = idle(mix(part.kind === 'bass' ? 0.119 : 0.092, near, bridge));
       return {
         tip: end.tip.lerp(rest.tip, u),
         swing: end.swing * (1 - u),
         stroke: end.stroke * (1 - u),
         mute: f.palm * (1 - u),
+        bridge,
         pressure: end.pressure * (1 - u),
         size: f.span * (1 - u),
         rake: f.rake * (1 - u),
@@ -208,10 +230,12 @@ export function pickLane(part: TabPart, scale: number) {
     // During same-side turns allow a little extra follow-through. The
     // opposite return clears every string, including for repeated mutes.
     const extra = repeated ? 0 : -a.dir * arc * Math.min(0.005, (after + until) * 0.04);
-    const x = mix(a.x, b.x, w) + (0.002 + 0.001 * (1 - palm)) * arc;
+    const ax = along(a, bridge),
+      bx = along(b, bridge);
+    const x = mix(ax, bx, w) + (0.002 + 0.001 * (1 - palm)) * arc;
     const y = mix(
-      centre(a, a.x - 0.29 * a.rotation * a.dir * a.arc),
-      centre(b, b.x + 0.29 * b.rotation * b.dir * b.arc),
+      centre(a, ax - 0.29 * a.rotation * a.dir * a.arc),
+      centre(b, bx + 0.29 * b.rotation * b.dir * b.arc),
       w,
     );
     const z = mix(high(a), high(b), w) + arc * (repeated ? 0.008 - 0.004 * palm : 0.0035);
@@ -225,6 +249,7 @@ export function pickLane(part: TabPart, scale: number) {
       0.56 * mix(a.strength, b.strength, w) * (1 - 0.58 * arc),
       mix(a.span, b.span, w),
       mix(a.rake, b.rake, w),
+      bridge,
     );
   };
 }

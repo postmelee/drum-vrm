@@ -1,15 +1,25 @@
+import { adjacentFingers } from './finger-audit';
 import * as T from 'three';
 import { highestFret, type InstrumentId } from './gear/catalog';
 import { createModel, pickingFor } from './gear/model-instrument';
 import { collectPalm } from './palm';
 import { gatherSleeves } from './sleeves';
-import { blankGrip, fitPads, collectPads, padGap, clearance } from './skin-fit';
+import { arched, blankGrip, fitPads, collectPads, padGap, clearance } from './skin-fit';
 import { pickingArm } from './picking-arm';
+import { singAndPlay } from './front';
 import { phrasing } from './phrasing';
 import { beatAt, mix, ease, type Show, type TabPart } from './model';
 import { createAmp, createCable, createInstrument, stringY } from './gear';
 import { FLOOR, PlayerRig, enableShadows } from './human';
-import { timeIn, dampSkipped, pickLane as planPick, fretting, fretPole, supportCurve, travelReserve } from './motion';
+import {
+  timeIn,
+  dampSkipped,
+  pickLane as planPick,
+  fretting,
+  fretPole,
+  supportCurve,
+  travelReserve,
+} from './motion';
 import { basis, turn, v, type V } from './space';
 import { createStrap, playingPosition, suspension } from './strap';
 
@@ -39,9 +49,10 @@ export function stringPlayer(
   const last = part.frames.at(-1)!;
   const pickLane = pickingFor(instrument, planPick);
   const minFrets = Math.max(22, highestFret(part));
-  const gear = instrument === 'original'
-    ? { ...createInstrument(part.kind, index, part.strings, minFrets), frets: minFrets }
-    : createModel(instrument);
+  const gear =
+    instrument === 'original'
+      ? { ...createInstrument(part.kind, index, part.strings, minFrets), frets: minFrets }
+      : createModel(instrument);
   const { root, scale, frets } = gear;
   const pick = plectrum();
   root.add(pick);
@@ -63,8 +74,9 @@ export function stringPlayer(
     sleeves.some((s) => s.side === 'right'),
   );
   const { drop: strapDrop, neckPitch } = playingPosition(rig.armLength, bass);
+  const leadSinger = show.vocalPlayer === index ? singAndPlay(rig, show.voice) : undefined;
   const followScore = phrasing(part, seed);
-  const { posePart, touches } = dampSkipped(part);
+  const { posePart, touches } = dampSkipped(part, frets);
   const fretFocus = new T.Object3D();
   root.add(fretFocus);
   // Leave room for the fretting wrist to turn around the neck. A fixed
@@ -105,6 +117,7 @@ export function stringPlayer(
       body,
       delta,
       correction,
+      stance: undefined as V | undefined,
       beat,
       weight,
       i,
@@ -129,27 +142,34 @@ export function stringPlayer(
     const { q, body, beat, weight, phrase } = p;
     root.position.copy(body);
     root.quaternion.copy(q);
+    const cue = leadSinger?.cue(t);
     rig.begin(
       t,
       beat,
       0.55 * (0.44 + 0.56 * weight) * energy + 0.45 * phrase.drive,
       0.32 * accent + 0.68 * phrase.kick,
       phrase.glance,
-      0,
+      cue?.open,
       0,
       phrase,
+      p.stance,
     );
+    if (leadSinger && cue) leadSinger.face(phrase, beat, cue.focus);
   }
   wear(0, supported(0), 0.67, 0.4);
   rig.vrm.humanoid.update();
   const strap = createStrap(rig, root, gear.strap, bass);
   const lift = suspension(duration, (t) => {
     wear(t, supported(t), 0.67, 0.4);
+    leadSinger?.measure(t);
     return strap.measure();
   });
+  const vocal = leadSinger?.settle();
   function mount(t: number) {
     const p = supported(t);
     p.body.y += lift(t);
+    p.stance = vocal?.stance(t);
+    if (p.stance) p.body.add(p.stance);
     return p;
   }
   const jackAt = (t: number) => {
@@ -166,11 +186,11 @@ export function stringPlayer(
     wear(t, pose, energy, accent);
     const point = (p: V) => p.clone().applyQuaternion(q).add(body);
     const axis = (p: V) => p.clone().applyQuaternion(q);
-    const { center, reach, fingers, contacts } = grip;
+    const { center, reach, fingers, contacts, resting } = grip;
     const start = fits[gripIndex],
       end = fits[Math.min(gripIndex + 1, fits.length - 1)];
     fingers.forEach(({ tip, progress }, i) => {
-      tip.z += mix(start.depth[i], end.depth[i], progress);
+      tip.z += (1 - resting) * mix(start.depth[i], end.depth[i], progress);
     });
     const stroke = right(t);
     // The vibrating course leaves the blade after it is released. While
@@ -192,12 +212,31 @@ export function stringPlayer(
     // Let the wrist approach from behind the neck. Load the fingertips
     // without folding the whole hand upwards to align each knuckle.
     const [tilt, drop, follow, depth, thumbY, thumbZ, tuckLimit, bank, yaw] = start.shape.map((value, i) =>
-      mix(value, end.shape[i], move),
+      mix(mix(value, end.shape[i], move), arched[i], resting),
     );
     // Turn the metacarpals towards the line of the forearm when the
     // calibrated grip allows it. Ease back before laying down a barre.
-    const unwind = mix(start.unwind, end.unwind, move);
-    lh.premultiply(turn(tilt + 0.17 * unwind, yaw, bank - 0.128 * unwind));
+    const unwind = mix(mix(start.unwind, end.unwind, move), 1, resting);
+    // The little finger reaches across the neck with a small turn of
+    // the palm. Shift support towards the nut when the index is free,
+    // especially when the middle digit carries the opposite end.
+    const [first, middle, ring, little] = fingers;
+    const lead = (1 - first.load) * little.load * (1 - flat);
+    const solo = bass ? (1 - middle.load) * (1 - ring.load) * ease((little.tip.y - 0.006) / 0.009) : 0;
+    const reachOut = lead * (middle.load + solo);
+    const turnIn = 0.06 * reachOut + 0.12 * lead * solo;
+    // With two courses under the index, let the palm turn and carry
+    // the last knuckle forward. Fade this support on a full barre.
+    const shortBar = (bar: typeof from) =>
+      bar.index === 0 ? ease(Math.min(2 * bar.flat, 4 * (1 - bar.flat))) : 0;
+    const cradle = mix(shortBar(from), shortBar(to), move) * middle.load * ring.load * (1 - little.load);
+    lh.premultiply(
+      turn(
+        tilt + 0.17 * unwind + 0.08 * cradle,
+        yaw - 0.08 * cradle,
+        bank - 0.128 * unwind - turnIn + 0.12 * cradle,
+      ),
+    );
     const digits = rig.fingers.left;
     const offsets = digits.map((d) => d.offset.clone().applyQuaternion(lh));
     const length = digits.map((d) => d.limb.lengths[0] + d.limb.lengths[1] + d.tip);
@@ -252,6 +291,8 @@ export function stringPlayer(
     if (to.flat) base.addScaledVector(supportPoint(to, end), to.flat * move);
     // Trace the underside of the neck when rolling on or off the index.
     base.y -= 0.0085 * 4 * move * (1 - move) * Math.abs(from.flat - to.flat);
+    base.x += 0.004 * reachOut + 0.002 * lead * middle.load * (1 - ring.load);
+    base.addScaledVector(v(-0.006, 0.004, -0.004), cradle);
     // A moving finger sees a different fret crown and pad angle between
     // cached grips. Resolve only the loaded digits against the current wire.
     const inverse = q.clone().invert();
@@ -294,6 +335,8 @@ export function stringPlayer(
       rig.digit('left', 0, thumb, axis(v(0.25, 0, -1)), 0.009 * unwind);
       fingers.forEach((f, i) => {
         const dest = point(f.tip);
+        const freeSide = i === 3 && !f.pressed ? cradle : 0;
+        if (freeSide) dest.addScaledVector(axis(v(-0.004, 0.008, -0.003)), freeSide);
         // Ease unused fingers out of full extension. Keep their height
         // over the strings and their own motion relative to the hand.
         if (!f.pressed && (f.load < 1 || (f.progress > 0 && f.progress < 1))) {
@@ -309,7 +352,9 @@ export function stringPlayer(
             dest.addScaledVector(line.applyQuaternion(q), allowed / radial - 1);
           }
         }
-        const pole = axis(fretPole(i, f, fingers[2].load));
+        const localPole = fretPole(i, f, fingers[2].load);
+        localPole.x -= 0.12 * freeSide;
+        const pole = axis(localPole);
         const actual = rig.digit('left', i + 1, dest, pole, f.straight);
         if (spare) spare[i] = Math.max(0, length[i + 1] - actual.distanceTo(rig.local(digits[i + 1].limb.a)));
         if (f.pressed) rig.tipError = Math.max(rig.tipError, actual.distanceTo(dest));
@@ -354,13 +399,14 @@ export function stringPlayer(
   }
   // Symmetric look-ahead prevents a camera from following individual
   // finger changes or inheriting the full amplitude of every downbeat.
+  const strokeCenter = instrument === '4001' ? 0.084 : bass ? 0.129 : 0.078;
   function cameraTarget(t: number, fret: boolean) {
     const point = v();
     let total = 0;
     for (let i = -6; i <= 6; i++) {
       const w = 1 + Math.cos((i * Math.PI) / 7);
       const { grip, q, body } = mount(t + i * 0.052);
-      const x = fret ? 0.86 * grip.center + 0.14 * (bass ? 0.57 : 0.45) : bass ? 0.129 : 0.084;
+      const x = fret ? 0.86 * grip.center + 0.14 * (bass ? 0.57 : 0.45) : strokeCenter;
       point.addScaledVector(
         v(x, fret ? 0 : 0.024, fret ? 0.005 : 0.017)
           .applyQuaternion(q)
@@ -372,6 +418,7 @@ export function stringPlayer(
     return rig.world(point.multiplyScalar(1 / total));
   }
   const checkPalm = collectPalm(rig.vrm, root, part.strings, scale, frets);
+  const adjacent = adjacentFingers(rig, root);
   const calibration = fitPads(
     readPads,
     rig.root,
@@ -391,11 +438,13 @@ export function stringPlayer(
         Math.PI;
       return { ...checkPalm(), angle, reach: rig.reachError };
     },
+    adjacent.read,
   );
   return {
     root,
     rig,
     sleeves,
+    vocal,
     posePart,
     touches,
     scale,

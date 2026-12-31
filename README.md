@@ -148,8 +148,10 @@ npm run preview
 Build WASM and install the packages as above. This separate local workflow
 also uses FFmpeg, ffprobe and desktop Chrome. Supply your own Guitar Pro
 score with percussion and one to three picked guitar or bass parts, and
-a matching MP3 or WAV. A vocal staff can drive the singer. Omit
-`--midi score.mid` to use the score's own playback events.
+a matching MP3 or WAV. Omit `--midi score.mid` to use the score's own
+playback events. With a vocal staff the first guitarist sings at a boom mic.
+Use `--vocalist solo` during preparation for a separate singer, or pass a
+part number such as `--vocalist 2` to give the mic to another player.
 
 ```sh
 npm run band:prepare -- --tab score.gp --audio mix.mp3 --midi score.mid --name take
@@ -174,6 +176,10 @@ to inspect the snare, wires, cymbal or pedal from the same camera angle.
 
 The arrows under the TAB show the current stroke and the ones ahead.
 Palm-muted attacks use downpicking. Look for **PM** beside the arrow.
+Nearby open strokes stay close to the bridge. The bass player turns the
+hand and pick together to keep the wrist in line with the forearm.
+For two-note power chords, preparation compares each guitarist's hand span
+with the distance between stops. The instrument keeps its physical dimensions.
 Guitar strums follow the written rhythm, including silent returns between
 successive strokes in the same direction. A quick bass line alternates
 the pick. Try 0.25× playback to see a grip change or a return in the air.

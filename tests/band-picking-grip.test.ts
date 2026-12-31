@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
-import { alignGrip, bridgeRoll, pickFinger, pickingCurl } from '../src/band/picking-arm';
+import { solveBentChain } from '../src/rig-humanoid';
+import {
+  alignBassGrip,
+  alignGrip,
+  bridgeBearing,
+  bridgeRoll,
+  pickFinger,
+  pickingCurl,
+} from '../src/band/picking-arm';
 
 describe('side grip on a plectrum', () => {
   it('keeps a rigid grasp through a free stroke and a loaded heel at the bridge', () => {
@@ -19,6 +27,74 @@ describe('side grip on a plectrum', () => {
       expect(hand.clone().invert().multiply(plate).angleTo(contact)).toBeLessThan(1e-6);
       if (mute === 1) expect(offset.toArray()).toEqual(original.toArray());
       else expect(offset.x).toBeGreaterThan(original.x);
+    }
+  });
+  it('shares the bass return with the arm while preserving the grip about the pick tip', () => {
+    const middle = new Vector3(-0.065, 0, 0),
+      lengths: [number, number] = [0.22, 0.215];
+    const pole = new Vector3(-1.09, 0.22, 0.36);
+    for (const along of [0.064, 0.13])
+      for (const lift of [0, 0.01, 0.025]) {
+        const shoulder = new Vector3(0.355 - along, 0.225, -0.1 - lift);
+        const offset = new Vector3(-0.04, 0.073, 0.066);
+        const hand = new Quaternion().setFromUnitVectors(
+          middle.clone().normalize(),
+          new Vector3(0.14, -0.99, 0.04).normalize(),
+        );
+        const blade = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 1.65);
+        const local = () => offset.clone().applyQuaternion(hand.clone().invert());
+        const relative = () => hand.clone().invert().multiply(blade);
+        const bend = () => {
+          const elbow = solveBentChain(shoulder, offset.clone(), lengths, pole);
+          return middle.clone().applyQuaternion(hand).angleTo(offset.clone().sub(elbow));
+        };
+        const reach = local(),
+          grasp = relative(),
+          before = bend();
+        const original = offset.clone();
+        alignBassGrip(offset, hand, blade, middle, shoulder, lengths, pole, 0);
+        expect(offset.distanceTo(original)).toBeLessThan(1e-9);
+        alignBassGrip(offset, hand, blade, middle, shoulder, lengths, pole, 1);
+        expect(bend()).toBeLessThan(before * 0.75);
+        expect(local().distanceTo(reach)).toBeLessThan(1e-9);
+        expect(relative().angleTo(grasp)).toBeLessThan(1e-6);
+      }
+  });
+  it('rocks off the saddle without changing the free grip or moving the loaded centre', () => {
+    for (const height of [0.0019, 0.0027]) {
+      const home = bridgeBearing(0, 0, height, 1);
+      expect(home.bearing.z).toBeCloseTo(height, 9);
+      let previous = home;
+      for (let i = 1; i <= 50; i++) {
+        const next = bridgeBearing(0, 0, height, 1 - i / 50);
+        expect(next.bearing.z).toBeGreaterThan(previous.bearing.z);
+        expect(next.bearing.distanceTo(previous.bearing)).toBeLessThan(0.0002);
+        expect(next.roll.angleTo(previous.roll)).toBeLessThan(0.005);
+        previous = next;
+      }
+      const delta = previous.bearing.z - home.bearing.z;
+      expect(delta).toBeGreaterThan(0.005);
+      expect(delta).toBeLessThan(0.007);
+      for (const arc of [-0.022, -0.004, 0, 0.014, 0.024])
+        for (const lift of [0, 0.003, 0.008, 0.014]) {
+          const { bearing, roll } = bridgeBearing(arc, lift, height, 0);
+          // The lifted posture keeps its heel offset rigid in pick space.
+          expect(bearing.applyQuaternion(roll.invert()).distanceTo(home.bearing)).toBeLessThan(1e-8);
+        }
+    }
+  });
+  it('adds heel clearance on the return only after the pick leaves the strings', () => {
+    const height = 0.00194;
+    // Measure the absolute heel lift, including the translation of the pick tip.
+    const heel = (lift: number) => bridgeBearing(0.012, lift, height, 1).bearing.z + lift - height;
+    expect(heel(0)).toBeCloseTo(0, 9);
+    expect(heel(0.0018)).toBeCloseTo(0.0018 * 0.11, 9);
+    expect(heel(0.0052)).toBeGreaterThan(0.00125);
+    for (let i = 0; i < 80; i++) {
+      const lift = i / 10000;
+      const step = heel(lift + 0.0001) - heel(lift);
+      expect(step).toBeGreaterThan(0);
+      expect(step).toBeLessThan(0.00005);
     }
   });
   it('unloads the high side of a muted return without reversing the wrist', () => {
@@ -138,6 +214,19 @@ describe('side grip on a plectrum', () => {
           previous = fingers;
         }
       }
+  });
+
+  it('fans the little finger at its base and frees the middle from the curled index', () => {
+    const flex = (v: Vector3) => (Math.atan2(-v.y, -v.x) * 180) / Math.PI;
+    for (let step = 0; step <= 20; step++) {
+      const bridge = step / 20;
+      const [middle, ring, little] = [2, 3, 4].map(i => pickingCurl(i, 0.35, 0.35, bridge));
+      expect(little[0].z).toBeLessThan(ring[0].z - 0.18);
+      expect(Math.abs(little[1].z - ring[1].z)).toBeLessThan(0.03);
+      expect(little[1].z).toBeCloseTo(little[2].z, 9);
+      expect(flex(middle[0])).toBeLessThan(flex(ring[0]) - 3);
+      expect(flex(little[0])).toBeLessThan(flex(ring[0]));
+    }
   });
 
   it('preserves an unreachable target for diagnostics without extending the finger', () => {

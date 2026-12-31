@@ -373,3 +373,53 @@ fn bass_alternates_actual_attacks_and_resets_after_a_rest() {
         [1, -1, 1, -1, 1, 1, -1, -1]
     );
 }
+
+fn measured(notes: Vec<Value>, ring: f64, little: f64) -> Value {
+    let mut source = part("guitar", vec![frame(0.0, notes)]);
+    source["powerGrip"] = json!({"ring":ring, "little":little, "tuning":[40,45,50,55,59,64]});
+    source
+}
+
+#[test]
+fn a_fifth_uses_actual_reach_and_fret_spacing_without_altering_attacks() {
+    let grip = |v: &Value| fingers(&solve(v)["frames"][0]);
+    let dyad = vec![note(2, 2), note(3, 4)];
+    let mut compact = measured(dyad.clone(), 0.057, 0.071);
+    let roomy = measured(dyad.clone(), 0.075, 0.093);
+    assert_eq!(grip(&compact), [1, 4]);
+    assert_eq!(grip(&roomy), [1, 3]);
+    assert_eq!(grip(&measured(dyad, 0.057, 0.054)), [1, 3]);
+    compact["capo"] = json!(5);
+    assert_eq!(grip(&compact), [1, 3]);
+    compact["capo"] = json!(0);
+    compact["frames"][0]["notes"][1]["finger"] = json!(3);
+    assert_eq!(grip(&compact), [1, 3]);
+    compact["frames"][0]["notes"][1]["finger"] = json!(-2);
+    compact["frames"][0]["notes"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    assert_eq!(grip(&compact), [4, 1]);
+    assert_eq!(picks(&solve(&compact)), picks(&solve(&roomy)));
+}
+
+#[test]
+fn reach_cost_applies_to_unadorned_two_note_fifths_only() {
+    for notes in [
+        vec![note(4, 2), note(5, 4)],
+        vec![note(2, 0), note(3, 2)],
+        vec![note(2, 2), note(3, 4), note(4, 4)],
+        vec![note(2, 2), note(4, 4)],
+    ] {
+        assert_eq!(
+            solve(&measured(notes.clone(), 0.04, 0.1)),
+            solve(&part("guitar", vec![frame(0.0, notes)]))
+        );
+    }
+    let mut entry = measured(vec![note(2, 2), note(3, 4)], 0.057, 0.071);
+    entry["powerGrip"]["tuning"] = json!([40, 45]);
+    assert!(plan_frets(&entry.to_string()).is_err());
+    entry["powerGrip"]["tuning"] = json!([40, 45, 50, 55, 59, 64]);
+    entry["powerGrip"]["ring"] = json!(-1.0);
+    assert!(plan_frets(&entry.to_string()).is_err());
+}

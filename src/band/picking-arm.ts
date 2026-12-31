@@ -2,13 +2,14 @@ import { Quaternion, type Object3D, type Group, SkinnedMesh } from 'three';
 import { distalPole, type PlayerRig } from './human';
 import { solveBentChain } from '../rig-humanoid';
 import { basis, turn, v, type V } from './space';
-import { mix } from './model';
+import { ease, mix } from './model';
 import type { StrokePose } from './picking';
 
 // Contact measured from the pick tip. Cross the thumb over the side of
 // the distal index, leaving a few millimetres of blade beyond the pads.
 // Blade dimensions are fixed, while pad thickness scales with the digit.
 const gripHeight = 0.02053;
+const attackDepth = 0.0018;
 function gripContact(index: 0 | 1, tip: number, mute: number) {
   const offset = mix(0.00084, 0.00132, mute);
   const height = mix(gripHeight, 0.02066, mute);
@@ -110,19 +111,26 @@ export function wristSweep(lever: V, travel: number, lift: number) {
   return turn(0, (-lift * 0.55) / r, 0).multiply(radial);
 }
 
-// A relaxed cascade from middle to little finger. Flexion increases
-// towards the little finger. On the bridge the fingers open and cant away
-// from the strings. Apply joint angles in hand space so lengths stay fixed.
+// Middle, ring and little finger. Opening the base joints frees the
+// middle finger from the index and gives the little finger room to
+// fan out. The two outer joints keep progressively more curl.
+const freeFlex = [24, 28, 26];
+const bridgeFlex = [5, 12.4, 3.8];
 export function pickingCurl(index: number, pressure: number, force: number, mute: number) {
   const j = index - 2;
   const effort = (pressure * 0.6 + force * 0.4 - 0.35) * (1 - 0.82 * mute);
-  const proximal = mix(24 + 4 * j, 11 + 1.4 * j, mute) + effort * (3.5 - j);
+  const proximal = mix(freeFlex[j], bridgeFlex[j], mute) + effort * (3.5 - j);
   const middle = mix(58 + 6 * j, 48 + 1.5 * j, mute) + effort * (6 - j);
   const distal = mix(25 + 4 * j, 22 + 2 * j, mute) + effort * (2 + j);
   const rad = Math.PI / 180;
-  const spread = Math.sin((0.2 - 1.4 * j + 16 * mute) * rad);
-  const direction = (angle: number) => v(-Math.cos(angle * rad), -Math.sin(angle * rad), spread).normalize();
-  return [direction(proximal), direction(proximal + middle), direction(proximal + middle + distal)];
+  const spread = 0.2 - 1.4 * j + 16 * mute;
+  const direction = (angle: number, splay = 0) =>
+    v(-Math.cos(angle * rad), -Math.sin(angle * rad), Math.sin((spread + splay) * rad)).normalize();
+  return [
+    direction(proximal, index === 4 ? -12 : 0),
+    direction(proximal + middle),
+    direction(proximal + middle + distal),
+  ];
 }
 
 // On the return toward the bass strings the wrist is already folded
@@ -134,11 +142,55 @@ export function bridgeRoll(swing: number, radius: number) {
   return Math.asin(Math.max(-0.46, Math.min(0.46, (swing * share) / radius)));
 }
 
+// Lift the heel by rocking around the pick tip. A loaded hand can
+// follow part of a wide return towards the low strings. Holding it
+// completely still there squeezes the thumb through the index.
+// While unloading, let the hand and pick rotate together as one grip.
+export function bridgeBearing(swing: number, lift: number, height: number, mute: number) {
+  const radius = 0.0412;
+  const hover = 0.006 * (1 - mute);
+  const roll = turn(0, -Math.atan((lift - hover) / radius), bridgeRoll(swing, radius));
+  const pivot = v(-radius, -0.00032, height).applyQuaternion(roll);
+  const bearing = v(-radius - 0.29 * swing, -0.00032 - swing, height + hover - 0.89 * lift);
+  const give = 0.4 * ease(swing / 0.011);
+  bearing.x = mix(bearing.x, pivot.x, give);
+  bearing.y = mix(bearing.y, pivot.y, give);
+  bearing.lerp(pivot, 1 - mute * mute);
+  // Once the tip leaves the string plane, ease the edge of the palm
+  // clear of the short string returns behind the saddles.
+  bearing.z += 0.00075 * mute * ease((lift - attackDepth) / 0.0034);
+  return { roll, bearing };
+}
+
 // Turn the entire grip about the tip in the string plane. The angle
 // softens the wrist on a free stroke. Fade it out before the palm
 // settles on the saddles, otherwise one edge lifts off its course.
 export function alignGrip(offset: V, hand: Quaternion, blade: Quaternion, mute: number) {
   const turnIn = turn(0, 0, mix(-0.24, 0, mute));
+  offset.applyQuaternion(turnIn);
+  hand.premultiply(turnIn);
+  blade.premultiply(turnIn);
+}
+
+// A long bass neck and bridge-side picking can put the forearm well
+// outside the hand's neutral line. Estimate that line in pick-tip space,
+// then carry the hand and blade together about the fixed string contact.
+// The new wrist position also changes the elbow, so share the correction.
+export function alignBassGrip(
+  offset: V,
+  hand: Quaternion,
+  blade: Quaternion,
+  middle: V,
+  shoulder: V,
+  lengths: [number, number],
+  pole: V,
+  free: number,
+) {
+  const forearm = offset.clone();
+  const elbow = solveBentChain(shoulder, forearm, lengths, pole);
+  const axis = middle.clone().normalize().applyQuaternion(hand);
+  const correction = new Quaternion().setFromUnitVectors(axis, forearm.sub(elbow).normalize());
+  const turnIn = new Quaternion().slerp(correction, 0.5 * free);
   offset.applyQuaternion(turnIn);
   hand.premultiply(turnIn);
   blade.premultiply(turnIn);
@@ -169,16 +221,20 @@ export function pickingArm(rig: PlayerRig, root: Group, pick: Object3D, bass: bo
       .sub(digits[i].offset.clone().applyQuaternion(hand));
 
   return function play(f: StrokePose, force: number, phrasing: number) {
-    const { tip, stroke, mute, swing, pressure, rake } = f;
+    const { tip, stroke, swing, pressure, rake } = f;
+    // The bridge posture can stay in place while the palm unloads.
+    const bridge = mix(f.mute, 1, f.bridge);
     const q = root.quaternion;
     const axis = (p: V) => p.clone().applyQuaternion(q);
     const point = (p: V) => axis(p).add(root.position);
     const pole = v(
       -0.95,
       bass ? -0.563 : loose ? -0.53 : -0.55,
-      (bass ? 0.21 : loose ? 0.44 : 0.54) + (loose && !bass ? 0.31 : 0.095) * mute + 0.042 * phrasing,
+      (bass ? mix(0.36, 0.21, bridge) : loose ? 0.44 : 0.54) +
+        (loose && !bass ? 0.11 : 0.095) * bridge +
+        0.042 * phrasing,
     );
-    const lift = tip.z + 0.0018;
+    const lift = tip.z + attackDepth;
     const slant = turn(0, 0, -0.65 + 0.3 * rake);
     const openBlade = slant.clone().multiply(openPitch);
     const offset = knuckle.clone().applyQuaternion(openBlade).sub(index.offset.clone().applyQuaternion(open));
@@ -186,18 +242,14 @@ export function pickingArm(rig: PlayerRig, root: Group, pick: Object3D, bass: bo
     const attitude = sweep.clone().multiply(open);
     const plate = sweep.clone().multiply(openBlade);
     offset.applyQuaternion(sweep);
-    if (mute > 0) {
-      // Rotate around the measured heel. Let transverse travel and most
-      // of the lift cancel out here to keep the edge on the muted strings.
-      const radius = 0.0412;
-      const roll = turn(0, -Math.atan(lift / radius), bridgeRoll(swing, radius));
+    if (bridge > 0) {
       const height = (bass ? 0.00264 : 0.00194) + 0.011 * (tip.y - swing);
-      const bearing = v(-radius - 0.29 * swing, -0.00032 - swing, height - 0.89 * lift);
+      const { roll, bearing } = bridgeBearing(swing, lift, height, f.mute);
       const pinned = bearing.sub(heel.clone().applyQuaternion(roll));
       const pressed = roll.clone().multiply(closed);
       const bridgeBlade = slant.multiply(bridgePitch);
       const mutedPlate = roll.clone().multiply(bridgeBlade);
-      if (mute < 1) {
+      if (bridge < 1) {
         // Straight wrist interpolation shortens the pinch as the hand
         // rolls. Intersect the two reach spheres, selecting the point
         // nearest the blended wrist. Both pads stay loaded throughout.
@@ -205,30 +257,54 @@ export function pickingArm(rig: PlayerRig, root: Group, pick: Object3D, bass: bo
           mix(
             centre(i, 0, plate, attitude).distanceTo(offset),
             centre(i, 1, mutedPlate, pressed).distanceTo(pinned),
-            mute,
+            bridge,
           );
         const radii: [number, number] = [radiusAt(0), radiusAt(1)];
-        offset.lerp(pinned, mute);
-        attitude.slerp(pressed, mute);
-        plate.copy(sweep.slerp(roll, mute)).multiply(openBlade.slerp(bridgeBlade, mute));
-        const thumb = centre(0, mute, plate, attitude);
-        offset.copy(solveBentChain(thumb, centre(1, mute, plate, attitude), radii, offset.clone().sub(thumb)));
+        offset.lerp(pinned, bridge);
+        attitude.slerp(pressed, bridge);
+        plate.copy(sweep.slerp(roll, bridge)).multiply(openBlade.slerp(bridgeBlade, bridge));
+        const thumb = centre(0, bridge, plate, attitude);
+        offset.copy(
+          solveBentChain(thumb, centre(1, bridge, plate, attitude), radii, offset.clone().sub(thumb)),
+        );
       } else {
         offset.copy(pinned);
         attitude.copy(pressed);
         plate.copy(mutedPlate);
       }
     }
-    alignGrip(offset, attitude, plate, mute);
+    // A floating palm can use some of the normal in-plane wrist turn
+    // even while the pick is playing close to the saddles.
+    alignGrip(offset, attitude, plate, mix(f.mute, bridge, 0.56));
+    if (bass && bridge < 1) {
+      const inverse = q.clone().invert();
+      const shoulder = rig.local(arm.a).sub(root.position).applyQuaternion(inverse).sub(tip);
+      alignBassGrip(
+        offset,
+        attitude,
+        plate,
+        digits[2].offset,
+        shoulder,
+        arm.lengths,
+        pole.clone().applyQuaternion(inverse),
+        1 - bridge,
+      );
+    }
     pick.position.copy(tip);
     pick.quaternion.copy(plate).multiply(faceInverse);
     const stance = q.clone().multiply(attitude);
     rig.solve(arm, point(tip.clone().add(offset)), pole, stance);
-    holdPick(rig, point(tip), q.clone().multiply(plate), mute);
+    holdPick(rig, point(tip), q.clone().multiply(plate), bridge);
     for (let i = 2; i <= 4; i++) {
       const { limb } = digits[i];
-      const [a, b, c] = pickingCurl(i, pressure, force, mute);
+      const [a, b, c] = pickingCurl(i, pressure, force, bridge);
       bend(rig, stance, limb.a, limb.axes[0], a);
+      // A small axial roll presents the soft edge of the hand to the
+      // strings without moving the bearing or changing finger length.
+      if (i === 4 && bridge > 0)
+        limb.a.quaternion.multiply(
+          new Quaternion().setFromAxisAngle(limb.axes[0], (-2 * bridge * Math.PI) / 180),
+        );
       bend(rig, stance, limb.b, limb.axes[1], b);
       bend(rig, stance, limb.end, limb.axes[1], c);
     }

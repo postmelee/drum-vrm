@@ -27,8 +27,10 @@ Keep the HTML, take and rendered films private. Review the
 [measurement limits](verification/band-stage.md) and the
 [hand, strap and stick checks](verification/band-motion.md) before comparing
 a new rig.
-Check same-time seeks, string contacts, paths between hits and the decoded
-movie. The production drum workflow below remains independent.
+Re-prepare with the intended models for the hand-span estimates and
+shared vocal role. See [the combined playback checks](verification/band-playing-fit.md).
+Check same-time seeks, both hands during transitions, string contacts,
+paths between hits and the decoded movie. The production drum workflow below remains independent.
 
 For the full floor, run `npm run band:studio -- take --audience`.
 Inspect the same opening from the pit, stage and crowd cameras on both

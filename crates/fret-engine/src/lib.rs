@@ -25,6 +25,15 @@ impl Kind {
     }
 }
 
+/// Optional rest-hand measurements in metres and the sounding pitch of
+/// each open course, lowest first. No model identifiers enter the planner.
+#[derive(Debug, Deserialize)]
+struct PowerGrip {
+    ring: f64,
+    little: f64,
+    tuning: Vec<u8>,
+}
+
 #[derive(Debug, Deserialize)]
 struct Input {
     kind: Kind,
@@ -32,6 +41,8 @@ struct Input {
     #[serde(default)]
     capo: u8,
     frames: Vec<Frame>,
+    #[serde(rename = "powerGrip")]
+    power_grip: Option<PowerGrip>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -74,6 +85,16 @@ fn validate(input: &Input) -> Result<(), String> {
     {
         return Err("Unsupported capo, string or frame count".into());
     }
+    if let Some(hand) = &input.power_grip {
+        if hand.tuning.len() != input.strings
+            || hand.tuning.iter().any(|&pitch| pitch > 127)
+            || [hand.ring, hand.little]
+                .iter()
+                .any(|&x| !(0.01..=0.25).contains(&x))
+        {
+            return Err("Invalid power chord measurements or tuning".into());
+        }
+    }
     let mut last = f64::NEG_INFINITY;
     for (i, frame) in input.frames.iter().enumerate() {
         if !(frame.time.is_finite()
@@ -108,7 +129,12 @@ fn validate(input: &Input) -> Result<(), String> {
 
 fn plan(mut input: Input) -> Result<Plan, String> {
     validate(&input)?;
-    let mut warnings = fingering::assign(&mut input.frames, input.kind, input.capo)?;
+    let mut warnings = fingering::assign(
+        &mut input.frames,
+        input.kind,
+        input.capo,
+        input.power_grip.as_ref(),
+    )?;
     picking::assign(&mut input.frames, input.kind, &mut warnings);
     Ok(Plan {
         frames: input.frames,
