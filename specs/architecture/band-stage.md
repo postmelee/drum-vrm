@@ -8,6 +8,9 @@ Band Studio is an offline entry point for a recorded ensemble. The public
 drum app keeps its own import, project and export contracts. The two reuse
 the Rust MIDI reader, shared humanoid drummer, calibrated kit, stage clock
 dispatcher, camera focus pass and browser encoders.
+The [drum adapter](../../src/band/drummer.ts) loads the prepared performance,
+fits the kit and shared rig, and returns a track for the band clock. The two
+studios have separate entry points, document loaders, controls and builds.
 
 ## Inputs and ownership
 
@@ -35,10 +38,27 @@ dependency on a prepared take.
 Band Studio resolves the [catalogue](../../src/band/gear/catalog.ts) in string
 part order. Each choice changes the stage geometry, arm fit, strap pins and
 lead exit. Playback and video always use the supplied recording. In
-**Instruments**, **Apply & refit** reloads the page paused at the same time
+**Stage & gear**, applying a model change reloads the page paused at the same time
 and restores the selected view and edited cuts. A cut file contains only
 camera choices. Changing models in the browser updates the URL and leaves
 the file on disk unchanged.
+
+**Stage order** lists the string players from audience left to right. The
+[order](../../src/band/stage-order.ts) uses each one-based TAB part number
+once. With three players, keep a singing player at the mic between the other
+two. Put bass to the left when the two outer players are a guitarist and a
+bassist. With a singing duo, the other player stays on the right. Without a
+shared singer the default follows TAB order and every permutation is available.
+Hide the choice when only one arrangement is possible.
+
+For guitar 1 singing, guitar 2 and bass in that TAB order, `--stage-order 3,1,2`
+is the default and `--stage-order 2,1,3` reverses the sides. The studio builder
+embeds the resolved order. Audit and render inherit it, accept the same override
+or `auto`, and report `roster.stageOrder`. Invalid orders fail before staging.
+A change to order alone moves the players and their amplifiers, recalculates
+the affected cable paths in place and saves `stage-order` in the URL. The
+paused time, view and edits survive. Part cameras follow the original parts
+and pair shots frame neighbours. The TAB, cast and cuts retain their indices.
 
 Run `npm run --silent band:studio -- --list-instruments` without a take to
 print the shared catalog and defaults as JSON. On a prepared take,

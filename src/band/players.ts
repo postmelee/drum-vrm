@@ -10,7 +10,7 @@ import { singAndPlay } from './front';
 import { phrasing } from './phrasing';
 import { beatAt, mix, ease, type Show, type TabPart } from './model';
 import { createAmp, createCable, createInstrument, stringY } from './gear';
-import { FLOOR, PlayerRig, enableShadows } from './human';
+import { FLOOR, PlayerRig, enableShadows, type Placement } from './human';
 import {
   timeIn,
   dampSkipped,
@@ -58,11 +58,12 @@ export function stringPlayer(
   root.add(pick);
   rig.root.add(root);
   const amp = createAmp(part.kind, index);
-  const stageSide = Math.sign(ampPos);
-  amp.root.position.set(ampPos, FLOOR, 0.23);
-  amp.root.rotation.y = -stageSide * 0.14;
   scene.add(rig.root, amp.root);
-  const socket = amp.root.localToWorld(amp.jack.clone());
+  function placeAmp(x: number) {
+    amp.root.position.set(x, FLOOR, 0.23);
+    amp.root.rotation.y = -Math.sign(x) * 0.14;
+    return amp.root.localToWorld(amp.jack.clone());
+  }
   enableShadows(amp.root);
   enableShadows(root);
   const right = pickLane(part, scale);
@@ -176,8 +177,12 @@ export function stringPlayer(
     const { q, body } = mount(t);
     return rig.world(gear.jack.clone().applyQuaternion(q).add(body));
   };
-  const cable = createCable(duration, jackAt, socket, FLOOR, index + 1, rig.root);
+  const cable = createCable(duration, jackAt, placeAmp(ampPos), FLOOR, index + 1, rig.root);
   scene.add(cable.root);
+  function relocate(slot: Placement, ampX: number) {
+    rig.place(slot);
+    cable.reroute(placeAmp(ampX));
+  }
 
   const readPads = collectPads(rig.vrm);
   function update(t: number, energy: number, accent: number, perform = true) {
@@ -455,6 +460,7 @@ export function stringPlayer(
     fretFocus,
     part,
     jackAt,
+    relocate,
     cameraTarget,
     calibration,
   };

@@ -1,4 +1,5 @@
 import type { Placement } from './human';
+import { selectStageOrder, stageOrderCode, type StageCast } from './stage-order';
 import { drumPlatform } from './venue/shapes';
 
 interface Layout {
@@ -64,5 +65,25 @@ export function lineup(count: number, voice: boolean, player?: number): Layout {
       { x: 2.5, z: 1.55, yaw: -0.23 },
     ],
     amps: [-2.65, flank, 3.15],
+  };
+}
+
+// The slot carries both the player's stance and the matching amplifier.
+// Return arrays in TAB order so no model, fingering or camera index changes.
+export function stageLineup(
+  show: StageCast & { voice: readonly unknown[] },
+  requested?: string | null,
+) {
+  const order = selectStageOrder(show, requested);
+  const layout = lineup(order.length, show.voice.length > 0, show.vocalPlayer);
+  const slots = layout.placements
+    .map((placement, i) => ({ placement, amp: layout.amps[i] }))
+    .sort((a, b) => a.placement.x - b.placement.x);
+  const assigned = show.parts.map((_, i) => slots[order.indexOf(i)]);
+  return {
+    front: layout.front,
+    placements: assigned.map(s => s.placement),
+    amps: assigned.map(s => s.amp),
+    order: stageOrderCode(order),
   };
 }

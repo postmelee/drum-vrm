@@ -1,3 +1,4 @@
+import { stageOrderCode, stageOrders } from './stage-order';
 import { compatible, kitModels, type GearSelection } from './gear/catalog';
 import type { Show } from './model';
 import { saveCuts, type View, type Shot } from './director';
@@ -37,7 +38,8 @@ export function gearPicker(
   names: string[],
   choice: GearSelection,
   tr: (a: string, b: string) => string,
-  apply: (strings: string[], kit: string) => void,
+  applyModels: (strings: string[], kit: string, order: string) => void,
+  applyOrder: (order: string) => void,
 ) {
   const dialog = document.getElementById('gearDialog') as HTMLDialogElement;
   const pane = document.getElementById('gearFields')!;
@@ -67,15 +69,32 @@ export function gearPicker(
     pane.append(node);
     return menu;
   }
+  const options = stageOrders(show);
+  const order = document.createElement('select');
+  order.id = 'stageOrder';
+  for (const indices of options) {
+    const positions = indices.map(i => names[i] + (show.vocalPlayer === i ? tr(' + vocal', ' + 보컬') : ''));
+    order.add(new Option(positions.join(' → '), stageOrderCode(indices)));
+  }
+  if (options.length > 1) {
+    const label = document.createElement('label');
+    label.textContent = tr('Stage order · audience left to right', '무대 배치 · 객석에서 본 왼쪽부터');
+    label.append(order);
+    pane.append(label);
+  }
   const parts = show.parts.map((p, i) => field(names[i], choice.strings[i], compatible(p), 'instrument' + i));
   const kit = field(tr('Drums', '드럼'), choice.kit, [...kitModels], 'kitModel');
+  let initialOrder: string;
   dialog.onclose = () => {
     if (dialog.returnValue === 'apply') {
       const next = parts.map(s => s.value);
-      if (choice.kit !== kit.value || next.some((v, i) => v !== choice.strings[i])) apply(next, kit.value);
+      if (choice.kit !== kit.value || next.some((v, i) => v !== choice.strings[i]))
+        applyModels(next, kit.value, order.value);
+      else if (order.value !== initialOrder) applyOrder(order.value);
     }
   };
-  return () => {
+  return (current: string) => {
+    order.value = initialOrder = current;
     parts.forEach((menu, i) => (menu.value = choice.strings[i]));
     kit.value = choice.kit;
     for (const menu of [...parts, kit]) menu.dispatchEvent(new Event('change'));

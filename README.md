@@ -161,12 +161,19 @@ npm run band:render -- take --label Live
 npm run band:render -- take --view boards --label Fretboards
 ```
 
-Choose **Instruments** to change the guitar, bass and kit. Compatible parts
+Choose **Stage & gear** to change the guitar, bass and kit. Compatible parts
 start with the TL62B, Jazzmaster, 4001 and Ludwig Classic Maple. Run
 `npm run --silent band:studio -- --list-instruments` for the IDs and defaults.
 For two guitars followed by bass, add `--instruments jazzmaster,tl62b,4001 --kit tama`
 to the studio build command to set a different starting lineup. The audit and
 renderer inherit it unless you override the corresponding option.
+
+Under **Stage order**, read the positions from the audience's left. For guitar 1
+singing with guitar 2 and bass, the bass starts on the left and guitar 2 on
+the right. Choose the reverse order and **Apply** to swap the two in place.
+To use this order for a movie, run `npm run band:render -- take --stage-order 2,1,3 --label Reverse`
+for that track list. The browser keeps changes in the URL. Each number refers
+to the original one-based TAB part, including the guitarist at the mic.
 
 For a separate 3D viewer without a take, run
 `npm run band:instruments` and open `.local/band.noindex/Instruments.html`

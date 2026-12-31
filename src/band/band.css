@@ -532,12 +532,17 @@ summary {
   margin: 18px 0;
 }
 #gearFields label {
+  min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
 }
 #gearFields select {
   width: 100%;
   min-width: 0;
+}
+#stageOrder {
+  color: var(--accent);
 }
 #gearDialog {
   width: min(500px, 92vw);

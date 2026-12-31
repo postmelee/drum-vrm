@@ -93,7 +93,7 @@ export class PlayerRig {
   readonly footY: number;
   readonly head: Joint;
   readonly hips: Joint;
-  readonly sideQ: Quaternion;
+  readonly sideQ = new Quaternion();
   readonly hipHeight: number;
   readonly fingerWidth: number;
   readonly handLength: number;
@@ -162,9 +162,12 @@ export class PlayerRig {
     this.handLength = this.fingers.left[2].offset.length();
     this.armLength = this.arms.left.lengths.reduce((a, b) => a + b);
     this.shoulder = this.arms.left.a.getWorldPosition(v()).add(v(0, -floor, 0));
+    this.place(slot);
+  }
+  place(slot: Placement) {
     this.root.position.set(slot.x, FLOOR, slot.z);
     this.root.rotation.y = slot.yaw;
-    this.sideQ = this.root.quaternion.clone().invert();
+    this.sideQ.copy(this.root.quaternion).invert();
     this.root.updateMatrixWorld(true);
   }
   node(key: string) {

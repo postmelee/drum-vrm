@@ -85,17 +85,17 @@ shell.innerHTML = `
 <footer>
   <span class="xs"><kbd>Space</kbd> ${tr('Play', '재생')} &nbsp; <kbd>←</kbd> <kbd>→</kbd> ${tr('Frame', '프레임')}</span>
   <span class="optional">${tr('Click a tab number to scrub', '타브 숫자를 누르면 해당 음으로 이동합니다')}</span>
-  <button class="push" id="gear" aria-haspopup="dialog">${tr('Instruments', '악기')}</button>
+  <button class="push" id="gear" aria-haspopup="dialog">${tr('Stage & gear', '악기·배치')}</button>
   <button id="movie" aria-haspopup="dialog">${tr('Export video', '영상 저장')}</button>
   <button class="link" id="cancelMovie" hidden>${tr('Cancel export', '저장 취소')}</button>
   <button class="link" id="info">${tr('Analysis & credits', '분석 및 출처')}</button>
   <button class="link" id="lang">${ko ? 'English' : '한국어'}</button>
 </footer>
 <dialog id="gearDialog">
-  <h2>${tr('Instruments', '악기 선택')}</h2>
+  <h2>${tr('Stage & instruments', '악기와 무대 배치')}</h2>
   <form method="dialog"><div id="gearFields"></div>
    <div class="actions"><button value="cancel">${tr('Cancel', '취소')}</button>
-   <button value="apply">${tr('Apply & refit', '적용 및 자세 보정')}</button></div>
+   <button value="apply">${tr('Apply', '적용')}</button></div>
   </form>
 </dialog>
 <dialog id="movieDialog">
@@ -381,22 +381,39 @@ function start(stage: BandStage) {
     updateCuts();
     changeView('auto');
   }
-  function reopen(options: Record<string, string>) {
+  function currentURL(options: Record<string, string> = {}) {
     const url = new URL(location.href);
     url.searchParams.set('time', String(now));
     url.searchParams.set('view', lens.value);
+    url.searchParams.set('stage-order', stage.stageOrder);
     url.searchParams.delete('edits');
     const edits = shotCode(viewOptions, shots);
     if (edits !== shotCode(viewOptions, original)) url.searchParams.set('edits', edits);
     for (const [k, v] of Object.entries(options)) url.searchParams.set(k, v);
-    location.href = url.href;
+    return url;
   }
-  const pickModels = gearPicker(show, partNames, stage.gear, tr, (strings, kit) =>
-    reopen({ instruments: strings.join(','), kit }),
+  function reopen(options: Record<string, string>) {
+    location.href = currentURL(options).href;
+  }
+  const pickModels = gearPicker(
+    show, partNames, stage.gear, tr,
+    (strings, kit, order) => reopen({ instruments: strings.join(','), kit, 'stage-order': order }),
+    order => void feedback.run(
+      'layout',
+      msg('Moving players and routing cables', '연주자와 케이블 배치 중'),
+      msg('Stage order updated', '무대 배치를 변경했습니다'),
+      { label: msg('Full band', '전체 무대'), run: () => changeView('wide-0') },
+      async () => {
+        await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+        stage.setStageOrder(order);
+        render();
+        history.replaceState(history.state, '', currentURL());
+      },
+    ),
   );
   button('gear').onclick = () => {
     media.pause();
-    pickModels();
+    pickModels(stage.stageOrder);
   };
   button('lang').onclick = () => reopen({ lang: ko ? 'en' : 'ko' });
   button('play').onclick = toggle;

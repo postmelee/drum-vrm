@@ -1,5 +1,6 @@
 // Optional offline renderer. Chrome exposes WebCodecs in a secure file context.
 // A fresh profile and all generated files stay inside the take directory.
+import { selectStageOrder, stageOrderCode } from '../src/band/stage-order.ts';
 import { installShutter } from './band-shutter.mjs';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
@@ -28,6 +29,7 @@ const {
     cuts: { type: 'string' },
     instruments: { type: 'string' },
     kit: { type: 'string' },
+    'stage-order': { type: 'string' },
     view: { type: 'string' },
     player: { type: 'string', default: '1' },
   },
@@ -36,6 +38,7 @@ if (![name, o.label].every(x => /^[\w-]{1,64}$/.test(x))) throw Error('Use simpl
 const dir = resolve('.local/band.noindex', name);
 const source = readFileSync(join(dir, 'project.json'));
 const show = JSON.parse(source);
+const order = o['stage-order'] === undefined ? undefined : stageOrderCode(selectStageOrder(show, o['stage-order']));
 const height = Number(o.height),
   width = (height * 16) / 9,
   fps = Number(o.fps),
@@ -106,6 +109,7 @@ try {
   const studio = pathToFileURL(file);
   studio.searchParams.set('render', '1');
   for (const key of ['kit', 'instruments']) if (o[key] !== undefined) studio.searchParams.set(key, o[key]);
+  if (order !== undefined) studio.searchParams.set('stage-order', order);
   await page.goto(studio.href, { timeout: 120000, waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.band || window.err, null, { timeout: 120000 });
   const roster = await page.evaluate(() => {
@@ -118,6 +122,7 @@ try {
       names: stage.names,
       vocalPlayer: show.vocalPlayer ?? null,
       gear: stage.gear,
+      stageOrder: stage.stageOrder,
       audience: Boolean(stage.audience),
       midi: show.midiHash,
       audio: show.audioHash,
@@ -133,7 +138,10 @@ try {
   )
     throw Error('Stale studio. Run band:studio again.');
   if (!roster.gear) throw Error('Rebuild Band Studio for instrument selection.');
+  if (order !== undefined && roster.stageOrder !== order)
+    throw Error('Rebuild Band Studio for stage positioning.');
   console.log('Shared drummer and players', roster.names, roster.gear);
+  if (roster.stageOrder) console.log('Stage order from audience left', roster.stageOrder);
   if (inspect) {
     const result = await page.evaluate(() => {
       const { stage } = window.band;

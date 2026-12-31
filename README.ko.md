@@ -161,12 +161,20 @@ npm run band:render -- take --label Live
 npm run band:render -- take --view boards --label Fretboards
 ```
 
-**악기**에서 기타와 베이스, 드럼 세트를 바꾸세요. 호환되는 파트에는
+**악기·배치**에서 기타와 베이스, 드럼 세트를 바꾸세요. 호환되는 파트에는
 TL62B, Jazzmaster, 4001, Ludwig Classic Maple을 기본으로 사용합니다.
 `npm run --silent band:studio -- --list-instruments`로 ID와 기본값을 확인하세요.
 기타 두 대와 베이스 순서라면 스튜디오 생성 명령에
 `--instruments jazzmaster,tl62b,4001 --kit tama`를 추가해 시작 조합을 바꿀 수 있습니다.
 검사와 렌더 명령도 옵션을 따로 지정한 항목만 바꾸고 나머지는 이 조합을 유지합니다.
+
+**무대 배치**는 객석에서 본 왼쪽부터 표시합니다. 기타 1이 보컬을 맡고 기타 2와
+베이스가 함께 연주할 때 기본 위치는 왼쪽 베이스, 오른쪽 기타 2입니다.
+반대 순서를 고른 뒤 **적용**을 누르면 두 연주자가 자리를 바꿉니다.
+이 트랙 순서에서 바뀐 배치로 영상을 만들려면
+`npm run band:render -- take --stage-order 2,1,3 --label Reverse`를 실행하세요.
+브라우저에서 바꾼 값은 URL에 남습니다. 각 숫자는 보컬을 맡은 기타를 포함해
+타브의 현악기 파트에 1부터 매긴 번호입니다.
 
 곡 없이 3D 뷰어를 사용하려면 `npm run band:instruments`를 실행한 뒤 Chrome에서
 `.local/band.noindex/Instruments.html`을 여세요. 악기를 돌려 보고 지판 마감을

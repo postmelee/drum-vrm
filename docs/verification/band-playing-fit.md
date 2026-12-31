@@ -206,3 +206,68 @@ TypeScript and the web build passed. Five Vitest cases
 timed out during a concurrent run. The focused rerun passed. The
 final single-worker suite passed all 1,238 tests across 139 files
 with the existing timeouts.
+
+## Studio separation and stage order follow-up, 2026-12-31 UTC
+
+This run starts at `c6018dd`, including the [hi-hat correction](band-drums.md#hi-hat-seating-follow-up-2026-12-31-utc).
+It covers the [studio boundary](../decisions/0007-band-studio-boundary.md)
+and [stage order](../../specs/architecture/band-stage.md#instruments).
+A new private take reused eight hash-matched inputs. The four actors, shared
+drummer, kit, vocal role, score and recording stayed the same. No Rust or
+prepared-plan schema changed.
+
+### Which studio owns what
+
+An in-memory Vite build of each entry with minification disabled found 75
+shared project source modules on this revision. The drum entry contained
+zero band sources. The band entry excluded the drum project loader, template,
+stroke editor and rendered drum timeline class. The camera module still
+references the timeline utility module. The inspection checked emitted code
+for the class itself. The module counts describe this build. A second build used the regular web
+configuration. It produced 114 files including the original demo groove.
+Checks of names, code and source maps found no band entry or private take markers.
+
+### Positions and restore
+
+With the two guitars first in the score and guitar 1 singing, the audience
+sees 4001, TL62B at the mic, then Jazzmaster. Reversing the sides moved
+the two players, their amps and their leads. It retained the same stage,
+rig objects, four actors, three straps and single microphone. Reversing
+twice returned an identical front capture at 21.42 s. Changing the order in
+place took 1.32 and 1.34 s in that probe. These are local observations.
+
+- At 518 times per order, check all three tube meshes against the stage floor
+  and conservative drum platform. No sampled vertices penetrated either by
+  more than 0.001 mm. End-ring centres were within 0.00012 mm of the expected
+  pins. This is a sampled check and excludes arbitrary mesh-to-mesh collisions.
+- The full 60 Hz grid for the new placement repeated the 18 adjacent finger
+  checks and 61,114 pressed-pad samples. No reported finger intersections,
+  speaking-string crossings, unresolved stick paths or hand findings remained.
+  The maximum pad distance was 0.395 mm rounded up. Palm and thumb overlap at
+  the neck stayed below 1 mm. The exclusions above still apply. The original
+  placement with audience passed the separate note and rig audit. Its distance
+  summaries differed by less than 0.000054 mm.
+- In both offline studios, compare 19,535 scalar values at each of 16 times
+  visited out of order. Values and four repeated view hashes per studio
+  matched. Check changing sides, cancellation, model refit, language switch,
+  the 64-shot list with a manual edit and a fixed fretboard view at 125.4 s. Korean and
+  English menus fit widths 320, 390, 740, 810 and 1,360 CSS pixels.
+- Check reloading the edited wide view separately. At 21.42 s, the camera,
+  time, cast order and cuts matched. The largest sampled geometry component
+  change was under 0.00024 mm. Of 921,600 pixels, three differed between a
+  live swap and a cold reload. One differed between two cold reloads and
+  none between repeated draws in one document. A fresh GPU context does
+  not promise byte-identical frames.
+
+### Movies
+
+Decoded both 1,920 × 1,080 H.264 stereo exports. Each has 15,456 frames at
+60 fps, 64 camera records matching its studio, and no flat or exactly repeated
+consecutive frames in the 96 × 54 luma check. Reviewed a representative image
+from each of the 128 shots. Both soundtracks decoded to identical stereo
+samples. All 256 active windows per channel had zero sample lag against
+the supplied mix. The two quiet windows and the earlier audio caveats apply.
+The private viewer preserved song time across films. Its two languages,
+chapter and frame steps, speed, loop control, layout comparison, studio
+links and credits were checked offline. This run does not authorize public
+distribution of the performers, recording or movies.

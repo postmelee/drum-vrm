@@ -275,7 +275,9 @@ export function createCable(
   player?: THREE.Object3D,
   platform?: Platform,
 ) {
-  const path = cableTrajectory(duration, start, end, floor, seed, player, platform);
+  const route = (socket: THREE.Vector3) =>
+    cableTrajectory(duration, start, socket, floor, seed, player, platform);
+  let path = route(end);
   const line = Array.from({ length: 2 * legs + 1 }, () => new THREE.Vector3());
   const material = new THREE.MeshStandardMaterial({ color: 0x181822, roughness: 0.39 });
   const { mesh, write } = wireMesh(1, line.length, 7, material);
@@ -299,5 +301,10 @@ export function createCable(
     write(0, line, radius);
   }
   update(0);
-  return { root, update };
+  // Keep the existing tube and material. Recompute the rest route, shoe
+  // contacts and moving pins in the new frame before the next stage sample.
+  function reroute(socket: THREE.Vector3) {
+    path = route(socket);
+  }
+  return { root, update, reroute };
 }

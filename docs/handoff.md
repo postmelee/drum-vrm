@@ -15,6 +15,8 @@ new motion code, retain its arm solver, strap and cable anchors and feed it
 the selected model and bridge-side 4001 picking point. Preserve renderer
 options for both models and motion. Rebuild WASM and prepare again after Rust
 changes. Test model switching and edited cuts with both audience settings.
+Keep the [two studio entry points](decisions/0007-band-studio-boundary.md) independent.
+Use `--stage-order` for positions and preserve TAB indices for casts, gear and shots.
 
 ## Check a local band take
 
