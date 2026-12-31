@@ -12,6 +12,7 @@ export const japanese: ReadonlyMap<string, string> = new Map([
   ["Check the timing on the timeline.","タイムラインでタイミングを確認してください。"],
   ["Recommendations applied","おすすめの補正を適用しました"],
   ["Recommendations undone","おすすめの補正を解除しました"],
+  ["Kept sync for edited hits","手動で編集した打点に必要な同期を残しました"],
   ["Open a drum tab you created on Songsterr.","Songsterrで自分が作成したドラム譜を開いてください。"],
   ["Drag Drum VRM to the bookmarks bar. Connect your account, then click the bookmark on a drum tab you created on Songsterr.","Drum VRMをブックマークバーにドラッグしてください。アカウントを連携し、Songsterrで自分が作ったドラム譜を開いてブックマークを押してください。"],
   ["Connect your account, then open a drum tab you created on Songsterr.","アカウントを連携してから、Songsterrで自分が作ったドラム譜を開いてください。"],
