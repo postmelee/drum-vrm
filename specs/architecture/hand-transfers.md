@@ -203,6 +203,35 @@ toward 0.70 rad. Add 0.45 times the weight to both the outward and
 forward elbow bias. Read the source wrist before applying any of these
 turns. The plan and the hand's contact poses stay fixed.
 
+### Keeping a folded wrist within reach
+
+The [shared adapter](../../src/rig-shared.ts) may receive a wrist target
+closer to the shoulder than the difference between the arm segment
+lengths. Clamping only the elbow can displace the tip in flight.
+After grip and passage adjustments, [open the fold](../../src/rig-wrist.ts)
+about the moving tip before solving the arm. Use a natural grip without
+a slide or contact anchor. Between consecutive strikes of that hand
+45–140 ms apart, require at least 6 m/s of absolute lateral travel on
+average. This check is independent of timing cues.
+
+Let R be the sum of the arm lengths, r their absolute difference,
+w the shoulder-to-wrist vector, d its length and h the wrist-to-tip
+vector. Set the outer limit L to min(1.9r, r + 0.10R). For d < L, aim
+down. Inside the unreachable sphere also aim forward to keep the hand
+clear of the chest. Normalize (0,−1,1−S(d,0,r)) to obtain direction n.
+Compute the shortfall b = 1.25r − w·n. With
+b > 0 and |h| ≥ 1 µm, set c = −h·n / |h|. Turn h and the tool together
+about n × h by at most 0.35 rad, using
+`min(0.35, asin(min(1,c+b/|h|)) − asin(c))` times these factors.
+
+- 1−S(d,0.40r,L) and 1−S(|c|,0.72,0.93).
+- S(time to the nearest strike on this hand,6 ms,20 ms).
+- S(smaller of the tip gap and the shaft midpoint gap,55 mm,120 mm).
+
+Keep the change only if the new wrist distance is greater than
+min(d,r+1 µm) and below R−1 µm. This limits the turn and can leave a
+residual error. Check the displayed tip and both arm segments in flight.
+
 ## Measuring a change
 
 The [layout review](../../scripts/layout-transfer-review.mjs) compares two

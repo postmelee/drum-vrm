@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { crossingAt, crossingSwings, crossingTurn, crossingYaw, easeWrist, freeCuff, freeTurn,
-  inwardSwings, inwardTurn, lateralBand, nearestStrike, rapidSweep, settleFold } from '../src/rig-wrist';
+  inwardSwings, inwardTurn, lateralBand, nearestStrike, openTightFold, rapidSweep, settleFold } from '../src/rig-wrist';
 import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
 import { STICK_PROFILE } from '../src/stick-geometry';
 import type { Hit } from '../src/types';
@@ -53,8 +53,57 @@ it('uses only the surrounding strikes of the sweeping hand', () => {
   expect(rapidSweep([strike(1, -.4, 0), strike(1.105, .42, 0)], 0, 1.065)).toBe(true);
   expect(rapidSweep([strike(1, .4), strike(1.08, .3)], 1, 1.065)).toBe(false);
   expect(rapidSweep([strike(1, .5), strike(1.15, -.5)], 1, 1.065)).toBe(false);
+  expect(rapidSweep([strike(1, .5), strike(1.15, -.5)], 1, 1.065, .20)).toBe(true);
+  expect(rapidSweep([strike(1, .7), strike(1.21, -.7)], 1, 1.065, .20)).toBe(false);
   expect(rapidSweep([strike(1, .5), strike(1.04, -.5)], 1, 1.02)).toBe(false);
   expect(rapidSweep([strike(1, .44), strike(1.05, -.3), strike(1.12, -.45)], 1, 1.06)).toBe(false);
+});
+
+it.each([0, 1])('opens an unreachable fold around the moving tip on hand %i', limb => {
+  const side = limb ? 1 : -1;
+  const strike = (time: number, x: number) => ({ time, limb, target: [x, 1, .5] } as Hit);
+  const original = new Vector3(side * -.33, -.08, .19);
+  const near = original.clone().add(new Vector3(0, .007, -.005));
+  const lengths = [.185, .148];
+  const at = (time: number, target = near, room = .15, arrival = 1.123, arm = lengths) => {
+    const hits = [strike(1, side * .5), strike(arrival, side * -.5)];
+    const offset = original.clone(), tool = new Quaternion();
+    openTightFold(target, offset, tool, arm, hits, limb, time, room);
+    expect(original.clone().applyQuaternion(tool).distanceTo(offset)).toBeLessThan(1e-12);
+    expect(Math.abs(offset.length() - original.length())).toBeLessThan(1e-12);
+    expect(tool.angleTo(new Quaternion())).toBeLessThanOrEqual(.35 + 1e-12);
+    return offset;
+  };
+  const open = at(1.06);
+  expect(near.distanceTo(original)).toBeLessThan(.037);
+  expect(near.distanceTo(open)).toBeGreaterThan(.037);
+  expect(near.distanceTo(open)).toBeLessThan(.333);
+  for (const t of [1.123, 1.003, 1.119, 1]) expect(at(t)).toEqual(original);
+  expect(at(1.06, near, .055)).toEqual(original);
+  expect(at(1.06, near, .15, 1.15)).toEqual(original);
+  expect(at(1.06, near.clone().add(new Vector3(.14, 0, 0)))).toEqual(original);
+  // A hand near the shoulder may still have ample room when the
+  // segments are nearly equal. Only steer forward inside the fold.
+  expect(at(1.06, near, .15, 1.123, [.17, .167])).toEqual(original);
+  const edge = original.clone().add(new Vector3(side * .050, 0, 0));
+  const down = at(1.06, edge);
+  expect(down.y).toBeGreaterThan(original.y);
+  expect(edge.distanceTo(down)).toBeGreaterThan(.050);
+  // Move out of the fold in 0.1 mm steps, then seek straight back in.
+  const peakStep = (count: number) => {
+    let previous = open, peak = 0;
+    for (let i = 1; i <= count; ++i) {
+      const next = at(1.06, near.clone().addScaledVector(new Vector3(side, 0, 0), .08 * i / count));
+      peak = Math.max(peak, next.distanceTo(previous));
+      previous = next;
+    }
+    expect(previous).toEqual(original);
+    return peak;
+  };
+  const peak = peakStep(800);
+  expect(peak).toBeLessThan(.00025);
+  expect(peakStep(1600)).toBeLessThan(.51 * peak);
+  expect(at(1.06)).toEqual(open);
 });
 
 it('keeps the sleeve pivot out of the attack and rebound for the active hand', () => {

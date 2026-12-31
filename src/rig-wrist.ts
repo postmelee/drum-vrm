@@ -113,16 +113,16 @@ function firstStrike(hits: readonly Hit[], time: number) {
 /** The displayed sleeve can need clearance even on a stroke whose
  * reference curve stayed unchanged. Use the two surrounding strikes
  * on this hand, ignoring unisons on the opposite hand. */
-export function rapidSweep(hits: readonly Hit[], limb: number, time: number) {
+export function rapidSweep(hits: readonly Hit[], limb: number, time: number, window = .14) {
   let prev: Hit | undefined;
-  for (let i = firstStrike(hits, time - .14); i < hits.length && hits[i].time <= time + .14; i++) {
+  for (let i = firstStrike(hits, time - window); i < hits.length && hits[i].time <= time + window; i++) {
     const hit = hits[i];
     if (hit.limb !== limb) continue;
     if (hit.time < time) prev = hit;
     else {
       if (!prev || hit.time === time) return false;
       const dt = hit.time - prev.time;
-      return dt >= .045 && dt <= .14 && Math.abs(hit.target[0] - prev.target[0]) >= 6 * dt;
+      return dt >= .045 && dt <= window && Math.abs(hit.target[0] - prev.target[0]) >= 6 * dt;
     }
   }
   return false;
@@ -167,6 +167,38 @@ export function freeTurn(hits: readonly Hit[], limb: number, time: number, start
     }
   }
   return MathUtils.smoothstep(nearest, start, window);
+}
+
+/** For very unequal arm segments a crossing can ask the wrist to
+ * pass inside the arm's minimum radius. Turning the grip around
+ * the fixed tip gives the elbow a stable direction before IK. */
+export function openTightFold(target: Vector3, offset: Vector3, tool: Quaternion,
+  lengths: readonly number[], hits: readonly Hit[], limb: number, time: number, room: number) {
+  const [upper, lower] = lengths, reach = upper + lower;
+  const inner = Math.abs(upper - lower), limit = Math.min(1.9 * inner, inner + .10 * reach);
+  const wrist = target.clone().sub(offset), distance = wrist.length();
+  if (distance >= limit || room <= .055 || !rapidSweep(hits, limb, time)) return;
+  // Lower the hand first. Add forward clearance only inside the
+  // unreachable sphere, so a glancing pass keeps its momentum.
+  const forward = 1 - MathUtils.smoothstep(distance, 0, inner);
+  const down = new Vector3(0, -1, forward).normalize();
+  const deficit = 1.25 * inner - wrist.dot(down);
+  const arm = offset.length();
+  if (arm < 1e-6 || deficit <= 0) return;
+  const current = -offset.dot(down) / arm;
+  if (Math.abs(current) >= .93) return;
+  const goal = Math.min(1, current + deficit / arm);
+  const weight = (1 - MathUtils.smoothstep(distance, .40 * inner, limit))
+    * freeTurn(hits, limb, time, .006, .020) * MathUtils.smoothstep(room, .055, .12)
+    * (1 - MathUtils.smoothstep(Math.abs(current), .72, .93));
+  const angle = weight * Math.min(.35, Math.asin(goal) - Math.asin(current));
+  if (!angle) return;
+  const swing = new Quaternion().setFromAxisAngle(down.cross(offset).normalize(), angle);
+  const next = offset.clone().applyQuaternion(swing);
+  const span = next.distanceTo(target);
+  if (span >= reach - 1e-6 || span <= Math.min(distance, inner + 1e-6)) return;
+  offset.copy(next);
+  tool.premultiply(swing);
 }
 
 /** The forearm lies on a cone around the shoulder-to-wrist line. If its

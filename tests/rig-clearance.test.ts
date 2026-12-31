@@ -201,21 +201,33 @@ it('keeps a fast wrist turn continuous when the closest point leaves the tip', (
   const start = hit(1, 0, 'tomLow', [-.45, .8, .55]);
   const end = hit(1.1, 0, 'openHat', [.41, .95, .41]);
   const tip = new Vector3().fromArray(pose, 9);
-  const spans: [number, number][] = [[1, 1.1], [Infinity, -Infinity]];
-  const at = (dx: number, dz: number) => {
+  const spans: [number, number][] = [[1, 1.2], [Infinity, -Infinity]];
+  const at = (dx: number, dz: number, arrival = end.time) => {
     const p = pose.slice();
     // Sweep the perpendicular shaft past the tip. The rear section
     // may stay clear even when the initial plane no longer proves it.
     const opposite = tip.clone().add(new Vector3(-dx, .18, dz));
     opposite.toArray(p, 21);
     new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2).toArray(p, 61);
-    easeSleeves(p, body, new Quaternion(), [start, end], spans, 1.05, 1);
+    easeSleeves(p, body, new Quaternion(), [start, { ...end, time: arrival }], spans, 1.05, 1);
     const butt = opposite.clone().add(new Vector3(0, -body.tipOffsets[1][2] - STICK_PROFILE.buttLength, 0));
     const grip = new Quaternion().fromArray(p, 57);
     for (let i = 0; i <= 20; i++) {
       const axis = new Vector3(0, 0, -1).applyQuaternion(new Quaternion().slerp(grip, i / 20));
-      const d = new Ray(tip, axis).distanceSqToSegment(opposite, butt);
-      expect(Math.sqrt(d)).toBeGreaterThanOrEqual(2 * STICK_PROFILE.terminal.at(-1)![1] - 1e-7);
+      const radius = STICK_PROFILE.terminal.at(-1)![1];
+      if (dx >= 2 * radius) {
+        const d = new Ray(tip, axis).distanceSqToSegment(opposite, butt);
+        expect(Math.sqrt(d)).toBeGreaterThanOrEqual(2 * radius - 1e-7);
+      } else {
+        // Check the real taper against a fixed plane independent of the solver.
+        // The other shaft is parallel to Y, so both ends have the same projection.
+        const normal = new Vector3(Math.sqrt(3) / 2, 0, -.5);
+        const gap = tip.clone().sub(opposite).dot(normal) - radius;
+        for (const [back, r] of STICK_PROFILE.terminal) {
+          expect(gap + back * normal.dot(axis)).toBeGreaterThan(r);
+        }
+        expect(gap + (body.tipOffsets[0][2] + STICK_PROFILE.buttLength) * normal.dot(axis)).toBeGreaterThan(radius);
+      }
     }
     expect(p.slice(9, 12)).toEqual(pose.slice(9, 12));
     return new Vector3().fromArray(p, 6);
@@ -224,6 +236,17 @@ it('keeps a fast wrist turn continuous when the closest point leaves the tip', (
   const before = at(.021, -.001), after = at(.021, .001);
   expect(before.distanceTo(neutral)).toBeGreaterThan(.012);
   expect(before.distanceTo(after)).toBeLessThan(1e-6);
+  // A narrow gap at the tip must leave the whole safe swing available.
+  for (const dx of [.0125, .0102]) {
+    for (const dz of [-.001, 0, .001]) expect(at(dx, dz).distanceTo(before)).toBeLessThan(1e-6);
+  }
+  // A wide setup can require the same precaution over a longer interval.
+  expect(at(.0125, -.001, 1.142).distanceTo(before)).toBeLessThan(1e-6);
+  // A plane tangent to the taper still clears even when both full
+  // capsules overlap and the projected loss passes through zero.
+  expect(at(.0076, 0).distanceTo(before)).toBeLessThan(1e-6);
+  expect(at(.0076, .00028).distanceTo(at(.0076, .00033))).toBeLessThan(.0005);
+  // At the full-width shaft the same swing would strike the other stick.
   expect(at(.0125, -.16).distanceTo(neutral)).toBeLessThan(.002);
 });
 

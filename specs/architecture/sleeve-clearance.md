@@ -136,20 +136,40 @@ Reconstruct the elbow with the original segment lengths.
 
 For each [shaft turn](../../src/rig-sleeve.ts), let g be the starting
 surface gap and L the bound on the loss of separation along the
-starting normal, including a factor of 1.25. Use the full turn for
-L = 0, otherwise clamp g/L to [0,1]. Near the tip the closest point
-can move rapidly along the shaft. For a partial allowance on a fast
-lateral sweep, also test the entire arc in reverse from the requested
-end orientation. With reverse bounds g′, L′, raise the allowance to
-at least S(0,6 mm,g′−L′). This second plane only contributes when it
-certifies clearance through the complete rotation. Keep all hand and
-reach checks. A sweep here requires two consecutive same-hand strikes
-45–140 ms apart with absolute lateral target travel of at least 6 m/s
+starting normal, including a factor of 1.25. If g ≥ L, allow the full
+turn. Otherwise clamp g/L to [0,1]. For L = 0 and g < 0 keep the full
+turn outside a fast lateral sweep. Inside a sweep start from zero in
+this case. Overlapping capsule ends can otherwise change the allowance
+abruptly as the normal turns.
+
+In a fast sweep also test the arc in reverse from the requested end
+orientation. With reverse bounds g′, L′, raise the allowance to at
+least S(0,6 mm,g′−L′). If still limited, check the actual
+[taper](../../shared/stick-profile.json) against the other stick's full
+capsule. Try the end normal and directions from the closest point on the
+opposite axis to each initial ring centre from the first nonzero radius
+through the widest part of the bead. Also try a supporting plane at
+the tip for each endpoint orientation. Its normal points away from
+the opposite axis in the plane perpendicular to the shaft, tilted
+so the dot product with the tip-to-butt unit vector equals the
+largest ratio of ring radius to distance from the tip (0.375).
+
+For each fixed normal, minimize the projection of the moving unit shaft
+over the entire arc. It has the form c + u cos θ + v sin θ. Check both
+ends and any interior minimum. At every ring and the butt multiply this
+minimum by the distance from the tip and subtract the radius. Take the
+least result, add the tip projection and subtract the farthest projection
+of the opposite capsule. Each positive gap certifies separation through
+the full turn on that plane. For the largest gap d, raise the allowance
+to at least S(0,0.65 mm,d). Keep all hand and reach checks.
+
+A sweep here requires two consecutive same-hand strikes
+45–200 ms apart with absolute lateral target travel of at least 6 m/s
 on average. The time must fall strictly between them. This clearance
 test applies independently of any [planner cue](hand-transfers.md#crossing-on-a-shared-body).
 
-The preceding [elbow swivel](../../src/rig-elbow.ts) also uses this
-sweep interval. The closest point on the forearm can cross the torso
+The preceding [elbow swivel](../../src/rig-elbow.ts) uses the same
+speed threshold over 45–140 ms. The closest point on the forearm can cross the torso
 centre and abruptly reverse the outward normal. Let ρ be the radius
 in the swivel's expanded torso ellipse and d the time to the nearest
 strike of that hand. Blend the clamped swivel toward its clamped

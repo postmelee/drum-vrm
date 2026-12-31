@@ -11,7 +11,7 @@ import { shoulderReach } from './rig-shoulder';
 import { easeSleeves } from './rig-sleeve';
 import {
   crossingAt, crossingSwings, crossingTurn, crossingYaw, easeWrist, freeCuff, freeTurn,
-  inwardSwings, inwardTurn, lateralBand, nearestStrike, settleFold,
+  inwardSwings, inwardTurn, lateralBand, nearestStrike, openTightFold, settleFold,
 } from './rig-wrist';
 import { carryBeadPitch, carryRimPitch, snareRollAt, snareRolls } from './rig-snare';
 import {
@@ -918,6 +918,9 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
             target.clone().sub(root), lever, lengths[0] + lengths[1]);
           offset.copy(lever).applyQuaternion(tool);
         }
+      }
+      if (natural && plan && !slide && !anchor) {
+        openTightFold(target.clone().sub(root), offset, tool, lengths, gripHits(plan).hands, limb, time, room);
       }
       if (slide > 0) {
         sliding |= 1 << limb;
