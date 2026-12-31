@@ -2,11 +2,11 @@
 
 ## Integrate parallel band work
 
-Start new band work from the local `codex/band-integration` branch in a separate
-`codex/` task worktree. Keep a single writer for integration. Bring in named,
-reviewed commits from each session and leave active worktrees and private takes
-in place. The main Drum VRM checkout can stay on its own branch. No public
-deployment is implied.
+Follow the [Band Studio worktree and integration procedure](../AGENTS.md#band-studio-work-across-sessions).
+Resolve `codex/band-integration` from Git for each new task. From a checkout
+without the band sources, read `git show codex/band-integration:AGENTS.md`
+before creating a task worktree. Hand off exact commits and test results
+to the designated integrator. Keep active checkouts and private takes in place.
 
 Use the [shared catalog](../src/band/gear/catalog.ts) for IDs and defaults.
 Run `npm run --silent band:studio -- --list-instruments` before scripting a take.
