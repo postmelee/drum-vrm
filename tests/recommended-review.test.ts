@@ -4,6 +4,7 @@ import { asMove, moveEntry, toggleBatch, type Entry } from '../src/correction-pa
 import { type Accent, type Measurement, type Proposal } from '../src/performance-analysis';
 import { highlights, mixAccent, prepareRecommendation, Recommendation, recommendedLevels, recommendedMoves, recommendedSync, reliableClock } from '../src/recommended-review';
 import type { StrokeNote } from '../src/stroke-analysis';
+import { adjustClock } from '../src/fine-sync';
 import { verifiedOffset } from '../src/tempo-sync';
 import { comparisons } from '../src/support-peaks';
 
@@ -146,6 +147,69 @@ describe('recommendations',()=>{
     expect(recommendedSync(e,score,[],[])).toEqual([]);
     e.fine=[{...e.fine[0],anchor:7,next:7.06}];
     expect(recommendedSync(e,score,[],[])).toEqual([]);
+  });
+});
+
+describe('fine sync ownership',()=>{
+  const take=()=>{
+    const e=recording();
+    e.clock=[{midi:0,video:0},{midi:3,video:3.056},{midi:4,video:4},{midi:8,video:8.056},
+      {midi:9,video:9.01},{midi:10,video:10},{midi:15,video:15}];
+    const sync:NonNullable<Evidence['fine']>=[
+      {index:1,at:3,anchor:3.056,next:3,target:'snare'},
+      {index:3,at:8,anchor:8.056,next:8,target:'snare',neighbors:[{index:4,anchor:9.01,next:9}]},
+    ];
+    e.fine=sync;
+    const base=e.clock;
+    e.clock=adjustClock(base,sync);
+    return {e,base,sync,receipt:new Recommendation({clock:e.clock,sync})};
+  };
+  it('undoes untouched groups and keeps a manual Original on the next application',()=>{
+    const {e,base,sync,receipt}=take();
+    const manual=new Set([sync[0].index]),after=e.clock;
+    e.clock=adjustClock(after,[sync[0]],false);
+    receipt.retime(after,e.clock,manual);
+    expect(receipt.restoreTiming(e,score,[],[])).toEqual({clock:base,kept:false});
+    const draft=prepareRecommendation({...e,clock:base},score,[],[],[],[],new Set(),16,manual)!;
+    expect(draft.sync).toEqual([sync[1]]);
+    expect(draft.clock).toEqual(e.clock);
+    expect(after[1].video).toBe(3);
+    expect(base[4].video).toBe(9.01);
+  });
+  it('preserves an entire explicitly re-applied run and ignores another clock',()=>{
+    const {e,base,sync,receipt}=take();
+    const manual=new Set([sync[1].index]),after=e.clock;
+    const off=adjustClock(after,[sync[1]],false);
+    receipt.retime(after,off,manual);
+    e.clock=adjustClock(off,[sync[1]]);
+    receipt.retime(off,e.clock,manual);
+    expect(receipt.restoreTiming(e,score,[],[])?.clock).toEqual(adjustClock(base,[sync[1]]));
+    const other=structuredClone(e.clock);
+    receipt.retime(other,off,manual);
+    expect(receipt.restoreTiming({...e,clock:other},score,[],[])).toBeUndefined();
+    expect(receipt.restoreTiming({...e,clock:off},score,[],[])).toBeUndefined();
+  });
+  it('keeps only the group required by a retained hit or a flam',()=>{
+    const {e,base,sync,receipt}=take();
+    const retained=kick(8.2,{anchor:8.2,recovery:{peak:8.2,left:8,right:9}});
+    retained.selected='kick';
+    const run=adjustClock(base,[sync[1]]);
+    expect(receipt.restoreTiming(e,score,[retained],[])).toEqual({clock:run,kept:true});
+    const pair={id:'n3',choice:'flam' as const,gap:32,strength:88};
+    expect(receipt.restoreTiming(e,score,[],[pair])).toEqual({clock:adjustClock(base,[sync[0]]),kept:true});
+    expect(receipt.restoreTiming(e,score,[retained],[pair])).toEqual({clock:e.clock,kept:true});
+    retained.selected=undefined;
+    expect(receipt.restoreTiming(e,score,[retained],[])).toEqual({clock:base,kept:false});
+  });
+  it('respects previous manual timing and a subsequent batch reset',()=>{
+    const {e,base,sync}=take();
+    const receipt=new Recommendation({clock:e.clock,sync:[sync[1]]});
+    expect(receipt.restoreTiming(e,score,[],[])?.clock).toEqual(adjustClock(base,[sync[0]]));
+    const all=new Set(sync.map(f=>f.index));
+    receipt.retime(e.clock,base,all);
+    expect(receipt.empty).toBe(true);
+    expect(receipt.restoreTiming({...e,clock:base},score,[],[])).toBeUndefined();
+    expect(recommendedSync({...e,clock:base},score,[],[],all)).toEqual([]);
   });
 });
 

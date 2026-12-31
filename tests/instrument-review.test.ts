@@ -45,15 +45,24 @@ describe('fine sync',()=>{
   it('previews without applying and cannot commit after replacing the source',()=>{
     const e=sample(),original=e.clock;
     e.fine=findAdjustments(e,notes,[],[]);
-    let wav=buffer([1,0]),clock=e.clock;
-    const timing=new TimingPreview({wav:()=>wav,tempo:()=>clock,setTempo:v=>{clock=v;return true;}});
+    let wav=buffer([1,0]),clock=e.clock,allow=false;
+    const timing=new TimingPreview({wav:()=>wav,tempo:()=>clock,setTempo:v=>{if(!allow)return false;clock=v;return true;}});
     timing.load(e,buffer([1,0]));
     timing.preview=timing.draft(e,e.fine,true);
     expect(clock).toEqual(original);
+    expect(timing.manual.size).toBe(0);
+    expect(timing.commit(e,e.fine,true,plan,[],[])).toBe(false);
+    expect(timing.manual.size).toBe(0);
+    allow=true;
     expect(timing.commit(e,e.fine,true,plan,[],[])).toBe(true);
     expect(clock[1].video).toBeCloseTo(1.06);
     expect(timing.commit(e,e.fine,false,plan,[],[])).toBe(true);
     expect(clock).toEqual(original);
+    expect([...timing.manual]).toEqual([e.fine[0].index]);
+    timing.follow(e);
+    expect(timing.manual.size).toBe(1);
+    timing.load(e,wav);
+    expect(timing.manual.size).toBe(0);
     wav=buffer([0,1]);
     expect(sameRecording(wav,buffer([1,0]))).toBe(false);
     expect(timing.commit(e,e.fine,true,plan,[],[])).toBe(false);
