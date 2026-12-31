@@ -66,7 +66,7 @@ Explicit incompatible choices fail. The original model fits up to 36 frets.
 The 4001 keeps its pick on the bridge side of the pickup cover, maintaining
 the string taper and stroke timing.
 
-`--kit` selects a row below or `original` for the unmodified library.
+`--kit` selects a row below or `original` for the library shells and finishes.
 The default is `ludwig`. The [reference notes](../../docs/research/kit-models.md)
 explain the visual choices. Each cymbal finish is a studio pairing.
 All six sets share the calibrated five-piece layout, playing surfaces,
@@ -145,6 +145,12 @@ surface normals approximate the radius while all strings retain the
   portrait and pick shots alternate sides per view and part.
 - The [backline adapter](../../src/band/backline.ts) measures the same
   Innerscene kit for planning and display, including a radial ride profile.
+  All finishes, including `original`, use the [same hi-hat seating](../../src/band/kits/hihat.ts).
+  The bells face outward. At the source radius the level rims have 2 mm of
+  clearance when closed to allow for impact motion. The lower cymbal is fixed.
+  The upper cymbal and its grooves rise together by up to 25 mm. For a take
+  prepared with the older geometry, rerun `band:prepare` and rebuild the
+  studio or render to pick up both the measured body and the visible kit.
   The local CLI checks assignments and kit overlap before full planning.
   It can raise the high tom, enlarge the ride or move the middle tom.
   For remaining clearance or posture warnings, it tests additional spacing

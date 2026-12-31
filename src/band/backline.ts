@@ -1,4 +1,5 @@
 import { calibrateLibraryRide } from './ride';
+import { seatHiHat } from './kits/hihat';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildLibraryKit, type LibraryKit } from '../model-library';
 import { canonicalPieceId, resolvePieceVisual, disposeModel } from '../model-procedural';
@@ -8,6 +9,7 @@ import { pieceInstrument, type KitPiece } from '../types';
 export async function parseBackline(data: ArrayBuffer) {
   const kit = await new GLTFLoader().parseAsync(data, '');
   const library = buildLibraryKit(kit.scene, 'library');
+  if (library.hihat) seatHiHat(library.hihat);
   calibrateLibraryRide(library.ride);
   return library;
 }

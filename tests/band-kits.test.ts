@@ -6,8 +6,11 @@ import { measureBackline, parseBackline } from '../src/band/backline';
 import { applyKitModel, kitModels, type KitId } from '../src/band/kits';
 import { bronzeFamilies } from '../src/band/kits/alloy';
 import { DEFAULT_KIT } from '../src/kit-default';
+import { bindHitResponse } from '../src/hit-response';
+import { createMeasuredInstrumentBody } from '../src/instrument-body';
+import { KitMechanismLayer } from '../src/kit-mechanisms';
 import { solveKitGeometry } from '../src/kit-hardware';
-import { cloneModel, disposeModel } from '../src/model-procedural';
+import { cloneModel, disposeModel, resolvePieceVisual } from '../src/model-procedural';
 import type { LibraryKit } from '../src/model-library';
 
 let original: LibraryKit;
@@ -37,6 +40,80 @@ function measured(library: LibraryKit) {
   measureBackline(kit, library);
   return kit;
 }
+
+// Measure both skins at the outer radius, independent of the mounting hole,
+// profile metadata, material, plate thickness and the transform of the pivot.
+function hatSection(plate: THREE.Mesh) {
+  plate.updateWorldMatrix(true, false);
+  const center = new THREE.Box3().setFromObject(plate, true).getCenter(new THREE.Vector3());
+  const p = plate.geometry.getAttribute('position');
+  const rim = new THREE.Box3();
+  const bell = new THREE.Box3();
+  for (let i = 0; i < p.count; i++) {
+    const v = new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(plate.matrixWorld);
+    const r = Math.hypot(v.x - center.x, v.z - center.z);
+    if (r > 0.177) rim.expandByPoint(v);
+    if (r < 0.008) bell.expandByPoint(v);
+  }
+  expect(rim.isEmpty() || bell.isEmpty()).toBe(false);
+  return { rim, bell };
+}
+
+it('faces the Innerscene hats rim to rim and moves only the upper plate and its lathe lines', () => {
+  const layout = measured(original);
+  const hat = layout.find((p) => p.id === 'hihat')!;
+  const { root } = createMeasuredInstrumentBody(
+    hat,
+    resolvePieceVisual('library', hat.id),
+    'library',
+    layout,
+    original.hihat,
+  );
+  try {
+    const upper = root.getObjectByName('hihat/upperSurface/brass') as THREE.Mesh;
+    const lower = root.getObjectByName('hihat/surface/brass') as THREE.Mesh;
+    const a = hatSection(upper);
+    const b = hatSection(lower);
+    expect(a.bell.min.y - a.rim.max.y).toBeGreaterThan(0.035);
+    expect(b.rim.min.y - b.bell.max.y).toBeGreaterThan(0.035);
+    expect(a.rim.min.y - b.rim.max.y).toBeCloseTo(0.002, 6);
+    const upperLines = root.getObjectByName('hihat/upperSurface/music_copper')!;
+    const lowerLines = root.getObjectByName('hihat/surface/music_copper')!;
+    const lineBox = (node: THREE.Object3D) => new THREE.Box3().setFromObject(node, true);
+    const topLines = lineBox(upperLines);
+    const bottomLines = lineBox(lowerLines);
+    expect(topLines.min.y).toBeGreaterThan(a.rim.max.y);
+    expect(bottomLines.max.y).toBeLessThan(b.rim.min.y);
+    const ray = new THREE.Raycaster(
+      new THREE.Vector3(...hat.position).add(new THREE.Vector3(0, 0.2, 0)),
+      new THREE.Vector3(0, -1, 0),
+    );
+    // The reference ray can hit a raised lathe line before the bronze.
+    const bronze = ray.intersectObject(upper)[0].point.y;
+    expect(ray.intersectObjects([upper, upperLines])[0].point.y).toBeCloseTo(hat.position[1], 6);
+    bindHitResponse(root, hat.position, false, hat);
+    const layer = new KitMechanismLayer(
+      new THREE.Group(),
+      [{ id: hat.id, root }],
+      solveKitGeometry(layout),
+    );
+    expect(layer.hasMovableHihat).toBe(true);
+    for (const opening of [1, 0.4, 0, 1, 0]) {
+      const travel = opening * 0.025;
+      layer.apply(0, opening);
+      const moved = hatSection(upper);
+      const fixed = hatSection(lower);
+      expect(moved.rim.min.y - fixed.rim.max.y).toBeCloseTo(0.002 + travel, 6);
+      expect(fixed.bell.min.y).toBeCloseTo(b.bell.min.y, 7);
+      expect(lineBox(upperLines).max.y).toBeCloseTo(topLines.max.y + travel, 7);
+      expect(lineBox(lowerLines).min.y).toBeCloseTo(bottomLines.min.y, 7);
+      expect(ray.intersectObjects([upper, upperLines])[0].point.y).toBeCloseTo(hat.position[1] + travel, 6);
+      expect(ray.intersectObject(upper)[0].point.y).toBeCloseTo(bronze + travel, 6);
+    }
+  } finally {
+    disposeModel(root);
+  }
+});
 
 it.each(kitModels)(
   'keeps the calibrated bodies, surfaces, ride profile, hat and routed pedals on $name',
@@ -75,7 +152,14 @@ it.each(kitModels)(
       expect(solved.mechanisms?.map((m) => m.kind)).toContain('kick');
       const nodes = Object.values(source).flatMap((group) => group.children);
       for (const node of retained) expect(nodes).toContain(node);
-      expect(source.hihat!.children.some((n) => n.userData.mechanismRole === 'hihatTop')).toBe(true);
+      const plates = source.hihat!.children;
+      for (const role of ['hihatTop', 'hihatBottom']) {
+        const parts = plates.filter((n) => n.userData.mechanismRole === role);
+        expect(parts).toHaveLength(2);
+        const section = hatSection(parts.find((n) => n.name.endsWith('/brass')) as THREE.Mesh);
+        const height = section.bell.min.y - section.rim.min.y;
+        expect(role === 'hihatTop' ? height : -height).toBeGreaterThan(0.035);
+      }
       expect(source.ride!.children.some((n) => n.userData.radialProfile)).toBe(true);
       for (const part of ['kick', 'tomHigh', 'tomMid', 'tomLow', 'snare'] as const) {
         const group = source[part]!,

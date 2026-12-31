@@ -23,6 +23,8 @@ and recording work. Build WASM, then run `band:prepare`, `band:studio`,
 `band:audit` and `band:render` as in the [quick start](../README.md#band-studio-on-your-computer).
 Use `npm run band:instruments` for the standalone [instrument viewer](../specs/architecture/band-stage.md#instruments).
 See [model and clearance checks](verification/band-instruments.md) when changing the hardware.
+Re-prepare older takes for the [corrected hi-hat assembly](verification/band-drums.md#hi-hat-seating-follow-up-2026-12-31-utc)
+before rebuilding their studio or film.
 Keep the HTML, take and rendered films private. Review the
 [measurement limits](verification/band-stage.md) and the
 [hand, strap and stick checks](verification/band-motion.md) before comparing
