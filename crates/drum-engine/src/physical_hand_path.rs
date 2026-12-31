@@ -1480,9 +1480,10 @@ pub(crate) fn plan(
     if matches!(work, slices::Work::Slice { .. }) {
         return selected;
     }
-    recovery::ease_reversals(&mut selected, |s| {
-        samples(s.start, s.end, &shared_times, swivels, orientations, &input)
-    });
+    let lattice =
+        |s: &Segment| samples(s.start, s.end, &shared_times, swivels, orientations, &input);
+    recovery::ease_reversals(&mut selected, lattice);
+    recovery::ease_reaches(&mut selected, lattice);
     selected
 }
 pub(crate) fn validate(

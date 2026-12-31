@@ -35,7 +35,10 @@ wrist differs by more than 1 nm. Pelvis, legs and original hit times stay fixed.
 Test every span with a nonzero end tangent at the 39 interior multiples of
 1/480 s and all interior [inspection times](../../crates/drum-engine/src/motion.rs).
 These include equipment path checks, count-in controls and transitions,
-hand swivel and orientation controls, and assigned hand hits. Check both
+hand swivel and orientation controls, and assigned hand hits. A clearance
+or socket swivel lasting up to 40 ms adds the 3,840 Hz ticks within its
+window. A fixed wrist can still carry the elbow back through the torso
+when the shoulder turns. Check both
 hands together. Reject an active count-in or failed fixed-wrist solve.
 For the Float32 hand representation require all of the following.
 

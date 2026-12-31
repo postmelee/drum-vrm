@@ -21,6 +21,7 @@ These specifications describe the checked-out code and the reasoning behind it. 
 | Standard rig support and measured limits | [Rig compatibility](architecture/rig-compatibility.md) |
 | Technique and future movement expression | [Performance expression](architecture/performance-expression.md) |
 | Return height, wrist speed and stick crossings | [Repeated hi-hat and ride strokes](architecture/cymbal-strokes.md) |
+| Fast transfers, paired hand paths and stick clearance | [Hand transfers](architecture/hand-transfers.md) |
 | Continuous turns and high reaches | [Shoulder and torso motion](architecture/shoulder-phrasing.md) |
 | Arm-to-torso space and crossed strokes | [Sleeve clearance and stick crossings](architecture/sleeve-clearance.md) |
 | Deep bends and the collar | [Elbow folds and hair](architecture/elbow-and-hair.md) |

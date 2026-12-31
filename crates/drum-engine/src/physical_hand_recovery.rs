@@ -106,6 +106,75 @@ fn refit(
     better(candidate, fitted, before, samples, selected, all)
 }
 
+/// Revisit large detours after the opposite hand has its final path.
+/// The coordinator owns this pass so slicing cannot change the result.
+pub(super) fn ease_reaches(selected: &mut [Segment], sample: impl Fn(&Segment) -> Vec<Sample>) {
+    let mut tried = 0;
+    for index in 0..selected.len() {
+        let s = &selected[index];
+        if !s.to.source || s.parameters[0].abs() + s.parameters[1].abs() < 2. * PLANE_CORRECTION {
+            continue;
+        }
+        let rows = sample(s);
+        let last = rows.len() - 1;
+        let l = s.limb;
+        if rows[0].input.intended_pieces[l] == rows[last].input.intended_pieces[l] {
+            continue;
+        }
+        let Some(before) = impact_speeds(s, &rows) else {
+            continue;
+        };
+        let all: Vec<_> = (0..rows.len()).collect();
+        let replacement = if !s.from.source {
+            if before[0] < TRANSFER_SPEED {
+                continue;
+            }
+            refit(s, &rows, selected, &all, before, 0..8, 0.2)
+        } else {
+            // Compare with the original curve before either arm detoured.
+            let close = before[0].hypot(before[1]) >= TRANSFER_SPEED
+                && rows.iter().any(|r| {
+                    !r.input.close_tool_approach
+                        && clearance::tool_pair_clearance(
+                            &r.input.profile,
+                            &r.hands[0],
+                            &r.hands[1],
+                        ) < posture::MARGIN
+                });
+            let costly = s.end - s.start > crate::motion::transfer::MAX_HAND_TRANSITION
+                && motion_cost(&rows, &all, s, selected) > original_motion_cost(&rows, &[], l);
+            if !close && !costly {
+                continue;
+            }
+            // Use the earlier hand only to seed the optimizer. The fit
+            // must pass all physical gates against the settled peer and
+            // improve both impact speeds and dense motion cost.
+            [last / 2, 4 * last / 5]
+                .into_iter()
+                .filter_map(|i| {
+                    let parameters = seed_from_hand(s, &rows[i], &rows[i].hands[l])?;
+                    let seed = Segment {
+                        parameters,
+                        ..s.clone()
+                    };
+                    let initial = initial_constraints(&seed, &rows, selected);
+                    let fit = fit_segment(seed, &rows, selected, &initial, Some(i), false)?;
+                    better(fit, s, before, &rows, selected, &all)
+                })
+                .min_by(|a, b| {
+                    let cost = |fit| motion_cost(&rows, &all, fit, selected);
+                    cost(a).total_cmp(&cost(b))
+                })
+        };
+        if let Some(fit) = replacement {
+            selected[index] = fit;
+        }
+        tried += 1;
+        if tried == 64 {
+            break;
+        }
+    }
+}
 // The plane offset is weight * (p0 + skew * p1). At the shared hit
 // skew goes from +1 to -1 and the weight derivative changes sign.
 // Large same-signed offsets on those two sides therefore reverse the

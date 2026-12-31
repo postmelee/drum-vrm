@@ -674,6 +674,65 @@ fn abrupt_plane_turn_retries_wrist_flex_without_moving_the_impact_or_breaking_cl
 }
 
 #[test]
+fn final_pair_relaxes_a_detour_without_moving_a_contact_or_its_peer() {
+    // A free approach and a source-to-source reach. Deliberately install
+    // the same unnecessary plane excursion in both.
+    for (duration, approach) in [(0.115, true), (0.85, false)] {
+        let inputs = |time: f64| {
+            let mut i = input(time);
+            i.tips = [i.profile.rest_tips[0], i.profile.rest_tips[1]];
+            i.pitches = [0.; 2];
+            i.intended_pieces[0] = Some(if time < duration / 2. { "a" } else { "b" }.to_owned());
+            i
+        };
+        let controls = controls();
+        let grid: Vec<_> = (1..(duration * CHECK_HZ).ceil() as usize)
+            .map(|i| i as f64 / CHECK_HZ)
+            .collect();
+        let sample = |_: &Segment| samples(0., duration, &grid, &controls, &[], &inputs);
+        let sources = [0., duration];
+        let mut old = make_segment(
+            0,
+            0.,
+            duration,
+            &sources[usize::from(approach)..],
+            &controls,
+            &[],
+            &inputs,
+        )
+        .unwrap();
+        old.parameters = [0.36, 0.24, 0.04, 0., 0.04, 0.08, 0., 0.];
+        let mut selected = [old.clone()];
+        recovery::ease_reaches(&mut selected, sample);
+        let rows = sample(&old);
+        let all: Vec<_> = (0..rows.len()).collect();
+        let [new] = selected;
+        assert!(
+            motion_cost(&rows, &all, &new, &[]) < motion_cost(&rows, &all, &old, &[]),
+            "{duration}"
+        );
+        for s in &rows {
+            let hands = candidate_hands(s, &new, &[]).unwrap();
+            assert!(physical_valid(s, &hands, 0));
+            assert!(distance(hands[0].tip, s.targets[0]) < 1e-10);
+            assert_eq!(hands[1].end, s.hands[1].end);
+            if s.input.time == 0. || s.input.time == duration {
+                let peer = candidate_hands(s, &old, &[]).unwrap()[0];
+                assert!(distance(hands[0].middle, peer.middle) < 1e-10);
+                assert!(distance(hands[0].end, peer.end) < 1e-10);
+            }
+        }
+        let mut same = [old.clone()];
+        recovery::ease_reaches(&mut same, |s| {
+            let mut rows = sample(s);
+            rows.last_mut().unwrap().input.intended_pieces[0] = Some("a".to_owned());
+            rows
+        });
+        assert_eq!(same[0], old);
+    }
+}
+
+#[test]
 fn indexed_source_windows_preserve_exact_and_nearby_boundaries() {
     let times: Vec<f64> = (0..3000).map(|i| i as f64 * 0.125).collect();
     for source in [-1., 0., 0.125, 3.25, 374.875, 400.] {

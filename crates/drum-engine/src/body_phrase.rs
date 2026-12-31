@@ -144,7 +144,19 @@ impl Motion {
         if slopes.iter().all(|v| *v == 0.) {
             return;
         }
-        let grid = self.inspection_times();
+        let mut grid = self.inspection_times();
+        // A torso tangent changes the pole even with both wrists fixed.
+        // Keep the fine probes that certified a short elbow swivel.
+        for arc in self
+            .clearance_arcs
+            .iter()
+            .chain(&self.socket_swivels)
+            .flatten()
+        {
+            arc.extend_swivel_checks(&mut grid);
+        }
+        grid.sort_by(f64::total_cmp);
+        grid.dedup();
         // A veto removes both tangents of the span. Recheck the earlier
         // neighbor if it lost a tangent. Each tangent can be removed once.
         let mut i = 0;

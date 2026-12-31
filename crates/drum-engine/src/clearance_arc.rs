@@ -117,6 +117,13 @@ impl Arc {
                     }
             })
     }
+    pub(super) fn extend_swivel_checks(&self, grid: &mut Vec<f64>) {
+        if matches!(self.turn, Turn::Swivel) && self.end - self.start <= 2. * SHORT_CORE + 1e-9 {
+            let first = (self.start * DETAIL_HZ).ceil() as i64;
+            let last = (self.end * DETAIL_HZ).floor() as i64;
+            grid.extend((first..=last).map(|tick| tick as f64 / DETAIL_HZ));
+        }
+    }
     fn ramp(self) -> f64 {
         (self.peak - self.start).min(self.end - self.peak)
     }

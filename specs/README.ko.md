@@ -21,6 +21,7 @@
 | 표준 리그 지원과 측정 범위 | [리그 호환성](architecture/rig-compatibility.ko.md) |
 | 주법과 향후 동작 표현 | [연주 표현](architecture/performance-expression.ko.md) |
 | 복귀 높이, 손목 속도와 스틱 교차 | [하이햇과 라이드 연타](architecture/cymbal-strokes.ko.md) |
+| 빠른 이동, 양손 경로와 스틱 간격 | [손 이동 규칙](architecture/hand-transfers.ko.md) |
 | 연속 회전과 높은 타점 | [어깨와 몸통 움직임](architecture/shoulder-phrasing.ko.md) |
 | 팔과 몸통의 간격, 교차 연주 | [소매 간격과 스틱 교차](architecture/sleeve-clearance.ko.md) |
 | 깊은 접힘과 옷깃 | [팔꿈치 주름과 머리카락](architecture/elbow-and-hair.ko.md) |
