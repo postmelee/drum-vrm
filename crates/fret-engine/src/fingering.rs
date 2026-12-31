@@ -1,7 +1,7 @@
 //! Viterbi search over playable chord grips. A state assigns one finger per
 //! fretted string and an index-finger station, independent of note ordering.
 
-use super::{Frame, Kind, Note, MAX_STRINGS};
+use super::{Frame, Kind, Note, PowerGrip, MAX_STRINGS};
 
 type Fingers = [i8; MAX_STRINGS];
 
@@ -14,6 +14,7 @@ struct Contact<'a> {
 
 struct Chord<'a> {
     capo: f64,
+    fifth: Option<Fifth>,
     contacts: [Option<Contact<'a>>; MAX_STRINGS],
     row: usize,
     time: f64,
@@ -38,6 +39,64 @@ struct Path {
 
 fn wire(kind: Kind, fret: f64) -> f64 {
     kind.scale() * (-fret / 12.0).exp2()
+}
+
+// Price the two reaches once per chord, before enumerating the very
+// same assignments. A two-fret shape at the G/B boundary need not be
+// a fifth. An open bass, third voice or slide has its own mechanics.
+struct Fifth {
+    low: usize,
+    ring: f64,
+    little: f64,
+}
+
+fn fifth(
+    kind: Kind,
+    hand: Option<&PowerGrip>,
+    contacts: &[Option<Contact>; MAX_STRINGS],
+    capo: u8,
+) -> Option<Fifth> {
+    let hand = hand?;
+    if !matches!(kind, Kind::Guitar) {
+        return None;
+    }
+    let mut courses = contacts.iter().flatten();
+    let [a, b] = [courses.next()?, courses.next()?];
+    if courses.next().is_some()
+        || [a, b].iter().any(|c| {
+            let n = c.note;
+            c.held
+                || n.dead
+                || n.fret == 0
+                || n.tie
+                || n.legato
+                || n.hammer
+                || n.slide != 0
+                || n.into != 0
+                || !n.bend.is_empty()
+                || n.vibrato
+        })
+    {
+        return None;
+    }
+    let low = a.note.string - 1;
+    if b.note.string != a.note.string + 1
+        || b.note.fret != a.note.fret + 2
+        || hand.tuning[low + 1] != hand.tuning[low] + 5
+    {
+        return None;
+    }
+    let root = wire(kind, f64::from(a.note.fret + capo));
+    let top = wire(kind, f64::from(b.note.fret + capo));
+    // Match the guitar's 10.6 mm bridge and 7 mm nut spacing.
+    let spacing = 0.0106 - 0.0036 * (root + top) * 0.5 / kind.scale();
+    let span = (root - top).hypot(spacing);
+    let strain = |limit: f64| ((span - limit).max(0.0) / 0.006).powi(2).min(4.0);
+    Some(Fifth {
+        low,
+        ring: strain(hand.ring),
+        little: strain(hand.little),
+    })
 }
 
 fn inspect(kind: Kind, chord: &Chord, fingers: Fingers) -> Grip {
@@ -115,6 +174,16 @@ fn inspect(kind: Kind, chord: &Chord, fingers: Fingers) -> Grip {
                 }
             }
         }
+    }
+    if let Some(shape) = &chord.fifth {
+        // Any pair closer than index/little must manage at least the
+        // index/ring stretch. Ties and slides retain priority over cost.
+        let low = shape.low;
+        cost += if (fingers[low], fingers[low + 1]) == (1, 4) {
+            shape.little
+        } else {
+            shape.ring
+        };
     }
     let position = index
         .unwrap_or_else(|| {
@@ -232,6 +301,7 @@ fn search(
     frames: &[Frame],
     kind: Kind,
     capo: u8,
+    hand: Option<&PowerGrip>,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<Option<Grip>>, String> {
     let mut active: [Option<Contact>; MAX_STRINGS] = [None; MAX_STRINGS];
@@ -256,6 +326,7 @@ fn search(
         let chord = Chord {
             capo: f64::from(capo),
             contacts: active,
+            fifth: fifth(kind, hand, &active, capo),
             row: i,
             time: frame.time,
             end: frame.end,
@@ -330,9 +401,14 @@ fn search(
     Ok(chosen)
 }
 
-pub(super) fn assign(frames: &mut [Frame], kind: Kind, capo: u8) -> Result<Vec<String>, String> {
+pub(super) fn assign(
+    frames: &mut [Frame],
+    kind: Kind,
+    capo: u8,
+    hand: Option<&PowerGrip>,
+) -> Result<Vec<String>, String> {
     let mut warnings = Vec::new();
-    let chosen = search(frames, kind, capo, &mut warnings)?;
+    let chosen = search(frames, kind, capo, hand, &mut warnings)?;
     // An open string does not send the left hand back to the nut. Use
     // the free interval to prepare the next fretted attack.
     let mut next = chosen

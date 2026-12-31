@@ -8,6 +8,7 @@ import { handBreaks, restGrip, restMotion } from './rig-rest';
 import { armFreedom, followPhrase, reachSwing } from './rig-phrase';
 import { sharedModelSeat } from './rig-seat';
 import { shoulderReach } from './rig-shoulder';
+import { applyFlights, planFlights, type Flight } from './rig-flight';
 import { easeSleeves } from './rig-sleeve';
 import { easeWrist, freeCuff, freeTurn, settleFold } from './rig-wrist';
 import { carryBeadPitch, carryRimPitch, snareRollAt, snareRolls } from './rig-snare';
@@ -15,7 +16,7 @@ import {
   activeGrab, CROSS_STICK_SLIDE, NativeHumanoidRigAdapter, solveBentChain, stickGripSlide,
   type ActiveGrab, type HumanoidCalibration, type HumanoidRigAdapter,
 } from './rig-humanoid';
-import { RIG_POSE_FLOATS, type ContactEvent, type Vec3, type Hit, type KitPiece, type PerformancePlan, type RigProfile } from './types';
+import { RIG_POSE_FLOATS, type ContactEvent, type Vec3, type Hit, type KitGeometry, type KitPiece, type PerformancePlan, type RigProfile } from './types';
 
 /** Calculate a bounded lean for each half of the kit once, at calibration.
  * Use the smooth torso turn for timing. Following the moving tips instead
@@ -976,6 +977,7 @@ function attachPose(pose: Float32Array, source: RigProfile, body: RigProfile, le
 export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
   private readonly reference = new NativeHumanoidRigAdapter();
   private body?: RigProfile;
+  private flightPlan?: { plan: PerformancePlan; flights: Flight[] };
   private leans: Vector3[] = [];
   private detached = false;
   readonly model: HumanoidRigAdapter;
@@ -998,20 +1000,40 @@ export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
     const body = this.model.setCalibration(seat, kit);
     this.model.sharedSoleDepths?.forEach((depth, i) => { body.gripOffsets[i + 2][1] = -depth; });
     this.body = body;
+    this.flightPlan = undefined;
     this.leans = sideLeans(body, kit ?? []);
     return profile;
   }
   applyPose(pose: Float32Array) {
     this.applyAt(pose, null, 0);
   }
+  private attach(pose: Float32Array, plan: PerformancePlan | null, time: number, grab?: ActiveGrab) {
+    if (!this.body) this.setCalibration(this.getCalibration());
+    const reach = plan ? handReach(this.body!, plan, time) : undefined;
+    return attachPose(pose, this.reference.profile, this.body!, this.leans, reach, plan, time,
+      this.model.sharedClavicles, grab, this.model.sharedCuffExtensions);
+  }
+  /** Optional preparation for a fixed cast, kit and presentation. No scene state
+   * or previous frame goes into the result. Protect special grips on both hands. */
+  fitFreeStrokes(plan: PerformancePlan, kit: KitGeometry, evaluate: (time: number) => Float32Array,
+    present: (pose: Float32Array, time: number) => Float32Array) {
+    const body = this.body, levers = this.model.sharedClavicles;
+    this.flightPlan = undefined;
+    if (!body || !levers) return;
+    const { hands } = gripHits(plan);
+    const { flights, unresolved } = planFlights(body, plan, kit,
+      t => present(this.attach(evaluate(t), plan, t, activeGrab(plan, t)), t),
+      t => armFreedom(body, levers, plan, hands, t) === 1);
+    this.flightPlan = { plan, flights };
+    return { turns: flights.length, unresolved };
+  }
   applyAt(pose: Float32Array, plan: PerformancePlan | null, songTime: number,
     present?: (attached: Float32Array) => Float32Array, gesture?: PerformerGesture) {
-    if (!this.body) this.setCalibration(this.getCalibration());
-    const reach = plan ? handReach(this.body!, plan, songTime) : undefined;
     const grab = activeGrab(plan, songTime);
-    const attached = attachPose(pose, this.reference.profile, this.body!, this.leans, reach, plan, songTime,
-      this.model.sharedClavicles, grab, this.model.sharedCuffExtensions);
-    this.model.applyPose(present ? present(attached) : attached, true, gesture, grab);
+    const attached = this.attach(pose, plan, songTime, grab);
+    const displayed = present ? present(attached) : attached;
+    if (this.flightPlan?.plan === plan && !grab) applyFlights(displayed, this.flightPlan.flights, songTime);
+    this.model.applyPose(displayed, true, gesture, grab);
   }
   getContactSamples() { return this.model.getContactSamples(); }
   getPlayerPosition() { return this.model.getPlayerPosition(); }

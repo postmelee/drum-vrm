@@ -1,12 +1,12 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import type { Hit } from '../types';
-import { at, before, ease, sat, type Show } from './model';
+import { at, before, ease, sat, type Show, type HandFrame } from './model';
 import { v } from './space';
 import type { stringPlayer } from './players';
 import type { singer } from './vocal';
 
 type Strings = ReturnType<typeof stringPlayer>;
-type Vocals = ReturnType<typeof singer>;
+type Vocals = Pick<ReturnType<typeof singer>, 'rig' | 'active'>;
 export type Lens =
   | 'wide'
   | 'room'
@@ -29,12 +29,38 @@ function activity<T extends { time: number }>(events: T[], time: number, end: nu
   return events.slice(before(events, time - 0.0001, at) + 1, before(events, end - 0.0001, at) + 1);
 }
 
+// Reserve one detailed view of a recognisable right-hand texture.
+// Read the planned strokes. Six single notes, an inferred rest or a
+// muted legato finger change do not by themselves warrant this cut.
+function pickFeature(notes: HandFrame[]) {
+  const attacks = notes.filter(f => f.pick && f.notes.some(n => !n.tie && !n.legato));
+  const mute = attacks.filter(f => f.notes.some(n => n.palm && !n.tie && !n.legato)).length;
+  if (mute >= 6 && mute * 2 >= attacks.length) return 'mute';
+  const steps = [0, 1, 1.5, 2.5, 3, 3.5];
+  const direction = [1, 1, -1, -1, 1, -1];
+  if (
+    attacks.some((start, k) =>
+      steps.every((beat, j) => {
+        const f = attacks[k + j];
+        return (
+          f &&
+          f.pick === direction[j] &&
+          Math.abs(f.beat - start.beat - beat) < 0.016 &&
+          f.notes.filter(n => !n.tie && !n.legato && !n.palm).length >= 2
+        );
+      }),
+    )
+  )
+    return 'syncopation';
+}
+
 // Generate an edit once, from bars and local activity. Let a new voice,
 // fill, lead line or isolated passage take priority over the rotation.
-export function cutList(show: Pick<Show, 'bars' | 'voice' | 'parts'>, hits: Hit[]) {
+export function cutList(show: Pick<Show, 'bars' | 'voice' | 'parts' | 'vocalPlayer'>, hits: Hit[]) {
   const shots: Shot[] = [];
   const end = show.bars.at(-1)!;
   const seen = new Map<string, number>();
+  const featured = new Set<string>();
   const identity = ({ lens, player }: View) =>
     ['fret', 'pick', 'portrait'].includes(lens)
       ? 'part' + player
@@ -102,7 +128,14 @@ export function cutList(show: Pick<Show, 'bars' | 'voice' | 'parts'>, hits: Hit[
       const count = shots.filter(s => identity(s) === 'drums').length;
       const kick = drums.filter(h => h.instrument === 'kick').length;
       const view = (
-        ['drums', 'overhead', 'hands', 'drums', 'overhead', kick >= 5 && fills <= 2 ? 'pedal' : 'hands'] as const
+        [
+          'drums',
+          'overhead',
+          'hands',
+          'drums',
+          'overhead',
+          kick >= 5 && fills <= 2 ? 'pedal' : 'hands',
+        ] as const
       )[count % 6];
       offer(view, 1.7 + Math.min(2.2, fills * 0.64) + sat(drums.length / 30));
     }
@@ -116,19 +149,28 @@ export function cutList(show: Pick<Show, 'bars' | 'voice' | 'parts'>, hits: Hit[
       pair && !establish ? 'pair' : nextFull,
       1.48 + Math.min(1, drums.length / 22) + Math.min(6, Math.max(0, (away - 25) * 0.47)),
     );
+    const techniques = new Map<number, string>();
     show.parts.forEach((p, j) => {
       const notes = activity(p.frames, time, stop);
       if (!notes.length) return;
       const gestures = notes.filter(f =>
         f.notes.some(n => n.bend.length || n.slide || n.hammer || n.vibrato),
       ).length;
-      const lead = p.kind === 'guitar' && notes.some(f => f.notes.length === 1 && f.notes.some(n => n.fret > 7));
-      const repeat = shots.filter(s => s.player === j && ['portrait', 'fret', 'pick'].includes(s.lens)).length;
+      const lead =
+        p.kind === 'guitar' && notes.some(f => f.notes.length === 1 && f.notes.some(n => n.fret > 7));
+      const repeat = shots.filter(
+        s => s.player === j && ['portrait', 'fret', 'pick'].includes(s.lens),
+      ).length;
       const lens =
-        gestures && repeat % 2 === 0 ? 'fret' : (['portrait', 'fret', 'portrait', 'pick'] as const)[repeat % 4];
+        gestures && repeat % 2 === 0
+          ? 'fret'
+          : (['portrait', 'fret', 'portrait', 'pick'] as const)[repeat % 4];
+      const cue = pickFeature(notes);
+      const focus = cue && !featured.has(j + cue);
+      if (cue) techniques.set(j, cue);
       offer(
-        lens,
-        1.1 +
+        focus ? 'pick' : lens,
+        (focus && cue === 'syncopation' ? 5.8 : 1.1) +
           (p.kind === 'bass' ? 0.28 : 0) +
           sat(notes.length / 12) +
           Math.min(1.5, 0.35 * gestures) +
@@ -137,8 +179,17 @@ export function cutList(show: Pick<Show, 'bars' | 'voice' | 'parts'>, hits: Hit[
         j,
       );
     });
+    if (choice.lens === 'pick' && techniques.has(choice.player))
+      featured.add(choice.player + techniques.get(choice.player)!);
     seen.set(identity(choice), time);
-    shots.push({ ...choice, time, end: stop, side: shots.length % 2 ? -1 : 1 });
+    let side = shots.length % 2 ? -1 : 1;
+    // A global alternation can repeat the same angle for every vocal
+    // shot. Alternate within each recurring set-up on the shared stage.
+    if (show.vocalPlayer !== undefined && ['vocal', 'pair', 'portrait', 'pick'].includes(choice.lens)) {
+      const previous = shots.filter(s => s.lens === choice.lens && s.player === choice.player).at(-1);
+      side = previous ? -previous.side : 1;
+    }
+    shots.push({ ...choice, time, end: stop, side });
     i += count;
   }
   return shots;
@@ -169,11 +220,21 @@ export function direct(
   if (lens === 'vocal' && vocals) {
     const { rig } = vocals;
     const head = rig.head.getWorldPosition(v());
+    const shared = players.some(p => p.rig === rig);
+    const close = !manual && (i % 3 === 1 || (shared && sign < 0 && i % 4 === 3));
     aim = rig.world(v(0.04, rig.hipHeight + 0.201, 0.071)).lerp(head, 0.39);
-    const close = !manual && i % 3 === 1;
-    if (close) aim.lerp(head, 0.36);
-    eye = aim.clone().add(v(sign * 0.64 + drift * 0.59, 0.05 - drift * 0.33, 1.67 + 0.28 * drift));
-    fov = close ? 24 : 31;
+    if (close) aim.lerp(head, shared ? 0.55 : 0.36);
+    else if (shared) aim = rig.world(v(0.084, rig.hipHeight + 0.093, 0.17)).lerp(head, 0.23);
+    if (shared) {
+      // A straight view down the microphone can hide both lip and eye
+      // movements. Cross the boom on a higher, more oblique sightline.
+      const relative =
+        sign > 0
+          ? v(1.03 + 0.39 * drift, 0.17 - 0.26 * drift, 1.51 + 0.18 * drift)
+          : v(-1.27 + 0.24 * drift, 0.35 + 0.18 * drift, 1.23 + 0.24 * drift);
+      eye = aim.clone().add(relative);
+    } else eye = aim.clone().add(v(sign * 0.64 + drift * 0.59, 0.05 - drift * 0.33, 1.67 + 0.28 * drift));
+    fov = close ? (shared ? 21 : 24) : shared ? 34 : 31;
   } else if (lens === 'hands') {
     aim = center('hihat', v(0.49, 0.955, 0.43)).lerp(center('snare', v(0.076, 0.825, 0.631)), 0.73);
     aim.y += 0.1;
@@ -184,15 +245,20 @@ export function direct(
     eye = aim.clone().add(v(-0.96 + 0.14 * drift, 0.18 - 0.085 * drift, -0.43 - 0.32 * drift));
     fov = 30;
   } else if (lens === 'pair' && players.length > 1) {
-    const left = sign < 0 && vocals;
-    const first = left ? players[0] : players.at(-2)!;
-    const second = left ? vocals : players.at(-1)!;
+    // Pair neighbouring people on stage, including a shared lead exactly once.
+    const lineup: { rig: Strings['rig'] }[] = [...players];
+    if (vocals && !players.some(p => p.rig === vocals.rig)) lineup.push(vocals);
+    lineup.sort((a, b) => a.rig.root.position.x - b.rig.root.position.x);
+    const k = sign < 0 ? 0 : lineup.length - 2;
+    const [first, second] = [lineup[k], lineup[k + 1]];
     const a = first.rig.world(v(0.08, first.rig.hipHeight + 0.14, 0.06));
     const b = second.rig.world(v(0.08, second.rig.hipHeight + 0.14, 0.06));
-    const across = players.length === 2 && !left;
+    const across = lineup.length === 2 || Math.abs(b.x - a.x) > 2.05;
     aim = a.clone().lerp(b, 0.5 + drift * (across ? 0.048 : 0.12));
     if (across) aim.x += 0.22;
-    eye = aim.clone().add(v(sign * (0.68 + drift * 0.86), 0.13 - drift * 0.75, 2.42 + a.distanceTo(b) * 0.61));
+    eye = aim
+      .clone()
+      .add(v(sign * (0.68 + drift * 0.86), 0.13 - drift * 0.75, 2.42 + a.distanceTo(b) * 0.61));
     fov = across ? 35 : 31;
   } else if (lens === 'drums') {
     aim = v(0.013, 1.088, 0.33);
@@ -208,6 +274,13 @@ export function direct(
     if (lens === 'portrait') {
       aim = rig.world(v(0.082, rig.hipHeight + 0.15, 0.04));
       eye = rig.world(v(sign * 0.48 + drift * 0.51, rig.hipHeight + 0.06 + drift * 0.5, 2.09 - 0.26 * u));
+      if (vocals?.rig === rig) {
+        eye = rig.world(
+          sign > 0
+            ? v(1.04 + drift * 0.54, rig.hipHeight + 0.22 + drift * 0.45, 1.87 - 0.23 * u)
+            : v(-1.37 + drift * 0.54, rig.hipHeight + 0.48 + drift * 0.38, 1.52 - 0.19 * u),
+        );
+      }
       fov = 35;
     } else {
       const fret = lens === 'fret';
@@ -216,9 +289,11 @@ export function direct(
       aim = p.cameraTarget(t, fret);
       const relative = fret
         ? v(0.16 * sign + drift * 0.27, 0.063 + 0.11 * u, 0.69 - 0.1 * u)
-        : v(-0.23 + drift * 0.31, 0.093, 0.78);
+        : sign < 0
+          ? v(0.172 - 0.128 * drift, -0.125 + 0.106 * drift, 0.468 + 0.055 * drift)
+          : v(0.383 + drift * 0.096, -0.218 + 0.097 * drift, 0.325 - drift * 0.118);
       eye = aim.clone().add(relative.applyQuaternion(p.root.getWorldQuaternion(p.root.quaternion.clone())));
-      fov = fret ? 28 : 30;
+      fov = fret ? 28 : 29 - u * 2;
     }
   } else if (lens === 'pit' || lens === 'rail' || lens === 'floor') {
     if (!audience) throw Error('This camera needs an audience.');
@@ -301,7 +376,8 @@ export function viewsFor(show: Pick<Show, 'parts' | 'voice'>, audience = false) 
     for (const lens of ['portrait', 'fret', 'pick'] as const) all.push({ lens, player });
   });
   // Keep the indices of all stage views stable when a take is rebuilt with a crowd.
-  if (audience) all.push({ lens: 'pit', player: 0 }, { lens: 'rail', player: 0 }, { lens: 'floor', player: 0 });
+  if (audience)
+    all.push({ lens: 'pit', player: 0 }, { lens: 'rail', player: 0 }, { lens: 'floor', player: 0 });
   return all;
 }
 

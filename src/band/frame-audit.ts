@@ -1,3 +1,4 @@
+import { adjacentFingers } from './finger-audit';
 import { clearance, collectPads, padGap } from './skin-fit';
 import { collectPalm } from './palm';
 import { fretting, timeIn } from './motion';
@@ -25,6 +26,9 @@ export function classifyContact(digit: number, assigned: number, landing?: numbe
 function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) {
   const palms = collectPalm(rig.vrm, root, part.strings, scale, frets);
   const surfaces = collectPads(rig.vrm);
+  const skin = adjacentFingers(rig, root);
+  const pickingSurfaces = collectPads(rig.vrm, 'right');
+  const pickingSkin = adjacentFingers(rig, root, 'right');
   const issues: Observation[] = [];
   const result = {
     track: part.track,
@@ -42,6 +46,10 @@ function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) 
     thumbOverlapMm: 0,
     reachMaxMm: 0,
     pinchMaxMm: 0,
+    maxAdjacentPairs: 0,
+    adjacent: skin.result,
+    maxPickingPairs: 0,
+    pickingAdjacent: pickingSkin.result,
     findings: 0,
     issues,
   };
@@ -49,10 +57,17 @@ function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) 
     const { i, press } = timeIn(part.frames, t);
     result.reachMaxMm = Math.max(result.reachMaxMm, rig.reachError * 1000);
     result.pinchMaxMm = Math.max(result.pinchMaxMm, rig.pinchError * 1000);
-    if (!press) return;
-    result.activeFrames++;
+    // Fingers can cross while releasing a slide or coming back from
+    // a rest, even when there is no sounding course to check.
     rig.root.updateMatrixWorld(true);
     const faces = surfaces(root);
+    const pairs = skin.read(faces, frame, seconds);
+    result.maxAdjacentPairs = Math.max(result.maxAdjacentPairs, pairs);
+    // A picking hand retains the pick through air strokes and rests.
+    const pickingPairs = pickingSkin.read(pickingSurfaces(root), frame, seconds);
+    result.maxPickingPairs = Math.max(result.maxPickingPairs, pickingPairs);
+    if (!press) return;
+    result.activeFrames++;
     const grip = fretting(posePart, scale, t, rig.fingerWidth);
     const { palm, thumb } = palms();
     function issue(kind: Observation['kind'], mm: number, course?: number, finger?: number) {
@@ -79,8 +94,7 @@ function frameReader({ rig, root, part, posePart, scale, frets, wire }: Player) 
           continue;
         }
         result.padSamples++;
-        const barre = notes.some(m => m !== n && m.finger === n.finger);
-        const gap = padGap(faces[n.finger - 1], wire.pads[n.string - 1], barre) * 1000;
+        const gap = padGap(faces[n.finger - 1], wire.pads[n.string - 1]) * 1000;
         if (!Number.isFinite(gap)) result.unprojected++;
         else result.padMaxMm = Math.max(result.padMaxMm, Math.abs(gap));
         if (!Number.isFinite(gap) || Math.abs(gap) > 1) issue('pad', gap, n.string, n.finger);

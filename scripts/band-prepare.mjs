@@ -1,22 +1,33 @@
 // Local CLI only. No user files, caches or paths enter the production build.
-import { readFileSync as read, writeFileSync as write, mkdirSync, statSync, existsSync, renameSync } from 'node:fs';
+import {
+  readFileSync as read,
+  writeFileSync as write,
+  mkdirSync,
+  statSync,
+  existsSync,
+  renameSync,
+} from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { createServer } from 'vite';
 import * as wasm from '../src/wasm/drum_engine.js';
+import { vocalPart } from '../src/band/roles.ts';
 import { assign, readScore, unpack } from '../src/band/score.ts';
 import { alignBand } from '../src/band/alignment.ts';
 import { MAX_MIDI_SECONDS } from '../src/studio-time.ts';
 
 const options = Object.fromEntries(
-  ['tab', 'audio', 'midi', 'drummer', 'name', 'mapping', 'models'].map(k => [k, { type: 'string' }]),
+  ['tab', 'audio', 'midi', 'drummer', 'name', 'mapping', 'models', 'vocalist'].map(k => [
+    k,
+    { type: 'string' },
+  ]),
 );
 const { values: a } = parseArgs({ options });
 if (!a.tab || !a.audio)
   throw Error(
-    'Usage: npm run band:prepare -- --tab score.gp --audio recording.mp3 [--midi score.mid] [--name take]',
+    'Usage: npm run band:prepare -- --tab score.gp --audio recording.mp3 [--midi score.mid] [--name take] [--vocalist auto|solo|1|2|3]',
   );
 const name = a.name ?? 'take';
 if (!/^[\w-]{1,64}$/.test(name)) throw Error('Use a simple take name.');
@@ -40,9 +51,30 @@ const plan = config => JSON.parse(wasm.plan_midi(midi, JSON.stringify(config)));
 const drum = plan(drumConfig);
 const score = unpack(gp, plan({ ...drumConfig, tracks: gp.score.tracks.map(t => t.index) }), !!a.midi);
 console.log('Score', score.bars.length, 'bars. Note-ons by track', score.matches);
-const parts = score.parts.map(p => assign(p, wasm.plan_frets));
-for (const p of parts)
-  console.log(p.kind, p.frames.length, 'frames', p.warnings.length, 'warnings', p.warnings.slice(0, 3));
+const roster = a.models?.split(',') ?? ['avatar-sample-b', 'avatar-sample-a', 'twist', 'avatar-sample-c'];
+const actorFiles = [
+  a.drummer || 'public/characters/jungle-pocket.vrm',
+  ...score.parts.map((_, i) => 'public/characters/' + roster[i] + '.vrm'),
+];
+const vocalPlayer = vocalPart(score.parts, !!score.voice.length, a.vocalist);
+if (score.voice.length && vocalPlayer === undefined)
+  actorFiles.push('public/characters/' + roster[3] + '.vrm');
+const labels = [],
+  credits = new Set();
+const actors = actorFiles.map(path => {
+  if (extname(path).toLowerCase() !== '.vrm') throw Error('Expected a local VRM.');
+  const bytes = load(path, 50);
+  const provenance = path.slice(0, -4) + '-provenance.json';
+  const notice = path.slice(0, -4) + '-NOTICE.txt';
+  const catalog =
+    resolve('public/characters') === resolve(path, '..') && existsSync(provenance)
+      ? JSON.parse(read(provenance, 'utf8'))
+      : null;
+  const known = catalog?.sha256 === hash(bytes);
+  labels.push(known ? catalog.title : basename(path, extname(path)));
+  if (known && existsSync(notice)) credits.add(read(notice, 'utf8'));
+  return { bytes, hash: hash(bytes) };
+});
 const audio = load(a.audio, 160);
 const ext = extname(a.audio).toLowerCase();
 if (!['.wav', '.mp3'].includes(ext)) throw Error('Choose a WAV or MP3.');
@@ -67,11 +99,12 @@ const pcm = execFileSync(
 );
 const samples = new Float32Array(pcm.buffer, pcm.byteOffset, pcm.length / 4);
 const duration = samples.length / 16000;
-if (duration > MAX_MIDI_SECONDS || duration < 12) throw Error('Choose a recording between 12 and 420 seconds.');
+if (duration > MAX_MIDI_SECONDS || duration < 12)
+  throw Error('Choose a recording between 12 and 420 seconds.');
 const { points, coverage, groups, primary } = alignBand(
   samples,
   drum.hits,
-  parts.flatMap(p => p.frames),
+  score.parts.flatMap(p => p.frames),
   drum.duration,
 );
 console.log(
@@ -118,10 +151,24 @@ const server = await createServer({
   server: { middlewareMode: true, ws: false, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true },
 });
-let profile;
+let profile, parts;
 try {
+  const { readPowerGrip } = await server.ssrLoadModule('/src/band/hand-span.ts');
+  parts = score.parts.map((p, i) => {
+    if (p.kind !== 'guitar') return assign(p, wasm.plan_frets);
+    const { bytes } = actors[i + 1];
+    const powerGrip = readPowerGrip(
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    );
+    console.log('Guitar part', i + 1, 'measured reach (m)', powerGrip);
+    return assign({ ...p, powerGrip }, wasm.plan_frets);
+  });
+  for (const p of parts)
+    console.log(p.kind, p.frames.length, 'frames', p.warnings.length, 'warnings', p.warnings.slice(0, 3));
   const { parseBackline, measureBackline } = await server.ssrLoadModule('/src/band/backline.ts');
-  const bodies = await parseBackline(shape.buffer.slice(shape.byteOffset, shape.byteOffset + shape.byteLength));
+  const bodies = await parseBackline(
+    shape.buffer.slice(shape.byteOffset, shape.byteOffset + shape.byteLength),
+  );
   measureBackline(drum.kit, bodies);
   const { NativeHumanoidRigAdapter } = await server.ssrLoadModule('/src/rig-humanoid.ts');
   const rig = new NativeHumanoidRigAdapter();
@@ -199,7 +246,9 @@ function preparePerformance(candidate) {
   const plan = JSON.parse(perf.plan_json());
   if (
     plan.hits.length !== drum.hits.length ||
-    plan.hits.some((h, i) => h.timeUs !== drum.hits[i].timeUs || h.sourceEventId !== drum.hits[i].sourceEventId)
+    plan.hits.some(
+      (h, i) => h.timeUs !== drum.hits[i].timeUs || h.sourceEventId !== drum.hits[i].sourceEventId,
+    )
   )
     throw Error('Kit layout changed the event identity or timing.');
   const prepared = perf.prepared_json();
@@ -244,33 +293,11 @@ if (pathCost(best.plan)) {
 console.log(best.plan.hits.length, 'drum hits,', missing(best.plan), 'unassigned.', [
   ...new Set(best.plan.diagnostics.map(d => d.code)),
 ]);
-const roster = a.models?.split(',') ?? ['avatar-sample-b', 'avatar-sample-a', 'twist', 'avatar-sample-c'];
-const actorFiles = [
-  a.drummer || 'public/characters/jungle-pocket.vrm',
-  ...parts.map((_, i) => 'public/characters/' + roster[i] + '.vrm'),
-];
-if (score.voice.length) actorFiles.push('public/characters/' + roster[3] + '.vrm');
-const labels = [],
-  credits = new Set();
-const models = actorFiles.map((path, i) => {
-  if (extname(path).toLowerCase() !== '.vrm') throw Error('Expected a local VRM.');
-  const bytes = load(path, 50);
-  const provenance = path.slice(0, -4) + '-provenance.json';
-  const notice = path.slice(0, -4) + '-NOTICE.txt';
-  const catalog =
-    resolve('public/characters') === resolve(path, '..') && existsSync(provenance)
-      ? JSON.parse(read(provenance, 'utf8'))
-      : null;
-  const known = catalog?.sha256 === hash(bytes);
-  labels.push(known ? catalog.title : basename(path, extname(path)));
-  if (known && existsSync(notice)) credits.add(read(notice, 'utf8'));
-  write(join(out, 'actor-' + i + '.vrm'), bytes);
-  return hash(bytes);
-});
 const project = {
   title: score.title || basename(a.tab, extname(a.tab)),
   parts,
   voice: score.voice,
+  vocalPlayer,
   bars: score.bars,
   tempoMap: drum.tempoMap,
   ppq: drum.ppq,
@@ -278,7 +305,7 @@ const project = {
   sync: points,
   profile: JSON.parse(profile),
   midiHash: drum.midiHash,
-  models,
+  models: actors.map(a => a.hash),
   labels,
   audioType: ext === '.wav' ? 'audio/wav' : 'audio/mpeg',
   wasm: hash(wasmBytes),
@@ -290,6 +317,7 @@ const project = {
   groups,
   primary,
 };
+actors.forEach(({ bytes }, i) => write(join(out, 'actor-' + i + '.vrm'), bytes));
 write(join(out, 'model-credits'), [...credits].join('\n\n'));
 write(join(out, 'recording'), audio);
 write(join(out, 'drums'), best.prepared);

@@ -1,45 +1,32 @@
 import { Matrix4, SkinnedMesh, Vector3, type Object3D } from 'three';
 import type { VRM, VRMHumanBoneName } from '@pixiv/three-vrm';
 import type { TabPart } from './model';
+import type { Side } from './human';
 import type { addStrings } from './gear/neck';
+import { hammerSupport, timeIn } from './motion';
 import { neutral, shapesFor, poseCost, type GripCheck, type GripShape } from './palm';
 
 type Triangle = [Vector3, Vector3, Vector3];
 export type Surfaces = Triangle[][];
 
-/** Signed distance along the board normal at a string. Sample a short
- * length of wire under the fleshy pad, not just the point at its centre.
- * Negative = intersection. A missing projection is not a successful fit. */
-export function padGap(faces: Triangle[], q: Vector3, barre: boolean) {
-  let gap = Infinity;
-  for (const [a, b, c] of faces) {
-    if (q.y < Math.min(a.y, b.y, c.y) || q.y > Math.max(a.y, b.y, c.y)) continue;
-    const dx = b.x - a.x,
-      dy = b.y - a.y,
-      hx = c.x - a.x,
-      hy = c.y - a.y;
-    const denom = dx * hy - dy * hx;
-    if (Math.abs(denom) < 1e-12) continue;
-    const stride = barre ? 0.00075 : 0.0015;
-    const n = barre ? 4 : 2;
-    for (let i = -n; i <= n; i++) {
-      const x = q.x + i * stride - a.x,
-        y = q.y - a.y;
-      const r = (x * hy - y * hx) / denom,
-        s = (dx * y - dy * x) / denom;
-      if (r >= 0 && s >= 0 && r + s <= 1) gap = Math.min(gap, a.z + r * (b.z - a.z) + s * (c.z - a.z) - q.z);
-    }
-  }
-  return gap;
+/** Minimum signed distance to the full 6 mm bearing segment under a pad.
+ * A narrow triangle can fall between even closely spaced point samples.
+ * Negative means penetration, Infinity means no projection. */
+export function padGap(faces: Triangle[], q: Vector3) {
+  const a = q.clone(),
+    b = q.clone();
+  a.x -= 0.003;
+  b.x += 0.003;
+  return clearance([a, b], faces);
 }
 
-// Capture only triangles driven principally by each left digit. This works
+// Capture only triangles driven principally by each selected digit. This works
 // for split skin/glove meshes and doesn't rely on model names or axis signs.
-export function collectPads(vrm: VRM) {
+export function collectPads(vrm: VRM, side: Side = 'left') {
   const bones = new Map<Object3D, number>();
   ['Index', 'Middle', 'Ring', 'Little'].forEach((digit, i) => {
     for (const joint of ['Proximal', 'Intermediate', 'Distal']) {
-      const raw = vrm.humanoid.getRawBoneNode(('left' + digit + joint) as VRMHumanBoneName);
+      const raw = vrm.humanoid.getRawBoneNode((side + digit + joint) as VRMHumanBoneName);
       if (raw) bones.set(raw, i);
     }
   });
@@ -74,7 +61,8 @@ export function collectPads(vrm: VRM) {
       const a = index(i),
         b = index(i + 1),
         c = index(i + 2);
-      const f = owner[a] === owner[b] || owner[a] === owner[c] ? owner[a] : owner[b] === owner[c] ? owner[b] : -1;
+      const f =
+        owner[a] === owner[b] || owner[a] === owner[c] ? owner[a] : owner[b] === owner[c] ? owner[b] : -1;
       if (f >= 0) surfaces[f].push([vertex(a), vertex(b), vertex(c)]);
     }
     if (!points.size) return;
@@ -137,11 +125,24 @@ export function clearance(line: Vector3[], triangles: Surfaces[number]) {
   return gap;
 }
 
-export type PadFit = { shape: GripShape; depth: number[]; slope: number[] };
-export function blankGrip(shape: GripShape = neutral): PadFit {
-  return { shape, depth: [0, 0, 0, 0], slope: [0, 0, 0, 0] };
+export type PadFit = { shape: GripShape; unwind: number; depth: number[]; slope: number[]; slack?: number[] };
+export function blankGrip(shape: GripShape = neutral, unwind = 0): PadFit {
+  return { shape, unwind, depth: [0, 0, 0, 0], slope: [0, 0, 0, 0] };
 }
 const clamp = (v: number, limit: number) => Math.max(-limit, Math.min(limit, v));
+
+// Support the hand a little higher while the outer fingers are curved.
+// This is also the unweighted wrist pose used between phrases.
+export const arched: GripShape = [0.15, 0.042, 0.07, 0.013, -0.004, -0.025, 0.008, -0.06, 0];
+
+// A long barre can bear the load on the index. Turn the remaining
+// knuckles towards the strings, or tuck closer for a wide outer reach.
+const longBarre: GripShape = [0.5, 0.048, 0.07, 0.018, 0.005, -0.0245, 0.006, 0.45, 0.21];
+const tuckedBarre: GripShape = [0.215, 0.048, 0.07, 0.018, 0.001, -0.025, 0.011, 0.255, 0.28];
+
+// When every fingertip is occupied, turn the palm toward the nut
+// and let the pad approach a ringing course on a steeper arc.
+const overOpen: GripShape = [0, 0.042, 0.07, 0.021, -0.004, -0.025, 0.008, 0, -0.18];
 
 /** Calibrate each distinct grip once. Include open strings, since they
  * constrain the rest of the hand even when their fingers are free. */
@@ -154,6 +155,7 @@ export function fitPads(
   offsets: PadFit[],
   pose: (time: number) => void,
   inspect: () => GripCheck,
+  overlaps?: (faces: Surfaces) => number,
 ) {
   const cache = new Map<string, PadFit>();
   let fallback = 0,
@@ -165,12 +167,21 @@ export function fitPads(
     const previous = part.frames[i - 1];
     const open =
       previous && previous.end >= f.time - 0.02
-        ? previous.notes
-            .filter(n => !n.fret && !n.dead && !f.notes.some(m => m.string === n.string))
-            .map(n => n.string)
+        ? previous.notes.filter(n => !n.fret && !n.dead).map(n => n.string)
         : [];
+    // Strings get farther apart toward the bridge and frets get
+    // farther apart toward the nut. Include the far end of a released
+    // slide while the starting grip still supports all its courses.
+    const slideEnd = f.end - Math.min(0.0001, (f.end - f.time) * 0.02);
+    const entrance = f.notes.some(n => n.into && n.fret);
+    const release =
+      f.notes.some(n => n.slide === 3 || n.slide === 4) && timeIn(part.frames, slideEnd).move === 0;
+    const spans = [...(entrance ? [0] : []), ...(release ? [0.75] : [])];
+    const support = hammerSupport(previous, f);
     const key = JSON.stringify([
+      support && [support.string, support.fret, support.finger],
       f.position,
+      release,
       open,
       f.notes.map(n => [n.string, n.fret, n.finger, n.into, n.slide, n.dead, n.vibrato, n.bend[0]?.[1]]),
     ]);
@@ -179,28 +190,41 @@ export function fitPads(
       offsets[i] = prev;
       continue;
     }
-    const targets = [1, 2, 3, 4].map(j => f.notes.filter(n => n.finger === j).sort((a, b) => a.string - b.string));
-    const sample = () => {
-      pose(f.time);
+    const targets = [1, 2, 3, 4].map(j =>
+      f.notes.filter(n => n.finger === j).sort((a, b) => a.string - b.string),
+    );
+    const sample = (time = f.time) => {
+      pose(time);
       root.updateMatrixWorld(true);
       return read(instrument);
     };
     let cost = Infinity,
       selected = blankGrip();
-    for (const shape of shapesFor(f)) {
+    // Try a less flexed wrist, then a smaller correction. Preserve the
+    // loaded barre support and all alternatives for difficult reaches.
+    const candidates = shapesFor(f).map(shape => ({ shape, unwind: 0 }));
+    if (targets.every(notes => notes.length <= 1))
+      candidates.unshift({ shape: neutral, unwind: 1 }, { shape: neutral, unwind: 0.56 });
+    else if (targets.some(notes => notes.length > 1 && notes.at(-1)!.string - notes[0].string > 1))
+      candidates.unshift({ shape: longBarre, unwind: 0 }, { shape: tuckedBarre, unwind: 0 });
+    if (open.length && targets.every(notes => notes.length === 1))
+      candidates.push({ shape: overOpen, unwind: 0.56 });
+    let triedArch = false;
+    for (let k = 0; k < candidates.length; k++) {
+      const { shape, unwind } = candidates[k];
       attempts++;
-      const fit = (offsets[i] = blankGrip(shape));
+      const fit = (offsets[i] = blankGrip(shape, unwind));
       let best = Infinity,
-        choice = blankGrip(shape);
+        choice = blankGrip(shape, unwind);
       // Fit the pad depths and equalise pressure at either end of a barre.
       for (let step = 0; step < 12; step++) {
         const faces = sample();
         let worst = 0,
           loss = 0;
-        const current = { shape, depth: fit.depth.slice(), slope: fit.slope.slice() };
+        const current = { shape, unwind, depth: fit.depth.slice(), slope: fit.slope.slice() };
         for (const [j, notes] of targets.entries()) {
           if (!notes.length) continue;
-          const gaps = notes.map(n => padGap(faces[j], wire.pads[n.string - 1], notes.length > 1));
+          const gaps = notes.map(n => padGap(faces[j], wire.pads[n.string - 1]));
           const valid = gaps.filter(Number.isFinite);
           loss += 0.002 * (notes.length - valid.length);
           if (!valid.length) continue;
@@ -226,7 +250,7 @@ export function fitPads(
         gap = 0;
       for (const n of f.notes) {
         if (n.finger > 0) {
-          const pad = padGap(faces[n.finger - 1], wire.pads[n.string - 1], targets[n.finger - 1].length > 1);
+          const pad = padGap(faces[n.finger - 1], wire.pads[n.string - 1]);
           gap = Math.max(gap, Math.abs(pad));
         }
         if (n.dead) continue;
@@ -237,9 +261,48 @@ export function fitPads(
       let drag = 0;
       for (const string of open) {
         const line = wire.speakingSurface(string, false);
-        for (const tris of faces) drag = Math.min(drag, clearance(line, tris) - 0.00025);
+        const landing = f.notes.find(n => n.string === string)?.finger;
+        for (const [j, tris] of faces.entries())
+          if (j + 1 !== landing) drag = Math.min(drag, clearance(line, tris) - 0.00025);
       }
-      const penalty = poseCost(inspect(), gap, crossed) - drag * 5000;
+      let penalty = poseCost(inspect(), gap, crossed) - drag * 5000;
+      // A good pad fit can still fold a free digit into a loaded one.
+      // Try a small roll first, then the other normal alternatives. A
+      // hard wire obstruction still outweighs any finger preference.
+      if (overlaps && penalty < cost && overlaps(faces)) {
+        penalty += 3;
+        if (!triedArch && targets.every(notes => notes.length <= 1)) {
+          candidates.splice(k + 1, 0, { shape: arched, unwind: 1 }, { shape: arched, unwind: 0.77 });
+          triedArch = true;
+        }
+      }
+      if (spans.length && penalty < cost) {
+        // A descending chord can converge at the nut. Its closest
+        // approach to a neighbouring finger can precede the endpoint.
+        // Test the same pressure correction used in playback.
+        // Pressure changes sharply when the pad crosses a fret crown.
+        const samples = 32;
+        let risk = 0;
+        // An incoming slide begins on a narrower or wider part of the neck.
+        // Its landing can press a knuckle into the back despite a clear attack.
+        for (const start of spans)
+          for (let j = 1; j <= samples && penalty + risk < cost; j++) {
+            const t = Math.min(slideEnd, f.time + (f.end - f.time) * (start + (0.25 * j) / samples));
+            const projected = sample(t);
+            let obstruction = 0,
+              miss = 0;
+            for (const n of f.notes) {
+              if (n.finger > 0)
+                miss = Math.max(miss, Math.abs(padGap(projected[n.finger - 1], wire.pads[n.string - 1])));
+              if (n.dead) continue;
+              const line = wire.speakingSurface(n.string, n.fret + part.capo > 0);
+              for (const [k, tris] of projected.entries())
+                if (k + 1 !== n.finger) obstruction = Math.min(obstruction, clearance(line, tris) - 0.0002);
+            }
+            risk = Math.max(risk, poseCost(inspect(), miss, obstruction));
+          }
+        penalty += risk;
+      }
       if (penalty < cost) {
         selected = choice;
         cost = penalty;

@@ -26,7 +26,12 @@ export interface Chord {
 export interface HandFrame extends Chord {
   position: number;
 }
+export interface PowerGrip {
+  ring: number;
+  little: number;
+}
 export interface TabPart {
+  powerGrip?: PowerGrip;
   name: string;
   track: number;
   kind: 'guitar' | 'bass';
@@ -46,6 +51,7 @@ export interface Show {
   title: string;
   parts: TabPart[];
   voice: Voice[];
+  vocalPlayer?: number;
   tempoMap: TempoAnchor[];
   bars: number[];
   ppq: number;

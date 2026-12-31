@@ -294,6 +294,35 @@ describe('instrument cable', () => {
     expect(min).toBeGreaterThan(0.005);
   });
 
+  it('reroutes a moved player without leaving the first cable in the scene', () => {
+    const player = new THREE.Group();
+    const jack = (t: number) => player.localToWorld(start(t).clone());
+    const lead = createCable(2, jack, end, 0, 3, player);
+    const wire = vertices(lead.root, 'Instrument cable');
+    const pose = (t: number) => {
+      lead.update(t);
+      return Array.from(wire.array);
+    };
+    const initial = pose(0.74);
+    player.position.x = -2;
+    player.rotation.y = 0.14;
+    const socket = new THREE.Vector3(-2.7, 0.81, 0.46);
+    lead.reroute(socket);
+    const moved = pose(0.74);
+    expect(moved).not.toEqual(initial);
+    for (const t of [1.9, 0.3, 1.1, 0.74]) {
+      lead.update(t);
+      expect(ringCenter(wire, 0, 7).distanceTo(jack(t))).toBeLessThan(1e-6);
+      expect(ringCenter(wire, wire.count - 7, 7).distanceTo(socket)).toBeLessThan(1e-6);
+    }
+    expect(Array.from(wire.array)).toEqual(moved);
+    player.position.x = player.rotation.y = 0;
+    lead.reroute(end);
+    expect(pose(0.74)).toEqual(initial);
+    expect(vertices(lead.root, 'Instrument cable')).toBe(wire);
+    expect(lead.root.children).toHaveLength(1);
+  });
+
   it('attaches the rendered tube and never pushes it through the floor', () => {
     const { root, update } = createCable(2, start, end, 0, 7);
     const wire = vertices(root, 'Instrument cable');

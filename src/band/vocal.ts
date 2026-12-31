@@ -12,18 +12,29 @@ function rod(a: V, b: V, r: number, color: number) {
   mesh.quaternion.setFromUnitVectors(v(0, 1, 0), b.clone().sub(a).normalize());
   return mesh;
 }
-export function singer(scene: T.Scene, rig: PlayerRig, show: Show) {
-  const y = rig.local(rig.head).y - rig.v0 - 0.084;
-  const base = v(-0.046, 0.018, 0.35),
-    grip = v(-0.035, y - 0.046, 0.328);
-  const ball = v(0, y, 0.208);
+export function microphone(rig: PlayerRig, base: V, grip: V, ball: V, boom: boolean) {
   const stand = new T.Group();
+  stand.name = 'Vocal microphone';
+  const joint = boom ? v(base.x, grip.y - 0.102, base.z) : grip;
+  const sleeve = Math.min(joint.y * 0.81, 0.86);
+  const dir = ball.clone().sub(grip).normalize();
+  const collar = (d: number) => ball.clone().addScaledVector(dir, -d);
   stand.add(
-    rod(base, v(base.x, 0.86, base.z), 0.011, 0x353435),
-    rod(v(base.x, 0.84, base.z), grip, 0.006, 0x999998),
-    rod(v(base.x, 0.82, base.z), v(base.x, 0.866, base.z), 0.018, 0x15151a),
-    rod(v(-0.051, y - 0.067, 0.378), ball, 0.018, 0x151517),
+    rod(base, v(base.x, sleeve, base.z), 0.011, 0x353435),
+    rod(v(base.x, sleeve - 0.02, base.z), joint, 0.006, 0x999998),
+    rod(v(base.x, sleeve - 0.04, base.z), v(base.x, sleeve + 0.006, base.z), 0.018, 0x15151a),
+    rod(collar(0.18), ball, 0.018, 0x151517),
   );
+  if (boom) {
+    const arm = joint.clone().sub(grip).normalize();
+    const back = (d: number) => joint.clone().addScaledVector(arm, d);
+    stand.add(
+      rod(grip, back(0.16), 0.007, 0x272832),
+      rod(back(0.075), back(0.17), 0.018, 0x171719),
+      rod(back(-0.027), back(0.027), 0.026, 0x414144),
+      rod(collar(0.111), collar(0.141), 0.022, 0x15151a),
+    );
+  }
   for (let i = 0; i < 3; i++)
     stand.add(
       rod(
@@ -66,10 +77,8 @@ export function singer(scene: T.Scene, rig: PlayerRig, show: Show) {
     new T.TorusGeometry(0.029, 0.0019, 8, 36),
     new T.MeshStandardMaterial({ color: 0x595e60, roughness: 0.33, metalness: 0.7 }),
   );
-  const dir = ball.clone().sub(grip).normalize();
   band.quaternion.setFromUnitVectors(v(0, 0, 1), dir);
   band.position.copy(ball);
-  const collar = (d: number) => ball.clone().addScaledVector(dir, -d);
   stand.add(
     band,
     rod(collar(0.023), collar(0.041), 0.021, 0x18181d),
@@ -77,24 +86,37 @@ export function singer(scene: T.Scene, rig: PlayerRig, show: Show) {
     rod(collar(0.116), collar(0.145), 0.021, 0x1c1c1f),
     rod(collar(0.177), collar(0.201), 0.012, 0x737879),
   );
+  grill.name = 'Microphone grille';
   grill.position.copy(ball);
   stand.add(grill);
   const lead = new T.CatmullRomCurve3([
-    v(-0.051, y - 0.067, 0.378),
-    v(-0.068, y - 0.15, 0.44),
-    v(-0.062, y - 0.44, 0.389),
-    v(-0.054, 0.31, 0.36),
-    v(-0.05, 0.02, 0.42),
-    v(-0.27, 0.005, 0.61),
-    v(-0.96, 0.005, 0.56),
-    v(-1.53, 0.005, 0.64),
-    v(-2.5, 0.005, 1.03),
+    collar(0.201),
+    collar(0.253).add(v(0, -0.07, 0.012)),
+    joint.clone().add(v(0.026, -0.103, 0.018)),
+    v(base.x + 0.014, sleeve * 0.58, base.z + 0.015),
+    base.clone().add(v(0.026, 0.052, 0.031)),
+    base.clone().add(v(0.009, -0.013, 0.118)),
+    v(base.x - 0.39, 0.005, base.z + 0.166),
+    v(base.x - 1.12, 0.005, base.z + 0.103),
+    v(base.x - 2.72, 0.005, base.z + 0.234),
   ]);
   stand.add(
-    new T.Mesh(new T.TubeGeometry(lead, 96, 0.0036, 6, false), new T.MeshStandardMaterial({ color: 0x171516 })),
+    new T.Mesh(
+      new T.TubeGeometry(lead, 96, 0.0036, 6, false),
+      new T.MeshStandardMaterial({ color: 0x171516 }),
+    ),
   );
   rig.root.add(stand);
   enableShadows(stand);
+  return grill;
+}
+
+export function singer(scene: T.Scene, rig: PlayerRig, show: Show) {
+  const y = rig.local(rig.head).y - rig.v0 - 0.084;
+  const base = v(-0.046, 0.018, 0.35),
+    grip = v(-0.035, y - 0.046, 0.328);
+  const ball = v(0, y, 0.208);
+  microphone(rig, base, grip, ball, false);
   // Gestures follow phrases. A long pause or a sustained line changes the
   // gesture without making every repetition a metronomic arm raise.
   const phrases: { time: number; end: number; high: number }[] = [];

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Object3D, PerspectiveCamera, Vector3 } from 'three';
+import { fingerAudit } from '../src/band/finger-audit';
 import { auditFrames, classifyContact } from '../src/band/frame-audit';
 import { clearance } from '../src/band/audit';
 import { neckBounds } from '../src/band/gear/neck';
@@ -32,7 +33,7 @@ describe('clearance along an active string', () => {
 });
 
 describe('parallel close-ups', () => {
-  it.each([0.648, 0.864])('uses the actual scale and neck transform at %f m', scale => {
+  it.each([0.648, 0.864])('uses the actual scale and neck transform at %f m', (scale) => {
     const instrument = new Object3D();
     const camera = new PerspectiveCamera(32, 941 / 326, 0.025, 40);
     for (const roll of [0.17, 0.29, 0.47]) {
@@ -91,7 +92,7 @@ describe('recording cut boundaries', () => {
         out
           .getChannelData(i)
           .slice(1)
-          .every(n => n === 0),
+          .every((n) => n === 0),
       ).toBe(true);
     }
     expect(() => cutAudio(input, 0.3, 0.1)).toThrow();
@@ -121,6 +122,48 @@ describe('left-hand pose selection', () => {
     expect(poseCost(neutral, 0.0001, -0.00001)).toBeGreaterThan(tight);
     expect(poseCost(neutral, Infinity, 0)).toBeGreaterThan(tight);
     expect(poseCost({ ...neutral, thumb: Infinity }, 0, 0)).toBe(0);
+  });
+});
+
+describe('adjacent skin during a grip change', () => {
+  const knuckles = [pt(0, 0), pt(0, 0), pt(0, 0), pt(0, 0)];
+  const flat: [Vector3, Vector3, Vector3] = [pt(0.01, 0), pt(0.04, 0), pt(0.01, 0.03)];
+  const up: [Vector3, Vector3, Vector3] = [
+    pt(0.02, 0.01, -0.004),
+    pt(0.02, 0.01, 0.004),
+    pt(0.02, 0.02, 0.004),
+  ];
+  it('counts each crossing once, in both orders, without changing earlier peak times', () => {
+    const check = fingerAudit();
+    expect(check.read(0, 6, [[flat], [up], [], [flat]], knuckles)).toBe(1);
+    expect(check.read(1, 6.1, [[up], [flat], [], []], knuckles)).toBe(1);
+    expect(check.result[0]).toMatchObject({
+      fingers: [1, 2],
+      sampled: 2,
+      intersecting: 2,
+      histogram: { 1: 2 },
+      peak: { frame: 0, seconds: 6, pairs: 1 },
+    });
+    expect(check.result[1]).toMatchObject({ sampled: 0, peak: null });
+    const free = up.map((p) => p.clone().add(pt(0, 0, 0.01))) as typeof up;
+    expect(check.read(2, 6.2, [[flat], [free], [flat], [flat]], knuckles)).toBe(0);
+    expect(check.result[0].histogram).toEqual({ 0: 1, 1: 2 });
+  });
+  it('excludes webbing, coplanar contact and a shared vertex', () => {
+    const check = fingerAudit();
+    const base = pt(0.02, 0.01);
+    expect(check.read(1, 0, [[flat], [up], [], []], [base, ...knuckles.slice(1)])).toBe(0);
+    expect(check.result[0].sampled).toBe(0);
+    const vertex = [flat[1], pt(0.04, 0, 0.01), pt(0.035, 0.01, 0.01)] as typeof flat;
+    expect(check.read(2, 0.5, [[flat], [flat], [vertex], []], knuckles)).toBe(0);
+    expect(check.result[1]).toMatchObject({ sampled: 1, intersecting: 0, peak: null });
+  });
+  it('records the local maximum separately for each adjacent pair', () => {
+    const check = fingerAudit();
+    expect(check.read(3, 1, [[flat], [], [up], [flat]], knuckles)).toBe(1);
+    expect(check.result[2].peak).toEqual({ frame: 3, seconds: 1, pairs: 1 });
+    expect(check.result[0].peak).toBeNull();
+    expect(check.read(4, 1.1, [[flat], [], [up], []], knuckles)).toBe(0);
   });
 });
 

@@ -148,8 +148,10 @@ npm run preview
 Build WASM and install the packages as above. This separate local workflow
 also uses FFmpeg, ffprobe and desktop Chrome. Supply your own Guitar Pro
 score with percussion and one to three picked guitar or bass parts, and
-a matching MP3 or WAV. A vocal staff can drive the singer. Omit
-`--midi score.mid` to use the score's own playback events.
+a matching MP3 or WAV. Omit `--midi score.mid` to use the score's own
+playback events. With a vocal staff the first guitarist sings at a boom mic.
+Use `--vocalist solo` during preparation for a separate singer, or pass a
+part number such as `--vocalist 2` to give the mic to another player.
 
 ```sh
 npm run band:prepare -- --tab score.gp --audio mix.mp3 --midi score.mid --name take
@@ -159,27 +161,48 @@ npm run band:render -- take --label Live
 npm run band:render -- take --view boards --label Fretboards
 ```
 
-Choose **Instruments** to change the guitar, bass and kit. Compatible parts
+Choose **Stage & gear** to change the guitar, bass and kit. Compatible parts
 start with the TL62B, Jazzmaster, 4001 and Ludwig Classic Maple. Run
 `npm run --silent band:studio -- --list-instruments` for the IDs and defaults.
 For two guitars followed by bass, add `--instruments jazzmaster,tl62b,4001 --kit tama`
 to the studio build command to set a different starting lineup. The audit and
 renderer inherit it unless you override the corresponding option.
 
+Under **Stage order**, read the positions from the audience's left. For guitar 1
+singing with guitar 2 and bass, the bass starts on the left and guitar 2 on
+the right. Choose the reverse order and **Apply** to swap the two in place.
+To use this order for a movie, run `npm run band:render -- take --stage-order 2,1,3 --label Reverse`
+for that track list. The browser keeps changes in the URL. Each number refers
+to the original one-based TAB part, including the guitarist at the mic.
+
 For a separate 3D viewer without a take, run
 `npm run band:instruments` and open `.local/band.noindex/Instruments.html`
 in Chrome. Compare fingerboard finishes, inspect the tuners or save a
 static GLB. Switch among [six drum kits](specs/architecture/band-stage.md#instruments)
 to inspect the snare, wires, cymbal or pedal from the same camera angle.
+
+The arrows under the TAB show the current stroke and the ones ahead.
+Palm-muted attacks use downpicking. Look for **PM** beside the arrow.
+Nearby open strokes stay close to the bridge. The bass player turns the
+hand and pick together to keep the wrist in line with the forearm.
+For two-note power chords, preparation compares each guitarist's hand span
+with the distance between stops. The instrument keeps its physical dimensions.
+Guitar strums follow the written rhythm, including silent returns between
+successive strokes in the same direction. A quick bass line alternates
+the pick. Try 0.25× playback to see a grip change or a return in the air.
+
 `band:audit` measures the posed fingers against the wires in Chrome and
 writes contact and drum diagnostics to a private JSON file.
 For a full 60 fps contact check, run `npm run band:audit -- take --frames`.
+The report also gives the peak contact time for each adjacent pair of
+fretting fingers, including during rests.
 Open `.local/band.noindex/take/Band Studio.html` in Chrome. **All fretboards**
 compares the hands with scrolling TAB. **Follow fretboard** tracks one
 player. Edit the cuts, then use **Export video** to save a cut or the full
 performance at 720p30. For a 1080p60 MP4 with your edits, add
 `--cuts path/to/cuts.json` to the first render command and choose a new
-label. The take directory and standalone page include the local recording
+label. Add `--pipe` to a render command to skip the intermediate H.264 file.
+The take directory and standalone page include the local recording
 and models. Keep them private. [Inputs, shortcuts and limitations](specs/architecture/band-stage.md)
 
 Run `npm run band:studio -- take --audience` to add 228 concertgoers.

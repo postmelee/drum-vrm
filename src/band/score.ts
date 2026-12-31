@@ -79,7 +79,8 @@ function noteOf(n: alpha.model.Note, curves: Map<alpha.model.Note, Curve>): Stri
     palm: n.isPalmMute,
     bend: curves.get(n) ?? [],
     vibrato: !!(n.vibrato || n.beat.vibrato || n.tieOrigin?.vibrato),
-    into: n.slideInType === SlideInType.IntoFromBelow ? 1 : n.slideInType === SlideInType.IntoFromAbove ? -1 : 0,
+    into:
+      n.slideInType === SlideInType.IntoFromBelow ? 1 : n.slideInType === SlideInType.IntoFromAbove ? -1 : 0,
   };
 }
 
@@ -120,7 +121,15 @@ export function readScore(bytes: Uint8Array) {
     }
     return events;
   });
-  return { score, drums, bars, attacks, division: file.division, tickShift: file.tickShift, midi: file.toBinary() };
+  return {
+    score,
+    drums,
+    bars,
+    attacks,
+    division: file.division,
+    tickShift: file.tickShift,
+    midi: file.toBinary(),
+  };
 }
 
 // Lookup slices already reflect swing, pickups, alternate endings and repeats.
@@ -161,13 +170,18 @@ function matching(a: Event[], b: Event[]) {
   return a.length === b.length && a.every((e, i) => !order(e, b[i]));
 }
 
+const strikes = (n: StringNote) => !n.tie && !n.legato;
+
 function mergeFrames(frames: Chord[]) {
   const merged: Chord[] = [];
   for (const frame of frames.sort((a, b) => a.time - b.time)) {
     const last = merged.at(-1);
     if (last && last.time === frame.time && last.end === frame.end) {
-      if (last.pick && frame.pick && last.pick !== frame.pick) throw Error('Conflicting simultaneous picks.');
-      last.pick ||= frame.pick;
+      // A sustained voice cannot dictate the stroke on another string.
+      const a = last.notes.some(strikes) ? last.pick : 0;
+      const b = frame.notes.some(strikes) ? frame.pick : 0;
+      if (a && b && a !== b) throw Error('Conflicting simultaneous picks.');
+      last.pick = a || b;
       last.notes.push(...frame.notes);
     } else if (last && last.end > frame.time + 1e-6) {
       throw Error('Overlapping voices on one fretboard need an explicit reduction.');
@@ -182,7 +196,8 @@ function mergeFrames(frames: Chord[]) {
       if (
         (n.tie || n.legato) &&
         !(
-          prior?.end === frame.time && prior.notes.some(p => p.string === n.string && (!n.tie || p.fret === n.fret))
+          prior?.end === frame.time &&
+          prior.notes.some(p => p.string === n.string && (!n.tie || p.fret === n.fret))
         )
       )
         throw Error('A tie or legato needs an adjacent origin on the same string.');
@@ -254,7 +269,9 @@ export function unpack(gp: ReturnType<typeof readScore>, plan: Timeline, verify 
       // Require one consistent interpretation for the entire track.
       if (!matching(emitted, evidence) && !(drums && matching(written, evidence)))
         throw Error(
-          'GP/MIDI attack mismatch in track ' + (tr.index + 1) + '. Use matching parts or omit the optional MIDI.',
+          'GP/MIDI attack mismatch in track ' +
+            (tr.index + 1) +
+            '. Use matching parts or omit the optional MIDI.',
         );
     }
     matches.push(emitted.length);
@@ -305,12 +322,21 @@ function sameContact(n: StringNote, x: StringNote) {
   );
 }
 
+function validPick(frame: Chord, pick: number) {
+  const attacks = frame.notes.filter(strikes);
+  if (!attacks.length) return pick === 0;
+  // Preserve the GP mark in the input. Only the performed direction of
+  // a real palm-muted attack may override a written stroke.
+  if (attacks.some(n => n.palm)) return pick === 1;
+  return (pick === 1 || pick === -1) && (!frame.pick || pick === frame.pick);
+}
+
 export function assign(part: TabInput, plan: (json: string) => string): TabPart {
   const { kind, strings, frames } = part;
-  const result = JSON.parse(plan(JSON.stringify({ kind, strings, frames, capo: part.capo }))) as Pick<
-    TabPart,
-    'frames' | 'warnings'
-  >;
+  const powerGrip = part.powerGrip && { ...part.powerGrip, tuning: part.tuning };
+  const result = JSON.parse(
+    plan(JSON.stringify({ kind, strings, frames, capo: part.capo, powerGrip })),
+  ) as Pick<TabPart, 'frames' | 'warnings'>;
   if (
     !Array.isArray(result?.warnings) ||
     !result.warnings.every(w => typeof w === 'string') ||
@@ -318,7 +344,6 @@ export function assign(part: TabInput, plan: (json: string) => string): TabPart 
     result.frames.length !== frames.length ||
     result.frames.some((f, i) => {
       const x = frames[i];
-      const attack = x.notes.some(n => !n.tie && !n.legato);
       return (
         !f ||
         !close(f.time, x.time) ||
@@ -327,7 +352,7 @@ export function assign(part: TabInput, plan: (json: string) => string): TabPart 
         !Number.isFinite(f.position) ||
         f.position < 1 ||
         f.position > 36 ||
-        (attack ? ![1, -1].includes(f.pick) || (!!x.pick && f.pick !== x.pick) : f.pick !== 0) ||
+        !validPick(x, f.pick) ||
         !Array.isArray(f.notes) ||
         f.notes.length !== x.notes.length ||
         f.notes.some((n, j) => !n || !sameContact(n, x.notes[j]))

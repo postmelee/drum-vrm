@@ -15,6 +15,8 @@ new motion code, retain its arm solver, strap and cable anchors and feed it
 the selected model and bridge-side 4001 picking point. Preserve renderer
 options for both models and motion. Rebuild WASM and prepare again after Rust
 changes. Test model switching and edited cuts with both audience settings.
+Keep the [two studio entry points](decisions/0007-band-studio-boundary.md) independent.
+Use `--stage-order` for positions and preserve TAB indices for casts, gear and shots.
 
 ## Check a local band take
 
@@ -23,10 +25,16 @@ and recording work. Build WASM, then run `band:prepare`, `band:studio`,
 `band:audit` and `band:render` as in the [quick start](../README.md#band-studio-on-your-computer).
 Use `npm run band:instruments` for the standalone [instrument viewer](../specs/architecture/band-stage.md#instruments).
 See [model and clearance checks](verification/band-instruments.md) when changing the hardware.
+Re-prepare older takes for the [corrected hi-hat assembly](verification/band-drums.md#hi-hat-seating-follow-up-2026-12-31-utc)
+before rebuilding their studio or film.
 Keep the HTML, take and rendered films private. Review the
-[measurement limits](verification/band-stage.md) before comparing a new rig.
-Check same-time seeks, string contacts, paths between hits and the decoded
-movie. The production drum workflow below remains independent.
+[measurement limits](verification/band-stage.md) and the
+[hand, strap and stick checks](verification/band-motion.md) before comparing
+a new rig.
+Re-prepare with the intended models for the hand-span estimates and
+shared vocal role. See [the combined playback checks](verification/band-playing-fit.md).
+Check same-time seeks, both hands during transitions, string contacts,
+paths between hits and the decoded movie. The production drum workflow below remains independent.
 
 For the full floor, run `npm run band:studio -- take --audience`.
 Inspect the same opening from the pit, stage and crowd cameras on both

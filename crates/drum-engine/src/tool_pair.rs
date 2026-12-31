@@ -111,6 +111,27 @@ fn bound(a: Band, b: Band, depth: usize, best: f64, tolerance: f64) -> f64 {
         })
     }
 }
+/// A rigid, tapered stick against a body capsule. Reuse the same terminal
+/// subdivision, degeneracy reserve and shaft radius as the two-tool query.
+pub(super) fn against_capsule(stick: (Vec3, Vec3), (start, end, radius): (Vec3, Vec3, f64)) -> f64 {
+    let max_radius = crate::stick_geometry::profile().terminal.last().unwrap()[1];
+    let coarse = axis_distance(stick.0, stick.1, start, end) - max_radius - radius;
+    if coarse >= crate::posture::MARGIN + 1e-9 {
+        return coarse;
+    }
+    let capsule = Band {
+        start,
+        end,
+        start_radius: radius,
+        end_radius: radius,
+    };
+    bands(stick, 0.)
+        .into_iter()
+        .rev()
+        .fold(f64::INFINITY, |best, b| {
+            best.min(bound(b, capsule, 0, best, f64::INFINITY))
+        })
+}
 /// For a pass/fail check, the first failing band settles the result.
 /// Visit the shafts first, using the same bounds as the full minimum.
 pub(super) fn meets_margin(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> bool {

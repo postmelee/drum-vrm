@@ -86,6 +86,16 @@ describes the moving parts and the limits of the collision checks.
 
 ## Shared calibration
 
+[Drumeo's setup photographs](https://www.drumeo.com/beat/set-up-drums/)
+show the bottom bell pointing down, with the top bell pointing up on
+the clutch. Both bronze plates in the pinned Innerscene GLB have the
+same upward curve. The [band adapter](../../src/band/kits/hihat.ts)
+turns the lower plate and its lathe lines together before measurement.
+It leaves the upper strike surface in place. The 2 mm closed clearance
+at the source radius follows the [native display convention](../../specs/architecture/equipment-contact.md)
+to accommodate visual rocking. Closing the real pedal brings the rims
+into contact. The model does not simulate pressure or elastic deformation.
+
 The replacement path preserves both source membranes and their transforms,
 the bronze playing surfaces, hi-hat mechanism metadata and ride profile.
 It projects new UVs on those surfaces. The contact mesh of a ported kick

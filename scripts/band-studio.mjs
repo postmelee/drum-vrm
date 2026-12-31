@@ -3,6 +3,7 @@ import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { build } from 'vite';
+import { selectStageOrder, stageOrderCode } from '../src/band/stage-order.ts';
 import { gearDefaults, kitModels, selectGear, stringModels } from '../src/band/gear/catalog.ts';
 
 const { values, positionals } = parseArgs({
@@ -10,6 +11,7 @@ const { values, positionals } = parseArgs({
     audience: { type: 'boolean' },
     instruments: { type: 'string' },
     kit: { type: 'string' },
+    'stage-order': { type: 'string' },
     'list-instruments': { type: 'boolean' },
   },
   allowPositionals: true,
@@ -28,6 +30,7 @@ const project = JSON.parse(source);
 const params = new URLSearchParams();
 for (const key of ['kit', 'instruments']) if (values[key] !== undefined) params.set(key, values[key]);
 const gear = selectGear(project, params);
+const order = stageOrderCode(selectStageOrder(project, values['stage-order']));
 const hash = b => createHash('sha256').update(b).digest('hex');
 const wasm = read('src/wasm/drum_engine_bg.wasm');
 if (hash(wasm) !== project.wasm) throw Error('Engine changed. Run band:prepare again.');
@@ -69,6 +72,7 @@ const recording = read(join(dir, 'recording'));
 const prepared = read(join(dir, 'drums'));
 add('project', source);
 add('gear-defaults', Buffer.from(JSON.stringify(gear)));
+add('stage-order', Buffer.from(order));
 add('prepared', prepared, project.drumHash);
 add(
   'notices',
@@ -97,4 +101,5 @@ const html =
 mkdirSync(dir, { recursive: true });
 write(destination + '.partial', html);
 renameSync(destination + '.partial', destination);
+console.log('Stage order from audience left', order);
 console.log('Private studio', destination);

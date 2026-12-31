@@ -4,6 +4,7 @@ import { solveBentChain } from '../rig-humanoid';
 import { studioShading } from '../vrm-materials';
 import { loadLocalVRM } from '../vrm-import';
 import { turn, v } from './space';
+import type { Phrasing } from './phrasing';
 
 export type Placement = { x: number; z: number; yaw: number };
 import { STAGE_FLOOR } from './venue';
@@ -56,6 +57,25 @@ export async function actor(data: Uint8Array<ArrayBuffer>) {
   return { vrm, name: info.name };
 }
 
+// Transport the twist relative to the bent forearm. The fretting
+// hand wraps around the neck, centring its twist near a half turn.
+// A shortest-arc interpolation from zero has a seam at that pose.
+// The sine of the relative twist is invariant to quaternion sign.
+export function frettingForearm(neutral: Quaternion, aligned: Quaternion, axis: Vector3) {
+  const residual = aligned.clone().invert().multiply(neutral);
+  const sin = 2 * residual.w * (axis.x * residual.x + axis.y * residual.y + axis.z * residual.z);
+  const share = 0.23 * (Math.PI - sin);
+  return aligned.clone().multiply(new Quaternion().setFromAxisAngle(axis, share));
+}
+
+// Keep both interphalangeal joints bending in the same plane. Applying
+// the original pole twice reverses the last joint when the fingertip
+// passes behind the middle joint during a tight curl.
+export function distalPole(root: Vector3, middle: Vector3, tip: Vector3, pole: Vector3) {
+  const normal = tip.clone().sub(root).cross(pole);
+  return normal.cross(tip.clone().sub(middle)).normalize();
+}
+
 export type Side = 'left' | 'right';
 export const sides = ['left', 'right'] as const;
 type Joint = Object3D;
@@ -73,7 +93,7 @@ export class PlayerRig {
   readonly footY: number;
   readonly head: Joint;
   readonly hips: Joint;
-  readonly sideQ: Quaternion;
+  readonly sideQ = new Quaternion();
   readonly hipHeight: number;
   readonly fingerWidth: number;
   readonly handLength: number;
@@ -81,6 +101,7 @@ export class PlayerRig {
   readonly armLength: number;
   readonly v0: number;
   private readonly hair: { joint: Joint; weight: number }[] = [];
+  private frets = false;
   private hairLag = 0;
   private hairRoll = 0;
   reachError = 0;
@@ -141,9 +162,12 @@ export class PlayerRig {
     this.handLength = this.fingers.left[2].offset.length();
     this.armLength = this.arms.left.lengths.reduce((a, b) => a + b);
     this.shoulder = this.arms.left.a.getWorldPosition(v()).add(v(0, -floor, 0));
+    this.place(slot);
+  }
+  place(slot: Placement) {
     this.root.position.set(slot.x, FLOOR, slot.z);
     this.root.rotation.y = slot.yaw;
-    this.sideQ = this.root.quaternion.clone().invert();
+    this.sideQ.copy(this.root.quaternion).invert();
     this.root.updateMatrixWorld(true);
   }
   node(key: string) {
@@ -177,7 +201,9 @@ export class PlayerRig {
       const aligned = new Quaternion()
         .setFromUnitVectors(chain.axes[1].clone().applyQuaternion(end), forearm)
         .multiply(end);
-      neutral.slerp(aligned, 0.77);
+      if (this.frets && chain === this.arms.left)
+        neutral.copy(frettingForearm(neutral, aligned, chain.axes[1]));
+      else neutral.slerp(aligned, 0.77);
     }
     this.orient(chain.b, neutral);
     this.orient(chain.end, end);
@@ -192,13 +218,14 @@ export class PlayerRig {
       [a, b] = l.lengths;
     const aim = target.clone(),
       dist = aim.distanceTo(root);
-    const curl =
-      (index === 0 ? 0.4 : 0.76) *
-      Math.max(0, Math.min(1, (a + b + tip - dist) / 0.011)) *
-      (1 - Math.min(1, barre / 0.012));
+    const curled = this.frets && index > 0;
+    const length = a + b + tip;
+    const slack = Math.max(0, length - dist);
+    const flex = curled ? 1 - Math.exp(-slack / (length * 0.25)) : Math.min(1, slack / 0.011);
+    const curl = (index === 0 ? 0.4 : 0.76) * flex * (1 - Math.min(1, barre / 0.012));
     const bc = Math.sqrt(b * b + tip * tip + 2 * b * tip * Math.cos(curl));
     const middle = solveBentChain(root, aim, [a, bc], pole);
-    const last = solveBentChain(middle, aim, [b, tip], pole);
+    const last = solveBentChain(middle, aim, [b, tip], curled ? distalPole(root, middle, aim, pole) : pole);
     // Transport each local bend from its parent. A rest-space shortest
     // arc at each segment would twist the nail independently of the palm.
     const bend = (joint: Joint, rest: Vector3, dir: Vector3) => {
@@ -221,47 +248,59 @@ export class PlayerRig {
     lean: number,
     voice = 0,
     anchor = 0,
-    playingStrings = false,
+    phrase?: Phrasing,
+    stance?: Vector3,
   ) {
+    const playingStrings = (this.frets = !!phrase);
     this.reachError = this.tipError = 0;
     const h = this.vrm.humanoid;
     h.resetNormalizedPose();
     const s = this.seed,
       phase = beat * Math.PI * 2 - 0.25 + s * 0.23;
-    const lift = energy * (0.6 + 0.4 * Math.sin(phase * 0.125 + s));
+    const lift = phrase
+      ? phrase.drive * 0.67 + 0.18 * phrase.kick + 0.19 * phrase.start
+      : energy * (0.6 + 0.4 * Math.sin(phase * 0.125 + s));
     const slow = 0.79 * Math.sin(phase * 0.125 + s) + 0.3 * Math.sin(phase / 19 + 2 * s);
-    const sway = slow * (0.023 + 0.037 * energy) * (1 - anchor * 0.73);
+    const sway = phrase?.sway ?? slow * (0.023 + 0.037 * energy) * (1 - anchor * 0.73);
     const bob =
       Math.cos(phase - 0.5) * (0.003 + 0.009 * energy) -
       0.009 * accent -
       0.008 * energy * Math.sin(phase * 0.25 + s);
-    const drop = 0.059 - bob + 0.009 * Math.sin(phase * 0.5 + s);
-    this.hips.position
-      .copy(this.restHips)
-      .add(v(sway, -drop - this.v0, 0.033 * anchor + 0.014 * Math.sin(phase * 0.25 + s)));
-    this.hips.quaternion.copy(turn(0.032, 0.056 * Math.sin(phase * 0.125 + s), (-0.042 * sway) / 0.05));
+    const drop = 0.059 - (phrase?.lower ?? bob - 0.009 * Math.sin(phase * 0.5 + s));
+    const advance = phrase
+      ? 0.009 * phrase.breath + 0.005 * phrase.drive + 0.003 * phrase.start
+      : 0.033 * anchor + 0.014 * Math.sin(phase * 0.25 + s);
+    const hipTurn = phrase
+      ? 0.051 * phrase.balance - 0.026 * phrase.lean + 0.02 * phrase.breath
+      : 0.056 * Math.sin(phase * 0.125 + s);
+    this.hips.position.copy(this.restHips).add(v(sway, -drop - this.v0, advance));
+    if (stance) this.hips.position.add(stance);
+    this.hips.quaternion.copy(turn(0.032, hipTurn, (-0.042 * sway) / 0.05));
     const spine = this.node('spine'),
       chest = h.getNormalizedBoneNode('chest') ?? spine;
     // Bring the picking shoulder forward when wearing a strap. Counter
     // part of the torso tilt at the neck to keep the gaze on the board.
-    const incline = playingStrings ? 0.16 : 0;
-    spine.quaternion.multiply(
-      turn(0.019 + incline + lift * 0.058 + 0.033 * accent, Math.sin(phase * 0.25) * 0.039, -sway * 0.9),
-    );
-    chest.quaternion.multiply(
-      turn(
-        0.014 + 0.5 * incline + lift * 0.024,
-        (playingStrings ? 0.07 : 0) + 0.087 * Math.sin(phase * 0.125 - s) + lean * 0.06,
-        sway * 0.52,
-      ),
-    );
-    const drive = energy * (0.68 + 0.32 * Math.cos(phase / 12 + s));
-    const nod = 0.042 * Math.cos(phase * 0.5 - s) + (0.1 * drive + 0.025) * Math.cos(phase + 0.44) + 0.043 * accent;
+    const incline = phrase ? 0.171 + 0.023 * phrase.start + 0.016 * phrase.kick : 0;
+    const spineTurn = phrase
+      ? 0.036 * phrase.stress + 0.024 * phrase.balance - 0.029 * phrase.lean
+      : Math.sin(phase * 0.25) * 0.039;
+    const chestTurn = phrase
+      ? 0.155 + 0.048 * phrase.balance + 0.057 * phrase.stress + 0.034 * phrase.lean
+      : 0.087 * Math.sin(phase * 0.125 - s);
+    spine.quaternion.multiply(turn(0.019 + incline + lift * 0.058 + 0.033 * accent, spineTurn, -sway * 0.9));
+    chest.quaternion.multiply(turn(0.014 + 0.5 * incline + lift * 0.024, chestTurn + lean * 0.06, sway * 0.52));
+    const drive = phrase?.drive ?? energy * (0.68 + 0.32 * Math.cos(phase / 12 + s));
+    const nod =
+      phrase?.nod ??
+      0.042 * Math.cos(phase * 0.5 - s) + (0.1 * drive + 0.025) * Math.cos(phase + 0.44) + 0.043 * accent;
     this.head.quaternion.copy(
       turn(
         lean * 0.38 - incline * 1.24 + nod - 0.11 * voice,
-        lean * 0.45 + 0.14 * Math.sin(phase * 0.125 + s * 0.75),
-        -0.067 * Math.sin(phase * 0.25 + s),
+        lean * 0.45 +
+          (phrase ? 0.08 * phrase.lean - 0.094 * phrase.balance : 0.14 * Math.sin(phase * 0.125 + s * 0.75)),
+        phrase
+          ? -0.06 * phrase.balance - 0.037 * phrase.stress + 0.03 * phrase.breath
+          : -0.067 * Math.sin(phase * 0.25 + s),
       ),
     );
     // Bounded phase lag on authored head springs, with no accumulated
@@ -274,8 +313,8 @@ export class PlayerRig {
       n?.quaternion.copy(
         turn(
           0,
-          -sign * ((playingStrings && sign < 0 ? 0.58 : 0.18) + 0.047 * lift),
-          sign * (-0.055 + 0.069 * accent),
+          -sign * ((playingStrings && sign < 0 ? 0.634 : 0.18) + 0.047 * lift),
+          sign * (-0.055 + 0.069 * accent + (phrase && sign < 0 ? 0.046 * phrase.stress : 0)),
         ),
       );
       const foot = v(sign * (0.17 + 0.016 * Math.sin(s)), this.footY, sign * 0.086 - 0.035);
