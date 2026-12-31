@@ -145,7 +145,6 @@ const defaultKit = scene.getKitLayout();
 let plan: PerformancePlan | null = null;
 let bytes: Uint8Array | null = null;
 let audio: StudioTransport | null = null;
-let updateComparison: (()=>void) | undefined;
 const youtube = mountYouTube(() => audio, () => plan, () => sourceReferences.find(ref=>ref.kind==='midi')?.sha256,
   () => { controls(); refreshLoop(); }, () => openPanel(null),
   (title,action) => notifications.post('audio', 'warning', {title, action:action ?? panelAction('source','youtube-url')}),
@@ -1138,7 +1137,6 @@ function controls() {
   get('export-progress').hidden = !exporting;
   youtube.update(locked || exporting || modelBusy, !!opening && !busy && !exporting && !modelBusy);
   arrival.update(busy || exporting || modelBusy);
-  updateComparison?.();
 }
 let displayRequest = 0;
 function updateFrame(time: number) {
@@ -2505,55 +2503,7 @@ if (mcpEnabled) {
   };
 }
 
-// The opt-in design study shares one renderer and prepared performance with Studio.
-if (import.meta.env.DEV && import.meta.env.LOCAL_COMPARE) {
-  const {mountComparison}=await import('./drum-comparison');
-  await initializeStudio(true);
-  openPanel('source');
-  const motion=new WeakMap<Uint8Array,NonNullable<ReturnType<EngineClient['snapshotDemo']>>>();
-  updateComparison=mountComparison(get('panel-source'),notifications,{
-    state:()=>({generation:loadGeneration,locked:busy || exporting || modelBusy || disposed,
-      midi:plan ? bytes : null,video:!get('youtube-dock').hidden,tab:youtube.tabAudio,
-      hasRecording:!!youtube.preparedAudio}),
-    async load(midi,name,id,sameSong,start,signal,preview) {
-      if (wav) {
-        notifications.post('conversion','warning',{title:msg('Remove the WAV before comparing drums.','드럼을 비교하려면 WAV를 먼저 제거하세요.'),action:panelAction('source','wav-remove')});
-        return;
-      }
-      if (bytes===midi && plan) {
-        if (!audio?.playing) get<HTMLButtonElement>('play').click();
-        return;
-      }
-      const video=sameSong && !get('youtube-dock').hidden;
-      const tab=sameSong && youtube.tabAudio;
-      const recording=sameSong ? youtube.preparedAudio : preview;
-      const resume=!sameSong || audio?.playing;
-      const position=sameSong ? audio?.pause() ?? 0 : outputAtSong(start);
-      const prepared=motion.get(midi);
-      if (prepared) engine.offerDemo(prepared);
-      youtube.restore();
-      await loadFile(midi,name);
-      if (bytes!==midi || !plan || !audio || disposed || signal.aborted) return;
-      const snapshot=engine.snapshotDemo();
-      if (snapshot) motion.set(midi,snapshot);
-      youtube.restore({videoId:id,offsetSeconds:0,tempoPercent:100},recording?.recording.videoId===id ? recording : undefined);
-      audio.seek(position);
-      updateFrame(audio.currentTime);
-      controls();
-      if (tab) youtube.startRecording();
-      else if (video) get<HTMLButtonElement>('youtube-connect').click();
-      if (resume) get<HTMLButtonElement>('play').click();
-    },
-    toggleAudio(kind) {
-      const resume=audio?.playing;
-      const active=kind==='tab' ? youtube.tabAudio : !get('youtube-dock').hidden;
-      if (active) get<HTMLButtonElement>('youtube-stop').click();
-      else if (kind==='tab') youtube.startRecording();
-      else get<HTMLButtonElement>('youtube-connect').click();
-      if (resume && !audio?.playing) get<HTMLButtonElement>('play').click();
-    },
-  });
-} else if (import.meta.env.DEV && import.meta.env.DRUM_CONNECT && location.hash.startsWith('#connect=')) {
+if (import.meta.env.DEV && import.meta.env.DRUM_CONNECT && location.hash.startsWith('#connect=')) {
   const { connectedDrums, songsterrError } = await import('./landing-songsterr');
   const controller = new AbortController();
   const operation = notifications.begin('songsterr', {

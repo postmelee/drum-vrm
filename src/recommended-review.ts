@@ -2,7 +2,7 @@ import { nearest, type Evidence, type Timing } from './attack-review.ts';
 import { applied, asMove, type Entry } from './correction-panel.ts';
 import { validEnding } from './ending.ts';
 import { alignedRecovery, preservesChoice } from './final-review.ts';
-import { adjustClock, safeClock } from './fine-sync.ts';
+import { adjustClock, safeClock, stableEdits, type Adjustment } from './fine-sync.ts';
 import { assigned, conflictingMoves, safeMove, type Accent, type Measurement, type Move } from './performance-analysis.ts';
 import { comparisons, ownerAt } from './support-peaks.ts';
 import { followLevels } from './sync-dynamics.ts';
@@ -102,8 +102,8 @@ export function recommendedMoves(e:Evidence,score:Score,entries:Entry[],pairs:St
     ?candidates:[];
 }
 
-export function recommendedSync(e:Evidence,score:Score,entries:Entry[],pairs:StrokeEdit[]){
-  const pending=e.fine?.filter(f=>e.clock[f.index]?.video===f.anchor)??[];
+export function recommendedSync(e:Evidence,score:Score,entries:Entry[],pairs:StrokeEdit[],manual?:ReadonlySet<number>){
+  const pending=e.fine?.filter(f=>!manual?.has(f.index)&&e.clock[f.index]?.video===f.anchor)??[];
   if(!pending.length)return [];
   const next=adjustClock(e.clock,pending);
   if(entries.some(n=>n.selected&&n.proposal?.recovery&&!alignedRecovery(n.proposal,next)))return [];
@@ -126,8 +126,8 @@ export function recommendedLevels(e:Evidence,score:Score,levels:Measurement[],pr
 // Build the complete proposal against a draft clock. No state is changed
 // until the user accepts it and the playback clock is ready to commit.
 export function prepareRecommendation(e:Evidence,score:Score,entries:Entry[],pairs:StrokeEdit[],
-  levels:Measurement[],accents:Accent[],manual:ReadonlySet<string>,wavEnd?:number){
-  const sync=wavEnd===undefined?[]:recommendedSync(e,score,entries,pairs);
+  levels:Measurement[],accents:Accent[],manual:ReadonlySet<string>,wavEnd?:number,manualSync?:ReadonlySet<number>){
+  const sync=wavEnd===undefined?[]:recommendedSync(e,score,entries,pairs,manualSync);
   const clock=sync.length?adjustClock(e.clock,sync):e.clock;
   const draft={...e,clock};
   const measurements=levels.slice();
@@ -136,7 +136,7 @@ export function prepareRecommendation(e:Evidence,score:Score,entries:Entry[],pai
   const protectedIds=new Set([...manual,...accents.map(a=>a.id),...entries.filter(applied).map(n=>n.id)]);
   const selected=recommendedLevels(draft,score,measurements,protectedIds);
   if(!sync.length&&!moves.length&&!selected.length)return;
-  return {before:e.clock,clock,moves,selected};
+  return {before:e.clock,clock,sync,moves,selected};
 }
 
 // Use the exact entry objects and generated accents as a transaction receipt.
@@ -144,9 +144,12 @@ export function prepareRecommendation(e:Evidence,score:Score,entries:Entry[],pai
 export class Recommendation{
   private moves=new Map<Entry,Move>();
   private levels=new Map<string,Accent|undefined>();
-  readonly before?:SyncPoints;
-  readonly after?:SyncPoints;
-  constructor(before?:SyncPoints,after?:SyncPoints){this.before=before;this.after=after;}
+  private clock?:SyncPoints;
+  private sync:Adjustment[];
+  constructor(draft?:{clock:SyncPoints;sync:Adjustment[]}){
+    this.clock=draft?.clock;
+    this.sync=draft?.sync??[];
+  }
   add(entries:Entry[],levels:Measurement[],accents:Accent[]){
     for(const n of entries){
       n.selected=n.proposal!.target;n.strength=n.proposal!.strength;n.batch=true;
@@ -157,7 +160,7 @@ export class Recommendation{
       this.levels.set(a.id,a);accents.push(a);
     }
   }
-  get empty(){return !this.moves.size&&!this.levels.size&&this.before===this.after;}
+  get empty(){return !this.moves.size&&!this.levels.size&&!this.sync.length;}
   get levelIds(){return this.levels.keys();}
   release(entries:Entry[]){
     for(const entry of entries)this.moves.delete(entry);
@@ -170,6 +173,31 @@ export class Recommendation{
   follow(accents:Accent[]){
     const next=new Map(accents.map(a=>[a.id,a]));
     for(const id of this.levels.keys())this.levels.set(id,next.get(id));
+  }
+  // Follow only a successful edit of our own clock. Replacing the clock
+  // elsewhere ends our ownership even if its values happen to match.
+  retime(previous:SyncPoints,next:SyncPoints,manual:ReadonlySet<number>){
+    if(this.clock!==previous)return;
+    this.clock=next;
+    this.sync=this.sync.filter(f=>!manual.has(f.index));
+  }
+  // Call after undoing owned additions. Test the common case once, then
+  // isolate any groups that still support a retained hit or pair. A run
+  // and the neighbouring knots that keep its slopes valid always move together.
+  restoreTiming(e:Evidence,score:Score,entries:Entry[],pairs:StrokeEdit[]){
+    if(!this.sync.length||e.clock!==this.clock)return;
+    const moves=entries.flatMap(asMove);
+    const retained=entries.flatMap(n=>n.selected&&n.proposal?.recovery?[n.proposal]:[]);
+    const safe=(clock:SyncPoints)=>validTempo(clock,Infinity,Infinity)&&
+      retained.every(p=>alignedRecovery(p,clock))&&stableEdits(e,clock,moves,pairs,score.hits);
+    const all=adjustClock(e.clock,this.sync,false);
+    if(safe(all))return {clock:all,kept:false};
+    let clock=e.clock;
+    for(const group of this.sync){
+      const next=adjustClock(clock,[group],false);
+      if(safe(next))clock=next;
+    }
+    return {clock,kept:true};
   }
   undo(accents:Accent[]){
     for(const [n,original] of this.moves){
