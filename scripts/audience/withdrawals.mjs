@@ -170,7 +170,12 @@ export function planWithdrawals(people, cues, paths, dress) {
   for (const finish of [false, true]) {
     for (const item of tasks) build(item, true, true).polish(finish);
   }
+  // Fit the narrowest passages jointly, including a neighbour who is
+  // already making room. Establish the loaded wrist first so the reach
+  // can join it without changing either endpoint.
+  for (const item of tasks) build(item, true, true).passage(tasks);
   prepareReach(people, tasks, acts, locate, shell, cues);
+  for (const item of tasks) build(item, true, true).passage(tasks, true);
   swingFit(people, tasks, acts, locate, shell, cues);
   restoreDance(people, tasks, acts, locate, shell, cues);
 }

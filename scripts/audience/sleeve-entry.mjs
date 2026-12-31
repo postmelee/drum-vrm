@@ -337,7 +337,8 @@ export function prepareReach(people, tasks, acts, locate, shell, cues) {
   const changed = [];
   for (const task of tasks)
     for (const side of [0, 1]) {
-      if (!task.r.arms[side].entry.bow) continue;
+      // A blocked change from a high guard to a low one can leave
+      // no usable bend at all. Try a different guard in that case too.
       const cost = reach(context, task, { ...refine, inspect: true }, side);
       if (cost > 0.0002 && detour(context, task, side, cost)) changed.push(task);
     }

@@ -9,6 +9,18 @@ import { isolate, linearize, project } from './sleeve-arc.mjs';
 // its starting stance using the same limits throughout the search.
 const span = [24, 20, 21, 19, 10, 21, 17, 13];
 
+// Distance to another dancer's head in the crowd audit's scale.
+export function face(m, side, obs) {
+  const a = m.wrists[side];
+  let gap = 0.05;
+  for (const b of obs) {
+    const h = b.head;
+    const d = Math.hypot(a[12] - h[12], a[13] - h[13], a[14] - h[14]) / ((m.scale + b.scale) * 0.5);
+    gap = Math.min(gap, d - 0.186);
+  }
+  return gap;
+}
+
 function periods(tasks, cues) {
   const all = [],
     owner = new Map();
@@ -93,14 +105,14 @@ export function freeLane(context, task, side, fps, detail) {
   });
   const zeros = () => Array.from({ length: len }, () => span.map(() => 0));
   const basis = new Map(frames.map(f => [f, f.b]));
-  const limits = new Map(frames.map(f => [f, new Array(2 + f.obs.length).fill(0.0013)]));
+  const limits = new Map(frames.map(f => [f, new Array(3 + f.obs.length).fill(0.0013)]));
   let path = target;
   function gaps(f, step) {
     const frame = isolate(f.frame, side);
     if (path) swingPose(frame.pose, side, f.w, path, f.b, step);
     const m = shell(p, frame);
     const g = (b, upper = false) => clearance(m, side, b, 0.016, false, upper)?.gap ?? 0.016;
-    return [g(m, true), g(m), ...f.obs.map(o => g(o))];
+    return [g(m, true), g(m), ...f.obs.map(o => g(o)), face(m, side, f.obs)];
   }
   function score(cap = Infinity) {
     let peak = 0,

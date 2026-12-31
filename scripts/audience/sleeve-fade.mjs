@@ -2,20 +2,37 @@ import { swingWeight, easingWeights, easingPose, extendedGuard } from '../../src
 import { clearance } from './cloth-envelope.mjs';
 import { isolate, linearize, project } from './sleeve-arc.mjs';
 import { hz } from '../../src/band/crowd/drive.ts';
-import { freeLane } from './sleeve-swing.mjs';
+import { separate } from './sleeve-project.mjs';
+import { face, freeLane } from './sleeve-swing.mjs';
 const span = [22, 19, 27, 20, 21, 14, 11];
 
-// Distance to another dancer's head in the crowd audit's scale.
-function face(m, side, obs) {
-  const a = m.wrists[side];
-  let gap = 0.05;
-  for (const b of obs) {
-    const h = b.head;
-    const d = Math.hypot(a[12] - h[12], a[13] - h[13], a[14] - h[14]) / ((m.scale + b.scale) * 0.5);
-    gap = Math.min(gap, d - 0.186);
-  }
-  return gap;
+// When another chain remains under load the ordinary return to dance
+// may still sweep through the next receiver. Move the existing easing
+// controls just enough to clear that arm without taking room elsewhere.
+function passArm(frames, way, gap) {
+  const bounds = way.flatMap(() => span.map(() => [-0.62, 0.62]));
+  const samples = frames.map(f => ({
+    f,
+    columns: span.map((scale, k) => ({
+      channel: k,
+      scale,
+      stencil: f.b.map((w, j) => [j * span.length + k, w]),
+    })),
+  }));
+  const measure = ({ f, columns }, v, tweak) => {
+    const delta = columns.map(
+      ({ stencil, scale, channel }) =>
+        scale * stencil.reduce((d, [i, w]) => d + v[i] * w, 0) + (tweak?.channel === channel ? tweak.size : 0),
+    );
+    return gap(f, delta);
+  };
+  const { current, start, best } = separate(samples, measure, bounds, (_t, gaps, { f }) =>
+    gaps.map((d, k) => (k === gaps.length - 1 || f.busy[k - 2] ? 0.002 : Math.min(d, 0.001))),
+  );
+  if (best < start) return way.map((r, j) => r.map((v, k) => v + current[j * span.length + k] * span[k]));
+  return way;
 }
+
 function easeOut(ctx, { s, p, r }, side, fps, priority = false) {
   if (!s.knots[side]) return;
   const { shell, acts, people, locate } = ctx;
@@ -70,7 +87,10 @@ function easeOut(ctx, { s, p, r }, side, fps, priority = false) {
       ceiling.map(() => 0.00095),
     );
   }
-  if (!frames.length) return;
+  if (!frames.length) {
+    s.bends[side] = current ?? null;
+    return;
+  }
   const zero = () => Array.from({ length: 4 }, () => span.map(() => 0));
   let way = current ?? zero();
   function gap(f, step) {
@@ -78,6 +98,10 @@ function easeOut(ctx, { s, p, r }, side, fps, priority = false) {
     const a = span.map((_, i) => f.b.reduce((n, x, k) => n + x * way[k][i], step?.[i] ?? 0));
     easingPose(m.pose, side, a);
     return test(shell(p, m), f.obs).map((d, j) => Math.min(0.012, d - f.ceiling[j]));
+  }
+  if (priority && current) {
+    s.bends[side] = passArm(frames, current, gap);
+    return;
   }
   const score = cap => {
     let peak = 0,
@@ -242,7 +266,7 @@ function passTogether(ctx, windows) {
       if (!hits.some(hit => hit.gap < 0)) continue;
       // First try a small excursion inside the original return to tempo.
       const keep = s.bends?.slice();
-      for (const side of new Set(hits.map(a => a.side))) easeOut(ctx, arc, side, 168, true);
+      for (const side of new Set(hits.map(a => a.side))) easeOut(ctx, arc, side, 240, true);
       const left = conflicts(ctx, arc, windows);
       if (!left.some(hit => hit.gap < 0) && facesClear(ctx, arc)) continue;
       s.bends = keep;

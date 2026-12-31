@@ -60,7 +60,8 @@ export type Withdrawal = {
 
 // Do the upper body before solving the arm. A neighbour still reaching
 // for this back will see the same moving surface. The pelvis and established
-// foot plants are untouched. Rotate the shoulder line first, then the gaze.
+// foot plants stay fixed under load. Shift weight only after the final
+// release. Rotate the shoulder line first, then the gaze.
 export function turnAside(pose: Pose, t: number, row: Withdrawal[] | undefined) {
   if (!row || pose.support) return;
   for (const r of row) {
@@ -193,11 +194,13 @@ export function earlyBasis(dt: number) {
   const w = 4 * ease(u) * (1 - ease(u));
   return [(1 - u) ** 2 * w, 2 * u * (1 - u) * w, u * u * w];
 }
+export const entryWeight = (dt: number) => (dt < 0 ? ease(-dt / 0.072) * opening(dt) : 0);
+
 export function entryPose(pose: Pose, side: number, dt: number, offset: number[]) {
   arcPose(
     pose,
     side,
-    offset.map(x => x * ease(-dt / 0.072) * opening(dt)),
+    offset.map(x => x * entryWeight(dt)),
   );
 }
 
@@ -205,7 +208,7 @@ export function entryPose(pose: Pose, side: number, dt: number, offset: number[]
 // weights keep the angle changes bounded. Endpoints decay to zero with
 // zero velocity and acceleration outside the finite support.
 export function elbowBasis(dt: number, n: number, count = 9) {
-  // Both grids extend from -0.6 to +1.2 seconds including the two
+  // All grids extend from -0.6 to +1.2 seconds including the two
   // tapering lobes at either end. Older plans use nine controls.
   const factor = (count + 3) / 12;
   const u = Math.abs(dt / (0.15 / factor) + (4 * factor - 2) - n);
@@ -227,6 +230,15 @@ export function splitElbowArc(knots: number[][]) {
 
 function turnArc(pose: Pose, o: number[], since: number) {
   const give = ease(since / 0.18) * ease((0.98 - since) / 0.255);
+  // A tight exit can need a small shift over the same planted feet.
+  // This channel exists only on the returning arm. Never shift the
+  // surface while another hand is still following this back.
+  if (o.length >= 16 && (o[14] || o[15])) {
+    const sway = ease(since / 0.137) * ease((0.88 - since) / 0.27);
+    pose.hip = pose.hip.slice();
+    pose.hip[0] += sway * o[14];
+    pose.hip[2] += sway * o[15];
+  }
   pose.yaw += give * o[11];
   pose.roll += give * o[12];
   pose.lean += give * o[13];
@@ -263,6 +275,7 @@ export function arcPose(pose: Pose, side: number, o: number[], since?: number) {
 
 export function arcAt(dt: number, knots: number[][]) {
   const a = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  if (knots[0]?.length >= 16) a.push(0, 0);
   for (let n = 0; n < knots.length; n++) {
     const k = elbowBasis(dt, n, knots.length);
     if (k > 0) for (let i = 0; i < knots[n].length; i++) a[i] += knots[n][i] * k;

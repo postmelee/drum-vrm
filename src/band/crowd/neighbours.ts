@@ -13,12 +13,15 @@ export type Push = { time: number; other: number; side: number; targets: Point[]
 // Choose one safe stance for a whole sweep, without replacing the beat
 // or the backward impulse of the torso. A planted or engaged hand wins.
 export type Cover = { start: number; end: number; angles: number[]; bend?: number[][] };
+export const coverClock = (t: number, h: Cover) => 1.2 * ((t - h.start + 0.304) / (h.end - h.start + 0.654)) - 0.3;
+export const coverWeight = (t: number, h: Cover) =>
+  ease(Math.min((t - h.start + 0.304) / 0.245, (h.end + 0.35 - t) / 0.285));
+
 export function coverArm(pose: Pose, hand: number, t: number, h: Cover) {
   if (pose.support) return;
   const grip = pose.palms?.[hand]?.weight ?? 0;
   const shove = pose.push?.side === hand ? pose.push.weight : 0;
-  const k =
-    (1 - Math.max(grip, shove)) * ease(Math.min((t - h.start + 0.304) / 0.245, (h.end + 0.35 - t) / 0.285));
+  const k = (1 - Math.max(grip, shove)) * coverWeight(t, h);
   if (!k) return;
   const a = pose.arms[hand];
   const fold = ease((a[0] - 32) / 67) * 4 * k * (1 - k);
@@ -31,7 +34,7 @@ export function coverArm(pose: Pose, hand: number, t: number, h: Cover) {
     arcPose(
       pose,
       hand,
-      arcAt(1.2 * ((t - h.start + 0.304) / (h.end - h.start + 0.654)) - 0.3, h.bend).map(x => x * k),
+      arcAt(coverClock(t, h), h.bend).map(x => x * k),
     );
 }
 

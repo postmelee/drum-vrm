@@ -7,6 +7,7 @@ import { clearance } from './cloth-envelope.mjs';
 import { gathered, guards, turns } from './sleeve-poses.mjs';
 import { rejoinDance } from './sleeve-return.mjs';
 import { polish } from './sleeve-detail.mjs';
+import { fitPassage } from './sleeve-passage.mjs';
 
 const sides = ['Left', 'Right'];
 
@@ -25,6 +26,7 @@ function trialPoses(h, acts, cues) {
     if (frame.solo) return frame;
     const source = frame.pose;
     const pose = { ...source, head: source.head.slice(), arms: source.arms.map(a => a.slice()) };
+    if (source.shoulders) pose.shoulders = source.shoulders.slice();
     if (source.push) pose.push = { ...source.push };
     if (source.palms)
       pose.palms = source.palms.map(
@@ -435,27 +437,25 @@ export function sleeveFitter(people, cues, acts, locate, shell, dress) {
     }
 
     const shared = { h, r, p, cues, refine, frame, earlier, assess, pick, trim, mode };
+    const context = {
+      ...shared,
+      people,
+      acts,
+      locate,
+      shell,
+      rig,
+      trial: t => trial(t),
+      seats,
+      update: () => {
+        trial = trialPoses(h, acts, cues);
+      },
+      anchorOK: side => anchorOK(h, side, trial),
+      reaches: side => reaches(h, side, trial),
+    };
     return {
       resume: () => rejoinDance(shared),
-      polish: finish =>
-        polish(
-          {
-            ...shared,
-            people,
-            acts,
-            locate,
-            shell,
-            rig,
-            trial: t => trial(t),
-            seats,
-            update: () => {
-              trial = trialPoses(h, acts, cues);
-            },
-            anchorOK: side => anchorOK(h, side, trial),
-            reaches: side => reaches(h, side, trial),
-          },
-          finish,
-        ),
+      polish: finish => polish(context, finish),
+      passage: (tasks, lead = false) => fitPassage(context, tasks, lead),
       fit() {
         if (refine) offerShoulder();
         if (refine && assess([...earlier(), ...slice], [0, 1]) < 0.000006) return;

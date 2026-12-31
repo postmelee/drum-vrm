@@ -193,6 +193,17 @@ indexed by listener. Older takes without these rows keep the original reach.
   the other person's reach and recovery the lifted arm needs 1.5 mm of
   estimated clearance. During the transitions reject new overlaps and
   any increase in the accumulated proximity cost for each person.
+- When both sleeves need the same gap, [fit their curves together](../../scripts/audience/sleeve-passage.mjs).
+  Sample both listeners on the recording clock at 120 Hz. Include the
+  actual touch, load and release times in the search interval. The second
+  arm must already be a free arm on a supporter or a neighbour's folding
+  arm. Use the gain of the playing gesture. Protect a planted hand and
+  recheck a loaded palm and its reach after a trial.
+  [Project](../../scripts/audience/sleeve-project.mjs) the remaining gaps
+  onto both sets of controls. Aim for 2 mm in the passage and preserve
+  up to 1 mm of existing space around the other arm. Start with at least
+  21 controls and refine to at least 45 for a tight fit. The two arms
+  can start and finish at different times.
 - [Prepare the reach](../../scripts/audience/sleeve-entry.mjs) against the
   planned returns. Begin blending the ready stance 0.85 s before touch.
   Fit the elbow and shoulder against moving neighbours over the final
@@ -200,12 +211,22 @@ indexed by listener. Older takes without these rows keep the original reach.
   When an earlier catch is still in progress, let the next elbow take
   a detour during the initial 0.30 s. The extra motion has zero offset
   and velocity at both ends. A planted hand keeps its support.
+  If a high guard cannot clear a neighbour, try another starting height
+  even when no initial curve survived. Refine a shared approach at 300 Hz.
+  Follow a neighbour's fold for 0.41 s past the new touch or an adjoining
+  supporter's return for 0.24 s when their return is the second curve.
 - [Playback](../../src/band/crowd/withdrawal.ts) lets the wrist follow the
   departing back briefly. It limits the continuation to 41 ms of the
   partner's movement. Lower the wrist on a curved path as the elbow closes.
   Start the torso turn at least 37 ms after the last contact on this person.
   In a crowded return, try the next swing with both elbows folded and a
   second shoulder turn. The local return fades by 1.35 s after release.
+  When the elbow alone is blocked, a fine pass on just this listener can
+  append lateral and forward pelvic travel to one arm's 14 channels.
+  Limit each new control to 28 mm sideways and 27 mm fore and aft in rig
+  space. Ease in over 137 ms after the turn becomes available. Ease out
+  over the final 270 ms of an 880 ms window. Keep both foot targets and
+  the crowd path fixed. A 14-channel curve supplies no pelvic movement.
 - [Fit the adjoining gestures](../../scripts/audience/sleeve-swing.mjs)
   across the whole group, including each free arm. Join the loaded motion
   0.36 s before touch and 0.72 s after release. Fit cubic splines to the
@@ -219,11 +240,14 @@ indexed by listener. Older takes without these rows keep the original reach.
   Shorten the blend near another catch. A raised forearm first folds
   to clear a face. Compare with the original dance, keeping the full
   separation target for active catches. Aim for a scale-adjusted
-  wrist-to-head distance of 0.186 m. These are planning targets.
+  wrist-to-head distance of 0.186 m both in the adjoining gesture and
+  throughout the blend. These are planning targets.
   The ordinary dance can still include overlaps.
 - One row can still be taking the load as another releases. Compare
   the moving sleeves across groups at 240 Hz over each blend. First
-  refit the obstructed arm at 168 Hz. If the crossing persists, try
+  refit the obstructed arm at 240 Hz. If it already has a return curve,
+  steer its four controls around the active arm and head while preserving
+  clearance to other surfaces. If the crossing persists, try
   preparing earlier or staying folded longer, allowing 40 ms past
   the other group's edge and up to 1.65 s of extra time. Keep the
   catch, release and propagation times. Preserve other holds, pushes,
