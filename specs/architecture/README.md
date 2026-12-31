@@ -13,6 +13,7 @@ Start with the [overview](overview.md), then read the boundary relevant to the c
 | [Audio and export](audio-export-contract.md) | Song/output time, PCM, playback clock and encoding |
 | [Local project format](project-format.md) | Versioned settings, source evidence, exact file relinking and restore validation |
 | [Band Studio](band-stage.md) | Local ensemble, TAB, recording alignment and alternate views |
+| [Pit catches](rim-support.md) | Two-hand contacts, pressure through the crowd and GLB clips |
 | [Notifications](notifications.md) | Concise inspector copy, unified toast placement, lifecycle, motion and accessibility |
 
 The detailed chapters explain [body/tool/kit calibration](calibration.md),

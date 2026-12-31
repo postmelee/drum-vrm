@@ -1,0 +1,526 @@
+:root {
+  color-scheme: dark;
+  background: #101721;
+  color: #f2f5f8;
+  --line: #30404e;
+  --mint: #6adbcb;
+  --amber: #ff936b;
+  --rear: #b5abff;
+  --pad: clamp(14px, 2.4vw, 46px);
+  font: 14px/1.4 system-ui;
+  font-variant-numeric: tabular-nums;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-height: 390px;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  word-break: keep-all;
+  user-select: none;
+}
+header,
+footer {
+  background: #0d141d;
+}
+header,
+#buttons,
+nav,
+h1,
+#legend,
+#readout,
+#info,
+#relays {
+  display: flex;
+  align-items: center;
+}
+header,
+#buttons {
+  gap: 10px;
+  justify-content: space-between;
+}
+header {
+  padding: 13px var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+h1 {
+  margin: 0 auto 0 0;
+  gap: 10px;
+  font-size: 18px;
+  letter-spacing: -0.04em;
+}
+h1 svg {
+  width: 27px;
+  color: var(--mint);
+}
+button,
+select,
+summary {
+  display: grid;
+  place-items: center;
+  white-space: nowrap;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 560;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 4px 10px;
+}
+select {
+  font-variant-numeric: tabular-nums;
+  background: #243341;
+}
+button:hover,
+select:hover,
+summary:hover {
+  background: #324354;
+}
+button[aria-pressed='true'] {
+  background: #20433e;
+  color: #8af6e2;
+}
+button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+}
+#views,
+#events {
+  background: #18232e;
+  border-radius: 10px;
+  padding: 3px;
+}
+#views {
+  margin-right: auto;
+}
+#views button {
+  padding-inline: 16px;
+}
+#views [aria-pressed='true'] {
+  background: #e5f0f6;
+  color: #101923;
+}
+main {
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+canvas:active {
+  cursor: grabbing;
+}
+main > :not(canvas) {
+  position: absolute;
+}
+#legend,
+#actions {
+  top: 16px;
+}
+#legend,
+#readout {
+  left: var(--pad);
+}
+#actions,
+#info {
+  right: var(--pad);
+}
+#legend,
+#info,
+#readout {
+  pointer-events: none;
+  text-shadow: 0 1px 4px #070c14;
+  gap: 16px;
+}
+#legend {
+  padding-block: 8px;
+  font-size: 13px;
+  font-weight: 570;
+}
+#legend span:before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 7px;
+  background: var(--amber);
+}
+#legend .guard:before {
+  background: var(--mint);
+}
+#legend .rear:before {
+  background: var(--rear);
+}
+#actions {
+  gap: 5px;
+  padding: 3px;
+  background: #0c1520ae;
+  border-radius: 10px;
+}
+#clip {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  font-weight: 650;
+  color: var(--mint);
+}
+#clip[aria-busy='true'] {
+  opacity: 0.6;
+  cursor: progress;
+}
+#readout,
+#info {
+  bottom: 17px;
+}
+#readout {
+  gap: 10px;
+}
+#clock {
+  font-size: 21px;
+  letter-spacing: 0.01em;
+  font-weight: 600;
+}
+#phase {
+  background: #263443;
+  color: #d5e3ec;
+  border-radius: 5px;
+  font-size: 12px;
+  padding: 5px 9px;
+  font-weight: 600;
+  text-shadow: none;
+}
+#phase.active {
+  background: #164544;
+  color: #8effe8;
+}
+#info {
+  font-size: 13px;
+  color: #d8e4f1;
+}
+#loading {
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 2em;
+  background: #101721;
+}
+footer {
+  padding: 5px var(--pad) 15px;
+  border-top: 1px solid var(--line);
+}
+#scrub {
+  height: 39px;
+  position: relative;
+}
+#marks {
+  pointer-events: none;
+  position: absolute;
+  top: 17px;
+  left: 7px;
+  right: 7px;
+  height: 5px;
+  border-radius: 5px;
+  background: #33404e;
+}
+#marks i {
+  position: absolute;
+  height: 100%;
+  background: var(--mint);
+}
+#marks .peak {
+  height: 14px;
+  top: -9px;
+  width: 2px;
+  background: var(--amber);
+}
+#marks .transfer {
+  height: 7px;
+  top: 6px;
+  width: 2px;
+  background: var(--rear);
+}
+#seek {
+  margin: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+#seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: white;
+  border-radius: 100%;
+  box-shadow: 0 0 0 3px #0d141d63;
+}
+#seek::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: white;
+  border: none;
+  border-radius: 100%;
+}
+#transport,
+#playback {
+  gap: 6px;
+}
+#play {
+  width: 40px;
+  height: 40px;
+  color: #04231e;
+  background: var(--mint);
+  border-radius: 100%;
+}
+#play:hover {
+  background: #92fcec;
+}
+#play path {
+  stroke: none;
+  fill: currentColor;
+}
+#jumps,
+#relays {
+  gap: 4px;
+}
+#relays {
+  color: var(--rear);
+}
+#relays .on {
+  background: #40375e;
+  color: #f5eaff;
+}
+#jumps button {
+  border: 1px solid var(--line);
+}
+#more {
+  position: relative;
+}
+#lang,
+summary {
+  color: #a6b6c5;
+}
+summary {
+  font-weight: 690;
+  font-size: 16px;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+details div {
+  position: absolute;
+  bottom: 44px;
+  right: 0;
+  width: min(380px, 86vw);
+  padding: 14px 20px;
+  font-size: 13px;
+  color: #dee9ee;
+  background: #141e2af5;
+  box-shadow: 0 7px 20px #0007;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+p {
+  margin: 0.5em 0;
+}
+#keys {
+  color: var(--mint);
+}
+[hidden] {
+  display: none !important;
+}
+body.clean {
+  display: block;
+  min-height: 0;
+  height: 100dvh;
+}
+.clean main {
+  height: 100%;
+}
+.clean :is(header, footer, main > :not(canvas)) {
+  display: none;
+}
+@media (max-width: 960px) {
+  header {
+    flex-wrap: wrap;
+    gap: 7px;
+    padding-block: 9px;
+  }
+  #views {
+    order: 1;
+    width: 100%;
+    padding: 2px;
+  }
+  #views button {
+    flex: 1;
+  }
+  #buttons {
+    flex-wrap: wrap;
+  }
+  #jumps {
+    gap: 3px;
+    order: -1;
+    width: 100%;
+    overflow-x: auto;
+  }
+  #jumps button {
+    padding-inline: 6px;
+    flex: 1;
+  }
+  #relays {
+    display: contents;
+  }
+  #legend,
+  #actions {
+    top: 10px;
+  }
+  #readout,
+  #info {
+    bottom: 10px;
+  }
+  footer {
+    padding-bottom: 10px;
+  }
+}
+@media (max-width: 610px) {
+  :root {
+    --pad: 12px;
+  }
+  body {
+    min-height: 560px;
+  }
+  h1 {
+    font-size: 14px;
+  }
+  h1 svg {
+    display: none;
+  }
+  #events select {
+    max-width: 115px;
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+  #events button,
+  #lang {
+    padding-inline: 5px;
+    min-width: 28px;
+  }
+  #legend {
+    gap: 9px;
+    padding-block: 5px;
+  }
+  #legend,
+  #actions button,
+  #info,
+  #jumps button {
+    font-size: 12px;
+  }
+  #actions {
+    top: 43px;
+  }
+  #actions button {
+    min-height: 28px;
+    padding: 4px 6px;
+  }
+  #info {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 1px;
+  }
+  #clock {
+    font-size: 18px;
+  }
+  #views button {
+    padding-inline: 5px;
+  }
+  #jumps button {
+    min-width: 0;
+  }
+  #jumps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow: visible;
+  }
+}
+@media (max-width: 369px) {
+  header {
+    column-gap: 4px;
+  }
+  #lang {
+    order: -1;
+  }
+  h1 {
+    order: -2;
+  }
+  #events {
+    width: 100%;
+  }
+  #events select {
+    flex: 1;
+    max-width: none;
+    text-align: center;
+  }
+}
+@media (max-height: 520px) and (min-width: 611px) {
+  #views {
+    order: 0;
+    width: auto;
+  }
+  #views button {
+    padding-inline: 7px;
+  }
+  h1 {
+    font-size: 14px;
+  }
+  h1 svg {
+    display: none;
+  }
+  #transport,
+  #playback,
+  #buttons {
+    gap: 1px;
+  }
+  #jumps {
+    order: 0;
+    width: auto;
+    max-width: 50%;
+  }
+  #jumps button {
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+  #buttons {
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  footer {
+    padding-top: 0;
+    padding-bottom: 6px;
+  }
+}

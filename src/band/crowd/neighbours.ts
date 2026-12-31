@@ -8,6 +8,25 @@ export type Avoidance = { time: number; x: number; z: number; amount: number };
 type Point = [number, number, number];
 export type Push = { time: number; other: number; side: number; targets: Point[] };
 
+// A bystander's elbow draws in before crossing the receiving arms.
+// Choose one safe stance for a whole sweep, without replacing the beat
+// or the backward impulse of the torso. A planted or engaged hand wins.
+export type Cover = { start: number; end: number; angles: number[] };
+export function coverArm(pose: Pose, hand: number, t: number, h: Cover) {
+  if (pose.support) return;
+  const grip = pose.palms?.[hand]?.weight ?? 0;
+  const shove = pose.push?.side === hand ? pose.push.weight : 0;
+  const k =
+    (1 - Math.max(grip, shove)) * ease(Math.min((t - h.start + 0.304) / 0.245, (h.end + 0.35 - t) / 0.285));
+  if (!k) return;
+  const a = pose.arms[hand];
+  const fold = ease((a[0] - 32) / 67) * 4 * k * (1 - k);
+  for (let i = 0; i < a.length; i++) a[i] = mix(a[i], h.angles[i], k);
+  a[0] -= 25 * fold;
+  a[2] = mix(a[2], 132, fold);
+  a[3] = mix(a[3], 22, fold);
+}
+
 export function respondToNeighbours(pose: Pose, p: Listener, mark: Mark, time: number, q: Response) {
   if (pose.support) return;
   let load = 0,

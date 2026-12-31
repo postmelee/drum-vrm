@@ -60,12 +60,12 @@ it('batches 228 independent joint palettes, garment dyes and contact shadows thr
   expect(shader.vertexShader).toContain('skin * vec4(transformed');
   expect(shader.vertexShader + shader.fragmentShader).not.toContain('[object Object]');
   const tex = (shader.uniforms as { jointPalette: { value: THREE.DataTexture } }).jointPalette.value;
-  expect(tex.image.width).toBe(22 * 4);
+  expect(tex.image.width).toBe(28 * 4);
   expect(tex.image.height).toBe(people.length);
   const state = () => [...tex.image.data!, ...shadows.instanceMatrix.array, ...skins[0].instanceMatrix.array];
   const first = state();
   expect(first.every(Number.isFinite)).toBe(true);
-  expect(new Set(people.map(p => tex.image.data![p.id * 22 * 16 + 13])).size).toBeGreaterThan(210);
+  expect(new Set(people.map(p => tex.image.data![p.id * 28 * 16 + 13])).size).toBeGreaterThan(210);
   draw(57.4, false);
   expect(scene.children).toHaveLength(0);
   expect(scene.fog).toBe(fog);

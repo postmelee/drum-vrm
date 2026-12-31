@@ -50,7 +50,7 @@ for (const file of ['Cap', 'Beanie', 'Pit', 'Duel', ...routines.map(r => 'Loops/
   assert.equal(animations.length, many ? 7 : 1);
   for (const mesh of skins) {
     assert.equal(mesh.parent, scene);
-    assert.equal(mesh.skeleton.bones.length, 22);
+    assert.equal(mesh.skeleton.bones.length, 28);
     const { skinWeight: w } = mesh.geometry.attributes;
     for (let i = 0; i < w.count; i++) assert.ok(Math.abs(w.getX(i) + w.getY(i) + w.getZ(i) + w.getW(i) - 1) < 1e-5);
   }
@@ -58,7 +58,7 @@ for (const file of ['Cap', 'Beanie', 'Pit', 'Duel', ...routines.map(r => 'Loops/
     const source = routines.find(r => r.name === clip.name);
     assert.ok(group ? clip.name === file : !!source);
     if (!many && !group) assert.equal(file, 'Loops/' + source.name);
-    assert.equal(clip.tracks.length, 21 * skins.length);
+    assert.equal(clip.tracks.length, 27 * skins.length);
     const hz = sampleRate(file === 'Duel' ? solos[0] : (source ?? routines[0]));
     for (const track of clip.tracks) {
       assert.ok(scene.getObjectByName(track.name.split('.')[0])?.isBone);

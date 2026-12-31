@@ -70,7 +70,8 @@ export function collide(a: Body, b: Body, nx: number, nz: number, time: number, 
   return impulse;
 }
 
-function separate(a: Body, b: Body, t: number, events?: Contact[][]) {
+type Trace = (a: Body, b: Body, nx: number, nz: number, impulse: number) => void;
+function separate(a: Body, b: Body, t: number, events?: Contact[][], trace?: Trace) {
   const x = a.px - b.px,
     z = a.pz - b.pz;
   const distance = a.radius + b.radius;
@@ -80,7 +81,10 @@ function separate(a: Body, b: Body, t: number, events?: Contact[][]) {
   const d = Math.sqrt(d2);
   const nx = d < 1e-9 ? 1 : x / d,
     nz = d < 1e-9 ? 0 : z / d;
-  if (d <= distance && !a.planted && !b.planted) collide(a, b, nx, nz, t, events);
+  if (d <= distance && !a.planted && !b.planted) {
+    const j = collide(a, b, nx, nz, t, events);
+    if (j > 0) trace?.(a, b, nx, nz, j);
+  }
   // Extra room for a kicking foot is an anticipatory sidestep. A brush
   // with that buffer must never create a collision event.
   const wA = a.planted ? 0 : 1 / ((1 + a.clearance * 1.55) * a.mass);
@@ -106,7 +110,7 @@ function separate(a: Body, b: Body, t: number, events?: Contact[][]) {
 const cell = 0.72,
   cols = 20,
   rows = 18;
-export function solver(bodies: Body[]) {
+export function solver(bodies: Body[], trace?: Trace) {
   const heads = new Int32Array(cols * rows),
     next = new Int32Array(bodies.length);
   const large: Body[] = [];
@@ -117,16 +121,16 @@ export function solver(bodies: Body[]) {
       heads.fill(-1);
       for (const p of bodies) {
         if (p.clearance > 0) {
-          for (const other of large) if (other.id < p.id) separate(p, other, t, events);
+          for (const other of large) if (other.id < p.id) separate(p, other, t, events, trace);
           continue;
         }
-        for (const other of large) separate(p, other, t, events);
+        for (const other of large) separate(p, other, t, events, trace);
         const x = 2 + Math.floor((p.px + bounds.x) / cell),
           z = 2 + Math.floor((p.pz - bounds.front) / cell);
         const index = x + cols * z;
         for (let i = index - cols; i <= index + cols; i += cols) {
           for (let k = i - 1; k <= i + 1; k++)
-            for (let j = heads[k]; j >= 0; j = next[j]) separate(p, bodies[j], t, events);
+            for (let j = heads[k]; j >= 0; j = next[j]) separate(p, bodies[j], t, events, trace);
         }
         next[p.id] = heads[index];
         heads[index] = p.id;

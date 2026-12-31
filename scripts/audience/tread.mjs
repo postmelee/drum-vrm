@@ -102,6 +102,34 @@ function project({ a, b, radius, space = 0, own = false }) {
   shift(b, -nx * d, -nz * d);
 }
 
+// A wedged stance can saturate the sole correction on one side of
+// a narrow gap. Resolve any remaining near ankle pairs on the true
+// ankle centres, giving the full residual to the less constrained foot.
+function reserve({ a, b, own }) {
+  if (own) return;
+  const radius = 0.135 * (a.p.scale + b.p.scale) * 0.5;
+  const dy = a.y - b.y + a.old[2] * a.lift - b.old[2] * b.lift;
+  if (Math.abs(dy) >= radius) return;
+  const x = a.x - b.x + offset(a, 0) - offset(b, 0) - (0.059 / 0.081) * (a.fx - b.fx);
+  const z = a.z - b.z + offset(a, 1) - offset(b, 1) - (0.059 / 0.081) * (a.fz - b.fz);
+  const d = Math.hypot(x, z);
+  if (d * d + dy * dy >= radius * radius || d < 1e-5) return;
+  const nx = x / d,
+    nz = z / d;
+  const size = Math.sqrt(radius * radius - dy * dy) - d;
+  const move = size / (a.weight + b.weight);
+  const along = f => nx * offset(f, 0) + nz * offset(f, 1);
+  const prev = along(a) - along(b);
+  shift(a, nx * move, nz * move);
+  shift(b, -nx * move, -nz * move);
+  const rest = size - (along(a) - along(b) - prev);
+  if (rest > 0.0001) {
+    shift(a, (nx * rest) / a.weight, (nz * rest) / a.weight);
+    const left = size - (along(a) - along(b) - prev);
+    if (left > 0.0001) shift(b, (-nx * left) / b.weight, (-nz * left) / b.weight);
+  }
+}
+
 function solveBlock(people, poses, from, to) {
   const sites = Array.from({ length: people.length * 2 }, () => ({}));
   const states = people.map(p => ({
@@ -194,6 +222,7 @@ function solveBlock(people, poses, from, to) {
     }
   }
   for (let i = 0; i < 11; i++) for (const constraint of constraints) project(constraint);
+  for (let i = 0; i < 3; i++) for (const rule of constraints) reserve(rule);
   for (const row of sites)
     for (const [key, v] of Object.entries(row)) {
       if (Math.hypot(...v) < 0.0002) delete row[key];

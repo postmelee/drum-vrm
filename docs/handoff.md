@@ -13,6 +13,11 @@ movie. The production drum workflow below remains independent.
 For the full floor, run `npm run band:studio -- take --audience`.
 Inspect the same opening from the pit, stage and crowd cameras on both
 sides of a seek. Run `npm run audience:audit -- take` for the marker checks.
+Use [the catch viewer](../specs/architecture/rim-support.md) to examine
+an approach, both loaded palms, the release and the delayed rear steps.
+Run `npm run audience:rim:check -- take` after changing the armature,
+clothing, contact solver or foot placement. Keep the studio and review
+files from the same build. See [measurements](verification/rim-support.md).
 For [local captured motion](../specs/architecture/band-stage.md#motion-from-a-local-video),
 use the same `--motion` file for the studio, loop export and loop checks.
 Compare the fit with the observations, then inspect a mid-pit collision

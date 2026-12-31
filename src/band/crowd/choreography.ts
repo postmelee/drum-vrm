@@ -4,7 +4,8 @@ import { hz, sample, type Response, type Footfalls } from './drive.ts';
 import { pitShape, pathReader } from './flow.ts';
 import { type Listener, tau } from './people.ts';
 import { rounds, soloAt, approachYaw, type Solo } from './turns.ts';
-import { respondToNeighbours } from './neighbours.ts';
+import { pairAt, prepare, facePair, brace, withPalms, type Hold } from './rim-motion.ts';
+import { coverArm, respondToNeighbours } from './neighbours.ts';
 import { recover, recoveryPlan, soleKey, type Recovery } from './recovery.ts';
 import { referencePose, passingGesture } from './reference.ts';
 
@@ -307,6 +308,7 @@ function dance(
   anchor: ReturnType<typeof plants>,
   m: Mark,
   t: number,
+  grounded: number,
 ): { pose: Pose; run: number; gaits: number[] } {
   const time = t - p.delay;
   const b = sample(q.beat, time);
@@ -334,8 +336,9 @@ function dance(
   const step = cos((t / p.period + p.shift - 0.22) * tau);
   const brace = rim * (p.role === 'guard' ? 1 : 0.68 + 0.28 * turn);
   const { flight, dip, throwUp } = jump(p, q, time, b);
-  const lift = flight * (1 - walk);
-  const pulse = b / (p.role === 'bang' || p.shift < 0.24 ? 2 : 1) + 0.073 * sin(0.93 * t + p.phase) + p.roll * 0.118;
+  const lift = flight * (1 - walk) * (1 - grounded);
+  const pulse =
+    b / (p.role === 'bang' || p.shift < 0.24 ? 2 : 1) + 0.073 * sin(0.93 * t + p.phase) + p.roll * 0.118;
   const down = (0.5 + 0.5 * cos(tau * (pulse - 0.06))) ** 1.52;
   const headDown = 0.5 + 0.5 * cos(tau * (pulse - 0.158));
   const drive = power * (0.31 + 0.69 * down);
@@ -395,14 +398,16 @@ function dance(
 
 // A bent elbow by the ribs is a safer route past a neighbouring face.
 // The interval is measured offline from the unrestrained motion.
-function tuck(angles: number[], t: number, list: [number, number][]) {
+function tuck(angles: number[], t: number, list: [number, number][], receiving: number) {
   let k = 0;
   for (const [start, end] of list) {
     if (start > t + 0.49) break;
     k = Math.max(k, ease((t - start + 0.49) / 0.35) * ease((end + 0.58 - t) / 0.41));
   }
   if (k === 0) return;
-  const target = [8, 8, 98, 34, 2, -8];
+  // While backing into a catch the opposite row can close in from
+  // the front. Bring the wrist across the sternum to clear a bowed head.
+  const target = [8, 8, 98, 34, 2, -8].map((v, i) => mix(v, [4, 3, 124, 52, 2, -4][i], receiving));
   const fold = ease((angles[0] - 32) / 63) * 4 * k * (1 - k);
   for (let j = 0; j < angles.length; j++) angles[j] = mix(angles[j], target[j], k);
   angles[0] -= 24 * fold;
@@ -413,7 +418,15 @@ function tuck(angles: number[], t: number, list: [number, number][]) {
 
 export function choreograph(people: Listener[], q: Response, paths: Int16Array) {
   const path = pathReader(paths, people.length);
-  return people.map(p => {
+  const pairs: Hold[][] = people.map(() => []);
+  for (const e of q.catches ?? []) {
+    pairs[e.guard].push(e);
+    pairs[e.visitor].push(e);
+    for (const r of e.relays) if (r.support) pairs[r.to].push(r.support);
+  }
+  for (const row of pairs) row.sort((a, b) => a.start - b.start);
+  const base = people.map(p => {
+    const row = pairs[p.id];
     const solos = rounds(q, p);
     function standing(t: number) {
       const { x, z } = path(p.id, t);
@@ -438,6 +451,8 @@ export function choreograph(people: Listener[], q: Response, paths: Int16Array) 
       const forward = x * sin(m.yaw) + z * cos(m.yaw);
       const turn = Math.atan2(side, Math.max(1.12, forward));
       m.yaw = approachYaw(m.yaw + ease((speed - 0.34) / 1.22) * turn, p, q, t);
+      const hold = pairAt(row, t);
+      if (hold) m.yaw = facePair(hold, path, t, m.yaw);
       return m;
     }
     const passing = passingGesture(p, q, solos);
@@ -445,18 +460,35 @@ export function choreograph(people: Listener[], q: Response, paths: Int16Array) 
     const anchor = plants(p, locate, recovery);
     return (t: number) => {
       const mark = locate(t);
-      const { pose: rest, run, gaits } = dance(p, q, locate, anchor, mark, t);
+      const hold = pairAt(row, t);
+      const { pose: rest, run, gaits } = dance(p, q, locate, anchor, mark, t, hold ? prepare(hold, t) : 0);
       const solo = soloAt(solos, t);
       if (!solo) passing?.(rest, t);
       const pose = solo ? phrase(rest, solo, t, q) : rest;
       // Don't fade a shoulder response or a face guard out under a
       // reference clip. Foot contacts are established before the blend.
       recover(pose, recovery.events, mark, t, p.scale);
+      if (hold && !solo) brace(pose, p, people, hold, t);
       if (q.guards) {
-        for (let hand = 0; hand < 2; hand++) tuck(pose.arms[hand], t, q.guards[2 * p.id + hand]);
+        const caught = hold && hold.visitor === p.id ? prepare(hold, t) : 0;
+        for (let hand = 0; hand < 2; hand++) tuck(pose.arms[hand], t, q.guards[2 * p.id + hand], caught);
       }
       respondToNeighbours(pose, p, mark, t, q);
       return { mark, pose, solo, run, gaits };
     };
+  });
+  const actors = withPalms(people, pairs, base);
+  const cover = q.cover;
+  if (!cover) return actors;
+  // Resolve the spare elbow after the reach has prepared the arm. An
+  // engaged palm fades this correction out before it takes the load.
+  return actors.map((act, id) => (time: number) => {
+    const frame = act(time);
+    for (let side = 0; side < 2; side++)
+      for (const h of cover[2 * id + side] ?? []) {
+        if (h.start > time + 0.304) break;
+        if (h.end > time - 0.35) coverArm(frame.pose, side, time, h);
+      }
+    return frame;
   });
 }

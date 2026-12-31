@@ -1,7 +1,8 @@
 import { ease, mix, sat } from '../model.ts';
 import { sample, hz, type Response } from './drive.ts';
-import { centerZ, type Listener } from './people.ts';
+import { bodyMass, centerZ, type Listener } from './people.ts';
 import { invitations, gate, type Trip } from './admission.ts';
+import { rimPressure, type ReturnStep } from './rim-pressure.ts';
 import { solver, type Body } from './contact.ts';
 
 export const pathRate = 12;
@@ -15,6 +16,7 @@ type Walker = Listener &
     angle: number;
     offset: number;
     trip?: Trip;
+    rebound?: ReturnStep;
   };
 export function pitShape(t: number) {
   return {
@@ -35,7 +37,7 @@ function state(p: Listener, seed?: { x: number; z: number }): Walker {
     vx: 0,
     vz: 0,
     radius: Math.max(0.251, 0.282 * p.scale),
-    mass: 73 * p.scale ** 2.6 + 4.2 * p.roll,
+    mass: bodyMass(p),
     clearance: 0,
     planted: false,
     stagger: 0,
@@ -167,6 +169,11 @@ function enter(p: Walker, q: Trip, t: number, { cx, cz, rx, rz }: Shape, holds: 
 function move(p: Walker, cues: Response, t: number, shape: Shape, holds: Body[]) {
   p.clearance = 0;
   p.stagger = Math.max(0, p.stagger - dt * (1.78 + 0.58 * p.mood));
+  if (p.rebound && t < p.rebound.until) {
+    const { nx, nz, speed } = p.rebound;
+    steer(p, -nx, -nz, speed, 3.7, holds);
+    return;
+  }
   const trip = p.trip;
   if (trip && t <= trip.end) {
     const s = trip.solo;
@@ -197,7 +204,8 @@ export function planPaths(cues: Response, people: Listener[], seeds?: { x: numbe
   const admit = invitations(cues, people);
   cues.impacts = people.map(() => []);
   const crowd = people.map(p => state(p, seeds?.[p.id]));
-  const solve = solver(crowd);
+  const rim = rimPressure(crowd, dt);
+  const solve = solver(crowd, rim.trace);
   const holds: Body[] = [];
   const steps = Math.ceil((cues.drive.length * pathRate) / hz) + 1;
   const raw = new Float32Array(steps * crowd.length * 2);
@@ -209,7 +217,12 @@ export function planPaths(cues: Response, people: Listener[], seeds?: { x: numbe
     for (const p of crowd) if (p.clearance > 0) holds.push(p);
     for (const p of crowd) move(p, cues, t, shape, holds);
     const pressure = sample(cues.open, t);
-    solve(t, pressure > 0.5 ? 7 : 4, t > 0 && t < cues.drive.length / hz && pressure > 0.13 ? cues.impacts : undefined);
+    rim.advance(t, shape, t < cues.drive.length / hz - 0.84 ? pressure : 0);
+    solve(
+      t,
+      pressure > 0.5 ? 7 : 4,
+      t > 0 && t < cues.drive.length / hz && pressure > 0.13 ? cues.impacts : undefined,
+    );
     if (index < 0 || index % substeps) continue;
     for (const p of crowd) {
       const i = 2 * (steps * p.id + index / substeps);
@@ -217,6 +230,8 @@ export function planPaths(cues: Response, people: Listener[], seeds?: { x: numbe
       raw[i + 1] = p.pz;
     }
   }
+  delete cues.yields;
+  cues.catches = rim.finish();
   const paths = new Int16Array(raw.length);
   // Light antialiasing leaves a sharp velocity change at a collision.
   for (const p of crowd)

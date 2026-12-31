@@ -1,7 +1,7 @@
 import type { Pose } from '../../../scripts/audience/floor-rig.mjs';
 import { ease, mix, sat } from '../model.ts';
 import type { Response } from './drive.ts';
-import type { Listener } from './people.ts';
+import { bodyMass, type Listener } from './people.ts';
 import type { Contact } from './turns.ts';
 
 type Mark = { x: number; z: number; yaw: number };
@@ -61,10 +61,54 @@ function catchStep(p: Listener, m: Mark, b: Blow, locate: (t: number) => Mark, l
   b.catchTime = Number.isFinite(catchTime) ? catchTime : b.time + 0.46;
 }
 
+// One correction per contacted pair. The disc solver may also have
+// logged a faster hit inside the interval. Use the distributed pressure
+// instead of reacting to the same load twice. Feet inherit the measured
+// direction and delayed onset, never an instruction to move a whole row.
+function responseContacts(p: Listener, q: Response, locate: (t: number) => Mark) {
+  const regular = q.impacts?.[p.id] ?? [];
+  if (!q.catches?.length && !q.yields?.length) return regular;
+  const signals: (Contact & { transmitted: true })[] = [];
+  const mass = bodyMass(p);
+  const add = (other: number, time: number, nx: number, nz: number, j: number) => {
+    const a = locate(time - 0.11),
+      b = locate(time - 0.01);
+    const vx = (b.x - a.x) * 10,
+      vz = (b.z - a.z) * 10;
+    const speed = j / mass;
+    // A sustained load gives the stance time to absorb some momentum.
+    // Only the postural residual excites the impulsive trunk response.
+    signals.push({
+      transmitted: true,
+      other,
+      time,
+      nx,
+      nz,
+      mass,
+      impulse: j / (1 + 0.32 * speed),
+      speed,
+      vx,
+      vz,
+      ox: vx + nx * speed,
+      oz: vz + nz * speed,
+    });
+  };
+  for (const e of [...(q.catches ?? []), ...(q.yields ?? [])]) {
+    if (e.guard === p.id) add(e.visitor, e.start, e.nx, e.nz, e.impulse);
+    if (e.visitor === p.id) add(e.guard, e.start, -e.nx, -e.nz, e.impulse);
+    for (const r of e.relays) if (r.to === p.id) add(r.from, r.time, r.nx, r.nz, r.impulse);
+  }
+  if (!signals.length) return regular;
+  return regular
+    .filter(hit => !signals.some(s => s.other === hit.other && abs(s.time - hit.time) < 0.43))
+    .concat(signals)
+    .sort((a, b) => a.time - b.time);
+}
+
 export function recoveryPlan(p: Listener, cues: Response, locate: (t: number) => Mark) {
   const landings = new Map<number, Landing>();
   const events: Blow[] = [];
-  for (const hit of cues.impacts?.[p.id] ?? []) {
+  for (const hit of responseContacts(p, cues, locate)) {
     if (!(hit.impulse > 0 && hit.mass > 0)) continue;
     const mark = locate(hit.time);
     const c = cos(mark.yaw),
@@ -76,7 +120,7 @@ export function recoveryPlan(p: Listener, cues: Response, locate: (t: number) =>
     const closing = sat(-(hit.vx * hit.nx + hit.vz * hit.nz) / Math.max(0.01, hit.speed));
     const change = hit.impulse / hit.mass;
     const force = change / sqrt(change * change + 0.51 ** 2);
-    const lead = 0.054 + front * (0.151 + 0.104 * p.mood) + 0.047 * closing;
+    const lead = 'transmitted' in hit ? 0 : 0.054 + front * (0.151 + 0.104 * p.mood) + 0.047 * closing;
     const sweep = (hit.vx - hit.ox) * hit.nz - (hit.vz - hit.oz) * hit.nx;
     const twist = side * (0.55 + 0.43 * forward) + 0.26 * tanh(sweep);
     const b = {
@@ -86,7 +130,7 @@ export function recoveryPlan(p: Listener, cues: Response, locate: (t: number) =>
       lead,
       // A hit outside the field of view moves the shoulder immediately,
       // but the guard only starts to rise after the person feels it.
-      start: hit.time - lead + 0.107 * (1 - ease((forward + 0.91) / 0.77)),
+      start: lead === 0 ? hit.time : hit.time - lead + 0.107 * (1 - ease((forward + 0.91) / 0.77)),
       force,
       change,
       twist,

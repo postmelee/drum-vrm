@@ -1,4 +1,5 @@
 import { workshop, blend } from './wardrobe-geometry.mjs';
+import { digits } from './digits.mjs';
 import { portrait } from './wardrobe-head.mjs';
 
 const palettes = [
@@ -237,7 +238,7 @@ function arm({ loft, fabric, cord }, { skin, shirt, accent }, side, s) {
     if (pos < 158) return blend('UpperChest', side + 'Shoulder', (pos - 92) / 66);
     if (pos < 357) return blend(side + 'Shoulder', upper, (pos - 158) / 103);
     if (pos < 655) return blend(upper, lower, (pos - 434) / 122);
-    return blend(lower, hand, (pos - 719) / 74);
+    return blend(lower, hand, (pos - 719) / 54);
   };
   loft(
     [
@@ -252,6 +253,7 @@ function arm({ loft, fabric, cord }, { skin, shirt, accent }, side, s) {
       [653, 34, 34],
       [719, 27, 31],
       [752, 23, 32],
+      [773, 19, 36],
       [784, 26, 41],
       [812, 27, 44],
       [839, 21, 43],
@@ -296,37 +298,7 @@ function arm({ loft, fabric, cord }, { skin, shirt, accent }, side, s) {
       { ...options, n: 9 },
     );
   }
-  // Slightly cupped, with four separate bent fingers and opposed thumb.
-  for (let i = 0; i < 4; i++) {
-    const z = 31 - i * 20,
-      tip = 866 + [0, 4, 0, -8][i];
-    cord(
-      [
-        [820, 1436, z],
-        [844, 1436, z],
-        [tip, 1414, z],
-        [tip - 3, 1391, z],
-        [tip - 25, 1380, z],
-        [tip - 36, 1382, z],
-      ].map(([x, y, z]) => [s * x, y, z]),
-      [11, 11, 10, 10, 9, 6],
-      skin,
-      hand,
-      6,
-    );
-  }
-  cord(
-    [
-      [s * 782, 1421, 20],
-      [s * 811, 1407, 40],
-      [s * 834, 1399, 44],
-      [s * 847, 1393, 31],
-    ],
-    [18, 15, 13, 9],
-    skin,
-    hand,
-    7,
-  );
+  digits(cord, skin, side, s);
 }
 
 function torso({ fabric, loft, cord }, { shirt, accent, sole, variant }) {

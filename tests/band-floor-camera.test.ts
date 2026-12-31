@@ -4,7 +4,7 @@ import { direct, restoreCuts, saveCuts, viewsFor, type Shot } from '../src/band/
 import { lineup } from '../src/band/lineup';
 
 const show = { midiHash: 'floor-test', parts: [], voice: [] };
-const lenses = ['pit', 'rail', 'floor', 'contact', 'dancer'] as const;
+const lenses = ['pit', 'rail', 'floor', 'contact', 'dancer', 'rim'] as const;
 const cuts: Shot[] = [
   { time: 0, end: 4, lens: 'wide', player: 0, side: -1 },
   { time: 4, end: 8, lens: 'room', player: 0, side: 1 },
@@ -43,7 +43,7 @@ for (const lens of lenses) {
     expect(manual(-0.3)).toEqual(start);
   });
 
-  if (lens === 'contact' || lens === 'dancer') continue;
+  if (lens === 'contact' || lens === 'dancer' || lens === 'rim') continue;
   if (lens === 'floor') {
     it('clears the crowd during the return and keeps the stage in frame', () => {
       const c = camera();

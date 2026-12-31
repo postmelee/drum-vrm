@@ -99,7 +99,9 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
   let clock = 0;
   const draw = () => {
     const distant =
-      !orbit && !compare && ['wide', 'room', 'pit', 'rail', 'floor', 'contact', 'dancer'].includes(current.lens);
+      !orbit &&
+      !compare &&
+      ['wide', 'room', 'pit', 'rail', 'floor', 'contact', 'dancer', 'rim'].includes(current.lens);
     audience?.draw(clock, orbit || distant, distant && current.lens !== 'rail');
     drape?.apply();
     try {
@@ -122,6 +124,7 @@ export async function prepareStage(canvas: HTMLCanvasElement, show: Show, partNa
             floor: 0,
             contact: 0,
             dancer: 0,
+            rim: 0,
           }[current.lens];
       if (blur) lens.render(drum.renderer, camera, 1 / current.focus, blur, exposure);
       else exposure();

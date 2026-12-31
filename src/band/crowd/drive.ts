@@ -14,6 +14,8 @@ export interface Response {
   solos?: import('./turns.ts').Solo[][];
   impacts?: import('./turns.ts').Contact[][];
   avoid?: import('./neighbours.ts').Avoidance[][];
+  catches?: import('./rim-pressure.ts').Catch[];
+  yields?: import('./rim-pressure.ts').Catch[];
   pushes?: import('./neighbours.ts').Push[][];
   sites?: Footfalls;
   drive: number[];
@@ -21,6 +23,7 @@ export interface Response {
   open: number[];
   beat: number[];
   returnHome?: boolean;
+  cover?: import('./neighbours.ts').Cover[][];
   guards?: [number, number][][];
   bursts: { start: number; end: number; peak: number }[];
 }

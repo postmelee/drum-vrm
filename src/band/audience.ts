@@ -90,6 +90,17 @@ export function floorCuts(shots: Shot[], cues: Response, show: Pick<Show, 'sync'
     Object.assign(shots[k], { lens: 'dancer', player: 0, side });
     selected.push(time);
   }
+  // Put the load and release in the same shot. Preserve the opening,
+  // singer, solo and instrument detail cuts already on the timeline.
+  const holds: number[] = [];
+  for (const h of [...(contact.rim ?? [])].sort((a, b) => b.score - a.score)) {
+    if (h.score < 0.86 || holds.some(t => Math.abs(h.time - t) < 32)) continue;
+    const k = at(h.time);
+    if (!k || !shots[k + 1] || h.start - times[k] < 0.5 || times[k + 1] - h.end < 0.69 || vocal[k]) continue;
+    if (!['room', 'floor', 'rail', 'wide', 'pair'].includes(shots[k].lens)) continue;
+    Object.assign(shots[k], { lens: 'rim', player: 0, side: h.side });
+    holds.push(h.time);
+  }
 }
 
 export function createAudience(scene: THREE.Scene, meshes: THREE.SkinnedMesh[], cues: Response, paths: Int16Array) {

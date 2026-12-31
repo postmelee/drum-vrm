@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { AnimationMixer, LoopOnce, LoadingManager, Vector3, Quaternion } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { auditPalms, trackPalm } from './palm-audit.mjs';
 import { liveOptions } from './live-options.mjs';
 import { join } from 'node:path';
 import { clubPlan, duration } from './club-bake.mjs';
@@ -30,7 +31,7 @@ async function test(file, count, solo) {
   const [clip] = animations;
   const seconds = solo?.seconds ?? duration;
   assert.ok(Math.abs(clip.duration - seconds) < 1e-5);
-  assert.equal(clip.tracks.length, 21 * count);
+  assert.equal(clip.tracks.length, 27 * count);
   const skins = [],
     bones = new Set();
   scene.traverse(o => {
@@ -38,7 +39,7 @@ async function test(file, count, solo) {
     if (o.isBone) bones.add(o.name);
   });
   assert.equal(skins.length, count);
-  assert.equal(bones.size, 22 * count);
+  assert.equal(bones.size, 28 * count);
   const q = new Quaternion(),
     previous = new Quaternion();
   let seam = 0,
@@ -70,7 +71,7 @@ async function test(file, count, solo) {
   if (file === 'Loops/Entrants') assert.deepEqual(new Set(ids), plan.visitors);
   const feet = skins.map(skin => {
     assert.equal(skin.parent, scene);
-    assert.equal(skin.skeleton.bones.length, 22);
+    assert.equal(skin.skeleton.bones.length, 28);
     const w = skin.geometry.attributes.skinWeight;
     for (let k = 0; k < w.count; k++) assert.ok(Math.abs(w.getX(k) + w.getY(k) + w.getZ(k) + w.getW(k) - 1) < 1e-5);
     return ['LeftFoot', 'RightFoot'].map(s => skin.skeleton.bones.find(b => b.name.endsWith(s)));
@@ -131,6 +132,38 @@ async function test(file, count, solo) {
   assert.ok(lowest > -0.001);
   assert.ok(err < 0.001);
   if (count > 1) assert.ok(Math.sqrt(min) > 0.45);
+  if (file === 'Club') {
+    // LoopOnce + clampWhenFinished paused the action at the seam. Rewind it before seeking the holds.
+    action.reset().play();
+    const byId = new Map(ids.map((id, i) => [id, skins[i]]));
+    let samples = 0,
+      separation = 0,
+      gap = 0,
+      penetration = 0;
+    // Re-evaluate the loaded mesh at key and half-key times, plus the
+    // exact pressure boundaries, including the one-handed supports.
+    for (const h of plan.holds) {
+      const fixed = {};
+      const times = [h.start, h.end];
+      for (let j = Math.ceil(h.start * 480); j < h.end * 480; j++) times.push(j / 480);
+      for (const time of times) {
+        mixer.setTime(time - plan.pad);
+        scene.updateMatrixWorld(true);
+        const hands = auditPalms(byId.get(h.guard), byId.get(h.visitor));
+        for (const side of h.side == null ? ['left', 'right'] : [h.side ? 'right' : 'left']) {
+          const hand = hands[side];
+          fixed[side] ??= trackPalm(byId.get(h.guard), byId.get(h.visitor), side, hand.point);
+          separation = Math.max(separation, fixed[side]());
+          samples++;
+          gap = Math.max(gap, hand.padGap);
+          penetration = Math.max(penetration, hand.penetration);
+        }
+      }
+    }
+    console.log('Reimported palm contacts', { catches: plan.cues.catches.length, samples, gap, penetration, separation });
+    assert.ok(separation < 0.001, 'GLB palm drift');
+    assert.ok(gap < 0.001 && penetration < 0.001, 'GLB palm surface error');
+  }
 }
 for (const move of solos) await test('Loops/' + move.name, 1, move);
 await test('Loops/Entrants', plan.visitors.size);

@@ -12,6 +12,8 @@
     "audience:build": "node scripts/audience/build.mjs",
     "audience:live": "node scripts/audience/live.mjs",
     "audience:audit": "node scripts/audience/audit.mjs",
+    "audience:rim": "node scripts/audience/rim-study.mjs",
+    "audience:rim:check": "node scripts/audience/rim-audit.mjs",
     "audience:live:check": "node scripts/audience/live-check.mjs",
     "audience:check": "node scripts/audience/qa.mjs",
     "band:prepare": "node scripts/band-prepare.mjs",

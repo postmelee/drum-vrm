@@ -131,6 +131,7 @@ const shotName = ({ lens, player }: View) =>
     room: tr('Side view', '사이드'),
     pit: tr('Pit overview', '모시핏 전경'),
     floor: tr('In the crowd', '관객 시점'),
+    rim: tr('Follow catches', '양손 받기 따라가기'),
     dancer: tr('Follow dancer', '동작 따라가기'),
     contact: tr('Follow collisions', '충돌 따라가기'),
     rail: tr('From the stage', '무대에서 본 피트'),
@@ -176,7 +177,7 @@ const color = (s: View) =>
     ? '#c16c83'
     : ['drums', 'overhead', 'hands', 'pedal'].includes(s.lens)
       ? '#577eb9'
-      : ['room', 'wide', 'pair', 'pit', 'rail', 'floor', 'contact', 'dancer'].includes(s.lens)
+      : ['room', 'wide', 'pair', 'pit', 'rail', 'floor', 'contact', 'dancer', 'rim'].includes(s.lens)
         ? '#738092'
         : ['#bc794f', '#4c998a', '#9c7fbb'][s.player];
 const setPressed = (id: string, on: boolean) => button(id).setAttribute('aria-pressed', String(on));

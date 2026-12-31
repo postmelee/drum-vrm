@@ -4,6 +4,7 @@ import { at, before, ease, sat, type Show } from './model';
 import { v } from './space';
 import type { stringPlayer } from './players';
 import type { singer } from './vocal';
+import { rimFrame } from './crowd/rim-camera';
 import { dancerFrame } from './crowd/dancer-camera';
 import { contactFrame, type ContactCamera } from './crowd/contact-camera';
 
@@ -16,6 +17,7 @@ export type Lens =
   | 'rail'
   | 'floor'
   | 'contact'
+  | 'rim'
   | 'dancer'
   | 'drums'
   | 'overhead'
@@ -224,6 +226,9 @@ export function direct(
       eye = aim.clone().add(relative.applyQuaternion(p.root.getWorldQuaternion(p.root.quaternion.clone())));
       fov = fret ? 28 : 30;
     }
+  } else if (lens === 'rim') {
+    if (!audience) throw Error('This camera needs an audience.');
+    ({ eye, aim, fov } = rimFrame(contact?.rim, seconds, manual ? 0 : sign));
   } else if (lens === 'dancer') {
     if (!audience) throw Error('This camera needs an audience.');
     ({ eye, aim, fov } = dancerFrame(contact?.dancers, seconds, manual ? 0 : sign));
@@ -304,7 +309,8 @@ export function viewsFor(show: Pick<Show, 'parts' | 'voice'>, audience = false) 
     { lens: 'room', player: 0 },
   ];
   if (audience) {
-    for (const lens of ['pit', 'rail', 'floor', 'contact', 'dancer'] as const) all.push({ lens, player: 0 });
+    for (const lens of ['pit', 'rail', 'floor', 'contact', 'dancer', 'rim'] as const)
+      all.push({ lens, player: 0 });
   }
   all.push({ lens: 'drums', player: 0 }, { lens: 'overhead', player: 0 });
   all.push({ lens: 'hands', player: 0 }, { lens: 'pedal', player: 0 });

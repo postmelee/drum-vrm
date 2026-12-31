@@ -8,6 +8,9 @@ import { response } from '../../src/band/crowd/drive.ts';
 import { listeners, appearanceCount } from '../../src/band/crowd/people.ts';
 import { planPushes } from './pushes.mjs';
 import { guardPlan } from './guard.mjs';
+import { planCover, planRoutes } from './rim-clearance.mjs';
+import { fitHolds } from './rear-support.mjs';
+import { fitCatches } from './back-contact.mjs';
 import { planSteps } from './tread.mjs';
 import { planPaths } from '../../src/band/crowd/flow.ts';
 
@@ -50,9 +53,14 @@ export async function embedFloor(add, project, recording, prepared, reference) {
   if (reference) cues.reference = reference;
   const people = listeners();
   const paths = planPaths(cues, people);
+  fitCatches(people, cues, outfit, paths);
   cues.sites = planSteps(people, cues, paths);
+  fitHolds(people, cues, paths, true);
   Object.assign(cues, guardPlan(people, cues, paths));
   cues.pushes = planPushes(people, cues, paths);
+  fitHolds(people, cues, paths);
+  cues.cover = planCover(people, cues, paths);
+  planRoutes(people, cues, paths);
   const shapes = await skins();
   for (const [i, bytes] of shapes.entries()) add('audience-' + i, bytes);
   add('audience-cues', Buffer.from(JSON.stringify(cues)));
@@ -67,6 +75,10 @@ export async function embedFloor(add, project, recording, prepared, reference) {
     'visits',
     cues.impacts.flat().length / 2,
     'contact pairs',
+    cues.catches.length,
+    'two-hand catches',
+    cues.catches.reduce((n, e) => n + e.relays.length, 0),
+    'pressure transfers',
     reference?.clips.length ?? 0,
     'reference clips',
   );

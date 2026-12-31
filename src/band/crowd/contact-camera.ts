@@ -6,10 +6,11 @@ import { centerZ } from './people.ts';
 import { floorY } from './room.ts';
 
 import { blocked, distance, type Point } from './sightline.ts';
+import { rimPlan, type RimShot } from './rim-camera.ts';
 import { dancerPlan, type DancerEvent } from './dancer-camera.ts';
 type Pair = { a: number; b: number; time: number; approach: Point; hit: Point; release: Point };
 export type ContactEvent = Pair & { speed: number; impulse: number; score: number; side: number; angle: number };
-export type ContactCamera = { events: ContactEvent[]; dancers?: DancerEvent[] };
+export type ContactCamera = { events: ContactEvent[]; dancers?: DancerEvent[]; rim?: RimShot[] };
 
 const lead = 3.45,
   tail = 3.85;
@@ -129,7 +130,11 @@ export function contactCamera(cues: Response, paths: Int16Array, count: number):
   for (const e of candidates.sort((a, b) => b.score - a.score)) {
     if (events.every(x => Math.abs(e.time - x.time) >= lead + tail)) events.push(e);
   }
-  return { events: events.sort((a, b) => a.time - b.time), dancers: dancerPlan(cues, path, count) };
+  return {
+    events: events.sort((a, b) => a.time - b.time),
+    dancers: dancerPlan(cues, path, count),
+    rim: rimPlan(cues, path, count),
+  };
 }
 
 // Recording seconds, including between cuts. Interpolate the angle around

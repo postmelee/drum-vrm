@@ -40,6 +40,13 @@ export function makeRig() {
     joint(n + 'LowerLeg', n + 'Foot', 0, -0.43);
     joint(n + 'Foot', n + 'Toes', 0, -0.05, 0.135);
   }
+  // Preserve the body joint indices. Paired finger chains uncurl before
+  // the hand bears weight, the thumb folds across them after release.
+  for (const [s, n] of sides) {
+    joint(n + 'Hand', n + 'Grip', s * 0.078, 0);
+    joint(n + 'Grip', n + 'Tips', s * 0.036, -0.001);
+    joint(n + 'Hand', n + 'Thumb', s * 0.032, -0.009, 0.035);
+  }
   root.updateMatrixWorld(true);
   return { root, bones };
 }
@@ -183,6 +190,55 @@ function supportHand(b, p, level) {
   return level;
 }
 
+// The pole sits down and out from the ribs. Construct the upper-arm
+// frame with its +Z axis in the flexion plane, then close the elbow
+// about local Y. The wrist can follow a cloth tangent independently.
+function pressPalm(b, n, s, palm) {
+  const { weight: k, target, lock } = palm;
+  if (!target || !k) return;
+  const upper = b[n + 'UpperArm'],
+    elbow = b[n + 'LowerArm'],
+    hand = b[n + 'Hand'];
+  // Raise the palm in a compact guard first. Only then open the
+  // elbow towards the moving patch. Following its normal all the
+  // way out can flip an elbow behind the shoulder on a glancing hit.
+  const ready = new Quaternion().setFromRotationMatrix(
+    new Matrix4().makeBasis(vec(0, s, 0), vec(0, 0, -1), vec(-s, 0, 0)),
+  );
+  const orientation = Y(-s * 13)
+    .multiply(ready)
+    .slerp(palm.orientation, lock);
+  const axis = vec(-0.031 * s, -0.152, 0.142);
+  if (palm.route && lock < 1) {
+    axis.applyQuaternion(X(-palm.route[0]));
+    if (palm.route[2]) axis.x -= s * palm.route[2];
+  }
+  axis.lerp(target.clone().sub(world(upper)), lock);
+  const normal = vec(0, 1, 0).applyQuaternion(palm.orientation);
+  axis.addScaledVector(normal, 0.166 * lock * (1 - lock));
+  const a = elbow.position.length(),
+    c = hand.position.length();
+  const distance = Math.max(0.136, Math.min(a + c - 0.004, axis.length()));
+  axis.normalize();
+  const pole = vec(s * 0.43, -1, -0.25).addScaledVector(vec(s, 0, 0).applyQuaternion(orientation), -0.38);
+  pole.addScaledVector(axis, -pole.dot(axis)).normalize();
+  const bendAngle = (palm.swivel ?? 0) * lock + (palm.route?.[1] ?? 0) * (1 - lock);
+  if (bendAngle) pole.applyAxisAngle(axis, s * bendAngle * rad);
+  const along = (a * a - c * c + distance * distance) / (2 * distance);
+  const bend = Math.sqrt(Math.max(0, a * a - along * along));
+  const x = axis.clone().multiplyScalar(along).addScaledVector(pole, bend).normalize().multiplyScalar(s);
+  const y = axis.clone().cross(x).normalize();
+  const z = x.clone().cross(y);
+  const reach = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, z));
+  const delta = rotation(upper.parent).invert().multiply(reach);
+  const fold = Math.acos((distance * distance - a * a - c * c) / (2 * a * c));
+  const hinge = Y((-s * fold) / rad);
+  const wrist = reach.multiply(hinge).invert().multiply(orientation);
+  upper.quaternion.slerp(delta, k);
+  elbow.quaternion.slerp(hinge, k);
+  hand.quaternion.slerp(wrist, k);
+}
+
 export function applyPose({ root, bones: b }, p) {
   const [x, y, z, heading, tilt, bank] = p.hip;
   const { lean, roll, yaw } = p;
@@ -230,6 +286,11 @@ export function applyPose({ root, bones: b }, p) {
       const { x, y, z, weight } = p.push;
       reachHand(b, n, s, vec(x, y, z), weight);
     }
+    if (p.palms?.[i] && !p.support) pressPalm(b, n, s, p.palms[i]);
+    const curl = 1 - (p.palms?.[i]?.open ?? 0);
+    b[n + 'Grip'].quaternion.copy(Z(-s * 53 * curl));
+    b[n + 'Tips'].quaternion.copy(Z(-s * 89 * curl));
+    b[n + 'Thumb'].quaternion.copy(Z(-s * 29 * curl)).multiply(Y(s * 16 * curl));
     err = Math.max(err, solveLeg(b, n, feet[i]));
   }
   root.updateMatrixWorld(true);

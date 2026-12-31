@@ -137,8 +137,8 @@ extra frame. The floor is Y = 0 in metres. The dancers face positive Z.
 | `Loops/NY_Mosh.glb`, `Loops/FL_Mosh.glb` | Kicks and arm sweeps | 4.8 s, 8 beats |
 | `Loops/Pulse.glb` | Standing bounce | 2.4 s, 4 beats |
 
-The [rig](../../scripts/audience/rig.mjs) has 22 joints per dancer.
-The hips translate within a bounded space. Twenty joints rotate and
+The [rig](../../scripts/audience/rig.mjs) has 28 joints per dancer.
+The hips translate within a bounded space. Twenty-six joints rotate and
 the toes follow the feet. [Cyclic curves](../../scripts/audience/curves.mjs)
 drive weight transfer, compression and follow-through. The leg solver
 reaches the sole targets with fixed bone lengths. The [baker](../../scripts/audience/bake.mjs)
@@ -187,7 +187,9 @@ without `--audience` to restore the empty floor and original camera choices.
    body orientation and leg length to place the next support. The shoulder
    yields first, the head follows, and the free arm counterbalances. A
    [reachable hand](../../scripts/audience/pushes.mjs) can follow the other
-   torso through the hit. Rear impacts allow less anticipation.
+   torso through the hit. Rear impacts allow less anticipation. The
+   [two-hand catch](rim-support.md) loads both palms on the upper back
+   and follows pressure through up to three more rows.
 6. [Foot placement](../../scripts/audience/tread.mjs) compares rounded
    footprints at 60 Hz and applies a correction to the whole stance. The
    predicted travel at touchdown sets the toe-off time. Each nine-second
@@ -196,7 +198,7 @@ without `--audience` to restore the empty floor and original camera choices.
 7. [Body motion](../../src/band/crowd/choreography.ts) combines alternating
    steps, jumps under 9.81 m/s² gravity, trunk rotation and arm swings.
    A [forearm pass](../../scripts/audience/guard.mjs) anticipates close
-   passes near other heads. Twelve instanced meshes use 22 joint matrices
+   passes near other heads. Twelve instanced meshes use 28 joint matrices
    per person. Seeking to the same recording time recovers the same pose.
    Simplified body volumes allow some overlap of clothes, fingers and shoes.
    These choices describe an animation and cannot predict injuries or
@@ -207,7 +209,8 @@ front rows. **In the crowd** descends into the gap. Use `--view pit`,
 `--view rail` or `--view floor`. **Follow collisions** (`--view contact`)
 tracks selected pairs from approach through recovery. **Follow dancer**
 (`--view dancer`) checks sightlines and the projected reach of the free
-foot. Between subjects both cameras pull back. Automatic choices retain
+foot. **Follow catches** (`--view rim`) looks across both arms toward
+the visitor’s back. All three pull back between subjects. Automatic choices retain
 the score's edit boundaries. **Side view**, **Full band** and **Orbit · drag**
 also show the crowd. Close shots of the band and fretboard comparisons
 skip it. Audience-only lenses require a populated take when restoring edits.
@@ -374,7 +377,7 @@ a 330 ms weight transfer at the edges to close the loop. Use the same
 two-beats-per-second demonstration clock. To follow another song, rebuild
 the studio with that recording. The [loop baker](../../scripts/audience/club-bake.mjs)
 warms up a cycle, joins paths before leg IK and reduces keys. It samples
-entrants at 240 Hz and the other listeners at 120 Hz. Solos use
+entrants and anyone in a hand contact at 240 Hz, others at 120 Hz. Solos use
 240 Hz. Open `Pit Room.html` in a WebGL 2 browser to inspect the exported
 files offline. Choose a group or a solo, orbit, toggle **Joints** and
 step with the arrow keys. The full crowd takes more memory to load.
@@ -382,7 +385,8 @@ step with the arrow keys. The full crowd takes more memory to load.
 Run `npm run audience:live:check` to reload the GLBs (five by default). The tests
 require a loop seam below 0.000001 per component up to quaternion sign,
 less than 1 mm of shoe penetration and planted ankle error at the sampled
-times, and more than 0.45 m between group placement points. See the
+times, and more than 0.45 m between group placement points. Reloaded
+club palm holds must stay within 1 mm of the recipient's surface. See the
 [contact checks](../../docs/verification/crowd-contact.md),
 [earlier floor measurements](../../docs/verification/club-floor.md) and
 [concert references](../../docs/research/club-floor.md).

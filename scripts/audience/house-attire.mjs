@@ -1,3 +1,4 @@
+import { digits } from './digits.mjs';
 import { blend } from './wardrobe-geometry.mjs';
 
 const torso = (_, y) =>
@@ -17,7 +18,7 @@ function arm({ loft, cord, oval, fabric }, { skin, shirt, accent, top, broad, sl
     if (radius < 158) return blend('UpperChest', shoulder, (radius - 92) / 66);
     if (radius < 357) return blend(shoulder, upper, (radius - 158) / 103);
     if (radius < 655) return blend(upper, lower, (radius - 434) / 122);
-    return blend(lower, hand, (radius - 719) / 74);
+    return blend(lower, hand, (radius - 719) / 54);
   };
   const fit = broad ? 1.1 : slim ? 0.86 : 1;
   const across = (x, y, z) => {
@@ -51,6 +52,7 @@ function arm({ loft, cord, oval, fabric }, { skin, shirt, accent, top, broad, sl
           ]),
       [699, 29, 30],
       [751, 23, 32],
+      [773, 19, 36],
       [791, 25, 42],
       [828, 26, 42],
       [848, 18, 38],
@@ -117,33 +119,7 @@ function arm({ loft, cord, oval, fabric }, { skin, shirt, accent, top, broad, sl
         opts,
       );
   }
-  for (let i = 0; i < 4; i++) {
-    const z = 30 - i * 20,
-      tip = 866 + [0, 4, 0, -8][i];
-    cord(
-      [
-        [sign * 825, 1436, z],
-        [sign * tip, 1420, z],
-        [sign * (tip - 5), 1389, z],
-        [sign * (tip - 33), 1380, z],
-      ],
-      [12, 11, 10, 7],
-      skin,
-      hand,
-      4,
-    );
-  }
-  cord(
-    [
-      [sign * 783, 1420, 20],
-      [sign * 815, 1405, 45],
-      [sign * 844, 1393, 32],
-    ],
-    [17, 14, 10],
-    skin,
-    hand,
-    5,
-  );
+  digits(cord, skin, side, sign);
 }
 
 function hood({ loft, cord, fabric }, { shirt, accent }) {

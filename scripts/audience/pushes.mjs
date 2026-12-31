@@ -44,6 +44,19 @@ export function planPushes(people, cues, paths) {
   events.sort((a, b) => b.impulse - a.impulse);
   for (const h of events) {
     const { id, other, time } = h;
+    if (
+      cues.catches?.some(
+        e =>
+          time > e.start - 0.646 &&
+          time < e.end + 0.66 &&
+          (e.guard === id ||
+            e.guard === other ||
+            e.visitor === id ||
+            e.visitor === other ||
+            e.relays.some(r => r.support && (r.to === id || r.to === other))),
+      )
+    )
+      continue;
     const first = sample(id, time),
       second = sample(other, time);
     if (first.solo || second.solo) continue;
