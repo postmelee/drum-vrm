@@ -155,13 +155,18 @@ export function brace(pose: Pose, p: Listener, people: Listener[], e: Hold, t: n
 // Evaluate a partner through the body pass only. No recursion, no
 // previous-frame state, and no sampled world-space targets to slide
 // when a seek lands between keys. Palms stay rigid in upper-back space.
-export function withPalms<T extends Frame>(people: Listener[], pairs: Hold[][], base: ((t: number) => T)[]) {
+export function withPalms<T extends Frame>(
+  people: Listener[],
+  pairs: Hold[][],
+  base: ((t: number, defer?: boolean) => T)[],
+  withdraw = false,
+) {
   const partner = makeRig();
   return base.map((sample, id) => {
     const row = pairs[id].filter(e => e.guard === id && e.pads);
     if (!row.length) return sample;
-    return (t: number) => {
-      const frame = sample(t);
+    return (t: number, defer = false) => {
+      const frame = sample(t, defer);
       const e = pairAt(row, t);
       if (!e?.pads || frame.pose.support) return frame;
       const gap = Math.max(0, e.start - t, t - e.end);
@@ -180,13 +185,18 @@ export function withPalms<T extends Frame>(people: Listener[], pairs: Hold[][], 
           }
           if (frame.pose.push?.side === i) frame.pose.push.weight *= 1 - fold;
         }
-      if (gap > 0.312) return frame;
-      const b = base[e.visitor](t);
+      const exiting = withdraw && t > e.end;
+      if (gap > (exiting ? 0.436 : 0.312)) return frame;
+      // The fingers follow the initial departure, then stop chasing the
+      // moving partner. Saturate smoothly into the receiver's own space.
+      const at = exiting ? e.end + 0.041 * Math.tanh(gap / 0.041) : t;
+      const b = base[e.visitor](at);
+      const here = exiting ? base[id](at).mark : frame.mark;
       applyPose(partner, b.pose);
       const spine = partner.bones.UpperChest;
-      const spin = new Quaternion().setFromAxisAngle(up, b.mark.yaw - frame.mark.yaw);
-      const origin = new Vector3(b.mark.x - frame.mark.x, 0, b.mark.z - frame.mark.z)
-        .applyAxisAngle(up, -frame.mark.yaw)
+      const spin = new Quaternion().setFromAxisAngle(up, b.mark.yaw - here.yaw);
+      const origin = new Vector3(b.mark.x - here.x, 0, b.mark.z - here.z)
+        .applyAxisAngle(up, -here.yaw)
         .divideScalar(people[id].scale);
       const q = spine.getWorldQuaternion(new Quaternion()).premultiply(spin);
       const ratio = people[e.visitor].scale / people[id].scale;
@@ -194,9 +204,9 @@ export function withPalms<T extends Frame>(people: Listener[], pairs: Hold[][], 
         if (!pad) return undefined;
         const delay = (i === 0 ? 1 : -1) * 0.017 * people[id].handed;
         const retreat = gap;
-        const open = ease((0.285 + delay - retreat) / 0.15);
-        const weight = ease((0.29 + delay - retreat) / 0.127);
-        const lock = ease(1 - retreat / (0.151 + delay));
+        const open = exiting ? ease((0.331 + delay - retreat) / 0.216) : ease((0.285 + delay - retreat) / 0.15);
+        const weight = exiting ? ease((0.381 + delay - retreat) / 0.204) : ease((0.29 + delay - retreat) / 0.127);
+        const lock = ease(1 - retreat / ((exiting ? 0.269 : 0.151) + delay));
         const target = new Vector3().fromArray(pad.wrist);
         target.applyMatrix4(spine.matrixWorld).applyQuaternion(spin).multiplyScalar(ratio).add(origin);
         return {

@@ -95,7 +95,7 @@ function support(surface, triangles) {
 }
 
 const rad = Math.PI / 180;
-function place(sign, hand, surface, scale, x, y, cant) {
+function place(sign, hand, surface, scale, x, y, cant, tolerance = Infinity) {
   const pad = [],
     byIndex = new Map(),
     triangles = [];
@@ -170,15 +170,84 @@ function place(sign, hand, surface, scale, x, y, cant) {
       0.04 * Math.abs(tilt - 3) -
       0.019 * Math.abs(angle - 19) -
       1450 * (touch - d);
-    if (score > high) {
+    if (score > high && touch - d <= tolerance) {
       high = score;
       wrist.z += d + 0.00015;
       wrist.y -= 1.355;
       best = { wrist: wrist.toArray(), rotation: q.toArray() };
     }
   }
-  if (!best) throw Error('No upper-back surface for both palms');
+  if (!best && !Number.isFinite(tolerance)) throw Error('No upper-back surface for both palms');
   return best;
+}
+
+// Upper-back targets in the shirt's bind pose (lateral and vertical
+// position in metres, then hand cant in degrees). The low, oblique
+// approaches leave space on the far side for another supporter.
+const close = [
+  [0.115, 1.372, -27],
+  [0.118, 1.349, -28],
+  [0.145, 1.351, -15],
+  [0.147, 1.366, -21],
+  [0.135, 1.378, -27],
+  [0.134, 1.36, -19],
+  [0.139, 1.359, -24],
+  [0.125, 1.362, -30],
+  [0.132, 1.369, -31],
+  [0.124, 1.366, -35],
+  [0.11, 1.35, -43],
+  [0.104, 1.359, -32],
+  [0.094, 1.34, -37],
+  [0.094, 1.356, -52],
+];
+const reach = [
+  [0.13, 1.385, 8],
+  [0.135, 1.413, -14],
+  [0.145, 1.372, 15],
+  [0.15, 1.398, -7],
+  [0.104, 1.423, 2],
+  [0.132, 1.352, -8],
+  [0.137, 1.377, -21],
+  [0.115, 1.372, -27],
+  [0.055, 1.42, 14],
+  [0.055, 1.382, -14],
+  [0.09, 1.357, -17],
+  [0.072, 1.417, -29],
+  [0.108, 1.399, 31],
+  [0.139, 1.409, 26],
+  [0.112, 1.379, 14],
+  [0.095, 1.405, -11],
+  [0.07, 1.355, 12],
+  [0.05, 1.405, -29],
+  [0.058, 1.373, 15],
+  [0.11, 1.435, -20],
+];
+export function alternatePads(people, outfit) {
+  const shapes = new Map(),
+    backs = new Map();
+  const mesh = i => {
+    if (!shapes.has(i)) shapes.set(i, outfit(i).mesh);
+    return shapes.get(i);
+  };
+  return function* (hold, side, more = false) {
+    const offers = hold.side == null ? reach : [...close, ...reach];
+    const g = people[hold.guard],
+      v = people[hold.visitor];
+    if (!backs.has(v.style)) backs.set(v.style, back(mesh(v.style)));
+    for (const [x, y, cant] of more
+      ? offers
+      : [
+          [0.049, 1.402, 0],
+          [0.049, 1.402, -16],
+          [0.049, 1.402, 18],
+          [0.12, 1.402, -16],
+          [0.089, 1.402, 17],
+          [0.12, 1.402, 8],
+        ]) {
+      const seat = place(side ? -1 : 1, mesh(g.style), backs.get(v.style), g.scale / v.scale, x, y, cant, 0.00018);
+      if (seat) yield seat;
+    }
+  };
 }
 
 export function fitCatches(people, cues, outfit, paths) {

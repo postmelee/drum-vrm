@@ -1,3 +1,4 @@
+import { groupWindow } from '../../src/band/crowd/withdrawal.ts';
 import { makeRimScene } from './rim-scene.mjs';
 
 const el = id => document.getElementById(id);
@@ -69,24 +70,28 @@ async function start() {
   el('data').remove();
   const { duration, cues } = await (await unpack(data.floor)).json();
   const paths = new Int16Array(await (await unpack(data.paths)).arrayBuffer());
-  const events = cues.catches.map(({ guard, visitor, start, time, end, nx, nz, impulse, speed, relays }) => ({
-    guard,
-    visitor,
-    start,
-    time,
-    end,
-    nx,
-    nz,
-    impulse,
-    speed,
-    relays,
-    lo: Math.max(0, start - 0.74),
-    hi: Math.min(duration, Math.max(end, ...relays.map(r => r.time)) + 0.9),
-  }));
+  const events = cues.catches.map(event => {
+    const { guard, visitor, start, time, end, nx, nz, impulse, speed, relays } = event;
+    const { lo, hi } = groupWindow(event);
+    return {
+      guard,
+      visitor,
+      start,
+      time,
+      end,
+      nx,
+      nz,
+      impulse,
+      speed,
+      relays,
+      lo: Math.max(0, lo),
+      hi: Math.min(duration, hi),
+    };
+  });
   const modes = ['palms', 'side', 'relay'];
   const options = {
     mode: modes.includes(query.get('view')) ? query.get('view') : 'palms',
-    ghosts: false,
+    ghosts: query.get('nearby') === '1',
     natural: false,
   };
   let event,
@@ -252,7 +257,9 @@ async function start() {
           ? tr('받기', 'Catch')
           : t <= event.end
             ? tr('밀기', 'Push')
-            : tr('회복', 'Recover');
+            : t < event.end + 0.48
+              ? tr('손 거두기', 'Withdraw')
+              : tr('회복', 'Recover');
     el('phase').classList.toggle('active', t >= event.start && t <= event.end);
     for (const id of ['start', 'time', 'end']) {
       if (Math.abs(t - event[id]) < 1e-5) el('phase').textContent = tr(...names[id]);
@@ -280,7 +287,8 @@ async function start() {
     }
   }).observe(el('stage'));
   events.forEach((e, i) => el('event').add(new Option(pad(i + 1) + '  ·  ' + clock(e.time))));
-  const requested = query.has('t') ? Number(query.get('t')) : NaN;
+  const at = query.get('at')?.trim() ? Number(query.get('at')) : NaN;
+  const requested = query.get('t')?.trim() ? Number(query.get('t')) : at;
   // Open on the longest chain with the fewest forks. Break ties by
   // normal impulse, leaving the event menu in recording order.
   const depth = e => Math.max(0, ...e.relays.map(h => h.depth));
@@ -290,6 +298,8 @@ async function start() {
   }
   translate();
   select(events.reduce((best, e, i) => (compare(e, events[best]) < 0 ? i : best), 0));
+  el('ghosts').setAttribute('aria-pressed', String(options.ghosts));
+  if (Number.isFinite(at)) jump(at);
   view.resize();
   draw();
   el('loading').hidden = true;

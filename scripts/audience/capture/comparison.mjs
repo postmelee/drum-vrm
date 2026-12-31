@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { makeRig, applyPose } from '../rig.mjs';
 import { dressHouse } from '../house-skin.mjs';
+import { motionLabels } from '../motion-labels.mjs';
 import { sampleClip } from '../../../src/band/crowd/reference.ts';
 
 const el = id => document.getElementById(id);
@@ -8,45 +9,10 @@ const canvas = document.querySelector('canvas');
 const c = canvas.getContext('2d', { alpha: false });
 const clips = JSON.parse(el('data').textContent);
 const palette = ['#79e0cf', '#ffa972', '#e3e9ec'];
-const names = [
-  'Two-step',
-  'Cross step',
-  'Rebound',
-  'Slam',
-  'Stomp',
-  'Stamp',
-  'Spread',
-  'Windmill',
-  'Wheel kick',
-  'Hook',
-  'Pivot',
-];
-const aliases = new Map(
-  ['TwoStep', 'Cross', 'Rebound', 'Slam', 'Stomp', 'Stamp', 'Spread', 'Windmill', 'Spin', 'Hook', 'Pivot'].map(
-    (s, i) => [
-      s,
-      [
-        [
-          '투스텝',
-          '교차 스텝',
-          '반동 스텝',
-          '슬램',
-          '스톰프',
-          '발 구르기',
-          '양팔 벌리기',
-          '윈드밀',
-          '회전 발차기',
-          '훅과 스텝',
-          '회전 스텝',
-        ][i],
-        names[i],
-      ],
-    ],
-  ),
-);
-let english = document.documentElement.lang === 'en';
+const language = new URLSearchParams(location.search).get('lang');
+let english = (language === 'en' || language === 'ko' ? language : document.documentElement.lang) === 'en';
 const text = (ko, en) => (english ? en : ko);
-const title = clip => aliases.get(clip.name)?.[Number(english)] ?? clip.name;
+const title = clip => motionLabels.get(clip.name)?.[Number(english)] ?? clip.name;
 const vectors = () => new T.Vector3();
 const fmt = v => v.toFixed(3).padStart(6, '0');
 function write(message, x, y, size, color = '#f5f7f8', align = 'left', mono = false, bold = 550) {
@@ -106,10 +72,7 @@ function avatar() {
 function main() {
   const { scene, gl, rig, view } = avatar();
   let bones = false,
-    index = Math.max(
-      0,
-      clips.findIndex(s => s.hand),
-    ),
+    index = Math.max(0, clips.findIndex(s => s.hand)),
     time = 0;
   let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches,
     exporting = false;
@@ -175,7 +138,7 @@ function main() {
     const a = clip.points[j].map((_, id) => estimate(id));
     const lighting = clip.confidence[j];
     // Keep the measured image-side track visible before any gap correction.
-    for (const k of [7, 8, 13, 14]) {
+    for (const k of clip.upperOnly ? [7, 8] : [7, 8, 13, 14]) {
       for (let n = 1; n <= Math.min(6, j); n++) {
         const alpha = (1 - n / 7) * 0.37;
         c.globalAlpha = alpha;
@@ -190,11 +153,13 @@ function main() {
       line(a[0], middle, 8 * size, '#b8c6cd');
       line(middle, hips, 8 * size, '#b8c6cd');
       for (const [u, v] of links) {
+        if (clip.upperOnly && v > 10) continue;
         const mixed = u % 2 !== v % 2;
         const color = mixed ? palette[2] : palette[(v + 1) % 2];
         line(a[u], a[v], (mixed ? 6 : 10) * size, color);
       }
       for (const k of points) {
+        if (clip.upperOnly && k > 10) continue;
         const radius = k === 0 ? 22 : k < 5 ? 10 : 12;
         const color = k === 0 ? palette[2] : palette[(k + 1) % 2];
         dot(a[k], radius * size, '#111820');
@@ -230,7 +195,9 @@ function main() {
     );
     write(title(clip), 960, 66, 40, '#f5f8fc', 'center', false, 670);
     const now = clip.start + seconds;
-    const edits = clip.edits.filter(([, start, end]) => start <= now && now <= end);
+    const edits = clip.edits.filter(([id, start, end]) =>
+      (!clip.upperOnly || id <= 10) && start <= now && now <= end,
+    );
     for (const [id] of edits) {
       c.lineWidth = 4;
       c.strokeStyle = '#ffd27f';
@@ -238,9 +205,11 @@ function main() {
       c.arc(...a[id], 23, 0, 2 * Math.PI);
       c.stroke();
     }
-    write(text('추정 관절', 'Tracked joints'), 480, 132, 31, '#ccd7dd', 'center');
+    const track = clip.upperOnly ? text('추정 관절  ·  상체', 'Tracked upper body') : text('추정 관절', 'Tracked joints');
+    const fit = clip.upperOnly ? text('3D 리그  ·  하체 기본 자세', '3D rig  ·  neutral legs') : text('3D 리그', '3D rig');
+    write(track, 480, 132, 31, '#ccd7dd', 'center');
     write(
-      edits.length ? text('3D 리그  ·  가림 구간 보정', '3D rig  ·  occlusion correction') : text('3D 리그', '3D rig'),
+      edits.length ? fit + text('  ·  가림 구간 보정', '  ·  occlusion correction') : fit,
       1440,
       132,
       31,
@@ -305,7 +274,10 @@ function main() {
     el('lang').textContent = english ? '한국어' : 'EN';
     el('bones').textContent = text('관절', 'Joints');
     el('clip').replaceChildren(
-      ...clips.map((clip, i) => new Option(String(i + 1).padStart(2, '0') + '  ' + title(clip), String(i))),
+      ...clips.map((clip, i) => {
+        const scope = clip.upperOnly ? text('  ·  상체', '  ·  Upper body') : '';
+        return new Option(String(i + 1).padStart(2, '0') + '  ' + title(clip) + scope, String(i));
+      }),
     );
     el('clip').value = String(index);
     for (const [key, ko, en] of [
@@ -383,7 +355,19 @@ function main() {
     previous = now;
     requestAnimationFrame(update);
   }
+  // Banks validate keys as ASCII identifiers. Keep links independent
+  // of the order of clips and of the displayed language.
+  function linkedClip() {
+    const found = clips.findIndex(s => s.name === location.hash.slice(1));
+    if (found < 0) return;
+    index = found;
+    time = 0;
+    el('clip').value = String(index);
+    display();
+  }
   locale();
+  linkedClip();
+  window.addEventListener('hashchange', linkedClip);
   requestAnimationFrame(update);
   window.study = {
     clips: clips.map(s => [s.name, s.seconds]),

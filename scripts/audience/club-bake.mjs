@@ -1,3 +1,4 @@
+import { groupWindow } from '../../src/band/crowd/withdrawal.ts';
 import { Vector3 } from 'three';
 import { mix, ease } from '../../src/band/model.ts';
 import { hz, opening } from '../../src/band/crowd/drive.ts';
@@ -7,6 +8,8 @@ import { choreograph } from '../../src/band/crowd/choreography.ts';
 import { planPushes } from './pushes.mjs';
 import { guardPlan } from './guard.mjs';
 import { planCover, planRoutes } from './rim-clearance.mjs';
+import { fitGestureRoom, fitIdleRoom } from './gesture-room.mjs';
+import { planWithdrawals } from './withdrawals.mjs';
 import { fitHolds } from './rear-support.mjs';
 import { fitCatches } from './back-contact.mjs';
 import { outfit } from './live-assets.mjs';
@@ -45,6 +48,9 @@ export function clubPlan(reference) {
   fitHolds(people, cues, paths);
   cues.cover = planCover(people, cues, paths);
   planRoutes(people, cues, paths);
+  planWithdrawals(people, cues, paths, outfit);
+  if (cues.reference?.clips.length) cues.gestureRoom = fitGestureRoom(people, cues, paths, outfit);
+  cues.idleRoom = fitIdleRoom(people, cues, paths, outfit);
   const acts = choreograph(people, cues, paths);
   function sample(id, t) {
     const { pose, mark } = acts[id](t + pad);
@@ -62,14 +68,22 @@ export function clubPlan(reference) {
   }
   const visitors = new Set(people.filter(p => cues.visits[p.id].length).map(p => p.id));
   const planted = new Set(people.filter(p => cues.solos[p.id].length).map(p => p.id));
-  const holds = cues.catches.flatMap(e => [e, ...e.relays.filter(r => r.support?.pads).map(r => r.support)]);
+  const holds = cues.catches.flatMap(e => {
+    const window = groupWindow(e);
+    return [e, ...e.relays.filter(r => r.support?.pads).map(r => r.support)].map(h => ({ ...h, window }));
+  });
   return { people, sample, visitors, planted, cues, holds, pad };
 }
 
-export function clubTracks(p, sample, prefix, precise = false, holds = []) {
+export function clubTracks(p, sample, prefix, precise = false, holds = [], cover = []) {
   const locked = holds
     .filter(h => h.guard === p.id || h.visitor === p.id)
-    .map(h => ({ start: h.start - pad, end: h.end - pad }));
+    // A sleeve can pass a neighbour between the beats at either end.
+    // Preserve the reach and return as well as the loaded wrist.
+    .map(h => ({ start: h.window.lo - pad, end: h.window.hi - pad }));
+  for (const side of [0, 1])
+    for (const h of cover[2 * p.id + side] ?? [])
+      if (h.bend) locked.push({ start: h.start - pad - 0.304, end: h.end - pad + 0.35 });
   const { tracks, home } = bodyTracks(p, sample, prefix, duration, precise, locked);
   return { tracks, base: new Vector3(-home.x, 0, centerZ - home.z) };
 }

@@ -4,10 +4,10 @@
 
 [Quick start](../../README.md#band-studio-on-your-computer) · [Architecture](README.md)
 
-Band Studio is an offline entry point for a recorded ensemble. The public
-drum app keeps its own import, project and export contracts. The two reuse
-the Rust MIDI reader, shared humanoid drummer, calibrated kit, stage clock
-dispatcher, camera focus pass and browser encoders.
+Band Studio plays recorded ensembles offline. It shares the Rust MIDI reader,
+humanoid drummer, calibrated kit, stage clock dispatcher, camera focus pass
+and browser encoders with the public drum app. The app keeps separate import,
+project and export contracts.
 
 ## Inputs and ownership
 
@@ -327,7 +327,7 @@ npm run audience:live:check -- --motion "$c/Motion.json" --output MyLoops
   digits or underscores. Reserve `Entrants` and `Club` for the group exports.
   Slots are `Windmill`, `Slam`, `Rebound`, `NY_Mosh`, `FL_Mosh`, `NY_TwoStep`
   and `FL_Stomp`. The [selector](../../src/band/crowd/reference.ts) matches
-  both slot and length. Unmatched phrases use the authored motion.
+  full-body solos by slot and beat count. Unmatched solos use the authored motion.
 - The [fitter](../../scripts/audience/capture/retarget.py) needs at least
   12 timestamps per clip, no gaps above 250 ms and a usable scale with
   3D estimates for at least 45% of frames. It resolves side swaps,
@@ -337,7 +337,12 @@ npm run audience:live:check -- --motion "$c/Motion.json" --output MyLoops
   separate during a pivot. Import rejects horizontal ankle travel above
   1 mm between consecutive flat-footed samples of the same shoe. Monotone
   interpolation preserves the plant. The performance follows the selected beat span.
-  Passers can borrow torso and arm motions while keeping their own footfalls.
+  Solo timing can vary by 165 ms. A monotone curve preserves both ends and
+  the full transition to and from a supporting hand.
+  [Passers](../../src/band/crowd/ensemble.ts) retain their steps. Every two beats in the open pit,
+  energy, rest, nearby arms and [pressure](rim-support.md) shape the timing of gestures.
+  With `upperOnly: true` only the upper body moves. Keep shoes fixed and flat
+  with zero lift. Omit floor-hand support.
 - Optional `direction` gives a base heading in degrees. `facing` is a series
   of increasing `[sourceSecond, unwrappedDegrees]` pairs for a turn.
   For an obscured elbow, wrist, knee or ankle, a `gaps` entry specifies
@@ -346,14 +351,13 @@ npm run audience:live:check -- --motion "$c/Motion.json" --output MyLoops
   `extension` lists `[side, on, off]` airborne intervals. `hand` takes one
   `[side, on, off, x, z]` floor support with 0.61 s of room at each end.
   Side 0 is left, 1 is right. Times are in source seconds.
-- Compare the smoothed observations before gap edits and the fitted rig
-  in `Motion Study.html`. A hollow marker denotes low observation weight.
-  The highlighted joint shows the edited interval. The builder also prints
+- Compare smoothed tracks before gap edits with the rig in `Motion Study.html`.
+  Append `?lang=en#ClipKey` or `?lang=ko#ClipKey` to open a keyed clip.
+  Hollow dots have low weight. Highlights flag edits. The builder prints
   median, 95th percentile and peak angular differences from the inferred
   segment directions. It excludes gap edits and low-weight endpoints.
-  Inferred depth, support
-  and occlusions remain uncertain in a single view. Retain the fit diagnostics
-  and source permissions separately from the exported motion.
+  Inferred depth, support and occlusion remain uncertain. Keep the fit
+  diagnostics and source permissions separately from the exported motion.
 
 ### Portable audience
 
@@ -370,24 +374,23 @@ The floor is Y = 0. The stage is in the +Z direction, in metres.
 | `Loops/Slam.glb` | Trunk drops, a planted stamp and a double downstroke |
 | `Loops/Rebound.glb` | A loaded jump, knee lift and landing |
 
-The three default solos each cover eight beats in 4.4 s. With
-`--motion`, each supplied clip gets a GLB at its own duration with
-a 330 ms weight transfer at the edges to close the loop. Use the same
-`--motion` and `--output` arguments for export and verification. The group uses its own
-two-beats-per-second demonstration clock. To follow another song, rebuild
-the studio with that recording. The [loop baker](../../scripts/audience/club-bake.mjs)
-warms up a cycle, joins paths before leg IK and reduces keys. It samples
-entrants and anyone in a hand contact at 240 Hz, others at 120 Hz. Solos use
-240 Hz. Open `Pit Room.html` in a WebGL 2 browser to inspect the exported
-files offline. Choose a group or a solo, orbit, toggle **Joints** and
-step with the arrow keys. The full crowd takes more memory to load.
+Default solos span eight beats in 4.4 s. With `--motion`, each full-body
+loop keeps its duration with a 330 ms weight transfer at the edges.
+For `upperOnly`, [Layers](rim-support.md#free-arms-and-portable-layers) stores
+19 local rotations with a separate 0.36 s return. Match `--motion` and
+`--output` for export and verification. Groups use a two-beats-per-second demo.
+To follow another song, rebuild the studio with that recording. The
+[loop baker](../../scripts/audience/club-bake.mjs) warms up a cycle, joins
+paths before leg IK and reduces keys. It samples entrants, hand contacts,
+individual loops and layers at 240 Hz, others at 120 Hz. Open `Pit Room.html`
+offline in a WebGL 2 browser to orbit, toggle **Joints** or step with the
+arrow keys. The full crowd takes more memory to load.
 
-Run `npm run audience:live:check` to reload the GLBs (five by default). The tests
-require a loop seam below 0.000001 per component up to quaternion sign,
-less than 1 mm of shoe penetration and planted ankle error at the sampled
-times, and more than 0.45 m between group placement points. Reloaded
-club palm holds must stay within 1 mm of the recipient's surface. See the
-[contact checks](../../docs/verification/crowd-contact.md),
+Run `npm run audience:live:check` to reload the GLBs (five by default).
+Require a seam below 0.000001 per component up to quaternion sign, shoe
+penetration and planted ankle error below 1 mm and group placement over
+0.45 m apart at sampled times. Club palms must stay within 1 mm of the shirt.
+Check sleeves on the club, solos and upper layers. See the [contact checks](../../docs/verification/crowd-contact.md),
 [earlier floor measurements](../../docs/verification/club-floor.md) and
 [concert references](../../docs/research/club-floor.md).
 

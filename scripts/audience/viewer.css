@@ -289,6 +289,7 @@ output {
 }
 @media (max-width: 1060px) {
   #rig span,
+  #pair-file span,
   #frame {
     display: none;
   }
@@ -435,6 +436,55 @@ output {
   }
 }
 
+#moves.pair-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(390px, 48vw);
+  gap: 5px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.pair-grid label {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.pair-grid label:first-child span {
+  color: var(--ny);
+}
+.pair-grid label:last-child span {
+  color: var(--fl);
+}
+.pair-grid span {
+  margin-left: 5px;
+  font-weight: 650;
+}
+#moves.pair-grid select {
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+  margin-left: 0;
+  color: var(--text);
+}
+@media (max-width: 775px) and (min-height: 470px) {
+  #moves.pair-grid {
+    width: 100%;
+  }
+}
+@media (max-height: 469px) and (max-width: 775px) {
+  #moves.pair-grid {
+    width: min(53vw, 370px);
+  }
+}
+@media (max-height: 469px) and (max-width: 555px) {
+  #moves.pair-grid {
+    width: calc(100% - 140px);
+  }
+}
+.pair-grid select,
 #clip {
   font: inherit;
   font-size: 13px;
@@ -453,11 +503,13 @@ output {
   color: var(--bg);
   background: var(--text);
 }
+.pair-grid select:focus-visible,
 #clip:focus-visible {
   outline: 2px solid var(--ny);
   outline-offset: 2px;
 }
 @media (max-width: 775px) {
+  .pair-grid select,
   #clip {
     font-size: 12px;
     padding: 0 2px;

@@ -23,6 +23,9 @@ export interface Response {
   open: number[];
   beat: number[];
   returnHome?: boolean;
+  gestureRoom?: import('./gesture-room.ts').GestureRoom[];
+  idleRoom?: import('./gesture-room.ts').IdleRoom[];
+  withdrawals?: import('./withdrawal.ts').Withdrawal[][];
   cover?: import('./neighbours.ts').Cover[][];
   guards?: [number, number][][];
   bursts: { start: number; end: number; peak: number }[];

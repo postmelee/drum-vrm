@@ -2,6 +2,7 @@ import type { Bone, Group, Vector3, Quaternion } from 'three';
 import type { ArmRoute } from '../../src/band/crowd/rim-pressure.ts';
 import type { Move } from '../../src/band/crowd/turns.ts';
 export interface Pose {
+  upperLocal?: boolean;
   palms?: (
     | {
         open: number;
@@ -11,9 +12,12 @@ export interface Pose {
         orientation: Quaternion;
         route?: ArmRoute;
         swivel?: number;
+        drop?: number;
+        gather?: [number, number, number];
       }
     | undefined
   )[];
+  shoulders?: ([number, number] | undefined)[];
   push?: { side: number; weight: number; x: number; y: number; z: number };
   support?: { side: number; weight: number; x: number; z: number };
   hip: number[];

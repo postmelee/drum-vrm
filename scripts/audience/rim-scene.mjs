@@ -4,6 +4,7 @@ import { listeners } from '../../src/band/crowd/people.ts';
 import { choreograph } from '../../src/band/crowd/choreography.ts';
 import { pathReader } from '../../src/band/crowd/flow.ts';
 import { actor, rolesFor } from './rim-actor.mjs';
+import { follow, planSideFrame } from './side-frame.mjs';
 import { exportCatch } from './rim-clip.mjs';
 
 const v = (x, y, z) => new T.Vector3(x, y, z);
@@ -186,6 +187,7 @@ export function makeRimScene(canvas, cues, paths, invalidate) {
     across,
     close,
     chain,
+    sideFrame,
     actors = [],
     size = 1,
     reset = true;
@@ -212,6 +214,7 @@ export function makeRimScene(canvas, cues, paths, invalidate) {
     });
     close = closeAngle(event, actors.slice(0, 2), axis, across);
     chain = chainAngle(event, actors, axis, across);
+    sideFrame = undefined;
     reset = true;
   }
   function resize(clean = false) {
@@ -225,6 +228,9 @@ export function makeRimScene(canvas, cues, paths, invalidate) {
   function draw(event, t, { mode, ghosts, natural, clean }) {
     if (active !== event) select(event);
     const relay = mode === 'relay';
+    let direction = across.clone().addScaledVector(axis, 0.14).addScaledVector(up, 0.19).normalize();
+    if (mode === 'side')
+      sideFrame ??= planSideFrame(event, actors.slice(0, 2), path, centre, direction, camera.fov);
     const focus = actors.filter(a => a.role >= 0 && (a.role < 2 || relay));
     for (const a of actors) {
       const ghost = !focus.includes(a);
@@ -234,15 +240,7 @@ export function makeRimScene(canvas, cues, paths, invalidate) {
     const extent = new T.Box3();
     const subjects = [];
     for (const { id } of focus) {
-      const p = v();
-      for (const [dt, w] of [
-        [-0.12, 0.2],
-        [0, 0.6],
-        [0.12, 0.2],
-      ]) {
-        const m = path(id, t + dt);
-        p.addScaledVector(v(m.x - centre.x, 0, m.z - centre.z), w);
-      }
+      const p = follow(id, t, path, centre);
       extent.expandByPoint(p);
       subjects.push(p);
     }
@@ -250,7 +248,7 @@ export function makeRimScene(canvas, cues, paths, invalidate) {
     const breadth = extent.getSize(v()).length();
     target.y = 0.93;
     let span = Math.max(2.22, (1.31 + breadth) / camera.aspect);
-    let direction = across.clone().addScaledVector(axis, 0.14).addScaledVector(up, 0.19).normalize();
+    if (mode === 'side') span = sideFrame(t, camera.aspect);
     if (mode === 'palms') {
       const [l, r] = palms(actors[1].bones);
       const following =

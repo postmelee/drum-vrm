@@ -52,9 +52,7 @@ export async function exportCatch(event, people, acts, natural) {
       const { mesh, bones, root } = item;
       const attr = mesh.geometry.attributes.color;
       for (let k = 0; k < attr.array.length; k++) attr.array[k] = Math.min(1, Math.max(0, attr.array[k]));
-      const locked = holds
-        .filter(h => h.guard === id || h.visitor === id)
-        .map(h => ({ start: cue(h.start), end: cue(h.end) }));
+      const locked = holds.some(h => h.guard === id || h.visitor === id) ? [{ start: 0, end: hi - lo }] : [];
       const part = bodyTracks(p, at, prefix, hi - lo, true, locked);
       root.rotation.set(0, yaw, 0);
       root.position.set(part.home.x - centre.x, 0, part.home.z - centre.z).applyAxisAngle(up, yaw);

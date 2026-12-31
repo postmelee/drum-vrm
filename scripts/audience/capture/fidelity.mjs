@@ -30,6 +30,7 @@ export function measureDirections(clips) {
       const phase = i / (clip.points.length - 1);
       const t = clip.start + phase * clip.seconds;
       const seen = j =>
+        (!clip.upperOnly || j <= 10) &&
         clip.confidence[i][j][0] >= 0.42 && !clip.edits.some(([k, a, b]) => k === j && a <= t && t <= b);
       const source = frame.map(v => new Vector3().fromArray(v));
       applyPose(rig, sampleClip(clip, phase));

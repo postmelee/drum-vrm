@@ -1,4 +1,5 @@
 import type { Pose } from '../../../scripts/audience/floor-rig.mjs';
+import { arcAt, arcPose } from './withdrawal.ts';
 import { mix, ease } from '../model.ts';
 import type { Listener } from './people.ts';
 import type { Response } from './drive.ts';
@@ -11,7 +12,7 @@ export type Push = { time: number; other: number; side: number; targets: Point[]
 // A bystander's elbow draws in before crossing the receiving arms.
 // Choose one safe stance for a whole sweep, without replacing the beat
 // or the backward impulse of the torso. A planted or engaged hand wins.
-export type Cover = { start: number; end: number; angles: number[] };
+export type Cover = { start: number; end: number; angles: number[]; bend?: number[][] };
 export function coverArm(pose: Pose, hand: number, t: number, h: Cover) {
   if (pose.support) return;
   const grip = pose.palms?.[hand]?.weight ?? 0;
@@ -25,6 +26,13 @@ export function coverArm(pose: Pose, hand: number, t: number, h: Cover) {
   a[0] -= 25 * fold;
   a[2] = mix(a[2], 132, fold);
   a[3] = mix(a[3], 22, fold);
+  // The neighbour needs the same extra room while the elbow comes back.
+  if (h.bend && !grip && !shove)
+    arcPose(
+      pose,
+      hand,
+      arcAt(1.2 * ((t - h.start + 0.304) / (h.end - h.start + 0.654)) - 0.3, h.bend).map(x => x * k),
+    );
 }
 
 export function respondToNeighbours(pose: Pose, p: Listener, mark: Mark, time: number, q: Response) {

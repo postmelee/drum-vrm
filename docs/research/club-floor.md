@@ -85,5 +85,73 @@ permits random access on the recording timeline. The solver uses no
 learned policy or measured motion from this paper. It does not solve a
 full articulated force system, model falls or predict crowd safety.
 
+## Withdrawing the arm
+
+[Tolani, Goswami and Badler](https://doi.org/10.1006/gmod.2000.0528)
+describe a swivel about the shoulder–wrist line. With fixed segment
+lengths and a reachable wrist, that circle gives a choice of elbow position.
+Here the palm must also maintain its orientation. Reject a swivel that
+leaves the wrist outside the bend limit during loading. The
+[obstacle avoidance experiment](https://pubmed.ncbi.nlm.nih.gov/8187861/)
+tracked the shoulder, elbow and wrist during pointing. Coordinating the
+wrist and elbow can shorten the effective reach. For our animation a
+fold, shoulder rotation and lagging wrist can share the return. The
+experiment used a pointer and a simple obstacle. The timing, wrist arc
+and cost of a near pass in this application are design choices.
+
+## Silent motion references for the ensemble
+
+The private study retained observations and source clocks separately
+from the fitted poses. Upload credits below identify the pages. Performer
+identity, authorship and distribution rights cannot be inferred from them.
+
+| Page and uploader | Source seconds | Use |
+| --- | --- | --- |
+| [Hardcore two step](https://tenor.com/view/hardcore-hxc-hardcore-punk-two-step-2step-gif-9595769028890271722), tuwaifuentanga | 0–3.01 | Direction change and return |
+| [Foot lift](https://tenor.com/view/hardcore-hxc-hardcore-punk-two-step-2step-gif-7581617270258117067), tuwaifuentanga | 0–1.54 | Heel recovery |
+| [Crossing steps](https://tenor.com/view/hardcore-hxc-two-step-2step-two-step-gif-6569946264996690014), tuwaifuentanga | 0.42–2.38 | Alternating feet and arm sweep |
+| [Hardcore dance](https://tenor.com/view/hardcore-dance-mosh-skanking-gif-119460993941376634), mlaallday | 0.60–2.20 and 5.10–7.70 | Low travel and a separate dip and rise |
+| [Ska skanking](https://giphy.com/gifs/Bill-Skasby-skank-mosh-pit-skanking-aftFbZtCi2ZP3q682d), Bill Skasby | 5.20–6.27 | Wrist and elbow timing. Only the upper body was usable |
+| [Rock Werchter](https://giphy.com/gifs/stubru-studio-brussel-moshpit-3o6vY4sx420m2PN68g), Studio Brussel | 1.53–2.40 | Left elbow folding and opening again. Upper body |
+| [Groezrock](https://giphy.com/gifs/stubru-studio-brussel-moshpit-xUPGcDVB8q3bMJ9Z5e), Studio Brussel | 5.00–6.20 | Right forearm rising and returning with the other arm. Upper body |
+
+At review, the Bill Skasby, Rock Werchter and Groezrock pages displayed
+5,547,251, 6,605,459 and 724,266 views respectively. We used the
+same mirrored landmark and fixed-length fitting workflow as for the
+earlier numerical observations. We cross-checked the three partial views with
+[RTMPose-X](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose),
+body7 384 × 288, ONNX SDK build 20230629, at three crops with reflections.
+Low confidence and crop disagreement limit what can be inferred. The
+stationary shoes in these clips are placeholders. The ensemble keeps
+the person's existing footwork. Only full-body clips can drive a solo.
+
+The festival cameras roll with the action. We matched static background
+features across frames, estimated the rotation with robust inlier fitting,
+then expressed the observed arm directions relative to the trunk. Two
+independently placed crop sets helped flag uncertain wrist positions.
+We retained 27 of 31 tracked exposures within the two selected intervals.
+Projection from a single camera cannot establish contact, joint depth
+or impact force. The [local comparison](../verification/arm-recovery.md)
+measures how well the fitted elbow angle follows the visible bend.
+
+MediaPipe 0.10.32 (Pose Landmarker Heavy float16 v1), Apple Vision 2D and
+3D on macOS 26.5.2, and ONNX Runtime 1.23.2 were used locally. MediaPipe
+and MMPose code are Apache-2.0, ONNX Runtime code is MIT, and Vision
+uses Apple's terms. Check rights to model files, source images and
+recordings separately. No weights, recordings or derived clips ship here.
+
+Two crowded views helped check the time scale of a reaction. In a
+[loop labelled Knocked Loose](https://tenor.com/view/knocked-loose-mosh-pit-jumping-punch-crowdsurfing-punching-gif-14672134590504707848)
+a projected forearm straightened toward vertical before the palm reached
+its highest point. The excursion took roughly 0.25–0.30 s. The return
+was partly obscured. The image cannot establish physical contact.
+In [Tyler Savitski's One Step Closer view](https://commons.wikimedia.org/wiki/File:Circle-Pit-at-One-Step-Closer-show.gif)
+(Chicago, 3 November 2024, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)),
+camera registration and feature tracking showed one cap slowing over
+about 0.3 s before reversing while nearby heads barely moved laterally.
+Neither sequence supported reliable full-body joint recovery. Both inform
+the review of staggered reactions. No timing from these studies changes
+the score, a physical impulse or a contact time.
+
 See the [contact and capture checks](../verification/crowd-contact.md)
 and [earlier performance measurements](../verification/club-floor.md).

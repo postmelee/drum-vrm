@@ -11,8 +11,9 @@ const pack = bytes => gzipSync(bytes, { level: 4 }).toString('base64');
 
 // Only the prepared numerical floor crosses into this offline viewer. Never
 // copy or execute the studio's player, score, recording or private avatars.
-export async function rimPage({ duration, cues, paths }) {
-  if (!cues.catches?.length)
+export async function rimPage({ duration, cues, paths }, focus = false) {
+  const kind = focus ? 'focus' : 'rim';
+  if (!focus && !cues.catches?.length)
     throw Error('This take has no two-handed catches. Rebuild the studio with --audience or choose another take.');
   const payload = JSON.stringify({
     floor: pack(JSON.stringify({ duration, cues })),
@@ -24,7 +25,7 @@ export async function rimPage({ duration, cues, paths }) {
     build: {
       target: 'es2022',
       write: false,
-      lib: { entry: local('rim-controls.mjs'), formats: ['es'], name: 'RimStudy' },
+      lib: { entry: local(kind + '-controls.mjs'), formats: ['es'], name: 'RimStudy' },
       rolldownOptions: { output: { codeSplitting: false } },
     },
   });
@@ -32,8 +33,8 @@ export async function rimPage({ duration, cues, paths }) {
     .flat()
     .flatMap(r => r.output)
     .find(o => o.isEntry);
-  return readFileSync(local('rim-study.html'), 'utf8')
-    .replace('<!-- css -->', () => '<style>' + readFileSync(local('rim-study.css'), 'utf8') + '</style>')
+  return readFileSync(local(kind + '-study.html'), 'utf8')
+    .replace('<!-- css -->', () => '<style>' + readFileSync(local(kind + '-study.css'), 'utf8') + '</style>')
     .replace('<!-- data -->', () => '<script id="data" type="application/json">' + payload + '</script>')
     .replace(
       '<!-- license -->',
@@ -49,13 +50,17 @@ export async function rimPage({ duration, cues, paths }) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { positionals } = parseArgs({ allowPositionals: true });
+  const {
+    positionals,
+    values: { focus },
+  } = parseArgs({ allowPositionals: true, options: { focus: { type: 'boolean' } } });
   const [name, target] = positionals;
   if (!name || positionals.length > 2 || (target !== undefined && !target.endsWith('.html')))
     throw Error('Expected a local take name and an optional HTML destination.');
   const floor = loadFloor(name);
-  const output = target ?? join('.local/band.noindex', name, 'Hands.html');
-  writeFileSync(output + '.partial', await rimPage(floor));
+  const output = target ?? join('.local/band.noindex', name, focus ? 'Focus.html' : 'Hands.html');
+  writeFileSync(output + '.partial', await rimPage(floor, focus));
   renameSync(output + '.partial', output);
-  console.log('Wrote', floor.cues.catches.length, 'two-handed catches.');
+  if (focus) console.log('Wrote', output);
+  else console.log('Wrote', floor.cues.catches.length, 'two-handed catches.');
 }

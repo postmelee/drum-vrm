@@ -53,18 +53,21 @@ export function makeRig() {
 
 // Forward is +Z. Arms start in a T pose. Drive humerus elevation,
 // outward travel and swivel separately so elbow flexion is anatomical.
-function swing(bones, n, s, pose, [reach, out, fold, swivel, hand = 0, sweep = 0]) {
+function swing(bones, n, s, pose, [reach, out, fold, swivel, hand = 0, sweep = 0], basis) {
   const raise = Math.min(1, Math.max(0, (Math.max(out, Math.abs(reach)) - 45) / 90));
   const shoulder = bones[n + 'Shoulder'];
   shoulder.quaternion
     .copy(Y(-s * (7 * Math.sin(reach * rad) + 0.15 * Math.max(0, -sweep))))
     .multiply(Z(s * (18 * raise - 4)));
+  const shrug=pose.shoulders?.[s===1?0:1];
+  if(shrug) shoulder.quaternion.multiply(Y(s*shrug[0])).multiply(Z(s*shrug[1]));
   const q = Y(pose.yaw + s * sweep)
     .multiply(Z(pose.roll * 0.83))
     .multiply(X(0.59 * pose.lean - reach))
     .multiply(Z(s * out))
     .multiply(Y(-s * swivel))
     .multiply(Z(-s * 90));
+  if (basis) q.premultiply(basis);
   place(bones[n + 'UpperArm'], q);
   bones[n + 'LowerArm'].quaternion.copy(Y(-s * fold));
   bones[n + 'Hand'].quaternion.copy(Y(-s * hand)).multiply(X(s * (9 + fold * 0.28)));
@@ -208,14 +211,15 @@ function pressPalm(b, n, s, palm) {
   const orientation = Y(-s * 13)
     .multiply(ready)
     .slerp(palm.orientation, lock);
-  const axis = vec(-0.031 * s, -0.152, 0.142);
+  const axis = palm.gather ? vec(palm.gather[0] * s, palm.gather[1], palm.gather[2]) : vec(-0.031 * s, -0.152, 0.142);
   if (palm.route && lock < 1) {
     axis.applyQuaternion(X(-palm.route[0]));
     if (palm.route[2]) axis.x -= s * palm.route[2];
   }
   axis.lerp(target.clone().sub(world(upper)), lock);
   const normal = vec(0, 1, 0).applyQuaternion(palm.orientation);
-  axis.addScaledVector(normal, 0.166 * lock * (1 - lock));
+  if(palm.drop)axis.y-=palm.drop;
+  axis.addScaledVector(normal, (palm.gather ? 0.149 : 0.166) * lock * (1 - lock));
   const a = elbow.position.length(),
     c = hand.position.length();
   const distance = Math.max(0.136, Math.min(a + c - 0.004, axis.length()));
@@ -237,6 +241,17 @@ function pressPalm(b, n, s, palm) {
   upper.quaternion.slerp(delta, k);
   elbow.quaternion.slerp(hinge, k);
   hand.quaternion.slerp(wrist, k);
+  if (lock < 1) {
+    const armAxis = vec(1,0,0);
+    const direction = armAxis.clone().applyQuaternion(hand.quaternion);
+    const angle = armAxis.angleTo(direction);
+    // Preserve hand roll while easing wrist extension below 85 degrees
+    // in the interval between the released palm and the relaxed hand.
+    if(angle > 82*rad){
+      const limit=82*rad+2.8*rad*Math.tanh((angle/rad-82)/2.8);
+      hand.quaternion.premultiply(new Quaternion().setFromUnitVectors(direction,armAxis).slerp(new Quaternion(),limit/angle));
+    }
+  }
 }
 
 export function applyPose({ root, bones: b }, p) {
@@ -245,7 +260,8 @@ export function applyPose({ root, bones: b }, p) {
   const hipQ = Y(heading).multiply(Z(bank)).multiply(X(tilt));
   b.Hips.quaternion.copy(hipQ);
   const chestQ = Y(yaw).multiply(Z(roll)).multiply(X(lean));
-  const bend = hipQ.clone().invert().multiply(chestQ);
+  // A separately loaded upper layer already describes the spine relative to the hips.
+  const bend = p.upperLocal ? chestQ : hipQ.clone().invert().multiply(chestQ);
   for (const [name, share] of [
     ['Spine', 0.39],
     ['Chest', 0.36],
@@ -281,7 +297,7 @@ export function applyPose({ root, bones: b }, p) {
   if (p.support) level = supportHand(b, p, level);
   let err = 0;
   for (const [i, [s, n]] of sides.entries()) {
-    if (p.support?.side !== i) swing(b, n, s, p, p.arms[i]);
+    if (p.support?.side !== i) swing(b, n, s, p, p.arms[i], p.upperLocal ? hipQ : undefined);
     if (p.push?.side === i && !p.support) {
       const { x, y, z, weight } = p.push;
       reachHand(b, n, s, vec(x, y, z), weight);

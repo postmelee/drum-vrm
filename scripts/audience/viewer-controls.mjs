@@ -2,49 +2,42 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { lightRoom } from './viewer-room.mjs';
+import { pairPicker, sharedPhase } from './viewer-pairs.mjs';
+import { motionLabels } from './motion-labels.mjs';
 
 const el = id => document.getElementById(id);
 const canvas = document.querySelector('canvas');
 const club = JSON.parse(el('club')?.textContent ?? 'null');
-let selector;
-const labels = new Map(
-  Object.entries({
-    TwoStep: ['투스텝', 'Two-step'],
-    Cross: ['교차 스텝', 'Cross step'],
-    Rebound: ['반동 스텝', 'Rebound'],
-    Stomp: ['스톰프', 'Stomp'],
-    Stamp: ['발 구르기', 'Stamp'],
-    Spread: ['양팔 벌리기', 'Spread'],
-    Spin: ['회전 발차기', 'Wheel kick'],
-    Hook: ['훅과 스텝', 'Hook'],
-    Pivot: ['회전 스텝', 'Pivot'],
-    Slam: ['슬램', 'Slam'],
-    Windmill: ['윈드밀', 'Windmill'],
-  }),
-);
+const pairs = JSON.parse(el('pairs')?.textContent ?? 'null');
+const isGroup = i => club && !pairs && i < 2;
+let selector, picker;
 if (club) {
-  document.title = 'Pit Room';
-  document.querySelector('h1').lastChild.textContent = 'Pit Room';
+  document.title = pairs ? 'Pairs' : 'Pit Room';
+  document.querySelector('h1').lastChild.textContent = document.title;
   el('moves').classList.add('club');
-  el('moves').replaceChildren(
-    ...club.slice(0, 2).map(key => {
-      const button = document.createElement('button');
-      button.dataset.text = key;
+  if (pairs) picker = pairPicker(el('moves'), pairs);
+  else {
+    el('moves').replaceChildren(
+      ...club.slice(0, 2).map(key => {
+        const button = document.createElement('button');
+        button.dataset.text = key;
 
-      return button;
-    }),
-  );
-  selector = document.createElement('select');
-  selector.id = 'clip';
-  selector.dataset.label = 'single';
-  for (let i = 1; i < club.length; i++) {
-    const option = document.createElement('option');
-    option.value = String(i);
-    if (i === 1) option.disabled = true;
-    selector.append(option);
+        return button;
+      }),
+    );
+    selector = document.createElement('select');
+    selector.id = 'clip';
+    selector.dataset.label = 'single';
+    for (let i = 1; i < club.length; i++) {
+      const option = document.createElement('option');
+      option.value = String(i);
+      if (i === 1) option.disabled = true;
+      selector.append(option);
+    }
+    selector.selectedIndex = 0;
+    selector.hidden = club.length === 2;
+    el('moves').append(selector);
   }
-  selector.selectedIndex = 0;
-  el('moves').append(selector);
   el('view').hidden = true;
   el('angles').hidden = false;
   document.querySelectorAll('.name').forEach(n => (n.hidden = true));
@@ -53,6 +46,7 @@ const words = {
   Club: ['전체 관객', 'Crowd'],
   Entrants: ['진입 관객', 'Entrants'],
   single: ['개인 동작', 'Solo moves'],
+  glb: ['선택한 조합을 GLB로 저장', 'Save selected GLB'],
   Windmill: ['윈드밀', 'Windmill'],
   Slam: ['슬램', 'Slam'],
   Rebound: ['점프', 'Rebound'],
@@ -109,9 +103,12 @@ function locale() {
   if (selector)
     Array.from(selector.options).forEach((o, index) => {
       const key = club[index + 1];
-      const name = index ? labels.get(key) : words.single;
-      o.textContent = name?.[lang] ?? key;
+      const name = index ? motionLabels.get(key) : words.single;
+      const layer = club.length - Number(el('club').dataset.layers ?? 0);
+      const prefix = index + 1 >= layer ? ['상체 · ', 'Upper · '][lang] : '';
+      o.textContent = prefix + (name?.[lang] ?? key);
     });
+  picker?.locale(lang);
   canvas.title = words.keys[lang];
 }
 function select(group, value) {
@@ -183,6 +180,7 @@ async function actor(i, scene, room) {
   const raw = atob(source.textContent);
   const data = new Uint8Array(raw.length);
   for (let k = 0; k < data.length; k++) data[k] = raw.charCodeAt(k);
+  const file = pairs ? new Blob([data], { type: 'model/gltf-binary' }) : undefined;
   source.remove();
   const model = await new GLTFLoader().parseAsync(data.buffer, '');
   const root = model.scene;
@@ -204,7 +202,7 @@ async function actor(i, scene, room) {
     const overlay = rigOverlay(root, scene, voices > 1 ? j % 2 : i, prefix);
     // The two larger groups have prefixed skeletons and a single
     // instanced overlay. Use the directional shadow map for their feet.
-    const contact = club && i < 2 ? () => {} : room.attach(root, prefix);
+    const contact = isGroup(i) ? () => {} : room.attach(root, prefix);
     return (visible, rig) => {
       contact();
       overlay(visible && rig);
@@ -226,6 +224,7 @@ async function actor(i, scene, room) {
   const name = document.querySelector(i ? '.name.fl' : '.name.ny');
   return {
     name,
+    file,
     durations: clips.map(c => c.duration),
     pose(id, seconds, lane, show, rig) {
       if (show && id !== active) {
@@ -253,7 +252,7 @@ async function start() {
     el('requirements').hidden = false;
     canvas.hidden = true;
     document.querySelectorAll('.name').forEach(label => (label.hidden = true));
-    document.querySelectorAll('input, button:not(#lang)').forEach(control => (control.disabled = true));
+    document.querySelectorAll('input, select, button:not(#lang)').forEach(control => (control.disabled = true));
     return;
   }
   renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -273,9 +272,11 @@ async function start() {
   const actors = await Promise.all(Array.from({ length: club?.length ?? 4 }, (_, i) => actor(i, scene, room)));
   const [ny, fl, pit, duel] = actors;
   const dancers = [ny, fl];
-  const durations = club ? actors.flatMap(a => a.durations) : [...ny.durations, ...pit.durations, ...duel.durations];
-  let family = 0,
-    time = club ? 10 : 0,
+  const durations = club
+    ? actors.flatMap(a => a.durations)
+    : [...ny.durations, ...pit.durations, ...duel.durations];
+  let family = picker?.initial ?? 0,
+    time = isGroup(0) ? 10 : 0,
     who = 1,
     rate = 1,
     rig = false,
@@ -298,10 +299,11 @@ async function start() {
   let direction = 0;
   function focusHeight(id) {
     if (!club) return id === 4 ? 0.69 : 0.92;
-    return id === 0 ? 0.8 : id === 1 ? 0.86 : 1.01;
+    return isGroup(id) ? (id === 0 ? 0.8 : 0.86) : 1.01;
   }
   function fit(aspect, duo, pit, id = family, view = direction) {
     if (club) {
+      if (pairs) id = 2;
       const [height, span] =
         id === 0
           ? framing[0][view]
@@ -323,8 +325,8 @@ async function start() {
     return T.MathUtils.radToDeg(2 * Math.atan(size / 8.84));
   }
   function preset(index) {
-    const all = club && family === 0;
-    const group = club ? family === 1 : family === 4;
+    const all = isGroup(family) && family === 0;
+    const group = club ? isGroup(family) && family === 1 : family === 4;
     orbit.maxDistance = all ? 21 : group ? 17 : 5.8;
     orbit.minDistance = group ? 2.5 : 1.35;
     const eye = all
@@ -373,7 +375,7 @@ async function start() {
   const point = new T.Vector3();
   function draw(cam, id, t, view, showBones, pane = -1) {
     if (club) {
-      room.lanes(id === 0 ? -2 : id === 1 ? -1 : 0);
+      room.lanes(isGroup(id) ? id - 2 : 0);
       actors.forEach((a, index) => a.pose(0, t, 0, index === id, showBones));
       renderer.render(scene, cam);
       return;
@@ -421,9 +423,11 @@ async function start() {
     slider.style.setProperty(
       '--step',
       club
-        ? family < 2
-          ? '2.5%'
-          : '12.5%'
+        ? pairs
+          ? 100 / pairs[family].gestures + '%'
+          : isGroup(family)
+            ? '2.5%'
+            : '12.5%'
         : family === 5
           ? 100 / 44 + '%'
           : family === 2 || family === 4
@@ -466,7 +470,22 @@ async function start() {
     }
     dirty = true;
   }
-  buttons('moves', family, switchMove);
+  if (picker) {
+    const save = el('pair-file');
+    save.hidden = false;
+    save.onclick = () => {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(actors[family].file);
+      link.download = club[family] + '.glb';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    };
+    picker.listen(i => {
+      time = durations[i] * sharedPhase(pairs[family], pairs[i], time / durations[family]);
+      family = i;
+      dirty = true;
+    });
+  } else buttons('moves', family, switchMove);
   if (selector) {
     selector.removeAttribute('aria-pressed');
     selector.onchange = () => {
@@ -517,7 +536,7 @@ async function start() {
     if (e.detail && e.target.closest('button')) canvas.focus({ preventScroll: true });
   });
   document.addEventListener('keydown', e => {
-    if (e.altKey || e.ctrlKey || e.metaKey || exporting || (selector && e.target === selector)) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || exporting || e.target.tagName === 'SELECT') return;
     if (e.code === 'Space' && e.target.tagName !== 'BUTTON') {
       if (!e.repeat) toggle();
     } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') step(e.code === 'ArrowLeft' ? -1 : 1);
@@ -548,17 +567,17 @@ async function start() {
       exporting = true;
       if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
       lens.aspect = w / h;
-      if (club && id === 0) {
+      if (isGroup(id) && id === 0) {
         lens.position.set(7.4, 8.3, 11.87);
         lens.lookAt(0, focusHeight(id), -0.94);
-      } else if (club ? id === 1 : id === 4) {
+      } else if (club ? isGroup(id) && id === 1 : id === 4) {
         lens.position.set(1.43 * Math.cos((seconds * 2 * Math.PI) / durations[id]), 5.21, 10.2);
         lens.lookAt(0, focusHeight(id), 0);
       } else {
         lens.position.set(0, 1.37, 4.4);
         lens.lookAt(0, focusHeight(id), 0);
       }
-      lens.fov = fit(lens.aspect, true, id === 4, id, id === 0 ? 1 : 0);
+      lens.fov = fit(lens.aspect, true, id === 4, id, isGroup(id) && id === 0 ? 1 : 0);
       lens.updateProjectionMatrix();
       draw(lens, id, seconds, 1, false);
       return canvas;

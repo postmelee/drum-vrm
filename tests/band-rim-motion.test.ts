@@ -9,6 +9,19 @@ import type { Shot } from '../src/band/director';
 import { floorCuts } from '../src/band/audience';
 import { coverArm } from '../src/band/crowd/neighbours';
 import { applyPose } from '../scripts/audience/floor-rig.mjs';
+import { planWithdrawals } from '../scripts/audience/withdrawals.mjs';
+import { envelopes, clearance } from '../scripts/audience/cloth-envelope.mjs';
+import {
+  turnAside,
+  drawIn,
+  arcPose,
+  elbowBasis,
+  splitElbowArc,
+  preparation,
+  recoverySeconds,
+  groupWindow,
+  type Withdrawal,
+} from '../src/band/crowd/withdrawal';
 import { planRoutes } from '../scripts/audience/rim-clearance.mjs';
 import { fitFront } from '../scripts/audience/front-support.mjs';
 import { fitCatches } from '../scripts/audience/back-contact.mjs';
@@ -66,9 +79,9 @@ function fixture(styles = [0, 1, 3], scales = [1, 1, 1]) {
   fitCatches(people, q, outfit, paths);
   const acts = choreograph(people, q, paths);
   const models = people.map(p => outfit(p.style));
-  function draw(t: number) {
+  function draw(t: number, sample = acts) {
     for (const [i, r] of models.entries()) {
-      const { mark, pose } = acts[i](t);
+      const { mark, pose } = sample[i](t);
       r.root.position.setScalar(0);
       r.root.scale.setScalar(1);
       r.root.quaternion.identity();
@@ -82,6 +95,180 @@ function fixture(styles = [0, 1, 3], scales = [1, 1, 1]) {
   }
   return { q, paths, e, people, models, acts, draw };
 }
+describe('recovering into the crowd', () => {
+  it('changes the elbow route and turn with the available space, preserving contact, timing and plants', () => {
+    const { people, q, paths, e, draw, acts } = fixture([0, 1, 3, 4], [1, 1, 1, 1]);
+    const clean = structuredClone(q);
+    const clock = [e.start, e.time, e.end];
+    const path = paths.slice();
+    const at = e.end + 0.31;
+    const before = acts[e.guard](at);
+    const shell = envelopes(outfit);
+    // A low elbow can meet the adjacent sleeve while a hand tucks inside the jacket.
+    const near = (sample: typeof acts, t: number) => {
+      const a = shell(people[e.guard], sample[e.guard](t));
+      const b = shell(people[3], sample[3](t));
+      return [a, b].map(o => clearance(a, 0, o, 0.05)?.gap ?? 0.05);
+    };
+    expect(near(acts, e.end + 0.15)[1]).toBeLessThan(-0.02);
+    expect(near(acts, at)[0]).toBeLessThan(-0.02);
+
+    planWithdrawals(people, q, paths, outfit);
+    const packed = JSON.parse(JSON.stringify(q)) as Response;
+    const next = choreograph(people, packed, paths);
+    expect(paths).toEqual(path);
+    expect([e.start, e.time, e.end]).toEqual(clock);
+    const now = next[e.guard](at);
+    expect(now.mark).toEqual(before.mark);
+    expect(now.pose.feet).toEqual(before.pose.feet);
+    expect(now.pose.hip).toEqual(before.pose.hip);
+    expect(Math.abs(now.pose.yaw - before.pose.yaw)).toBeGreaterThan(5);
+    for (const t of clock) {
+      const { left, right } = draw(t, next);
+      for (const pad of [left, right]) {
+        expect(pad.padGap).toBeLessThan(0.001);
+        expect(pad.penetration).toBeLessThan(0.001);
+      }
+    }
+    for (let i = 0; i <= 72; i++) {
+      const [own, other] = near(next, e.end + i / 120);
+      expect(own).toBeGreaterThan(0);
+      expect(other).toBeGreaterThan(0);
+    }
+    // A one-handed supporter also protects their *free* elbow.
+    const rear = e.relays[0].support!;
+    expect(packed.withdrawals![rear.guard][0].arms.map(a => a?.loaded)).toEqual(rear.pads!.map(Boolean));
+    // The late pressure on the rear supporter extends the common clip.
+    const { lo, hi } = groupWindow(e);
+    expect(lo).toBeCloseTo(e.start - preparation);
+    expect(hi).toBeCloseTo(
+      Math.max(e.end, ...e.relays.map(x => Math.max(x.time, x.support?.end ?? 0))) + recoverySeconds,
+    );
+    for (const h of [e, rear]) {
+      const [lead, follow] = packed.withdrawals![h.guard][0].swings!;
+      expect(lead.at - lead.width).toBeCloseTo(lo, 12);
+      expect(follow.at + follow.width).toBeCloseTo(hi, 12);
+      const tail = hi + follow.tail * 0.52,
+        mid = next[h.guard](tail);
+      next[h.guard](lo);
+      expect(next[h.guard](tail)).toEqual(mid);
+    }
+    next[e.guard](5.4);
+    next[e.guard](0.93);
+    expect(next[e.guard](at)).toEqual(now);
+    expect(next[e.guard](e.end + 2.2)).toEqual(acts[e.guard](e.end + 2.2));
+    // Move only the bystander, leaving everyone's timing and scale intact.
+    for (let i = (3 * path.length) / 4; i < path.length; i += 2) path[i] -= 3520;
+    planWithdrawals(people, clean, path, outfit);
+    const open = choreograph(people, clean, path)[e.guard](at);
+    expect(Math.abs(open.pose.yaw - before.pose.yaw)).toBeLessThan(Math.abs(now.pose.yaw - before.pose.yaw));
+    expect(open.pose.arms[0]).not.toEqual(now.pose.arms[0]);
+  }, 20000);
+  it('follows one bounded elbow arc across seek points, without turning under a second palm', () => {
+    const { acts, e } = fixture();
+    const offsets = [3, -1, 6, 2, 4, 2, -3, 5, 0.019, -0.02, 0.018, 9, -4, 3];
+    const locked = e.end + 0.115;
+    const sample: Withdrawal = {
+      release: e.end,
+      turnAt: locked,
+      turn: [0, 0, 0],
+      arms: [
+        {
+          loaded: true,
+          delay: 0.02,
+          settle: 0.57,
+          guard: [18, 23, 90, 28, 1, -9],
+          bow: Array.from({ length: 9 }, () => offsets.slice()),
+        },
+        null,
+      ],
+    };
+    const plain = structuredClone(sample);
+    delete plain.arms[0]!.bow;
+    function poseAt(dt: number, r: Withdrawal) {
+      const t = e.end + dt,
+        pose = acts[e.guard](t).pose;
+      turnAside(pose, t, [r]);
+      drawIn(pose, t, [r]);
+      return pose;
+    }
+    // The offline linearization and the two-pass player must give the
+    // same result. The recording time may arrive in either direction.
+    for (const dt of [0.2, -0.104, 0, 0.63, 0.07, 0.2]) {
+      const actual = poseAt(dt, sample);
+      const expected = poseAt(dt, plain);
+      if (e.end + dt <= locked) expect(actual.yaw).toBe(expected.yaw);
+      const target = expected.palms?.[0]?.target.toArray();
+      arcPose(expected, 0, offsets, e.end + dt - locked);
+      expect(actual.arms[0].every((u, j) => Math.abs(u - expected.arms[0][j]) < 1e-10)).toBe(true);
+      expect(actual.roll).toBeCloseTo(expected.roll, 10);
+      expect(actual.yaw).toBeCloseTo(expected.yaw, 10);
+      expect(actual.shoulders![0]![1]).toBeCloseTo(-3, 10);
+      expect(actual.palms?.[0]?.target.toArray()).toEqual(target);
+      if (actual.palms?.[0]) {
+        expect(actual.palms[0].swivel).toBeCloseTo(expected.palms![0]!.swivel!, 10);
+        if (dt > 0) expect(actual.palms[0].gather![0]).toBeCloseTo(expected.palms![0]!.gather![0], 10);
+      }
+    }
+    expect(poseAt(1.5, sample)).toEqual(poseAt(1.5, plain));
+  });
+
+  it('fades the local elbow correction smoothly at either end and stays inside its angle bounds', () => {
+    const weight = (dt: number) =>
+      Array.from({ length: 9 }, (_, k) => elbowBasis(dt, k)).reduce((a, b) => a + b, 0);
+    for (let i = -150; i < 344; i++) {
+      const x = weight(i / 240);
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(1 + 1e-12);
+    }
+    for (const edge of [-0.6, 1.2]) {
+      expect(weight(edge)).toBeLessThan(1e-12);
+      expect(Math.abs(weight(edge + 0.0001) - weight(edge - 0.0001)) / 0.0002).toBeLessThan(1e-5);
+    }
+    for (let n = 0; n < 9; n++) {
+      const at = (n - 2) * 0.15;
+      const before = elbowBasis(at - 0.00005, n);
+      const next = elbowBasis(at + 0.00005, n);
+      expect(next).toBeCloseTo(before, 12);
+    }
+  });
+
+  it('refines a tight elbow path without retiming or displacing either end', () => {
+    const coarse = Array.from({ length: 9 }, (_, i) => [Math.sin(i) * 16, i === 3 ? 0.105 : 0, (i - 2) * 4]);
+    const fine = splitElbowArc(coarse);
+    expect(fine).toHaveLength(21);
+    const at = (dt: number, knots: number[][], axis: number) =>
+      knots.reduce((x, k, n) => x + k[axis] * elbowBasis(dt, n, knots.length), 0);
+    for (let i = -165; i <= 300; i++)
+      for (let axis = 0; axis < 3; axis++) {
+        expect(at(i / 240, fine, axis)).toBeCloseTo(at(i / 240, coarse, axis), 11);
+      }
+    fine[10][0] += 2;
+    for (const t of [-0.4, 0.1, 0.5, 0.96]) expect(at(t, fine, 0)).toBeCloseTo(at(t, coarse, 0), 12);
+    expect(at(0.3, fine, 0)).toBeGreaterThan(at(0.3, coarse, 0));
+  });
+
+  it('leaves an unoccupied rim and floor-hand support alone', () => {
+    const { q, people, paths, e, acts } = fixture();
+    const pose = acts[1](e.end + 0.3).pose;
+    pose.support = { side: 1, x: 0, z: 0.1, weight: 1 };
+    const copy = structuredClone(pose);
+    const sample: Withdrawal = {
+      release: e.end,
+      turnAt: e.end,
+      turn: [15, 4, 7],
+      arms: [{ loaded: true, delay: 0, settle: 0.5, guard: [9, 12, 89, 23, 6, 6] }, null],
+    };
+    turnAside(pose, e.end + 0.3, [sample]);
+    drawIn(pose, e.end + 0.3, [sample]);
+    expect(pose.arms).toEqual(copy.arms);
+    expect(pose.yaw).toBe(copy.yaw);
+    q.catches = [];
+    planWithdrawals(people, q, paths, outfit);
+    expect(q.withdrawals?.flat() ?? []).toHaveLength(0);
+  });
+});
+
 describe('paired skin contact', () => {
   for (const [styles, scales] of [
     [

@@ -184,13 +184,25 @@ Use `npm run band:render -- take --visits auto --replay-lang en` for
 To examine a two-hand catch, run `npm run audience:rim -- take` after
 building with `--audience`. Open `.local/band.noindex/take/Hands.html`.
 Switch between palms, side and chain with **1**, **2** and **3**. Use
-**GLB** to save the selected people at real speed. See
+**Nearby** to see who blocks the elbow after release. **GLB** saves the
+group through recovery at real speed. Check both sleeves from the first
+reach until the back row recovers with
+`npm run audience:sleeves:check -- take --fps 240 --group`. See
 [catch mechanics and checks](specs/architecture/rim-support.md).
+
+To [follow one person](specs/architecture/rim-support.md#follow-a-listener), run
+`npm run audience:focus -- take` and open `.local/band.noindex/take/Focus.html`.
+Choose an assigned gesture or catch, zoom to the chest and toggle the
+arm fit and skeleton at the same recording time.
 
 Run `npm run audience:live` and `npm run audience:live:check` for silent
 loops. Open `.local/audience.noindex/Live/Pit Room.html` or play `Club.glb`
-on repeat in a 3D scene. The [audience guide](specs/architecture/band-stage.md)
-covers extracting motion from a local video, using `--motion`, inspecting
+on repeat in a 3D scene. With `--motion`, full-body clips go in `Loops/`
+and upper-body rotations in `Layers/`. To combine them, pass
+`--mix StepName+UpperName` for each [pair](specs/architecture/rim-support.md#combine-a-step-and-an-upper-body-movement)
+and open `Pairs.html`. The [audience guide](specs/architecture/band-stage.md)
+covers extracting motion from a local video, sharing it across the
+crowd with `--motion`, keeping footwork for upper-body clips, inspecting
 individual collisions, exporting the entrants and solo clips, and building
 the original six-person `Pit.glb` with `npm run audience:build`.
 
