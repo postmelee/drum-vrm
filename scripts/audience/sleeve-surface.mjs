@@ -2,11 +2,12 @@ import { Box3, Matrix4, Ray, Triangle, Vector3 } from 'three';
 import { applyPose } from './rig.mjs';
 import { auditPalms } from './palm-audit.mjs';
 import { outfit } from './live-assets.mjs';
+import { sleeveEdge } from './sleeve-limits.mjs';
 
 // Measured in the audience T-pose, metres from the centreline.
 // The shirt joins the sleeve nearer the shoulder. Include the short
 // sleeve hem, the exposed upper arm, elbow, forearm, cuff and hand.
-export const distal = 0.378;
+export const distal = sleeveEdge;
 export const palmSeconds = 0.03;
 // The facing hand can start compressing the assigned shirt just before
 // the first fully loaded pose. Opt in explicitly when sampling approach.

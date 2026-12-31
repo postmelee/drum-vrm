@@ -272,31 +272,38 @@ of clearance before a protected interval. These margins are planning
 estimates. They do not set a measured minimum distance between meshes.
 
 If the sleeve still presses into the ribs, a second 8 Hz fit can move
-the clavicle forward. Solve elbow flexion and upper arm rotation toward
-the previous wrist path. A folded forearm can swing the hand a long
-way, so limit its turn with the longer of the projected forearm and
-the 114 mm hand. Reject a candidate that moves the elbow over 114 mm
-or the wrist over 126 mm in unscaled rig space. Reject it too if the
-estimated gain does not cover the extra motion or it worsens an
-already close cuff by over 5 mm.
+the clavicle forward. Estimate the path of the inner hem around an
+elliptical chest section. Stop when the sleeve clears. Use the original
+wrist path to guide elbow flexion and rotation about the upper arm.
+Recompute a shorter reach if needed. Reject a candidate that moves the
+elbow over 138 mm or the wrist over 142 mm in unscaled rig space, costs
+more joint motion than the estimated gain, or worsens an already close
+cuff by over 5 mm.
 
 Check both directions of an approach. For another dancer within
 0.89 m, test their arms against the moving upper arm with an 8 mm
 allowance. The forward test keeps 16 mm, or 27 mm beside a reserved
-action, and grows to 170 mm with speed. Suppress one adjacent knot
-on each side of a rejected sample, or two near a face, an existing
-close pass or an approaching sleeve. Store pitch, lateral angle,
-elbow flexion, upper arm turn and clavicle yaw separately in
-`idleReach`. Use the same cubic interpolation and protected intervals
+action, and grows to 170 mm with speed. If only the proposed motion
+is blocked, try 66.5% of the adjustment and test again. Keep two knots
+free on each side of an existing close pass and one beside a nearby
+approach. Taper all five channels together where the rotation grows by
+more than 29° from the quieter adjacent control in the same direction.
+Store pitch, lateral angle, elbow flexion, upper arm turn and clavicle
+yaw separately in `idleReach`. Use the same cubic interpolation and protected intervals
 as the first fit. The player still accepts takes without this track.
-Both the concert and the looping club export use these passes.
+Both the concert and the looping club export use these passes. During
+the final 1.08 s of the club loop, blend the clavicles with the other
+posture channels into the matching lead-in. A missing side is neutral.
 
 [Individual loops](../../scripts/audience/solo-sleeves.mjs) use their
-own outfit. Test the skin at 240 Hz and at the midpoint between exported
-keys after quaternion interpolation. Spread the correction along a
-periodic cubic B-spline with knots approximately 58 ms apart. Open the
-arm by up to 18°. If the hand still catches a trouser leg, allow up to
-18° of additional elbow flexion, stopping at 145°. Preserve the arm
+own outfit. Test the input pose at the sampling rate of the movement.
+Check skinned playback after quaternion interpolation at the exported
+keys, their midpoints and an independent 480 Hz grid. Spread the
+correction along a periodic cubic B-spline with knots approximately
+58 ms apart. Open the arm by up to 18°. If the forearm or hand still catches
+a trouser leg, allow up to 18° of additional elbow flexion, stopping at
+145°. If the upper sleeve still meets the chest, protract the clavicle
+by up to 16° to bring the elbow forward. Preserve the arm
 supporting the body on the floor and ease the adjustment over 84 ms
 beyond its neighbouring sample. A failed fit stops the export.
 
@@ -379,8 +386,12 @@ through the last recovery. For individual holds, omit `--group` and use
 more than zero and up to 1.36 s after release. Include touch, compression,
 release and both ends of the window. Count crossings against other people for both arms. Against the wearer's body,
 head and opposite arm, interpolate the bind coordinate at the crossing.
-Count the moving arm from 0.378 m off the centreline, including the short
-sleeve hem and elbow. This excludes the sewn shoulder area.
+Count the moving arm from 0.356 m off the centreline. This includes the
+entire 22 mm hem of a short sleeve, the elbow and all more distal parts
+while excluding the sewn shoulder area. Expand the tested region by
+[one micrometre](../../scripts/audience/sleeve-limits.mjs) towards
+the shoulder in both fitting and measurement so rounding the mesh to
+Float32 cannot drop an edge ring.
 Allow only the assigned hand on its partner's upper back, up to 1 mm deep
 through 30 ms after release. With approach samples enabled, allow the same surface pair
 to meet up to 1/240 s before the scheduled load. Report the number of
@@ -395,6 +406,8 @@ test at 120 Hz over each group interval on the reimported 40 s loop.
 It checks the skin topology and joint order against
 the original costume, then evaluates actual interpolated GLB vertex
 positions. This also tests interpolation and animation key reduction.
+For individual movements, layers and combinations, check the decoded
+surface at every key, between successive keys and at 480 Hz.
 
 See [withdrawal checks](../../docs/verification/arm-recovery.md),
 [local evidence](../../docs/verification/rim-support.md) and the

@@ -4,6 +4,7 @@ import { AnimationMixer, LoopOnce, LoadingManager, Vector3, Quaternion } from 't
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { auditPalms, trackPalm } from './palm-audit.mjs';
 import { inspectBakedSleeves } from './sleeve-surface.mjs';
+import { soloProbeTimes } from './sleeve-limits.mjs';
 import { liveOptions } from './live-options.mjs';
 import { join } from 'node:path';
 import { clubPlan, duration } from './club-bake.mjs';
@@ -158,16 +159,15 @@ async function test(file, count, solo) {
   assert.ok(err < 0.001);
   if (count > 1) assert.ok(Math.sqrt(min) > 0.45);
   if (solo) {
-    // Check decoded skin triangles on the exact 240 Hz clock, including
-    // the last sample even when the loop spans a fractional frame.
+    // Rewind after the foot checks and evaluate the decoded skin on
+    // the exported track times as well as the independent clock.
     action.reset().play();
     const inspect = inspectBakedSleeves([{ id: 0, style: solo.style, scale: 1 }], new Map([[0, skins[0]]]));
     const unloaded = { guard: 0, pads: [false, false] };
-    const last = Math.ceil(seconds * 240);
+    const samples = soloProbeTimes(clip);
     let failures = 0,
       first;
-    for (let i = 0; i <= last; i++) {
-      const t = i === last ? clip.duration : Math.min(i / 240, clip.duration);
+    for (const t of samples) {
       mixer.setTime(t);
       scene.updateMatrixWorld(true);
       assert.ok(Math.abs(action.time - t) < 1e-5, 'GLB solo sleeve sample time');
@@ -175,7 +175,7 @@ async function test(file, count, solo) {
       failures += hits.length;
       if (hits.length) first ??= { seconds: t, ...hits[0] };
     }
-    console.log(file, 'Reimported sleeves', { arms: 2 * (last + 1), failures, first });
+    console.log(file, 'Reimported sleeves', { arms: 2 * samples.length, failures, first });
     assert.equal(failures, 0, file + ' sleeve crossing');
   }
   if (file === 'Club') {

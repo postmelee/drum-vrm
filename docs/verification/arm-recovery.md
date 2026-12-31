@@ -8,6 +8,12 @@ revision. These runs use the same private 257.5935 s recording and
 five performers. All recordings, references, tracks, GLBs, app bundles and
 renders remain private. No review build was deployed.
 
+> **Correction to the original coverage**. The 378 mm outer ring was stored
+> at 377.999991 mm in Float32. The original double-precision comparison
+> excluded that ring. Its self-contact results below cannot establish that
+> short sleeves cleared the shirt. The check against other people included
+> the full arm. The current contract includes the full hem from 356 mm.
+
 ## Measurement
 
 Each sample is one side of a receiver at one recording time in one
@@ -22,8 +28,8 @@ The planner uses dressed envelopes and forward kinematics. The independent
 [triangle test](../../scripts/audience/sleeve-surface.mjs) checks edges
 in both directions after skinning. Include the whole arm against other
 people. For self contact count the arm from 378 mm out from the rig's
-centreline in the bind pose. This includes the short sleeve and elbow
-and omits the shoulder attachment. Never allow a forearm to pass through
+centreline in the bind pose. This earlier rule aimed to include the
+short sleeve and elbow while omitting the shoulder attachment. Never allow a forearm to pass through
 a neighbour. Count a hand reaching the assigned upper back as intended
 contact only on that side, from at most 1/240 s before the hold through
 30 ms past release, with penetration at most 1 mm. The early allowance

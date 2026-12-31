@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { applyPose } from '../scripts/audience/floor-rig.mjs';
-import { inspectBakedSleeves, inspectSleeves } from '../scripts/audience/sleeve-surface.mjs';
+import { clearance, envelopes } from '../scripts/audience/cloth-envelope.mjs';
+import { distal, inspectBakedSleeves, inspectSleeves } from '../scripts/audience/sleeve-surface.mjs';
 import { fitCatches } from '../scripts/audience/back-contact.mjs';
+import { planWithdrawals } from '../scripts/audience/withdrawals.mjs';
 import { outfit } from '../scripts/audience/live-assets.mjs';
 import { listeners } from '../src/band/crowd/people.ts';
 import { choreograph } from '../src/band/crowd/choreography.ts';
@@ -28,6 +30,40 @@ describe('sleeve surface checks', () => {
       arms: [left, right],
     },
   });
+  it('includes both Float32 rings of a short sleeve in the fit and in the independent skin test', () => {
+    const personInTee = { ...listeners(1)[0], style: 0, scale: 1 };
+    const x = outfit(0).mesh.geometry.attributes.position;
+    const distance = Array.from({ length: x.count }, (_, i) => Math.abs(x.getX(i)));
+    for (const mm of [356, 378]) {
+      const coordinate = Math.fround(mm / 1000);
+      expect(distance).toContain(coordinate);
+      expect(coordinate).toBeGreaterThanOrEqual(distal);
+    }
+    expect(Math.fround(0.378)).toBeLessThan(0.378);
+    const frame = person(0, neutral.slice(), neutral.slice());
+    const test = inspectSleeves([personInTee], [() => frame]);
+    const dress = envelopes(outfit);
+    // At 24° the full hem meets the shirt. At 32° the outside
+    // ring has cleared, but the inside of the band still crosses.
+    for (const out of [24, 32, 40, 32]) {
+      for (const a of frame.pose.arms) a[1] = out;
+      const skin = dress(personInTee, frame);
+      const { hits } = test(h, 1.5);
+      if (out === 40) {
+        expect(hits).toEqual([]);
+        continue;
+      }
+      expect(hits).toMatchObject([
+        { side: 0, self: true, from: 'LeftUpperArm' },
+        { side: 1, self: true, from: 'RightUpperArm' },
+      ]);
+      for (const side of [0, 1]) {
+        expect(clearance(skin, side, skin, 0, false, true)?.gap).toBeLessThan(0);
+        expect(clearance(skin, side, skin, 0)).toBeUndefined();
+      }
+    }
+  });
+
   it('detects short sleeves on the chest, crossed arms and a hand passing through the head', () => {
     // Keep the other listener well outside the reach of either arm.
     let both = [0, 13, 110, 17, 0, 14];
@@ -36,12 +72,13 @@ describe('sleeve surface checks', () => {
       { side: 0, self: true, from: 'LeftUpperArm', to: 'Chest' },
       { side: 1, self: true, from: 'RightUpperArm', to: 'Chest' },
     ]);
-    both = [43, -2, 55, 20, 0, -11];
+    // Clear the inside of the hem before testing the other hand and head.
+    both = [43, 4, 55, 20, 0, -11];
     expect(inspect(h, 1.6).hits).toMatchObject([
       { side: 0, self: true, to: 'RightHand' },
       { side: 1, self: true, to: 'LeftHand' },
     ]);
-    both = [71, -14, 130, 20, 0, -11];
+    both = [72, -12, 130, 20, 0, -11];
     expect(inspect(h, 1.7).hits).toMatchObject([{ self: true, from: 'LeftThumb', to: 'Head' }]);
     both = neutral;
     expect(inspect(h, 1.8).hits).toEqual([]);
@@ -114,6 +151,13 @@ describe('sleeve surface checks', () => {
       solos: [[], []],
     };
     fitCatches(people, q, outfit, paths);
+    // Placing palms alone leaves both short sleeves in the shirt.
+    const raw = inspectSleeves(people, choreograph(people, q, paths));
+    expect(raw({ ...e, pads: e.pads! }, e.time).hits).toMatchObject([
+      { side: 0, self: true, from: 'LeftUpperArm', to: 'Chest' },
+      { side: 1, self: true, from: 'RightUpperArm', to: 'Chest' },
+    ]);
+    planWithdrawals(people, q, paths, outfit);
     // Freeze the pose at maximum compression to vary only the exception being tested.
     const frames = choreograph(people, q, paths).map(fn => fn(e.time));
     const inspect = inspectSleeves(

@@ -6,7 +6,18 @@ import { gestureRoom, idleHz } from '../../src/band/crowd/gesture-room.ts';
 import { envelopes, clearance as surface } from './cloth-envelope.mjs';
 import { groupWindow } from '../../src/band/crowd/withdrawal.ts';
 import { ease } from '../../src/band/model.ts';
-import { shirtRadii, sampler, clearance, shirt, offers, face, move, leadArm, improvesArm } from './arm-space.mjs';
+import {
+  shirtRadii,
+  sampler,
+  clearance,
+  shirt,
+  offers,
+  face,
+  move,
+  leadArm,
+  improvesArm,
+  fitReachKnot,
+} from './arm-space.mjs';
 
 const { abs, min, max, floor, ceil } = Math;
 
@@ -335,7 +346,17 @@ function packIdle(data, width) {
     while (arc[0] + (arc.length - 1) / width < k) {
       for (let j = 0; j < width; j++) arc.push(0);
     }
-    for (let j = 0; j < width; j++) arc.push(data[i + j]);
+    // Ramp into a strong axial turn over two controls. Follow a
+    // quieter adjacent turn by at most 29 degrees, tapering all five
+    // channels together without extending the span into a blocked knot.
+    let weight = 1;
+    if (width === 5) {
+      const turn = data[i + 3];
+      const adjacent = k => (data[k] > 0 && turn * data[k + 3] > 0 ? abs(data[k + 3]) : 0);
+      const allowance = 290 + min(adjacent(i - width), adjacent(i + width));
+      weight = min(1, allowance / max(1, abs(turn)));
+    }
+    for (let j = 0; j < width; j++) arc.push(Math.round(data[i + j] * weight));
   }
   return arcs;
 }
@@ -379,7 +400,7 @@ function fitIdle(people, base, paths, dress, reach) {
           const shape = shirt(raw.arms[i], raw, radius[id]);
           if (reach) {
             neutral ??= at(rest[id](t), scale);
-            const v = leadArm(frame, raw, neutral, i, shape, people[id]);
+            const v = leadArm(frame, raw, neutral, i, shape, people[id], radius[id]);
             if (v) arms[i] = v;
             shapes[i] = shape;
             continue;
@@ -411,54 +432,34 @@ function fitIdle(people, base, paths, dress, reach) {
             ...raw.arms.map((a, i) => max(a[1].distanceTo(prior.arms[i][1]), a[4].distanceTo(prior.arms[i][4]))),
           )
         : 0;
-      return { id, mark, raw, next, arms, busyNearby, travel };
+      return { id, mark, raw, next, arms, busyNearby, travel, frame, shapes };
     });
-    for (const { id, mark, raw, next, arms, travel } of frames) {
+    for (const me of frames) {
+      const { id, mark, raw, next, arms, travel } = me;
       for (let i = 0; i < 2; i++) {
+        const data = tracks[id][i];
+        if (reach) {
+          fitReachKnot(me, i, frames, at, radius[id], data, k);
+          continue;
+        }
         const v = arms[i];
         const risk = (arm, q, margin) =>
           face(arm, raw.scale, q) || clearance(arm, raw.scale, q.body, false, margin) < margin;
         const close = (q, margin) => risk(raw.arms[i], q, margin) || (v && risk(next.arms[i], q, margin));
-        // A moving deltoid can meet the other sleeve even when the elbow
-        // is already separating. Check their arm against this shoulder too.
-        const upper = [raw.body[4 * i + 2]],
-          ahead = [next.body[4 * i + 2]];
-        const touches = q =>
-          q.arms.some(
-            a =>
-              clearance(a, q.scale, upper, false, 0.008) < 0.008 ||
-              (v && clearance(a, q.scale, ahead, false, 0.008) < 0.008),
-          );
-        let blocked = false,
-          pad = 2;
+        let blocked = false;
         for (const p of frames) {
           const distance2 = (mark.x - p.mark.x) ** 2 + (mark.z - p.mark.z) ** 2;
           if (id === p.id || distance2 > 1.35 ** 2) continue;
-          if (reach && distance2 < 0.89 ** 2 && (touches(p.raw) || (p.next !== p.raw && touches(p.next)))) {
-            blocked = true;
-            pad = 2;
-            break;
-          }
-          // Give fast approaches and neighbours with a timed gesture extra room.
           const speed = max(travel, p.travel);
-          const margin = reach
-            ? max(p.busyNearby ? 0.027 : 0.016, min(0.17, 0.47 * speed - 0.036))
-            : max(p.busyNearby ? 0.13 : 0.016, min(0.17, 0.64 * speed - 0.032));
+          const margin = max(p.busyNearby ? 0.13 : 0.016, min(0.17, 0.64 * speed - 0.032));
           if (!close(p.raw, margin) && (p.next === p.raw || !close(p.next, margin))) continue;
           blocked = true;
-          // The reach can begin one tick sooner if both arms were clear.
-          // Keep two ticks free beside a face or an existing near contact.
-          if (!reach || risk(raw.arms[i], p.raw, 0.002)) {
-            pad = 2;
-            break;
-          }
-          pad = 1;
+          break;
         }
-        const data = tracks[id][i];
         if (blocked) {
-          for (let j = max(0, k - pad); j <= min(count - 1, k + pad); j++) data[j * width] = -1;
+          for (let j = max(0, k - 2); j <= min(count - 1, k + 2); j++) data[j * width] = -1;
         } else if (v && data[k * width] >= 0) {
-          for (let j = 0; j < width; j++) data[k * width + j] = Math.round(v[j + (reach ? 0 : 1)] * 10);
+          for (let j = 0; j < width; j++) data[k * width + j] = Math.round(v[j + 1] * 10);
         }
       }
     }

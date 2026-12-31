@@ -1,5 +1,6 @@
 import { Matrix4, Vector3 } from 'three';
 import { applyPose, makeRig } from './rig.mjs';
+import { sleeveEdge } from './sleeve-limits.mjs';
 
 // A sleeve can be considerably wider than the arm. Split the actual bind
 // triangles into short overlapping convex patches. Include all three vertices
@@ -272,7 +273,7 @@ export function envelopes(dress) {
     if (!catalog.has(p.style)) {
       const mesh = dress(p.style).mesh;
       const suit = cut(mesh, 0.54),
-        sleeve = cut(mesh, 0.378);
+        sleeve = cut(mesh, sleeveEdge);
       suit.patches.forEach((patch, i) => (patch.elbow = sleeve.patches[i].distal));
       suit.head = suit.nodes.indexOf('Head');
       suit.wrists = ['LeftHand', 'RightHand'].map(n => suit.nodes.indexOf(n));

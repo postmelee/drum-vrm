@@ -64,6 +64,13 @@ export function clubPlan(reference) {
       const blend = (a, b) => a.map((v, i) => mix(v, b[i], w));
       for (const key of ['hip', 'head']) pose[key] = blend(pose[key], alt[key]);
       for (const key of ['feet', 'arms']) pose[key] = pose[key].map((v, j) => blend(v, alt[key][j]));
+      // A quiet gesture can still move a clavicle. Join each side to
+      // its own lead-in, including transitions to or from a neutral arm.
+      if (pose.shoulders || alt.shoulders) {
+        pose.shoulders = [0, 1].map(side =>
+          blend(pose.shoulders?.[side] ?? [0, 0], alt.shoulders?.[side] ?? [0, 0]),
+        );
+      }
     }
     return { pose, mark };
   }
