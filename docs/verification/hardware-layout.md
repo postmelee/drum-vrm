@@ -322,3 +322,177 @@ matched the supplied recording with zero sample lag. The song clock is
 poses at quarter speed and held comparison frames. For the twelve close-ups, all
 4,872 comparisons with matching instants on the two reference grids agreed
 within 0.001 mm. Media and projects remain local.
+
+## Fast transfers and the waiting hand
+
+Compare the phase 3 engine at `c732227` with `5db9edd` (phase 4, planner
+v76) on the same host. This is a local evaluation of the
+[hand transfer rules](../../specs/architecture/hand-transfers.md). The kit,
+shared character, 59-shot project, source performance, recording and seat
+are the same as in the preceding check. Repeat the 80 cm start, 82 cm on
+legs and 82 cm on the ride stand. The stand change still moves the unplayed
+ride by 5 mm along X and turns its stand by 15°. Export all three layouts
+in both engines using the same 37 locked shots.
+
+### Timing, contact and replay
+
+All 1,720 hits retained their time, velocity and limb. Raising the floor tom
+moved just its 156 targets up 20 mm. In both builds, saving while the
+proposal was pending and undoing the applied mount reproduced the adjusted
+save. The seat, pedals, playhead and recording stayed fixed. Approval left
+all hits and 2,135 planned contact events unchanged within each build.
+
+For a fixed layout the hits also matched across versions. At 80 cm one
+derived contact point shifted 3.07 mm on the same crash edge at 106.267 s,
+still using the stick shoulder. At 82 cm the entire contact list matched
+between builds with either support.
+
+Recreate each candidate plan from the source and separately restore its
+prepared data. Reuse the phase 3 engine for the phase 3 saves. The prepared
+format remains 11 but v75 caches must be rebuilt. Check all 77 rig values
+in shuffled order and on restore at 9,292 instants including every output
+frame, source hit and selected nearby times. All values matched within a
+version. On the expanded grid of 49,986 instants including 240 Hz samples,
+mounting at 82 cm changed none of the 77 values in either version.
+Maximum measured bone length error stayed below 0.001 mm.
+
+### Fast right-hand strokes
+
+Measure the 3D displacement between adjacent output frames at 30 fps
+using the raw wrist after mapping to the character. Also sample the
+adapted wrist, elbow and stick tip at 960 Hz inside each transfer. The
+table uses the 82 cm setup. The leg and stand wrist and elbow positions
+matched on the 120 Hz grid. The 960 Hz measurements use legs.
+
+| Low tom → right crash in song seconds | Gap | Peak wrist step, mm | Peak wrist speed, m/s | Peak elbow speed, m/s | Peak tip speed, m/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 41.620231 → 41.704030 | 83.799 ms | 292.6 → 249.0 | 13.01 → 8.54 | 12.01 → 7.50 | 14.41 → 11.54 |
+| 74.901585 → 74.985156 | 83.571 ms | 304.2 → 247.8 | 10.67 → 8.63 | 9.66 → 7.41 | 14.06 → 11.60 |
+| 153.103958 → 153.185039 | 81.081 ms | 336.5 → 276.1 | 12.73 → 9.10 | 9.85 → 7.78 | 14.82 → 11.44 |
+
+In the last transfer the adapted wrist traveled 553.9 → 547.3 mm within
+the 960 Hz samples. Its RMS acceleration fell from 883 to 512 m/s². An
+independent engine check at ≥7,680 Hz including the exact ends measured
+a highest tip speed below 12 m/s across the three intervals at both heights.
+Engine and character joint speeds need not agree. Across the three
+transfers at both heights the largest change in peak adapted wrist swing
+was below 0.6°.
+
+The largest step at 80 cm fell from 324.2 to 270.1 mm. At 82 cm the whole
+song mean changed from 20.699 to 20.697 mm.
+The 95th percentile rose slightly from 67.86 to 67.91 mm. The change is
+most apparent in the fast strokes. The video shows the right arm extending
+earlier as it leaves the tom and covering less of the path in a single frame.
+
+### Height sensitivity of the left hand
+
+Compare the same wrist at the same instant on legs at 80 and 82 cm. This
+distance measures sensitivity to height. Use 24,464 uniform samples at
+120 Hz, including 6,404 samples from 150 s to the end.
+
+| Song time or measure | Phase 3 | Phase 4 |
+| --- | ---: | ---: |
+| 47.633 s | 136.7 mm | 136.7 mm |
+| 159.633 s | 113.6 mm | 58.6 mm |
+| 161.792 s | 135.0 mm | 61.1 mm |
+| 161.883 s | 82.4 mm | 97.5 mm |
+| 185.533 s | 182.4 mm | 24.0 mm |
+| Maximum from 150 s | 182.4 mm | 97.5 mm |
+| 95th percentile from 150 s | 60.3 mm | 56.8 mm |
+| Samples above 75 mm from 150 s | 155 | 93 |
+| Samples above 150 mm from 150 s | 8 | 0 |
+| Whole song maximum | 182.4 mm | 136.7 mm |
+| Whole song samples above 75 mm | 362 | 216 |
+
+On the 9,292-instant grid the maximum also fell from 182.4 to 136.7 mm,
+with 112 → 66 samples above 75 mm. The right wrist maximum remained
+145.8 mm on that grid and 159.7 mm at 92.825 s on the 120 Hz grid.
+
+The two left-hand paths agree more closely on the return from the crash
+at 159.252 s. From 159.25 to 160.20 s the peak 30 fps step at 82 cm rose
+from 29.5 to 55.7 mm, close to the unchanged 54.7 mm at 80 cm. Around
+161.8 s the peak height difference moved later in the stroke. The
+comparison includes the worse instant as well as the earlier improvement.
+
+### Contacts and visible surfaces
+
+Separate the planning warning at an assigned hand strike, the sampled
+wrist-to-tip envelope between hits and the rendered stick mesh. Count
+negative engine samples below −0.001 mm. Multiple strikes at the same
+instant contribute one sample.
+
+| Check | 80 cm, phase 3 → 4 | 82 cm, phase 3 → 4 |
+| --- | ---: | ---: |
+| Body or stick warnings in 1,040 hand instants | 7 → 0 | 6 → 0 |
+| Negative stick envelopes in 49,986 instants | 90 → 55 | 92 → 61 |
+| Negative core samples in 49,986 instants | 0 → 0 | 0 → 0 |
+| Physical stick-pair proxy penetrations in 49,986 instants | 0 → 0 | 0 → 0 |
+| Minimum mesh gap at the 1,040 hand instants | 7.43 → 11.70 mm | 7.41 → 12.30 mm |
+| Minimum mesh gap in 2,912 samples | 2.04 → 4.12 mm | 4.92 → 7.43 mm |
+
+Measure all 288 triangles of each visible stick on legs at each height.
+The 2,912 instants include all hand strikes and 11 short windows at
+240–960 Hz. No sampled stick meshes intersected in either version.
+At the snare pair 18.855 ms apart, the first stroke at 131.922035 s
+had an envelope gap of −1.82 → 1.89 mm and a mesh gap of 7.43 → 12.34 mm
+at 80 cm. At 97.250336 s the old envelope read −3.03 mm even though the
+mesh gap was 69.00 mm. The envelope still goes negative between strokes.
+The rendered tip and its own planned marker agreed within 0.001 mm at
+hand hits. A shoulder or bead contact can occur away from that marker.
+
+Also collect the union of all times on the 49,986-instant grid where
+either build flagged the stick pair or a stick against the opposite arm.
+Reapply both poses at each of 152 times at 80 cm and 132 at 82 cm. Include
+each arm, hand and mixed wrist triangle with at least 65% of each vertex's
+weight on the corresponding upper limb. No sampled stick intersected the
+other stick or the opposite limb mesh. Negative cross-envelope samples
+fell from 79 to 77 at 80 cm and remained at 64 at 82 cm.
+
+Use the preceding 65% skin-weight rule on both layouts on legs. Test 37
+poses at 120 Hz in each ±150 ms window. Check the left arm around 24.33,
+47.63, 97.25, 106.19, 131.92, 153.15, 159.63, 161.88 and 185.53 s and
+the right around 20.68, 24.33, 97.25, 142.56, 153.15 and 185.53 s.
+No selected arm triangles intersected the torso in either version.
+At 80 cm near 185.53 s the minimum left forearm gap narrowed from 49.5
+to 30.1 mm and the upper arm gap from 17.3 to 12.8 mm. These windows
+exclude shared seams and hair and do not establish continuous clearance.
+
+At 185.5000–185.5625 s inspect the phase 4 core at 245,760 Hz and probe
+near local minima. The lowest observed values were −0.00002 mm at 80 cm
+on legs and −0.00176 mm in the mounted 65 cm ride control below. In the
+latter 38 of 15,361 samples fell below −0.001 mm. At those two minima the
+selected left upper arm and torso surfaces were 13.54 and 13.46 mm apart.
+
+At 82 cm the planner still flags one whole-stick equipment sample at
+92.988 s (2.1 mm) and 10 broader equipment samples (up to 25 mm). Posture
+counts remain 26 at 80 cm and 28 at 82 cm.
+
+### Controls and output
+
+Keep the tom at 80 cm. Put the ride at Z = 53 or 65 cm before applying
+the extra 5 mm along Z. Repeat approval, pending save, undo, shuffled seeks
+and prepared replay. Across mounting, the engine right wrist
+maximum remained zero at 53 cm (9,294 instants) and 0.122 mm at 65 cm
+(9,292 instants). Both controls went from seven impact warnings to zero.
+The 53 cm case retained 485 posture warnings and the 65 cm case 26.
+As at the starting layout, the crash edge point at 106.267 s moved by
+3.07 mm. At 53 cm one more edge point moved 0.98 mm at 184.321 s.
+
+Formatting, Clippy with warnings denied, all 545 Rust release tests,
+WASM and production web builds, 1,053 web tests in 118 files and document
+checks passed. Five web tests timed out during the first concurrent run.
+The complete rerun used one worker and the same time limits. Measurement
+and export used matching WASM for each version.
+
+The four H.264 files with audio each decoded to 6,116 frames at 30 fps.
+The worst reduced-resolution mean frame difference across all panels was
+below 0.57 on a 0–255 grayscale. Both channels matched the supplied WAV
+with zero sample lag in 14 audible windows per file through 199 s.
+Output time leads song time by 0.5 s. The silent 121.13 s comparison
+uses 120–480 Hz poses, with 13 marked comparisons. All 4,384 coordinate
+comparisons at times shared with the two grids agreed within 0.001 mm.
+Decode checks covered all 3,634 frames and compared the 15 chapter
+reference frames. Offline Chromium 156 exercised 79 chapter jumps,
+13 round trips between normal and slow playback, 14 links from the table,
+frame stepping and looping at desktop size. Layout checks covered widths
+of 320, 390, 970 and 1,450 CSS pixels. All captures remain private.
