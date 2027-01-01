@@ -43,7 +43,7 @@ interface Phrase {
   hands: readonly Hit[];
   cues: Cue[];
   reaches: Support[];
-  protectedTimes: { time: number }[];
+  protectedTimes: { time: number; bell?: boolean }[];
 }
 
 const phrases = new WeakMap<RigProfile, Phrase>();
@@ -89,7 +89,7 @@ function prepare(body: RigProfile, levers: Levers, plan: PerformancePlan, hands:
   if (cached?.hands === hands && cached.plan === plan && cached.levers === levers) return cached;
   const pivot = new Vector3(...body.torsoPivot!);
   const cues: Cue[] = [], reaches: Support[] = [];
-  const protectedTimes = (plan.contactEvents ?? []).filter(e => e.role === 'pairedTool').map(e => ({ time: e.time }));
+  const protectedTimes: Phrase['protectedTimes'] = (plan.contactEvents ?? []).filter(e => e.role === 'pairedTool').map(e => ({ time: e.time }));
   for (const grab of plan.chokeGrabs ?? []) protectedTimes.push({ time: grab.time });
   const previous: (Hit | undefined)[] = [], following: (Hit | undefined)[] = [];
   const next: (Hit | undefined)[] = [];
@@ -106,7 +106,7 @@ function prepare(body: RigProfile, levers: Levers, plan: PerformancePlan, hands:
     // Leave the paired tools, regrips, bell support and cymbal catch
     // to their dedicated solvers, including entry and exit.
     if (hit.articulation === 'bell' || hit.articulation === 'sideStick') {
-      protectedTimes.push({ time: hit.time });
+      protectedTimes.push({ time: hit.time, bell: hit.articulation === 'bell' });
       continue;
     }
     const point = aboveShoulder(body, pivot, levers[hand]!, hit, end ? end.time - hit.time : Infinity);
@@ -147,17 +147,39 @@ function wave(time: number, span: number) {
   return Math.max(0, 1 - x * x) ** 3;
 }
 
+function canGuideArms(body: RigProfile, levers: Levers) {
+  return body.torsoPivot && levers[0] && levers[1] && body.bodyGeometry?.source === 'mesh-estimate'
+    && body.handFrames?.every(frame => frame.palmReference === 'shaftHeading');
+}
+
 /** Share the same contact protection between phrase motion and the
  * displayed arm corrections, including both sides of a regrip. */
 export function armFreedom(body: RigProfile, levers: Levers, plan: PerformancePlan,
   hands: readonly Hit[], time: number) {
-  if (!body.torsoPivot || !levers[0] || !levers[1] || body.bodyGeometry?.source !== 'mesh-estimate'
-    || !body.handFrames?.every(frame => frame.palmReference === 'shaftHeading')) return 0;
+  if (!canGuideArms(body, levers)) return 0;
   const { protectedTimes } = prepare(body, levers, plan, hands);
   const index = lowerBound(protectedTimes, time);
   const distance = Math.min(time - (protectedTimes[index - 1]?.time ?? -Infinity),
     (protectedTimes[index]?.time ?? Infinity) - time);
   return MathUtils.smoothstep(distance, .22, .48);
+}
+
+/** A last-resort path may borrow the outer part of one bell rebound.
+ * Preserve both hands throughout a run, the loaded reach and 50 ms of
+ * its taper. All regrips, paired contacts and grabs keep the full guard. */
+export function bellTransfer(body: RigProfile, levers: Levers, plan: PerformancePlan,
+  hands: readonly Hit[], time: number) {
+  if (!canGuideArms(body, levers)) return false;
+  const { protectedTimes } = prepare(body, levers, plan, hands);
+  let before = false, after = false;
+  for (let i = lowerBound(protectedTimes, time - .48); i < protectedTimes.length; i++) {
+    const event = protectedTimes[i], delta = event.time - time;
+    if (delta >= .48) break;
+    if (!event.bell || Math.abs(delta) < .16) return false;
+    if (delta < 0) before = true;
+    else after = true;
+  }
+  return !(before && after);
 }
 
 /** Look across the next group of strokes, then let the weight settle

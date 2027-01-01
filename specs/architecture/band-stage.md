@@ -211,11 +211,12 @@ surface normals approximate the radius while all strings retain the
   interval must pass the phrase guard. The swivel may preserve an existing
   tip contact with an expanded kit box only without increasing the length
   inside it. Check both arms and stand capsules as above.
-- If a shaft still crosses the torso, test a tip-pinned swivel about the
-  deepest sample, 1–15° with 120, 86, 64 or 50 ms ramps. For a **positive**
-  gap below 1 mm near a special grip, allow one 2° turn only within the
-  interval where arm freedom stays at least 95%. Trim by one 480 Hz step
-  at a protected boundary. Keep speed, hardware and hit guards intact.
+- For a remaining torso crossing, try a 1–15° swivel with 120, 86, 64 or 50 ms ramps.
+  For a positive gap below 1 mm near a special grip, allow one 2° turn only at ≥95% arm freedom, trimming one 480 Hz step inside the guard.
+  As a last resort, [pivot around the bead](../../src/rig-flight-tip.ts) by 1–16° and solve the elbow in its original plane.
+  Reject clamped wrists. The other arm can help with a small turn clear of hits. Retain joint, hardware and speed checks.
+  For an actual crossing, allow the outer tail of an isolated bell transfer beyond 160 ms from the hit.
+  Protect the space between nearby bells and the full 480 ms around paired tools, regrips and chokes.
 - [Guitar and bass performance](band-strings.md) preserves the written
   courses and frets, plans fingering and picking across the phrase and
   fits each player. Load String Studio edits under **String parts** or repeat

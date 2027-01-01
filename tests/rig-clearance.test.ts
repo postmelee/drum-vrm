@@ -2,7 +2,8 @@ import { Quaternion, Ray, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { NativeHumanoidRigAdapter, solveBentChain } from '../src/rig-humanoid';
 import { applyFlights, flightClearance, planFlights } from '../src/rig-flight';
-import { armFreedom } from '../src/rig-phrase';
+import { turnAroundBead } from '../src/rig-flight-tip';
+import { armFreedom, bellTransfer } from '../src/rig-phrase';
 import { guidePassage, stickPassages } from '../src/rig-passage';
 import { easeSleeves } from '../src/rig-sleeve';
 import { STICK_PROFILE } from '../src/stick-geometry';
@@ -315,15 +316,24 @@ it('protects the catch, regrip, bell, unsupported hand and skeleton fallback', (
     expect(freedom(protectedPlan, 1.2)).toBe(0);
     expect(freedom(protectedPlan, 1.35)).toBeCloseTo(.5);
   }
+  const transfer = (p: PerformancePlan, t: number) => bellTransfer(body, levers, p, p.hits, t);
+  const one = makePlan([{ ...low, articulation: 'bell' }]);
+  expect(transfer(one, 1.15)).toBe(false);
+  expect(transfer(one, 1.21)).toBe(true);
+  expect(transfer(makePlan([{ ...low, articulation: 'sideStick' }]), 1.39)).toBe(false);
+  expect(transfer(makePlan([{ ...low, articulation: 'bell' }, { ...next, articulation: 'bell' }]), 1.21)).toBe(false);
+  expect(bellTransfer(body, [null, levers[1]], one, one.hits, 1.31)).toBe(false);
   const pairedPlan = makePlan(fill);
   pairedPlan.contactEvents = [{ version: 1, id: 'pair', sourceEventId: 'count', hitId: null,
     time: .96, timeUs: 960000, velocity: 70, limb: 1, role: 'pairedTool', toolPart: 'stickShaft',
     pieceId: null, surfaceId: 'shaft', frame: 'world', localPoint: [0, .9, .5], localNormal: null,
     mechanismOffset: [0, 0, 0], status: 'planned' }];
+  expect(transfer(pairedPlan, 1.28)).toBe(false);
   expect(freedom(pairedPlan, 1.12)).toBe(0);
   expect(freedom(pairedPlan, .61)).toBeCloseTo(.5);
   const catchPlan = makePlan(fill);
   catchPlan.chokeGrabs = [{ hitId: 42, limb: 1, time: 1.23, edge: [0, 1, .6], normal: [0, 1, 0] }];
+  expect(transfer(catchPlan, 1.6)).toBe(false);
   expect(freedom(catchPlan, 1.34)).toBe(0);
   expect(armFreedom(body, [null, levers[1]], plan, fill, 1.2)).toBe(0);
   body.bodyGeometry!.source = 'skeleton-fallback';
@@ -506,4 +516,51 @@ it('leaves protected, blocked and pinned crossings unresolved instead of shiftin
   expect(planFlights(body, plan, kit, at, () => true)).toEqual(blocked);
   body.bodyGeometry = undefined;
   expect(planFlights(body, plan, kit, at, () => true)).toEqual({ flights: [], unresolved: 0 });
+});
+
+it('preserves the actual bead when the shaft is too deep for a shoulder swivel', () => {
+  const { body, pose } = fixture();
+  const { plan, kit } = freeCrossing();
+  pose.set(body.chest, 51);
+  pose.set(body.head, 54);
+  const root = new Vector3(...body.roots[1]);
+  const at = (t: number) => {
+    const p = pose.slice();
+    const width = .15 * (1 - Math.exp(-(((t - .5) / .046) ** 2)));
+    const wrist = new Vector3(-.004 + width, .95, .317);
+    const elbow = solveBentChain(root, wrist, body.lengths[1], new Vector3(1, -.45, -.1));
+    elbow.toArray(p, 15);
+    wrist.toArray(p, 18);
+    wrist.add(new Vector3(...body.gripOffsets[1])).add(new Vector3(...body.tipOffsets[1])).toArray(p, 21);
+    return p;
+  };
+  plan.hits = [hit(.5, 1, 'hihat', new Vector3().fromArray(at(.5), 21).toArray())];
+  expect(flightClearance(body, at(.5))).toBeLessThan(-.01);
+  const { flights, unresolved } = planFlights(body, plan, kit, at, () => true);
+  expect(unresolved).toBe(0);
+  expect(flights).toHaveLength(1);
+  const turn = flights[0];
+  expect(turn.pinTip).toBe(true);
+  expect(turn.pivot).toBe(3);
+  expect(1.5 * Math.abs(turn.angle) / (turn.enter - turn.start)).toBeLessThanOrEqual(8);
+  let least = Infinity;
+  for (let i = 0; i <= 960; i++) {
+    const original = at(i / 960), p = original.slice();
+    applyFlights(p, flights, i / 960, body);
+    if (i % 12 === 0) {
+      expect(p.slice(9, 12)).toEqual(original.slice(9, 12));
+      expect(p.slice(21, 24)).toEqual(original.slice(21, 24));
+      checkChain(p, body);
+    }
+    least = Math.min(least, flightClearance(body, p));
+  }
+  expect(least).toBeGreaterThan(.001);
+});
+
+it('rejects an unreachable bead pivot without partially writing the arm', () => {
+  const { pose, body } = fixture();
+  const before = pose.slice();
+  expect(turnAroundBead(pose, body, 0, new Vector3(0, 0, 4),
+    new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI))).toBe(false);
+  expect(pose).toEqual(before);
 });
