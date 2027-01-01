@@ -112,6 +112,12 @@ npm run band:render -- take --label Live
 npm run band:render -- take --view boards --label Fretboards
 ```
 
+To cast local VRMs, add `--drummer drums.vrm --player-vrm 1=lead.vrm
+--player-vrm 2=rhythm.vrm --player-vrm 3=bass.vrm` to `band:prepare`.
+Use the string parts in score order and omit any unused slots. The same
+model can play multiple roles. Give a new cast its own take name so
+each player's hand, pick and strap fit can be checked side by side.
+
 To use a [corrected drum performance](specs/architecture/drum-part.md),
 open the same MIDI in Drum Studio and choose **Files / Audio → Export drum part**.
 In Band Studio choose **Drum part → Open part or project…**. You can also

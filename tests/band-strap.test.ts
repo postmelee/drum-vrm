@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { v, turn } from '../src/band/space';
 import {
   playingPosition,
+  strapRelief,
   shoulderSeat,
   shoulderLining,
   strapPath,
@@ -130,4 +131,19 @@ describe('adjustable strap bearing', () => {
     expect(lift(-1)).toBe(lift(0));
     expect(lift(99)).toBe(lift(2));
   });
+});
+
+it('seats the bridge once from measured arm reach rather than following each pick stroke', () => {
+  const path = Array.from({ length: 200 }, () => v(0, -0.31, 0.21));
+  path.push(v(0, -0.33, 0.22));
+  const large = strapRelief([0.25, 0.24], path, false);
+  const small = strapRelief([0.2, 0.19], path, false);
+  expect(large.length()).toBe(0);
+  expect(small.y).toBeGreaterThan(0);
+  expect(small.z).toBeLessThan(0);
+  expect(small.length()).toBeLessThanOrEqual(0.052);
+  expect(path.at(-1)!.clone().add(small).length()).toBeLessThanOrEqual(0.39 * 0.923 + 1e-8);
+  expect(strapRelief([0.2, 0.19], path.slice().reverse(), false)).toEqual(small);
+  expect(strapRelief([0.2, 0.19], [v(0, -1, 1)], true).length()).toBeCloseTo(0.037);
+  expect(strapRelief([0.2, 0.19], [], true).length()).toBe(0);
 });

@@ -26,15 +26,14 @@ The original score keeps its recording map and camera cut IDs.
 | `--mapping` | Optional drum mapping override. Select `gm`, `logicDkdGm` or `songsterrDownloader` if automatic selection fails. |
 | `--drummer` | Optional path to a local VRM. The default is the bundled Jungle Pocket in shared mode. |
 | `--models` | Comma-separated model basenames under `public/characters`, without extensions. Slots 1–3 follow TAB track order. Slot 4 is used only for a separate singer. |
+| `--player-vrm N=file.vrm` | Repeat once per local override. Each slot must exist. Local files take precedence over `--models`. Use slot 4 only with a separate singer. |
 | `--vocalist` | At preparation, `auto` (default) assigns vocals to the first guitar, or to a separate singer if there is no guitar. `solo` requests the separate singer. A one-based string part number (`1`, `2` or `3`) requires that part and a vocal line. |
 
-Each model is limited to 50 MiB. The standing players need normalized arm,
-leg and finger chains, including the VRM thumb metacarpals. The models have
-[separate terms](../../docs/models.md). When preparing again, use a new name
-to retain an earlier take. Preparation replaces the take's working files.
-The HTML embeds the mix, score-derived data, kit, characters, notices and
-engine. Keep it and the films private. The ordinary site build has no
-dependency on a prepared take.
+Each VRM is limited to 50 MiB. Standing players need normalized arm, leg and finger chains including thumb metacarpals.
+Preparation matches bundled notices by digest and reads private model credits. Check [model terms](../../docs/models.md).
+Choose a new take name to retain earlier work. The offline page embeds the recording, score data, engine and relevant assets.
+Identical models share bytes within that page. Each role has its own skeleton, expressions and instrument fit.
+Keep takes, pages and films private. The site builds independently.
 
 ## Instruments
 
@@ -212,11 +211,12 @@ surface normals approximate the radius while all strings retain the
   interval must pass the phrase guard. The swivel may preserve an existing
   tip contact with an expanded kit box only without increasing the length
   inside it. Check both arms and stand capsules as above.
-- If a shaft still crosses the torso, test a tip-pinned swivel about the
-  deepest sample, 1–15° with 120, 86, 64 or 50 ms ramps. For a **positive**
-  gap below 1 mm near a special grip, allow one 2° turn only within the
-  interval where arm freedom stays at least 95%. Trim by one 480 Hz step
-  at a protected boundary. Keep speed, hardware and hit guards intact.
+- For a remaining torso crossing, try a 1–15° swivel with 120, 86, 64 or 50 ms ramps.
+  For a positive gap below 1 mm near a special grip, allow one 2° turn only at ≥95% arm freedom, trimming one 480 Hz step inside the guard.
+  As a last resort, [pivot around the bead](../../src/rig-flight-tip.ts) by 1–16° and solve the elbow in its original plane.
+  Reject clamped wrists. The other arm can help with a small turn clear of hits. Retain joint, hardware and speed checks.
+  For an actual crossing, allow the outer tail of an isolated bell transfer beyond 160 ms from the hit.
+  Protect the space between nearby bells and the full 480 ms around paired tools, regrips and chokes.
 - [Guitar and bass performance](band-strings.md) preserves the written
   courses and frets, plans fingering and picking across the phrase and
   fits each player. Load String Studio edits under **String parts** or repeat

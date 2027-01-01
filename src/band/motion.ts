@@ -181,8 +181,12 @@ function stops(
         const nearest = Math.max(x - 0.17 * span, Math.min(x, wire + 0.003));
         // Leave space for a neighbouring grip near the nut-side wire.
         const crowded = notes.some((k) => k.fret === fret - 1 && k.finger > 0);
-        const limit = crowded ? distance(position - 1) - 0.0115 : wire + gap * 0.92;
-        const room = Math.min(span, Math.max(Math.min(0.0115, gap * 0.68), limit - nearest));
+        // On short frets, reserve room on both sides of the lower stop.
+        // Splitting the distance leaves a diagonal between adjacent pads.
+        const lane = distance(position - 1) - nearest;
+        const room = crowded
+          ? Math.min(span, Math.max(lane / rank.length, lane - Math.max(0.0115, handWidth * 0.26)))
+          : Math.min(span, wire + gap * 0.92 - nearest);
         x = nearest + room * (1 - rank.indexOf(n.finger) / (rank.length - 1));
       }
     }
@@ -245,7 +249,7 @@ function stops(
       const step = (fingers[left].tip.x - fingers[right].tip.x) / (right - left);
       aim = fingers[left].tip.x - (i - left) * step;
       // A cramped gap calls for a higher curl above the loaded pads.
-      lift = 0.018 * ease(1 - step / pitch);
+      lift = 0.022 * ease(1 - step / pitch);
     } else if (left != null) aim = fingers[left].tip.x - (i - left) * pitch * 1.07;
     else if (right != null) aim = fingers[right].tip.x + (right - i) * pitch * 1.07;
     const clamped = Math.min(base + pitch * 0.65, Math.max(base - pitch * 0.65, aim));
@@ -289,10 +293,14 @@ function transition(p: Point, q: Point, i: number, part: TabPart, clock: ReturnT
       ? (b.pick > 0 ? q.first - 1 : part.strings - q.last) / Math.max(1, part.strings - 1)
       : 0;
   const chord = b.notes.filter((n) => !n.tie && !n.legato).length > 1;
+  // Release the outside finger early when a neighbour remains planted
+  // on the same fret. A whole-hand mute can release as a single unit.
+  const together = p.pressed && (a.notes.every(n => n.dead) ||
+    a.notes.some(n => n.finger > 0 && n.finger < i + 1 && n.fret === p.fret));
   const delay = hammer
     ? 0.22
     : p.pressed
-      ? Math.min(0.22, (0.004 + 0.003 * i) / duration)
+      ? Math.min(0.22, (together ? 0.002 : 0.004 + 0.003 * i) / duration)
       : Math.min(0.12, (0.002 * i) / duration);
   const lead = !hammer && q.pressed && chord ? Math.min(0.14, (0.001 + 0.009 * (1 - across)) / duration) : 0;
   // On a large shift the whole hand travels as one. A finger must not
@@ -346,6 +354,9 @@ export function fretting(part: FretboardPart, scale: number, t: number, handWidt
   const previous = part.frames[clock.i - 1];
   const prev = stops(a, t, part, scale, handWidth, previous),
     next = stops(b, b.time, part, scale, handWidth, a === b ? previous : a);
+  const idle = a === b ? Math.max(a.time - t, t - a.end)
+    : Math.max(a.time - t, Math.min(t - a.end, b.time - t - clock.ahead));
+  const release = press ? 0 : 0.008 * ease(idle / 0.12);
   const fingers = prev.fingers.map((p, i) => {
     const q = next.fingers[i];
     const { progress, height, anchor } = parking
@@ -358,11 +369,7 @@ export function fretting(part: FretboardPart, scale: number, t: number, handWidt
       // nearly vertically, especially when skipping multiple courses.
       tip.y = mix(p.tip.y, q.tip.y, ease(progress));
     }
-    const idle =
-      a === b
-        ? Math.max(a.time - t, t - a.end)
-        : Math.max(a.time - t, Math.min(t - a.end, b.time - t - clock.ahead));
-    if (!press) tip.z += 0.008 * ease(idle / 0.12) * mix(+p.pressed, +q.pressed, progress);
+    tip.z += release * mix(+p.pressed, +q.pressed, progress);
     // Keep a two-string stop arched until the index has to lie flat.
     const roll = (p: Point) => ease((p.barre - 0.002) / 0.011);
     return {
@@ -488,6 +495,13 @@ export function fretting(part: FretboardPart, scale: number, t: number, handWidt
       if (!l.pressed) l.tip.x += open * (1 - l.load);
       if (!r.pressed) r.tip.x -= open * (1 - r.load);
     }
+    // Let the little finger approach from outside the ring finger.
+    // Do not leave a planted string until its own release.
+    if (!fingers[3].pressed && next.fingers[2].pressed && next.fingers[3].pressed) {
+      const gap = next.fingers[2].tip.x - next.fingers[3].tip.x;
+      fingers[3].tip.x -= Math.min(0.0018, Math.max(0, handWidth * 0.26 - gap)) *
+        ease(move / 0.25) * ease((1 - move) / 0.065);
+    }
     // Make room for the bending ring finger as the index rolls across a
     // barre. The short outer finger traces a shallow outward arc.
     const little = fingers[3];
@@ -506,6 +520,7 @@ export function fretting(part: FretboardPart, scale: number, t: number, handWidt
   return {
     fingers,
     heldStrings,
+    release,
     parkedMove: parking ? move : undefined,
     // The wrist unrolls before the hand travels back up the neck.
     // Leave any pressure or connected slide on the authored clock.

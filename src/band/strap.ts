@@ -13,6 +13,26 @@ export function playingPosition(armLength: number, bass: boolean) {
   };
 }
 
+// Fit the fixed strap setting with the wrist in its actual pick
+// grip. Prefer moving the bridge up and a little in towards the player.
+// The smaller reserve at an isolated peak keeps a single wide return
+// from lifting the instrument for an entire performance.
+export function strapRelief(arms: [number, number], reaches: V[], bass: boolean) {
+  const length = arms[0] + arms[1];
+  const direction = v(0, bass ? 0.45 : 0.76, bass ? -0.89 : -0.65).normalize();
+  function travel(point: V, limit: number) {
+    const remaining = point.lengthSq() - (length * limit) ** 2;
+    const toward = -point.dot(direction);
+    if (remaining <= 0 || toward <= 0) return 0;
+    return toward - Math.sqrt(Math.max(0, toward * toward - remaining));
+  }
+  if (!reaches.length) return v();
+  const usual = reaches.map(p => travel(p, 0.9)).sort((a, b) => a - b);
+  const peak = reaches.reduce((a, p) => Math.max(a, travel(p, 0.923)), 0);
+  const step = Math.max(usual[Math.floor(usual.length * 0.985)], peak);
+  return direction.multiplyScalar(Math.min(bass ? 0.037 : 0.052, step));
+}
+
 export type ShoulderFit = {
   width: number;
   across: number;

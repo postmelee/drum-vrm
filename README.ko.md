@@ -112,6 +112,12 @@ npm run band:render -- take --label Live
 npm run band:render -- take --view boards --label Fretboards
 ```
 
+로컬 VRM을 쓰려면 `band:prepare`에 `--drummer drums.vrm --player-vrm 1=lead.vrm
+--player-vrm 2=rhythm.vrm --player-vrm 3=bass.vrm`을 추가하세요.
+기타·베이스 번호는 악보 순서대로 지정하고 없는 파트는 생략합니다.
+한 모델이 여러 악기를 맡아도 됩니다. 배역을 바꿀 때 테이크 이름도 바꾸면
+연주자별 운지와 피크 그립, 스트랩 보정을 비교할 수 있습니다.
+
 [보정한 드럼 연주](specs/architecture/drum-part.ko.md)를 쓰려면 Drum Studio에서
 같은 MIDI를 열고 **파일 · 오디오 → 드럼 파트 내보내기**를 선택하세요.
 Band Studio의 **드럼 파트 → 파트 또는 프로젝트 열기…**에서 내보낸 파일이나

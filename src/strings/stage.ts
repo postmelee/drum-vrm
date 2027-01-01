@@ -1,3 +1,4 @@
+import { playerBytes } from '../band/cast';
 import * as T from 'three';
 import { initializeWasm } from '../wasm-runtime';
 import { plan_frets } from '../wasm/drum_engine';
@@ -34,12 +35,13 @@ export async function stringStage(canvas: HTMLCanvasElement, show: Show, params:
   // Leave each rig in its band coordinates. Only attach the one on
   // screen, preserving the floor, strap, amp and the singing pose.
   const solos: Solo[] = [];
+  const readActor = playerBytes(show.models, bytes, 1, 1 + show.parts.length);
   const session = await stringSession(show, plan_frets, (i, part) => solos[i]?.player.replace(part), stringDocuments());
   let active: Solo | undefined;
   async function select(i: number) {
     const base = session.sources[i].base;
     if (!solos[i]) {
-      const model = await actor(bytes('actor' + (i + 1)));
+      const model = await actor(readActor(i + 1));
       liveLight(model.vrm);
       const room = new T.Scene();
       const rig = new PlayerRig(model.vrm, placements[i], i * 1.73 + 0.31);

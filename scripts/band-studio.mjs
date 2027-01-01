@@ -139,8 +139,11 @@ async function assemble(solo) {
     await embedFloor(add, project, recording, prepared, readMotion(values.motion));
   }
   project.models.forEach((digest, i) => {
-    if (!solo || (i >= 1 && i <= project.parts.length))
-      add('actor' + i, read(join(dir, 'actor-' + i + '.vrm')), digest);
+    const first = solo ? 1 : 0;
+    if (solo && (i < first || i > project.parts.length)) return;
+    const data = read(join(dir, 'actor-' + i + '.vrm'));
+    if (project.models.indexOf(digest, first) === i) add('actor' + i, data, digest);
+    else if (hash(data) !== digest) throw Error('Private asset changed. Prepare again.');
   });
   const destination = join(dir, title + '.html');
   const html =

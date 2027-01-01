@@ -45,7 +45,8 @@ export function bend(rig: PlayerRig, frame: Quaternion, joint: Object3D, rest: V
   rig.orient(joint, new Quaternion().setFromUnitVectors(axis, travel).multiply(parent));
 }
 
-export function holdPick(rig: PlayerRig, origin: V, plate: Quaternion, relief: number[]) {
+export function holdPick(rig: PlayerRig, origin: V, plate: Quaternion, relief: number[], exposure = 0) {
+  if (exposure) origin = origin.clone().add(v(0, exposure, 0).applyQuaternion(plate));
   const inverse = plate.clone().invert();
   rig.pinchError = 0;
   for (const index of [0, 1] as const) {
@@ -63,10 +64,10 @@ export function holdPick(rig: PlayerRig, origin: V, plate: Quaternion, relief: n
 
 // The first knuckle gives the long axis of the grip. Preserve all three
 // phalanges and let a short thumb limit the reach of the whole hand.
-function wristOffset(rig: PlayerRig, hand: Quaternion, blade: Quaternion, shift: number) {
+function wristOffset(rig: PlayerRig, hand: Quaternion, blade: Quaternion, shift: number, bearing: V) {
   const [thumb, index] = rig.fingers.right;
   const reach = index.limb.lengths[0] + index.limb.lengths[1] + index.tip;
-  const offset = v(-0.546, 0.393, 0.05).multiplyScalar(reach)
+  const offset = bearing.clone().multiplyScalar(reach)
     .add(v(shift, 0.02066, thickness * 0.5)).applyQuaternion(blade)
     .sub(index.offset.clone().applyQuaternion(hand));
   const centre = gripContact(0, thumb.tip, 0).applyQuaternion(blade)
@@ -80,10 +81,32 @@ function wristOffset(rig: PlayerRig, hand: Quaternion, blade: Quaternion, shift:
 /** Calibrate in the resting wrist frame once per rig. Vary the bearing
  * along the thumb only if the first fit leaves the two digits crossing.
  * Pose evaluation never accumulates a correction from the previous frame. */
-export function fitPick(
-  rig: PlayerRig, hand: Quaternion, blade: Quaternion,
-  curl: (q: Quaternion, strength: number, bridge: number) => void,
-) {
+export function pickExposure(thumb: number, index: number) {
+  // Keep the bearing on the wide part of the blade even with thick pads.
+  return Math.min(0.0038, Math.max(0, 0.009 - Math.min(thumb, index)));
+}
+
+type Curl = (q: Quaternion, strength: number, bridge: number) => void;
+
+export function fitPick(rig: PlayerRig, hand: Quaternion, blade: Quaternion, release: Quaternion, curl: Curl) {
+  // A long thumb or glove can put the base of the thumb below the
+  // strings even when both pads lie perfectly on the plate. Test a
+  // more open grip only if the neutral one would require a large roll.
+  const up = v(0, 0, 1).applyQuaternion(release.clone().multiply(blade).invert());
+  const height = (points: V[]) => points.reduce((h, p) => Math.min(h, up.dot(p)), Infinity);
+  const score = (fit: ReturnType<typeof fitBearing>) => fit.cost +
+    0.25 * Math.max(0, -height(fit.grip), -height(fit.shapes[0]), -height(fit.shapes[1]));
+  let best = fitBearing(rig, hand, blade, curl, v(-0.546, 0.393, 0.05));
+  if (height(best.grip) < -0.003) {
+    for (const aim of [v(-0.55, 0.493, 0.05), v(-0.49, 0.593, 0.12), v(-0.49, 0.543, 0.12)]) {
+      const trial = fitBearing(rig, hand, blade, curl, aim);
+      if (trial.cost < 0.0005 && score(trial) < score(best)) best = trial;
+    }
+  }
+  return best;
+}
+
+function fitBearing(rig: PlayerRig, hand: Quaternion, blade: Quaternion, curl: Curl, bearing: V) {
   const wrist = rig.arms.right.end;
   const change = rig.sideQ.clone().multiply(wrist.getWorldQuaternion(new Quaternion())).multiply(hand.clone().invert());
   const plate = change.clone().multiply(blade);
@@ -95,10 +118,12 @@ export function fitPick(
   const clip = bladeContact();
   const saved = rig.fingers.right.flatMap(({ limb }) =>
     [limb.a, limb.b, limb.end].map(joint => ({ joint, q: joint.quaternion.clone() })));
-  let best = { cost: Infinity, offset: wristOffset(rig, hand, blade, 0), relief: [0, 0] };
+  let exposure = 0;
+  let grip: V[] = [];
+  let best = { cost: Infinity, offset: wristOffset(rig, hand, blade, 0, bearing), relief: [0, 0] };
   try {
     for (const shift of [0, 0.001, -0.001, 0.0025, -0.0025, 0.004, -0.004]) {
-      const offset = wristOffset(rig, hand, blade, shift);
+      const offset = wristOffset(rig, hand, blade, shift, bearing);
       const origin = rig.local(wrist).sub(offset.clone().applyQuaternion(change));
       plane.position.copy(rig.world(origin));
       plane.updateMatrixWorld(true);
@@ -126,6 +151,25 @@ export function fitPick(
     plane.position.copy(rig.world(origin));
     plane.updateMatrixWorld(true);
     holdPick(rig, origin, plate, best.relief);
+    rig.vrm.humanoid.update();
+    rig.root.updateMatrixWorld(true);
+    const [thumb, index] = skin(plane);
+    const lift = pickExposure(clip(thumb, 'thumb').exposed, clip(index, 'index').exposed);
+    // Slide the entire grip back along the plate. Keep both pads seated
+    // without asking a shorter thumb to reach any farther.
+    for (let shift = lift; shift > 0.00005; shift *= 0.5) {
+      plane.position.copy(rig.world(origin.clone().sub(v(0, shift, 0).applyQuaternion(plate))));
+      plane.updateMatrixWorld(true);
+      const [t, i] = skin(plane);
+      if (Math.max(Math.abs(clip(t, 'thumb').gap), Math.abs(clip(i, 'index').gap)) < 0.00025) {
+        exposure = shift;
+        best.offset.add(v(0, shift, 0).applyQuaternion(blade));
+        break;
+      }
+    }
+    plane.position.copy(rig.world(origin.clone().sub(v(0, exposure, 0).applyQuaternion(plate))));
+    plane.updateMatrixWorld(true);
+    grip = [...new Set(skin(plane).slice(0, 2).flat(2))].map(p => p.clone());
     const stance = change.clone().multiply(hand);
     for (const bridge of [0, 0.5, 1]) {
       for (const strength of [0, 1]) {
@@ -142,5 +186,5 @@ export function fitPick(
     rig.vrm.humanoid.update();
     rig.root.updateMatrixWorld(true);
   }
-  return { ...best, shapes };
+  return { ...best, shapes, exposure, grip };
 }

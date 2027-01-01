@@ -5,7 +5,7 @@ import { STICK_PROFILE } from './stick-geometry';
 import { guideSideStroke, lowerElbows } from './rig-elbow';
 import { guidePassage, stickPassages } from './rig-passage';
 import { handBreaks, restGrip, restMotion } from './rig-rest';
-import { armFreedom, followPhrase, reachSwing } from './rig-phrase';
+import { armFreedom, bellTransfer, followPhrase, reachSwing } from './rig-phrase';
 import { sharedModelSeat } from './rig-seat';
 import { shoulderReach } from './rig-shoulder';
 import { applyFlights, planFlights, type Flight } from './rig-flight';
@@ -1056,7 +1056,8 @@ export class SharedHumanoidRigAdapter implements HumanoidRigAdapter {
     const freedom = (t: number) => armFreedom(body, levers, plan, hands, t);
     const { flights, unresolved } = planFlights(body, plan, kit,
       t => present(this.attach(evaluate(t), plan, t, activeGrab(plan, t)), t),
-      t => freedom(t) === 1, t => freedom(t) >= .95);
+      t => freedom(t) === 1, t => freedom(t) >= .95,
+      t => bellTransfer(body, levers, plan, hands, t));
     this.flightPlan = { plan, flights, unresolved };
     return { turns: flights.length, unresolved };
   }

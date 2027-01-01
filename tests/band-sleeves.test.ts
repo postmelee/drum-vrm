@@ -94,3 +94,33 @@ describe('sleeve fit for the strumming and fretting hands', () => {
     }
   });
 });
+
+it('finds an unindexed hem in a single draw call without changing the hand underneath', () => {
+  const { vrm, sleeve, skin } = figure(false);
+  for (let i = 0; i < 16; i++) skin.geometry.attributes.position.setX(i, -0.063);
+  const merged = new BufferGeometry();
+  for (const key of ['position', 'skinWeight', 'skinIndex']) {
+    const first = sleeve.geometry.attributes[key];
+    const values = [...first.array, ...skin.geometry.attributes[key].array];
+    merged.setAttribute(key, key === 'skinIndex'
+      ? new Uint16BufferAttribute(values, first.itemSize)
+      : new Float32BufferAttribute(values, first.itemSize));
+  }
+  const index = [];
+  for (const start of [0, 96])
+    for (let j = 0; j < 80; j++) {
+      const a = j + start, b = j % 16 === 15 ? a - 15 : a + 1;
+      index.push(a, b, a + 16, a + 16, b, b + 16);
+    }
+  merged.setIndex(index);
+  const before = sleeve.geometry = merged.toNonIndexed();
+  before.computeVertexNormals();
+  const original = before.attributes.position.array.slice();
+  expect(gatherSleeves(vrm).map(c => c.side)).toEqual(['right']);
+  const after = sleeve.geometry.attributes;
+  expect(after.position.getX(479)).toBeLessThan(-0.04);
+  expect(after.position.array.slice(480 * 3)).toEqual(original.slice(480 * 3));
+  expect(after.normal.array).toEqual(before.attributes.normal.array);
+  expect(before.attributes.position.array).toEqual(original);
+  expect(gatherSleeves(vrm)).toEqual([]);
+});

@@ -2,6 +2,7 @@ import { adjacentFingers } from './finger-audit';
 import * as T from 'three';
 import { highestFret, type InstrumentId } from './gear/catalog';
 import { createModel, pickingFor } from './gear/model-instrument';
+import { handProfile } from './fret-profile';
 import { collectPalm } from './palm';
 import { gatherSleeves } from './sleeves';
 import { arched, blankGrip, fitPads, collectPads, padGap, clearance, type FitCache } from './skin-fit';
@@ -21,7 +22,7 @@ import {
   travelReserve,
 } from './motion';
 import { basis, turn, v, type V } from './space';
-import { createStrap, playingPosition, suspension } from './strap';
+import { createStrap, playingPosition, strapRelief, suspension } from './strap';
 import { plectrum } from './gear/plectrum';
 
 export function stringPlayer(
@@ -73,7 +74,9 @@ export function stringPlayer(
   root.add(fretFocus);
   // Leave room for the fretting wrist to turn around the neck. A fixed
   // distance from full extension asks too much of shorter arms at the nut.
-  const reachReserve = rig.armLength * 0.84;
+  const fitHand = handProfile(rig.fingers.left);
+  const longNeck = ease((scale / rig.armLength - 1.89) / 0.24);
+  const reachReserve = rig.armLength * (0.84 - 0.045 * longNeck);
   let fits = part.frames.map(() => blankGrip());
   const sizes = part.frames.map((f) => f.notes.length / part.strings);
   function poseAt(t: number) {
@@ -120,14 +123,15 @@ export function stringPlayer(
     };
   }
   const duration = Math.max(show.duration, last.end) + 2;
+  let relief = v();
   const support = supportCurve(duration, (t) => poseAt(t).correction);
   function supported(t: number) {
     const p = poseAt(t);
     // Use a stable direction across the waist. Let a fret shift change
     // the amount of lift without snapping the jack towards the shoulder.
     p.delta.z *= 0.08;
-    const line = p.delta.normalize().lerp(v(0.846, -0.53, 0.048), 0.84);
-    p.body.addScaledVector(line, -support(t));
+    const line = p.delta.normalize().lerp(v(0.846 + 0.062 * longNeck, -0.53 + 0.125 * longNeck, 0.048 + 0.12 * longNeck), 0.84);
+    p.body.addScaledVector(line, -support(t)).add(relief);
     return p;
   }
   function wear(t: number, p: ReturnType<typeof poseAt>, energy: number, accent: number) {
@@ -148,6 +152,14 @@ export function stringPlayer(
     );
     if (leadSinger && cue) leadSinger.face(phrase, beat, cue.focus);
   }
+  // Sample the recorded stroke envelope before measuring the sling.
+  // Corrections to an individual note never move the bridge or cable.
+  const distances = Array.from({ length: Math.ceil(duration * 6) }, (_, i) => {
+    const t = i / 6, pose = supported(t);
+    wear(t, pose, 0.67, 0.4);
+    return play.target(right(t), pose.force, 0.67).wrist.sub(rig.local(rig.arms.right.a));
+  });
+  relief = strapRelief(rig.arms.right.lengths, distances, bass);
   wear(0, supported(0), 0.67, 0.4);
   rig.vrm.humanoid.update();
   const strap = createStrap(rig, root, gear.strap, bass);
@@ -190,6 +202,7 @@ export function stringPlayer(
     const start = fits[gripIndex],
       end = fits[Math.min(gripIndex + 1, fits.length - 1)];
     fingers.forEach(({ tip, progress }, i) => {
+      tip.y += (1 - resting) * mix(start.side?.[i] ?? 0, end.side?.[i] ?? 0, progress);
       tip.z += (1 - resting) * mix(start.depth[i], end.depth[i], progress);
     });
     const stroke = right(t);
@@ -258,8 +271,9 @@ export function stringPlayer(
     const ringing =
       moving && move > 0
         ? frame.notes
-            .filter((n) => !n.dead && (!n.fret || contacts.some((c) => c.string === n.string && c.tap)))
+            .filter((n) => !n.dead && (!n.fret || grip.heldStrings.includes(n.string) || contacts.some((c) => c.string === n.string && c.tap)))
             .map((n) => ({
+              owner: n.finger, course: n.string,
               line: gear.update.speakingSurface(n.string, n.fret + part.capo > 0),
               landing: contacts.find((c) => c.string === n.string)?.landingFinger,
             }))
@@ -291,6 +305,9 @@ export function stringPlayer(
     if (to.flat) base.addScaledVector(supportPoint(to, end), to.flat * move);
     // Trace the underside of the neck when rolling on or off the index.
     base.y -= 0.0085 * 4 * move * (1 - move) * Math.abs(from.flat - to.flat);
+    // Release a chord with the wrist as well as the fingers. Forcing
+    // every pad to curl by the entire lift can fold neighbours together.
+    base.z += 0.8 * grip.release * (1 - resting);
     base.x += 0.004 * reachOut + 0.002 * lead * middle.load * (1 - ring.load);
     base.addScaledVector(v(-0.006, 0.004, -0.004), cradle);
     // A moving finger sees a different fret crown and pad angle between
@@ -330,7 +347,8 @@ export function stringPlayer(
       );
       // The thumb supports the neck between index and middle. As the
       // hand opens, extend its last joint and follow the rear contour.
-      const rear = thumbZ + 0.0042 * unwind - 0.00775 * unwind * (1 - unwind) - 0.002 * flat * unwind;
+      const back = mix(start.back ?? 0, end.back ?? 0, move) * (1 - resting);
+      const rear = thumbZ + back + 0.0042 * unwind - 0.00775 * unwind * (1 - unwind) - 0.002 * flat * unwind;
       const thumb = point(v(x + 0.02 - 0.004 * unwind, thumbY + 0.023 * unwind, rear));
       rig.digit('left', 0, thumb, axis(v(0.25, 0, -1)), 0.009 * unwind);
       fingers.forEach((f, i) => {
@@ -366,10 +384,28 @@ export function stringPlayer(
       let changed = false;
       if (ringing.length) {
         for (const [i, f] of fingers.entries()) {
-          if (f.pressed || f.progress <= 0) continue;
+          if (f.pressed) {
+            // An anchor can lean across the next course while another
+            // finger changes fret. Roll the pad sideways and then resolve
+            // pressure against the original, unshifted wire.
+            if (loaded[i]?.length === 1 && pass < 3) {
+              const here = loaded[i][0].string;
+              for (const wire of ringing) {
+                if (Math.abs(wire.course - here) !== 1 || wire.owner === i + 1) continue;
+                const miss = clearance(wire.line, faces[i]);
+                if (miss < 0.00012) {
+                  f.tip.y += Math.sign(wire.course - here) * Math.min(0.00068, (0.00025 - miss) * 1.1);
+                  changed = true;
+                }
+              }
+            }
+            continue;
+          }
           let gap = Infinity;
-          for (const wire of ringing)
+          for (const wire of ringing) {
+            if (wire.owner === i + 1) continue;
             gap = Math.min(gap, clearance(wire.line, faces[i]) + (wire.landing === i + 1 ? 0.0009 : 0));
+          }
           if (gap < 0.00014) {
             f.tip.z += Math.min(0.0025, (0.0002 - gap) * 1.14);
             changed = true;
@@ -455,6 +491,7 @@ export function stringPlayer(
       },
       adjacent.read,
       memory,
+      fitHand,
     );
   }
   let calibration = calibrate();

@@ -5,7 +5,7 @@ import { basis, turn, v, type V } from './space';
 import { ease, mix } from './model';
 import type { StrokePose } from './picking';
 import { gaugeRadius } from './gear/neck';
-import { clearStrings } from './grip-clearance';
+import { seatGrip, clearStrings } from './grip-clearance';
 import { bend, fitPick, holdPick } from './pick-grip';
 
 const attackDepth = 0.0018;
@@ -141,6 +141,24 @@ export function alignForearm(
   blade.premultiply(turnIn);
 }
 
+// A muted stroke can turn in the string plane while both the end of
+// the blade and the height of the heel stay fixed. Use the projected
+// forearm to steer the grip, with a soft stop for steep approaches.
+export function rockGrip(
+  offset: V, hand: Quaternion, blade: Quaternion, middle: V, shoulder: V,
+  lengths: [number, number], pole: V, weight: number,
+) {
+  const forearm = offset.clone();
+  const elbow = solveBentChain(shoulder, forearm, lengths, pole);
+  forearm.sub(elbow).normalize();
+  const axis = middle.clone().normalize().applyQuaternion(hand);
+  const crossing = axis.x * forearm.y - axis.y * forearm.x;
+  const adjustment = turn(0, 0, 0.225 * weight * Math.tanh(crossing * 2.45));
+  offset.applyQuaternion(adjustment);
+  hand.premultiply(adjustment);
+  blade.premultiply(adjustment);
+}
+
 function spares(rig: PlayerRig, stance: Quaternion, pressure: number, force: number, bridge: number) {
   for (let i = 2; i <= 4; i++) {
     const { limb } = rig.fingers.right[i];
@@ -163,15 +181,17 @@ export function pickingArm(rig: PlayerRig, root: Group, pick: Object3D, bass: bo
   const arm = rig.arms.right;
   const hand = turn(0.011, 0, 0).multiply(basis(v(-0.1465, 1, -0.108), v(0.661, 0, 1)));
   const blade = turn(0, 0, -0.567).multiply(turn(1.939, 0.245, 0));
-  const { offset: neutral, relief, shapes } = fitPick(rig, hand, blade,
+  const release = bass ? turn(-0.27, 0.56, 0.04) : turn(-0.165, 0.49, -0.025);
+  const { offset: neutral, relief, shapes, exposure, grip } = fitPick(rig, hand, blade, release,
     (q, strength, bridge) => spares(rig, q, strength, strength, bridge));
   const heel = measureHeel(rig, hand).add(neutral);
   const bearing = heel.clone().applyQuaternion(blade.clone().invert());
   const rest = bass ? 0.00264 : 0.00188;
-  const release = bass ? turn(-0.27, 0.56, 0.04) : turn(-0.165, 0.49, -0.025);
   const lever = neutral.clone().applyQuaternion(release).negate();
 
-  return function play(f: StrokePose, force: number, phrasing: number) {
+  // Reuse projected vertices across frames within this hand only.
+  const low: V[] = [];
+  function target(f: StrokePose, force: number, phrasing: number) {
     const { tip, stroke, swing, pressure, rake } = f;
     // The bridge posture can stay in place while the palm unloads.
     const bridge = mix(f.mute, 1, f.bridge);
@@ -200,6 +220,12 @@ export function pickingArm(rig: PlayerRig, root: Group, pick: Object3D, bass: bo
     // A floating palm can use some of the normal in-plane wrist turn
     // even while the pick is playing close to the saddles.
     alignGrip(offset, attitude, plate, f.mute);
+    if (bridge > 0) {
+      const inverse = q.clone().invert();
+      const shoulder = rig.local(arm.a).sub(root.position).applyQuaternion(inverse).sub(tip);
+      rockGrip(offset, attitude, plate, digits[2].offset, shoulder, arm.lengths,
+        pole.clone().applyQuaternion(inverse), bridge);
+    }
     if (bridge < 1) {
       const inverse = q.clone().invert();
       const shoulder = rig.local(arm.a).sub(root.position).applyQuaternion(inverse).sub(tip);
@@ -218,15 +244,26 @@ export function pickingArm(rig: PlayerRig, root: Group, pick: Object3D, bass: bo
     // the larger gap between courses otherwise lets the fingers drop
     // into the strings, forcing an abrupt roll on the very next stroke.
     const plane = gauge + attackDepth - (bass ? 0 : 0.57 * lift);
-    const roll = clearStrings(shapes, plate, bearing, bridge, pressure * 0.6 + force * 0.4, plane);
+    const effort = pressure * 0.6 + force * 0.4;
+    const roll = clearStrings(shapes, plate, bearing, bridge, effort, plane);
+    // During a rest the wrist can settle further as the hand rises.
+    const margin = bass ? 0.68 * Math.max(0, lift - 0.007) : 0;
+    seatGrip(plate, roll, bridge, plane - margin, grip, shapes, effort, low);
     offset.applyQuaternion(roll);
     attitude.premultiply(roll);
     plate.premultiply(roll);
+    return { stance: q.clone().multiply(attitude), wrist: point(tip.clone().add(offset)), pole,
+      tip, plate, bridge, pressure };
+  }
+
+  function play(f: StrokePose, force: number, phrasing: number) {
+    const { stance, wrist, pole, tip, plate, bridge, pressure } = target(f, force, phrasing);
     pick.position.copy(tip);
     pick.quaternion.copy(plate);
-    const stance = q.clone().multiply(attitude);
-    rig.solve(arm, point(tip.clone().add(offset)), pole, stance);
-    holdPick(rig, point(tip), q.clone().multiply(plate), relief);
+    rig.solve(arm, wrist, pole, stance);
+    holdPick(rig, tip.clone().applyQuaternion(root.quaternion).add(root.position),
+      root.quaternion.clone().multiply(plate), relief, exposure);
     spares(rig, stance, pressure, force, bridge);
-  };
+  }
+  return Object.assign(play, { target });
 }

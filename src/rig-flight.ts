@@ -1,4 +1,5 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
+import { beadTurns, turnAroundBead } from './rig-flight-tip';
 import { stickGripSlide } from './rig-humanoid';
 import { hand, separation, shaft, type Capsule } from './rig-sleeve';
 import { STICK_PROFILE } from './stick-geometry';
@@ -126,8 +127,12 @@ function gain(f: Flight, t: number) {
 function turnFlight(pose: Pose, flight: Flight, time: number, body: RigProfile) {
   const { hand, pivot, axis, angle } = flight;
   const amount = gain(flight, time) * angle;
-  if (!amount) return;
+  if (!amount) return true;
   const q = 57 + hand * 4;
+  if (pivot === 3) {
+    const bead = heldTip(body, pose, hand, new Quaternion().fromArray(pose, q));
+    return turnAroundBead(pose, body, hand, bead, new Quaternion().setFromAxisAngle(axis, amount));
+  }
   const start = 12 * hand + 3 * pivot;
   const center = point(pose, start);
   const end = 12 * hand + 9;
@@ -139,6 +144,7 @@ function turnFlight(pose: Pose, flight: Flight, time: number, body: RigProfile) 
   for (let k = start + 3; k <= end - (flight.pinTip ? 3 : 0); k += 3)
     point(pose, k).sub(center).applyQuaternion(turn).add(center).toArray(pose, k);
   new Quaternion().fromArray(pose, q).premultiply(turn).normalize().toArray(pose, q);
+  return true;
 }
 
 export function applyFlights(pose: Pose, flights: readonly Flight[], time: number, body: RigProfile) {
@@ -358,6 +364,85 @@ function swivel(
   }
 }
 
+// A stroke at the bottom of a deep return can leave too little room
+// for a rigid swivel. Move the grip, keeping the actual tip fixed. The
+// other stick may need a small lift while these two paths cross.
+function pinnedRelief(
+  body: RigProfile, local: Witness[], enter: number, exit: number,
+  check: ReturnType<typeof kitTest>, allowed: (t: number) => boolean, lanes: number[][],
+) {
+  for (const id of [0, 1]) {
+    const peak = local.find(s => s.time >= enter - 1e-8 && s.time <= exit + 1e-8 &&
+      coreGap(s.arms[id], s.core) < 0);
+    if (!peak) continue;
+    const other = 1 - id;
+    for (const f of beadTurns(id, peak.arms[id].rod.line, peak.time, enter, exit)) {
+      const lifted: Witness[] = [];
+      let from = Infinity, to = -Infinity;
+      const valid = local.every(s => {
+        const within = s.time > f.start && s.time < f.end;
+        const aim = s.time >= enter - 0.01 && s.time <= exit + 0.01 ? 0.005 : Math.min(0.003, s.gap);
+        if (!within) {
+          if (s.gap < aim) return false;
+          lifted.push(s);
+          return true;
+        }
+        if (!allowed(s.time)) return false;
+        const p = s.pose.slice();
+        if (!turnFlight(p, f, s.time, body)) return false;
+        const a = arm(body, p, id), old = s.arms[id], b = s.arms[other];
+        if (Math.min(coreGap(a, s.core), coreGap(b, s.core)) < aim ||
+          shoulder(a) > Math.max(88 * radians, shoulder(old) + 0.001) ||
+          elbow(a) < Math.min(39 * radians, elbow(old) - 0.001) ||
+          elbow(a) > Math.max(161 * radians, elbow(old) + 0.001) ||
+          wrist(body, id, p, a) > Math.max(56 * radians, wrist(body, id, s.pose, old) + 0.001) ||
+          check(a.rod, old.rod)) return false;
+        const g = gap(a, b);
+        if (g < aim) {
+          from = Math.min(from, s.time);
+          to = Math.max(to, s.time);
+        }
+        lifted.push({ ...s, pose: p, arms: id ? [b, a] : [a, b],
+          gap: Math.min(g, coreGap(a, s.core), coreGap(b, s.core)) });
+        return true;
+      });
+      if (!valid) continue;
+      if (to < from) return [f];
+      const start = from - 0.14, end = to + 0.14;
+      if (lanes[other].some(t => t > start - 0.019 && t < end + 0.019)) continue;
+      const tail = lifted.filter(s => s.time > start && s.time < end).sort((a, b) => a.gap - b.gap);
+      if (!tail.every(s => allowed(s.time))) continue;
+      const help = search(body, other, check, tail, { start, end, enter: from, exit: to }, Infinity, true);
+      if (help) return [f, help.flight];
+    }
+  }
+}
+
+// A contact-free transfer may start while bell reach is settling.
+// Limit the search to the outer tails allowed by the shared performer.
+function transferArc(
+  body: RigProfile, local: Witness[], enter: number, exit: number, check: ReturnType<typeof kitTest>,
+  allowed: (t: number) => boolean, lanes: number[][],
+) {
+  for (const id of [0, 1]) {
+    if (!local.some(s => s.time >= enter && s.time <= exit && coreGap(s.arms[id], s.core) < 0)) continue;
+    let start = enter - 0.2, end = exit + 0.14;
+    for (const time of lanes[id]) {
+      if (time < enter) start = Math.max(start, time + 0.019);
+      else end = Math.min(end, time - 0.019);
+    }
+    for (const s of local) {
+      if (s.time <= start || s.time >= end || (allowed(s.time) && !check(s.arms[id].rod))) continue;
+      if (s.time < enter) start = s.time + 1 / 480;
+      else end = s.time - 1 / 480;
+    }
+    if (start >= enter || end <= exit) continue;
+    const samples = local.filter(s => s.time > start && s.time < end);
+    const result = search(body, id, check, samples, { start, end, enter, exit }, 0.75);
+    if (result) return result.flight;
+  }
+}
+
 // Plan in score seconds. The coarse screen uses a full-radius tool,
 // including the bead, to reserve clearance around visible crossings.
 export function planFlights(
@@ -367,6 +452,7 @@ export function planFlights(
   at: (t: number) => Pose,
   free: (t: number) => boolean,
   nearFree?: (t: number) => boolean,
+  bell?: (t: number) => boolean,
 ) {
   const flights: Flight[] = [];
   let unresolved = 0;
@@ -459,7 +545,10 @@ export function planFlights(
     }
     selected ??= swivel(body, local, enter, exit, check, free);
     selected ??= swivel(body, local, enter, exit, check, free, true);
-    if (selected) flights.push(selected);
+    const transfer = !selected && bell && worst < 0 && local.some(s => !free(s.time) && bell(s.time));
+    if (transfer) selected = transferArc(body, local, enter, exit, check, bell, lanes);
+    const turns = selected ? [selected] : pinnedRelief(body, local, enter, exit, check, transfer ? bell : free, lanes);
+    if (turns && turns.length + flights.length + unresolved <= 96) flights.push(...turns);
     else unresolved++;
   }
   return { flights, unresolved };
