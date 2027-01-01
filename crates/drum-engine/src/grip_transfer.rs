@@ -206,6 +206,17 @@ fn probe_order(first: usize, count: usize) -> impl Iterator<Item = usize> {
         .chain(first + 1..count)
 }
 
+// A transfer can move a palm violation to a different sample without
+// worsening the interval's worst deficit or its failure count. At a stored
+// hand control the same strict policy as restoration must still hold.
+fn control_time(controls: &[crate::hand_coordination::OrientationSample], t: f64) -> Option<f64> {
+    let i = controls.partition_point(|c| c.time < t - 1e-9);
+    controls
+        .get(i)
+        .filter(|c| (c.time - t).abs() < 1e-9 && c.orientations[1].is_some())
+        .map(|c| c.time)
+}
+
 impl Motion {
     // The earlier roll solver can spend its whole elbow range in a
     // single tick. The transfer may still carry some of that motion.
@@ -311,6 +322,19 @@ impl Motion {
             ts.extend((1..steps).map(|i| start + (end - start) * i as f64 / steps as f64));
             ts.sort_by(f64::total_cmp);
             ts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+            // The merged grid may have kept a nearly coincident lattice
+            // sample. Evaluate the original control time exactly.
+            let mandatory: Vec<_> = ts
+                .iter_mut()
+                .map(|t| {
+                    if let Some(time) = control_time(&self.hand_orientations, *t) {
+                        *t = time;
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .collect();
             let samples: Vec<_> = ts
                 .iter()
                 .filter_map(|&t| {
@@ -388,6 +412,13 @@ impl Motion {
                     } else {
                         pair[1]
                     };
+                    if candidate.is_some()
+                        && mandatory[index]
+                        && !p.hand_orientation_policy_valid(1, h.rotation)
+                    {
+                        first = index;
+                        return None;
+                    }
                     // Lowering a high elbow should not replace a clear wrist
                     // path with a different swing. Core or arm recovery retains its
                     // full search, with the usual pair and equipment checks.
@@ -596,6 +627,61 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merged_transfer_grid_uses_the_bounded_hands_exact_control() {
+        let q = Some([0., 0., 0., 1.]);
+        let controls = [
+            crate::hand_coordination::OrientationSample {
+                time: 0.1,
+                orientations: [q, q],
+            },
+            crate::hand_coordination::OrientationSample {
+                time: 0.2,
+                orientations: [q, None],
+            },
+        ];
+        assert_eq!(control_time(&controls, 0.1 - 1e-12), Some(0.1));
+        assert_eq!(control_time(&controls, 0.1 + 1e-12), Some(0.1));
+        assert_eq!(control_time(&controls, 0.15), None);
+        assert_eq!(control_time(&controls, 0.2), None);
+    }
+
+    #[test]
+    fn conservative_transfer_replays_an_edited_tom_return_with_and_without_worker_memo() {
+        let (mut plan, mut profile) = crate::phrase_tests::reference_native_phrase(&[
+            (181, 43, 88),
+            (107, 38, 89),
+            (132, 38, 96),
+        ]);
+        for frame in profile.hand_frames.as_mut().unwrap() {
+            frame.palm_roll_range =
+                Some([-std::f64::consts::FRAC_PI_2, std::f64::consts::FRAC_PI_2]);
+        }
+        for (hit, limb) in plan.hits.iter_mut().zip([1, 0, 1]) {
+            hit.limb = Some(limb);
+            plan.hand_overrides
+                .insert(hit.source_event_id.clone(), limb);
+        }
+        let request = serde_json::to_string(&profile).unwrap();
+        let motion = Motion::initialize_grip(plan, profile, true)
+            .unwrap()
+            .finish_planning(None)
+            .unwrap();
+        let hash = &motion.plan.midi_hash;
+        let bytes = motion.prepared_json();
+        let memo = motion.worker_memo().unwrap();
+        for result in [
+            Motion::from_prepared_json(&bytes, hash, &request),
+            Motion::from_worker_json(&bytes, hash, &request, &memo),
+        ] {
+            let restored = result.unwrap();
+            assert_eq!(restored.plan.hand_overrides, motion.plan.hand_overrides);
+            for t in [0.3, 0.1, 0.4, 0.2, 0.3] {
+                assert_eq!(restored.evaluate_rig(t), motion.evaluate_rig(t));
+            }
+        }
+    }
 
     #[test]
     fn lowering_alone_cannot_detour_either_end_of_the_guided_stick() {

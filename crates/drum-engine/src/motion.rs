@@ -37,7 +37,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v78";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v79";
 pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.
@@ -1821,6 +1821,11 @@ impl Motion {
         motion.prepare_hat_releases();
         motion.prepare_clearance_arcs();
         motion.prepare_arm_continuity();
+        // The conservative route can win without an open-grip comparison.
+        // Reject an unusable candidate here, including in a sibling worker.
+        if motion.requested_grip_profile.is_some() {
+            motion.check_hand_controls()?;
+        }
         motion.prepare_techniques();
         motion.prepare_recoveries();
         motion.prepare_turns();

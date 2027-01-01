@@ -11,7 +11,7 @@ tip in separate steps.
 ## Boundary and order
 
 Use the native plan, original hit times and assignments. This is a
-display adjustment in shared mode. It uses the [v78 planner](engine-contract.md),
+display adjustment in shared mode. It uses the [v79 planner](engine-contract.md),
 prepared format 11 and the original pose layout. The hand lanes come from the
 plan, sorted by score time. Each evaluation reconstructs its own pose
 without looking at a previous frame.
