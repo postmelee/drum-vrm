@@ -1,3 +1,4 @@
+import { playerBytes } from './cast';
 import { PerspectiveCamera } from 'three';
 import { FocusPass } from '../crash-focus';
 import { StudioStage } from '../studio-stage';
@@ -32,7 +33,8 @@ export async function prepareStage(
 ) {
   const gear = selectGear(show, params);
   let layout = stageLineup(show, params.get('stage-order') ?? stored('stage-order'));
-  const models = await Promise.all(show.models.map((_, i) => actor(bytes('actor' + i))));
+  const readActor = playerBytes(show.models, bytes);
+  const models = await Promise.all(show.models.map((_, i) => actor(readActor(i))));
   const names = models.map((m, i) => show.labels?.[i] || m.name || `Performer ${i + 1}`);
   const drum = await prepareDrummer(canvas, models[0].vrm, {
     midiHash: show.midiHash,

@@ -26,15 +26,14 @@ The original score keeps its recording map and camera cut IDs.
 | `--mapping` | Optional drum mapping override. Select `gm`, `logicDkdGm` or `songsterrDownloader` if automatic selection fails. |
 | `--drummer` | Optional path to a local VRM. The default is the bundled Jungle Pocket in shared mode. |
 | `--models` | Comma-separated model basenames under `public/characters`, without extensions. Slots 1–3 follow TAB track order. Slot 4 is used only for a separate singer. |
+| `--player-vrm N=file.vrm` | Repeat once per local override. Each slot must exist. Local files take precedence over `--models`. Use slot 4 only with a separate singer. |
 | `--vocalist` | At preparation, `auto` (default) assigns vocals to the first guitar, or to a separate singer if there is no guitar. `solo` requests the separate singer. A one-based string part number (`1`, `2` or `3`) requires that part and a vocal line. |
 
-Each model is limited to 50 MiB. The standing players need normalized arm,
-leg and finger chains, including the VRM thumb metacarpals. The models have
-[separate terms](../../docs/models.md). When preparing again, use a new name
-to retain an earlier take. Preparation replaces the take's working files.
-The HTML embeds the mix, score-derived data, kit, characters, notices and
-engine. Keep it and the films private. The ordinary site build has no
-dependency on a prepared take.
+Each VRM is limited to 50 MiB. Standing players need normalized arm, leg and finger chains including thumb metacarpals.
+Preparation matches bundled notices by digest and reads private model credits. Check [model terms](../../docs/models.md).
+Choose a new take name to retain earlier work. The offline page embeds the recording, score data, engine and relevant assets.
+Identical models share bytes within that page. Each role has its own skeleton, expressions and instrument fit.
+Keep takes, pages and films private. The site builds independently.
 
 ## Instruments
 

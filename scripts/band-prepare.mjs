@@ -6,6 +6,7 @@ import {
   statSync,
   existsSync,
   renameSync,
+  readdirSync,
 } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -13,6 +14,7 @@ import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { createServer } from 'vite';
 import * as wasm from '../src/wasm/drum_engine.js';
+import { playerFiles } from '../src/band/cast.ts';
 import { vocalPart } from '../src/band/roles.ts';
 import { assign, readScore, unpack } from '../src/band/score.ts';
 import { alignBand } from '../src/band/alignment.ts';
@@ -24,10 +26,12 @@ const options = Object.fromEntries(
     { type: 'string' },
   ]),
 );
-const { values: a } = parseArgs({ options });
+const { values: a } = parseArgs({
+  options: { ...options, 'player-vrm': { type: 'string', multiple: true } },
+});
 if (!a.tab || !a.audio)
   throw Error(
-    'Usage: npm run band:prepare -- --tab score.gp --audio recording.mp3 [--midi score.mid] [--name take] [--vocalist auto|solo|1|2|3]',
+    'Usage: npm run band:prepare -- --tab score.gp --audio recording.mp3 [--midi score.mid] [--name take] [--player-vrm 1=guitar.vrm] [--vocalist auto|solo|1|2|3]',
   );
 const name = a.name ?? 'take';
 if (!/^[\w-]{1,64}$/.test(name)) throw Error('Use a simple take name.');
@@ -51,29 +55,29 @@ const plan = config => JSON.parse(wasm.plan_midi(midi, JSON.stringify(config)));
 const drum = plan(drumConfig);
 const score = unpack(gp, plan({ ...drumConfig, tracks: gp.score.tracks.map(t => t.index) }), !!a.midi);
 console.log('Score', score.bars.length, 'bars. Note-ons by track', score.matches);
-const roster = a.models?.split(',') ?? ['avatar-sample-b', 'avatar-sample-a', 'twist', 'avatar-sample-c'];
+const vocalPlayer = vocalPart(score.parts, !!score.voice.length, a.vocalist);
+const solo = !!score.voice.length && vocalPlayer === undefined;
 const actorFiles = [
   a.drummer || 'public/characters/jungle-pocket.vrm',
-  ...score.parts.map((_, i) => 'public/characters/' + roster[i] + '.vrm'),
+  ...playerFiles(score.parts.length, solo, a.models, a['player-vrm']),
 ];
-const vocalPlayer = vocalPart(score.parts, !!score.voice.length, a.vocalist);
-if (score.voice.length && vocalPlayer === undefined)
-  actorFiles.push('public/characters/' + roster[3] + '.vrm');
-const labels = [],
-  credits = new Set();
+const labels = [], credits = new Set();
+const catalog = new Map();
+for (const file of readdirSync('public/characters')) {
+  if (!file.endsWith('-provenance.json')) continue;
+  const { title, sha256 } = JSON.parse(read(join('public/characters', file), 'utf8'));
+  const notice = join('public/characters', file.replace(/-provenance\.json$/, '-NOTICE.txt'));
+  if (sha256 && title) catalog.set(sha256, { title, notice });
+}
+const inputs = new Map();
 const actors = actorFiles.map(path => {
   if (extname(path).toLowerCase() !== '.vrm') throw Error('Expected a local VRM.');
-  const bytes = load(path, 50);
-  const provenance = path.slice(0, -4) + '-provenance.json';
-  const notice = path.slice(0, -4) + '-NOTICE.txt';
-  const catalog =
-    resolve('public/characters') === resolve(path, '..') && existsSync(provenance)
-      ? JSON.parse(read(provenance, 'utf8'))
-      : null;
-  const known = catalog?.sha256 === hash(bytes);
-  labels.push(known ? catalog.title : basename(path, extname(path)));
-  if (known && existsSync(notice)) credits.add(read(notice, 'utf8'));
-  return { bytes, hash: hash(bytes) };
+  const key = resolve(path);
+  if (!inputs.has(key)) {
+    const bytes = load(path, 50);
+    inputs.set(key, { bytes, hash: hash(bytes), label: basename(path, extname(path)) });
+  }
+  return inputs.get(key);
 });
 const audio = load(a.audio, 160);
 const ext = extname(a.audio).toLowerCase();
@@ -154,6 +158,22 @@ const server = await createServer({
 let profile, parts;
 try {
   const { readPowerGrip } = await server.ssrLoadModule('/src/band/hand-span.ts');
+  const { inspectVRM } = await server.ssrLoadModule('/src/vrm-import.ts');
+  const profiles = new Map();
+  for (const actor of actors) {
+    if (!profiles.has(actor.hash)) {
+      const { bytes } = actor;
+      const info = inspectVRM(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      if (info.missing.length) throw Error('Missing required bones: ' + info.missing.join(', '));
+      const known = catalog.get(actor.hash);
+      const label = known?.title || info.name.trim() || actor.label;
+      profiles.set(actor.hash, label);
+      if (known && existsSync(known.notice)) credits.add(read(known.notice, 'utf8'));
+      else credits.add([label, ...info.authors].filter(Boolean).join(' · '));
+    }
+    labels.push(profiles.get(actor.hash));
+  }
+  console.log('Performers in score order (drums first)', labels);
   parts = score.parts.map((p, i) => {
     if (p.kind !== 'guitar') return assign(p, wasm.plan_frets);
     const { bytes } = actors[i + 1];
