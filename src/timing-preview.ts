@@ -26,11 +26,14 @@ export class TimingPreview{
   private host:TimingHost;
   private base?:SyncPoints;
   private active?:WeakRef<AudioBuffer>;
+  // Indices belong to this analysis. Auditioning a point never claims it.
+  readonly manual=new Set<number>();
   preview?:SyncPoints;
   constructor(host:TimingHost){this.host=host;}
   load(e:Evidence|undefined,source?:AudioBuffer){
     const wav=this.host.wav();
     this.preview=undefined;
+    this.manual.clear();
     this.base=e?.clock;
     this.active=source&&wav&&sameRecording(source,wav)?new WeakRef(wav):undefined;
     if(e)this.follow(e);
@@ -56,6 +59,7 @@ export class TimingPreview{
     const clock=this.draft(e,items,on);
     if(on&&!safeClock(e,clock,plan.hits,moves,pairs))return false;
     if(!this.host.setTempo(clock))return false;
+    for(const item of items)this.manual.add(item.index);
     this.preview=undefined;
     e.clock=clock;return true;
   }
