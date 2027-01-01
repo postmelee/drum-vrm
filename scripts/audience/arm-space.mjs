@@ -1,4 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
+import { clearance as clothGap } from './cloth-envelope.mjs';
 import { applyPose, makeRig } from './rig.mjs';
 import { ease } from '../../src/band/model.ts';
 
@@ -57,7 +58,7 @@ export function sampler() {
     });
     const matrix = rig.bones.UpperChest.matrixWorld;
     const toChest = new Matrix4().multiplyMatrices(place, matrix).invert();
-    return { arms, body, head: joint('Head'), scale, toChest };
+    return { arms, body, head: joint('Head'), scale, toChest, pose, mark };
   };
 }
 
@@ -181,7 +182,7 @@ function seam(raw, side, fit) {
 // Charge displacement at both ends of the forearm and stop the reach
 // once the projected sleeve clears. The wrist returns towards its own
 // path instead of following the elbow outwards.
-export function leadArm(frame, raw, neutral, side, fit, person, radius) {
+export function leadArm(frame, raw, neutral, side, fit, person, radius, route) {
   const { pose, mark } = frame;
   if (pose.upperLocal) return;
   const [pitch, out, fold, turn, , sweep = 0] = pose.arms[side];
@@ -222,11 +223,13 @@ export function leadArm(frame, raw, neutral, side, fit, person, radius) {
   const base = raw.arms[side][3].clone().applyMatrix4(raw.toChest);
   const rest = neutral.arms[side][3].clone().applyMatrix4(raw.toChest);
   const low = ease((-rest.y - 0.24) / 0.16) * ease((0.32 - abs(rest.z)) / 0.11);
+  const energy = ease(gain / 0.72) * accent;
   const m = raw.toChest.elements;
   function solve(factor) {
-    const lift = advance * amount * factor,
-      open = away * amount * factor,
-      lead = yaw * amount * factor;
+    // Keep the primary fit and every detour inside the same reach solve.
+    const lift = (route ? route[0] * energy : advance * amount) * factor,
+      open = (route ? min(route[1] * energy, max(0, 27.5 - out)) : away * amount) * factor,
+      lead = (route ? -route[2] * energy : yaw * amount) * factor;
     const up = pitch + lift,
       across = out + open;
     const raise = clamp((max(across, abs(up)) - 45) / 90, 0, 1);
@@ -255,6 +258,7 @@ export function leadArm(frame, raw, neutral, side, fit, person, radius) {
     aim.x += s * (low * follow * clamp(0.268 - s * aim.x, 0.003, 0.048) + 0.008 * cuff * factor);
     aim.y += 0.018 * cuff * factor;
     aim.z += 0.024 * cuff * factor;
+    if (route) aim.x -= s * follow * min(route[3], max(0, s * aim.x - 0.246));
     const goal = project(aim);
     goal.y += 0.305;
     const lateral = new Vector3(m[0], m[4], m[8]).multiplyScalar(raw.scale).applyQuaternion(basis);
@@ -306,10 +310,41 @@ export function improvesArm(raw, next, side, prior, radius, v) {
   return cost(next, fit) + effort < cost(raw, prior);
 }
 
+// Pitch, lateral opening, shoulder lead (degrees), inward wrist aim (m).
+// Try a balanced fold, a lateral roll, a forward reach and a compact fold.
+// Only the five usual spline controls are recorded, never the route index.
+const detours = [
+  [11, 16, 26, 0.017],
+  [8, 14, 27, 0.004],
+  [13, 8, 25, 0.024],
+  [6, 10, 22, 0.02],
+  null, // Keep the original shorter stroke as the last option.
+];
+
+function suit(owner, state) {
+  return (state.suit ??= owner.cloth(owner.person, state));
+}
+
+// Check the hand and forearm separately. A deep crease at the sleeve
+// can otherwise hide a fingertip passing into the trouser leg.
+function pinches(me, side, trial, rerouted = true) {
+  const gap = (state, elbow) => {
+    const body = suit(me, state);
+    return clothGap(body, side, body, 0.008, false, elbow)?.gap ?? 0.008;
+  };
+  for (const elbow of [false, true]) {
+    const d = gap(trial, elbow);
+    // A negative gap at the forearm can conceal a new finger contact.
+    if (!elbow && rerouted && d < 0.002) return true;
+    if (d < 0.008 && d < gap(me.raw, elbow) - 0.0005) return true;
+  }
+  return false;
+}
+
 // Measure both directions. A forearm can pass the other chest while
 // the other hand is still at the moving shoulder. Existing overlaps
 // need two empty controls and tight approaches need one. When only
-// the proposed movement fails, try a shorter swing at this knot.
+// the proposed movement fails, test other folds at this knot.
 function reachPad(me, side, frames, trial) {
   const { id, mark, raw, travel } = me;
   const source = [raw.body[4 * side + 2]];
@@ -320,11 +355,29 @@ function reachPad(me, side, frames, trial) {
     if (id === other.id || d2 > 1.35 ** 2) continue;
     const speed = max(travel, other.travel);
     const margin = max(other.busyNearby ? 0.027 : 0.016, min(0.17, 0.47 * speed - 0.036));
-    const near = (arm, upper, body, gap, reverse) =>
-      face(arm, raw.scale, body) ||
-      clearance(arm, raw.scale, body.body, false, gap) < gap ||
-      (d2 < 0.89 ** 2 && body.arms.some(a => clearance(a, body.scale, upper, false, reverse) < reverse));
+    const near = (arm, upper, body, gap, reverse) => {
+      if (face(arm, raw.scale, body)) return true;
+      const approaching = clearance(arm, raw.scale, body.body, false, gap) < gap;
+      const returning =
+        d2 < 0.89 ** 2 && body.arms.some(a => clearance(a, body.scale, upper, false, reverse) < reverse);
+      if (!approaching && !returning) return false;
+      // Keep the padded veto for inactive arms and fast sweeps. Otherwise
+      // test the entire posed sleeve against every patch at the larger gap.
+      if (!trial || me.atThigh || speed > 0.37) return true;
+      const moving = suit(me, upper === source ? raw : trial);
+      // A tip can graze another torso on the way into a detour. Leave
+      // space for the rotation that the cubic blend carries past a knot.
+      const keep = max(gap, reverse);
+      const pad = upper === source && gap > 0.002 ? 0.012 : 0;
+      const hit = clothGap(moving, side, suit(other, body), keep + pad);
+      if (hit && (hit.gap < keep || (hit.band >= 5 && hit.side < 0))) return true;
+      me.refined = true;
+      return false;
+    };
     if (near(raw.arms[side], source, other.raw, 0.002, 0.002)) return 2;
+    // A cubic blend reaches across one empty control. Also leave the
+    // adjacent knots free if the first reach would pass near a face.
+    if (!me.atThigh && trial && face(trial.arms[side], raw.scale, other.raw)) pad = 1;
     if (near(raw.arms[side], source, other.raw, margin, 0.008)) pad = 1;
     if (!trial || pad >= 0) continue;
     const risk = body => near(trial.arms[side], tip, body, margin, 0.008);
@@ -336,18 +389,53 @@ function reachPad(me, side, frames, trial) {
 export function fitReachKnot(me, side, frames, at, radius, data, k) {
   const { raw, next, frame, shapes } = me;
   let v = me.arms[side];
+  // A taper into the next beat can pass through the trousers even if
+  // the full stroke is clear. Keep the conservative wrist path nearby.
+  me.atThigh =
+    v &&
+    [1, 5].some(j => {
+      const [a, b, r] = raw.body[j];
+      const close = distance(raw.arms[side][4], a, b) < (r + 0.025 * raw.scale) ** 2;
+      return distance(next.arms[side][4], a, b) < (r + (close ? 0.11 : 0.09) * raw.scale) ** 2;
+    });
+  me.refined = false;
   let pad = reachPad(me, side, frames, v && next);
+  if (v && pad < 0 && me.refined && pinches(me, side, next)) pad = 0;
   if (v && pad === 0 && data[k * 5] >= 0) {
-    const short = v.map(x => x * 0.665);
-    const moves = [];
-    moves[side] = short;
-    const trial = at(move(frame, moves), raw.scale);
-    if (improvesArm(raw, trial, side, shapes[side], radius, short) && reachPad(me, side, frames, trial) < 0) {
-      v = short;
+    for (const route of me.atThigh ? [null] : detours) {
+      const alt = route
+        ? leadArm(frame, raw, me.neutral, side, shapes[side], me.person, radius, route)
+        : v.map(x => x * 0.665);
+      if (!alt) continue;
+      const moves = me.arms.slice();
+      moves[side] = alt;
+      const trial = at(move(frame, moves), raw.scale);
+      if (!improvesArm(raw, trial, side, shapes[side], radius, alt)) continue;
+      if (reachPad(me, side, frames, trial) >= 0 || (!me.atThigh && pinches(me, side, trial, !!route))) continue;
+      v = alt;
       pad = -1;
-      // Subsequent listeners must check against this accepted posture.
+      // Update both collision models before the opposite arm or a neighbour is fitted.
+      me.arms[side] = alt;
       next.arms[side] = trial.arms[side];
+      next.pose.arms[side] = trial.pose.arms[side];
+      if (trial.pose.shoulders?.[side]) (next.pose.shoulders ??= [])[side] = trial.pose.shoulders[side];
+      next.suit = undefined;
       for (let j = 4 * side; j < 4 * side + 4; j++) next.body[j] = trial.body[j];
+      break;
+    }
+    // A rejected fold between two strokes must still leave enough time
+    // for the fingers to clear the thigh before reaching again.
+    if (
+      pad === 0 &&
+      me.refined &&
+      !me.atThigh &&
+      [1, 5].some(j => {
+        const [a, b, r] = raw.body[j];
+        return distance(raw.arms[side][4], a, b) < (r + 0.05 * raw.scale) ** 2;
+      })
+    ) {
+      me.atThigh = true;
+      pad = Math.max(pad, reachPad(me, side, frames, next));
     }
   }
   if (pad >= 0) {

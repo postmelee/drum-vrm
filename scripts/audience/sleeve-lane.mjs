@@ -20,6 +20,7 @@ function blockingArm({ h, p, trial, shell, cues }, side, frames) {
       const end = h.end + Math.ceil((dt + 0.1) * 30) / 30;
       if ((rows[index + 1]?.start ?? Infinity) - end < 0.66) continue;
       const cover = rows[index];
+      if (!cover.angles) continue;
       if (cues.withdrawals[b.id].some(a => a.release > cover.start - 1.63 && a.release < end + 1.27)) continue;
       nearest = { ...hit, cover, end };
     }

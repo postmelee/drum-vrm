@@ -178,4 +178,7 @@ export function planWithdrawals(people, cues, paths, dress) {
   for (const item of tasks) build(item, true, true).passage(tasks, true);
   swingFit(people, tasks, acts, locate, shell, cues);
   restoreDance(people, tasks, acts, locate, shell, cues);
+  // A late blend can pair two arms that were fitted in different passes.
+  // Preserve both contact clocks and correct their composed motion.
+  for (const item of tasks) build(item, true, true).finishExit(tasks);
 }

@@ -78,7 +78,8 @@ to forearm in degrees. Straight is 0°. **Faded** keeps the subject visible
 through nearby people. Choose **Solid** to check occlusion. **Bones** shows
 the evaluated skeleton. Switch **Arm fit** off to compare the same paths
 and planned palm seats without approach, withdrawal, shoulder-turn,
-free-gesture and idle arm corrections. This control is disabled without
+free-gesture and idle arm corrections. It keeps each neighbour’s guard
+stance and removes the fitted bends and relative offsets. This control is disabled without
 fitted curves. The comparison uses the same version of the planner.
 
 **Compare** shows the same recording instant before and after the fit.
@@ -196,8 +197,8 @@ indexed by listener. Older takes without these rows keep the original reach.
 - When both sleeves need the same gap, [fit their curves together](../../scripts/audience/sleeve-passage.mjs).
   Sample both listeners on the recording clock at 120 Hz. Include the
   actual touch, load and release times in the search interval. The second
-  arm must already be a free arm on a supporter or a neighbour's folding
-  arm. Use the gain of the playing gesture. Protect a planted hand and
+  arm can be a supporter's spare arm or a neighbour's folding arm.
+  Use the gain of the playing gesture. Protect a planted hand and
   recheck a loaded palm and its reach after a trial.
   [Project](../../scripts/audience/sleeve-project.mjs) the remaining gaps
   onto both sets of controls. Aim for 2 mm in the passage and preserve
@@ -215,6 +216,10 @@ indexed by listener. Older takes without these rows keep the original reach.
   even when no initial curve survived. Refine a shared approach at 300 Hz.
   Follow a neighbour's fold for 0.41 s past the new touch or an adjoining
   supporter's return for 0.24 s when their return is the second curve.
+  Recheck a persistent pinch at 480 Hz. A nearby free arm can give up
+  to 6° per channel relative to the ongoing beat. Use nine controls over
+  0.654 s. Leave grips, pushes, face guards and solos alone. Check this
+  neighbour's shirt and other people before keeping the motion.
 - [Playback](../../src/band/crowd/withdrawal.ts) lets the wrist follow the
   departing back briefly. It limits the continuation to 41 ms of the
   partner's movement. Lower the wrist on a curved path as the elbow closes.
@@ -235,14 +240,28 @@ indexed by listener. Older takes without these rows keep the original reach.
   and head with both arms, outside other loads and featured phrases.
   When two people need the same space, let the constrained elbow go first,
   refit the other arms in that chain and roll back an unsuccessful trial.
+  Include low bent-elbow paths. Prefer a return near the recorded arm
+  as it approaches the beat. If a large impulse meets a high arm, try
+  a shorter reach with a torso turn and test both sleeves together.
 - [Rejoin the beat](../../scripts/audience/sleeve-fade.mjs) with a blend
   lasting up to 0.428 s on the way in and 0.432 s on the way out.
-  Shorten the blend near another catch. A raised forearm first folds
+  Shorten the blend near another catch, keeping at least 0.36 s.
+  Test the withdrawing arm with the next anticipation already blended
+  over it when the two strokes overlap. A raised forearm first folds
   to clear a face. Compare with the original dance, keeping the full
   separation target for active catches. Aim for a scale-adjusted
   wrist-to-head distance of 0.186 m both in the adjoining gesture and
   throughout the blend. These are planning targets.
   The ordinary dance can still include overlaps.
+- After fitting both blends, check the first free stroke on a 120 Hz
+  grid aligned to the recording. The group window extends through
+  1.792 s after the last release or response. A narrow exit can use a
+  relative correction after the two strokes are combined. Fit a second
+  receiver on the same clock or let an unoccupied arm yield by up to
+  6° per channel. A correction can overlap the outer 85 ms of an
+  existing fold's easing. Recheck a previously adjusted participant
+  at 480 Hz against their own sleeves and other neighbours. The last
+  ease into ordinary dance can extend beyond the group window.
 - One row can still be taking the load as another releases. Compare
   the moving sleeves across groups at 240 Hz over each blend. First
   refit the obstructed arm at 240 Hz. If it already has a return curve,
@@ -308,7 +327,13 @@ Check both directions of an approach. For another dancer within
 0.89 m, test their arms against the moving upper arm with an 8 mm
 allowance. The forward test keeps 16 mm, or 27 mm beside a reserved
 action, and grows to 170 mm with speed. If only the proposed motion
-is blocked, try 66.5% of the adjustment and test again. Keep two knots
+is blocked, try four paths that vary shoulder lift, opening, clavicle
+rotation and wrist position, then try 66.5% of the original adjustment.
+When the hand is near a thigh, retain only the shorter option. For
+the other slow reaches (up to 0.37 m of sampled travel in a knot),
+a padded approach can be cleared by measuring the posed sleeve against
+the neighbour's clothing. Check the forearm and fingers separately from
+the upper sleeve before accepting a detour. Keep two knots
 free on each side of an existing close pass and one beside a nearby
 approach. Taper all five channels together where the rotation grows by
 more than 29° from the quieter adjacent control in the same direction.
@@ -377,7 +402,7 @@ Use **GLB** to save the selected combination. A link ending in
 Each participant has 28 joints, 26 rotation tracks and one pelvis position
 track. The first pair faces toward the pit, with the pressure axis along
 +X and the floor at Y = 0 metres. The clip includes up to 0.85 s before
-touch and 1.36 s after the last release or response, bounded by the take.
+touch and 1.792 s after the last release or response, bounded by the take.
 Scene extras include `recordingStart` in recording seconds. `contact`,
 `compression`, `release` and the times in `relays` are clip-relative seconds.
 `from` and `to` identify the prefixed rigs. A support with an open palm
@@ -407,7 +432,7 @@ encounter number with `--event`. Use `--group` for the complete group
 interval above. This covers every supporter from before the first catch
 through the last recovery. For individual holds, omit `--group` and use
 `--before` for 0 to 0.85 s before touch (default 0) and `--after` for
-more than zero and up to 1.36 s after release. Include touch, compression,
+more than zero and up to 1.792 s after release. Include touch, compression,
 release and both ends of the window. Count crossings against other people for both arms. Against the wearer's body,
 head and opposite arm, interpolate the bind coordinate at the crossing.
 Count the moving arm from 0.356 m off the centreline. This includes the

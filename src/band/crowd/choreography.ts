@@ -512,13 +512,24 @@ export function choreograph(people: Listener[], q: Response, paths: Int16Array) 
     // The offline planner can try multiple elbow paths on this fixed
     // base. Its contact partner is still sampled with their final pose.
     const frame = act(time, defer);
+    let relative = false;
     for (let side = 0; side < 2; side++)
       for (const h of cover?.[2 * id + side] ?? []) {
         if (h.start > time + 0.304) break;
-        if (h.end > time - 0.35) coverArm(frame.pose, side, time, h);
+        if (h.end <= time - 0.35) continue;
+        if (h.angles) coverArm(frame.pose, side, time, h);
+        else relative = true;
       }
     if (!frame.solo && !defer) {
       drawIn(frame.pose, time, q.withdrawals?.[id]);
+      // A relative correction is fitted to the complete gesture, including
+      // an overlapping anticipation. Don't overwrite it with a guard.
+      if (relative)
+        for (let side = 0; side < 2; side++)
+          for (const h of cover?.[2 * id + side] ?? []) {
+            if (h.start > time + 0.304) break;
+            if (!h.angles && h.end > time - 0.35) coverArm(frame.pose, side, time, h);
+          }
       gestureRoom(frame.pose, time, q.gestureRoom?.[id]);
       idleRoom(frame.pose, time, q.idleRoom?.[id], q.idleReach?.[id]);
     }

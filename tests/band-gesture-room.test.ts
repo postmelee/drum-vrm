@@ -356,6 +356,37 @@ describe('second-pass wrist and clavicle fit', () => {
     expect(hits[1]).toBeLessThan(hits[0] / 2);
   });
 
+  it('routes the near and far elbows without replacing a shirt crossing with a neighbour crossing', () => {
+    const { people, cues, paths } = scene([0, 0.69]);
+    people[0].style = 8;
+    people[1].style = 5;
+    cues.visits = [[], []];
+    cues.reference = undefined;
+    const count = 1 + 7 * pathRate;
+    for (let k = 0; k < count; k++) {
+      const far = Math.min(1, Math.max(0, Math.abs(k / pathRate - 3.5) - 0.8));
+      paths[2 * (count + k)] = Math.round(2000 * (0.69 + 0.82 * far));
+    }
+    const first = { ...cues, idleRoom: fitIdleRoom(people, cues, paths, outfit) };
+    const ready = { ...first, idleReach: fitIdleReach(people, first, paths, outfit) };
+    const checks = [first, ready].map(q => inspectSleeves(people, choreograph(people, q, paths)));
+    const own = [0, 0];
+    for (let k = 162; k <= 258; k++) {
+      for (const guard of [0, 1]) {
+        const pair = { guard, visitor: 1 - guard, start: 0, end: 7, pads: [false, false] };
+        const [a, b] = checks.map(f => f(pair, k / 60).hits);
+        for (const [i, hits] of [a, b].entries())
+          for (const hit of hits) {
+            expect(hit.self).toBe(true);
+            own[i]++;
+          }
+        for (const hit of b) expect(a.some(x => x.side === hit.side)).toBe(true);
+      }
+    }
+    expect(own[0]).toBeGreaterThan(0);
+    expect(own[1]).toBeLessThan(own[0] / 2);
+  });
+
   it('replays the same wrist fit after seeking without borrowing space from a guarded arm', () => {
     const { people, cues, paths } = scene();
     cues.reference = undefined;

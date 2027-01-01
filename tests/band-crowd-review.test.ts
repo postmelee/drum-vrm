@@ -3,6 +3,7 @@ import { planPushes } from '../scripts/audience/pushes.mjs';
 import { contactVisits, traffic } from '../scripts/audience/traffic.mjs';
 import type { Response } from '../src/band/crowd/drive';
 import { listeners } from '../src/band/crowd/people';
+import { withoutArmFit } from '../src/band/crowd/moments';
 import { choreograph } from '../src/band/crowd/choreography';
 import { applyPose, makeRig } from '../scripts/audience/floor-rig.mjs';
 import { Vector3 } from 'three';
@@ -58,6 +59,26 @@ function pair() {
     }
   return { cues, paths, people, stride };
 }
+
+it('shows the same guard without either sleeve correction in the reference pane', () => {
+  const { cues, people, paths } = pair();
+  const guard = { start: 1, end: 1.4, angles: [52, 12, 94, 16, 2, -6] };
+  const bend = Array.from({ length: 9 }, () => [2, -1, 7, 2, -2, 3, 0]);
+  const fitted = { ...cues, cover: [[{ ...guard, bend }], [{ start: 1, end: 1.4, bend }], [], []] };
+  const saved = structuredClone(fitted);
+  const raw = withoutArmFit(fitted);
+  expect(raw.cover).toEqual([[guard], [], [], []]);
+  expect(raw.visits).toBe(cues.visits);
+  const pose = (q: Response) => choreograph(people, q, paths)[0](1.2);
+  const a = pose(raw),
+    b = pose(fitted);
+  expect(a.mark).toEqual(b.mark);
+  for (const side of [0, 1]) expect(a.pose.arms[side]).not.toEqual(b.pose.arms[side]);
+  expect(a.pose.arms[0]).toEqual(guard.angles);
+  expect(a.pose.arms[1]).toEqual(pose(cues).pose.arms[1]);
+  expect(a).toEqual(pose(withoutArmFit(fitted)));
+  expect(fitted).toEqual(saved);
+});
 
 it('follows a reachable torso through contact and releases it after the step', () => {
   const { cues, paths, people, stride } = pair();

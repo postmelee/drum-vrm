@@ -7,7 +7,7 @@ import { clearance } from './cloth-envelope.mjs';
 import { gathered, guards, turns } from './sleeve-poses.mjs';
 import { rejoinDance } from './sleeve-return.mjs';
 import { polish } from './sleeve-detail.mjs';
-import { fitPassage } from './sleeve-passage.mjs';
+import { finishExit, fitPassage } from './sleeve-passage.mjs';
 
 const sides = ['Left', 'Right'];
 
@@ -456,6 +456,7 @@ export function sleeveFitter(people, cues, acts, locate, shell, dress) {
       resume: () => rejoinDance(shared),
       polish: finish => polish(context, finish),
       passage: (tasks, lead = false) => fitPassage(context, tasks, lead),
+      finishExit: tasks => finishExit(context, tasks),
       fit() {
         if (refine) offerShoulder();
         if (refine && assess([...earlier(), ...slice], [0, 1]) < 0.000006) return;

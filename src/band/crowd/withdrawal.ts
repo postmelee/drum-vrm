@@ -7,7 +7,9 @@ import { ease, mix } from '../model.ts';
 // a separate blend before sampling the full reach path.
 export const reachSeconds = 0.55;
 export const preparation = 0.85;
-export const recoverySeconds = 1.36;
+// Keep the whole first free stroke inside the shared clearance window.
+// The final ease back into unmodified dance follows it.
+export const recoverySeconds = 1.792;
 
 // A delayed supporter can still be releasing as the first catcher
 // starts dancing. Bake and audit all their arms over the same interval.

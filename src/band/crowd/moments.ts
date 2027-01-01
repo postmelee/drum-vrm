@@ -4,6 +4,22 @@ import { ensemble } from './ensemble.ts';
 import { selectClip } from './reference.ts';
 import { groupWindow } from './withdrawal.ts';
 
+// Compare the same visits and palm seats. Keep the bystanders' basic
+// guards, but exclude curved or relative offsets fitted to a departing
+// elbow. Otherwise the reference view can dodge an arm it doesn't show.
+export function withoutArmFit(cues: Response): Response {
+  return {
+    ...cues,
+    cover: cues.cover?.map(row =>
+      row.flatMap(({ start, end, angles }) => (angles ? [{ start, end, angles }] : [])),
+    ),
+    withdrawals: undefined,
+    gestureRoom: undefined,
+    idleRoom: undefined,
+    idleReach: undefined,
+  };
+}
+
 export type Moment = {
   kind: 'catch' | 'arrival' | 'support' | 'step' | 'solo' | 'visit' | 'crowd';
   start: number;

@@ -55,7 +55,9 @@ an approach, both loaded palms, the release and the delayed rear steps.
 Run `npm run audience:rim:check -- take` after changing the armature,
 clothing, contact solver or foot placement. Inspect the free elbow too.
 Run `npm run --silent audience:sleeves:check -- take --fps 240 --group`
-through the last rear release. Compare the return to the beat with
+through the first free arm stroke following the last rear release.
+Check a second catch that starts while the previous arm is coming down.
+Compare the return to the beat with
 **Nearby** on and off, including the unused sleeve. Keep the studio
 and review files from the same build. See [loaded palms](verification/rim-support.md)
 and [arm recovery and motion coverage](verification/arm-recovery.md).

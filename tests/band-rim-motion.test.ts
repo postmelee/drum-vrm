@@ -148,6 +148,7 @@ describe('recovering into the crowd', () => {
       const [lead, follow] = packed.withdrawals![h.guard][0].swings!;
       expect(lead.at - lead.width).toBeCloseTo(lo, 12);
       expect(follow.at + follow.width).toBeCloseTo(hi, 12);
+      expect(follow.width).toBeGreaterThanOrEqual(1.07);
       const tail = hi + follow.tail * 0.52,
         mid = next[h.guard](tail);
       next[h.guard](lo);
@@ -156,7 +157,8 @@ describe('recovering into the crowd', () => {
     next[e.guard](5.4);
     next[e.guard](0.93);
     expect(next[e.guard](at)).toEqual(now);
-    expect(next[e.guard](e.end + 2.2)).toEqual(acts[e.guard](e.end + 2.2));
+    const restored = hi + packed.withdrawals![e.guard][0].swings![1].tail + 1 / 60;
+    expect(next[e.guard](restored)).toEqual(acts[e.guard](restored));
     // Move only the bystander, leaving everyone's timing and scale intact.
     for (let i = (3 * path.length) / 4; i < path.length; i += 2) path[i] -= 3520;
     planWithdrawals(people, clean, path, outfit);

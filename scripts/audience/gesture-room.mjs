@@ -376,6 +376,7 @@ export function fitIdleReach(people, cues, paths, dress) {
 
 function fitIdle(people, base, paths, dress, reach) {
   const width = reach ? 5 : 3;
+  const cloth = reach ? envelopes(dress) : null;
   const rest = reach ? choreograph(people, { ...base, idleRoom: undefined }, paths) : null;
   const path = pathReader(paths, people.length);
   const actors = choreograph(people, base, paths);
@@ -432,7 +433,7 @@ function fitIdle(people, base, paths, dress, reach) {
             ...raw.arms.map((a, i) => max(a[1].distanceTo(prior.arms[i][1]), a[4].distanceTo(prior.arms[i][4]))),
           )
         : 0;
-      return { id, mark, raw, next, arms, busyNearby, travel, frame, shapes };
+      return { id, mark, raw, next, arms, busyNearby, travel, frame, shapes, person: people[id], neutral, cloth };
     });
     for (const me of frames) {
       const { id, mark, raw, next, arms, travel } = me;

@@ -12,7 +12,7 @@ export type Push = { time: number; other: number; side: number; targets: Point[]
 // A bystander's elbow draws in before crossing the receiving arms.
 // Choose one safe stance for a whole sweep, without replacing the beat
 // or the backward impulse of the torso. A planted or engaged hand wins.
-export type Cover = { start: number; end: number; angles: number[]; bend?: number[][] };
+export type Cover = { start: number; end: number; angles?: number[]; bend?: number[][] };
 export const coverClock = (t: number, h: Cover) => 1.2 * ((t - h.start + 0.304) / (h.end - h.start + 0.654)) - 0.3;
 export const coverWeight = (t: number, h: Cover) =>
   ease(Math.min((t - h.start + 0.304) / 0.245, (h.end + 0.35 - t) / 0.285));
@@ -23,12 +23,16 @@ export function coverArm(pose: Pose, hand: number, t: number, h: Cover) {
   const shove = pose.push?.side === hand ? pose.push.weight : 0;
   const k = (1 - Math.max(grip, shove)) * coverWeight(t, h);
   if (!k) return;
-  const a = pose.arms[hand];
-  const fold = ease((a[0] - 32) / 67) * 4 * k * (1 - k);
-  for (let i = 0; i < a.length; i++) a[i] = mix(a[i], h.angles[i], k);
-  a[0] -= 25 * fold;
-  a[2] = mix(a[2], 132, fold);
-  a[3] = mix(a[3], 22, fold);
+  // A neighbour without a guard pose can yield by a few degrees
+  // relative to the current beat. Keep their underlying arm in motion.
+  if (h.angles) {
+    const a = pose.arms[hand];
+    const fold = ease((a[0] - 32) / 67) * 4 * k * (1 - k);
+    for (let i = 0; i < a.length; i++) a[i] = mix(a[i], h.angles[i], k);
+    a[0] -= 25 * fold;
+    a[2] = mix(a[2], 132, fold);
+    a[3] = mix(a[3], 22, fold);
+  }
   // The neighbour needs the same extra room while the elbow comes back.
   if (h.bend && !grip && !shove)
     arcPose(

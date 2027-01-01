@@ -4,7 +4,7 @@ import { applyPose, makeRig, type Pose } from '../scripts/audience/floor-rig.mjs
 import { outfit } from '../scripts/audience/live-assets.mjs';
 import { envelopes, clearance } from '../scripts/audience/cloth-envelope.mjs';
 import { inspectSleeves } from '../scripts/audience/sleeve-surface.mjs';
-import { fitPassage } from '../scripts/audience/sleeve-passage.mjs';
+import { fitPassage, finishExit } from '../scripts/audience/sleeve-passage.mjs';
 import { listeners } from '../src/band/crowd/people.ts';
 import { coverArm, coverWeight, coverClock, type Cover } from '../src/band/crowd/neighbours.ts';
 import {
@@ -68,7 +68,7 @@ function pair(spacing: number) {
     locate,
     frame,
     shell,
-    cues: { cover: [[], [], [], [cover]] },
+    cues: { cover: [[], [], [], [cover]], withdrawals: [[r], []] },
     reaches: () => true,
     anchorOK: () => true,
   };
@@ -111,6 +111,39 @@ describe('Two arms sharing the return to the beat', () => {
     expect(open.cover.bend).toBeUndefined();
   }, 20000);
 
+  it('keeps both sleeves clear when the next reach starts during the previous recovery', () => {
+    const { ctx, space } = pair(0.66);
+    // Mimic two composed gestures reaching their narrowest point between
+    // the two release clocks. Reuse the identical cloth for measurement.
+    const base = ctx.acts.slice();
+    const curves = ctx.cues.cover;
+    ctx.acts.splice(
+      0,
+      2,
+      ...base.map((act, id) => (time: number) => {
+        const frame = act(time);
+        for (const c of curves[2 * id + id]) if (!c.angles) coverArm(frame.pose, id, time, c);
+        return frame;
+      }),
+    );
+    const stroke = (at: number): NonNullable<Withdrawal['swings']> => [
+      { direction: -1, at: at - 1, width: 0.49, tail: 0.36, join: 0.183, knots: [null, null] },
+      { direction: 1, at, width: 0.6, tail: 0.36, join: 0.22, knots: [null, null] },
+    ];
+    ctx.r.swings = stroke(1.02);
+    const other = { p: ctx.people[1], h: { ...ctx.h, guard: 1 }, r: { ...ctx.r, swings: stroke(1.065) } };
+    const snapshot = structuredClone([ctx.r, other.r]);
+    const before = ctx.acts.map(act => [act(0.78), act(1.96)]);
+    expect(space(1.34)).toBeLessThan(-0.02);
+    finishExit(ctx, [ctx, other]);
+    expect([ctx.r, other.r]).toEqual(snapshot);
+    expect(curves[0].some(c => !c.angles && c.bend)).toBe(true);
+    expect(curves[3].some(c => !c.angles && c.bend)).toBe(true);
+    const samples = Array.from({ length: 289 }, (_, i) => space(1.04 + i / 480));
+    expect(Math.min(...samples)).toBeGreaterThan(0);
+    expect(ctx.acts.map(act => [act(0.78), act(1.96)])).toEqual(before);
+  }, 20000);
+
   it('keeps the surface still until the last palm releases and both soles still throughout a weight shift', () => {
     const a = spare();
     a.bow = Array.from({ length: 9 }, () => [...Array(11).fill(0), 6, -3, 2, 0.017, -0.013]);
@@ -146,6 +179,39 @@ describe('Two arms sharing the return to the beat', () => {
     const saved = structuredClone(support);
     turnAside(support, 1.44, [row]);
     expect(support).toEqual(saved);
+  });
+
+  it('yields from a moving shoulder without freezing the beat or taking over a busy arm', () => {
+    const arm: Cover = {
+      start: 2,
+      end: 2,
+      bend: Array.from({ length: 9 }, () => [1.6, -0.85, 0.1, -0.32, 0.07, -0.44, 0.08]),
+    };
+    const samples = [2.06, 1.61, 1.86, 2.45, 2, 2.06];
+    const results = samples.map(t => {
+      const frame = ready();
+      frame.arms[1][0] += 20 * Math.sin(18 * t);
+      const prior = structuredClone(frame);
+      coverArm(frame, 1, t, arm);
+      if (t < 1.696 || t > 2.35) expect(frame).toEqual(prior);
+      const weight = coverWeight(t, arm);
+      const expected = arcAt(coverClock(t, arm), arm.bend!);
+      expect(frame.arms[1][0] - prior.arms[1][0]).toBeCloseTo(weight * expected[0], 10);
+      expect(frame.shoulders?.[1]?.[0] ?? 0).toBeCloseTo(weight * expected[5], 10);
+      expect(frame.arms[0]).toEqual(prior.arms[0]);
+      expect(frame.feet).toEqual(prior.feet);
+      return frame;
+    });
+    expect(results[0]).toEqual(results.at(-1));
+    const planted = ready();
+    planted.support = { side: 1, weight: 1, x: 0.15, z: 0.4 };
+    const shoving = ready();
+    shoving.push = { side: 1, weight: 0.68, x: 0, y: 1, z: 0.28 };
+    for (const p of [planted, shoving]) {
+      const before = structuredClone(p);
+      coverArm(p, 1, 2, arm);
+      expect(p).toEqual(before);
+    }
   });
 
   it('uses the actual approach and cover clocks without dragging a loaded arm', () => {

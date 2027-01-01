@@ -1,5 +1,5 @@
 import { ease, mix } from '../../src/band/model.ts';
-import { swingBasis, swingWeight, swingPose } from '../../src/band/crowd/swing.ts';
+import { swingBasis, swingWeight, swingPose, swingArms } from '../../src/band/crowd/swing.ts';
 import { clearance } from './cloth-envelope.mjs';
 import { groupWindow, preparation } from '../../src/band/crowd/withdrawal.ts';
 import { guards, space, ready } from './sleeve-poses.mjs';
@@ -48,7 +48,7 @@ function periods(tasks, cues) {
         b = other.r.swings[0];
       const gap = b.at - b.width - a.at - a.width;
       // Closely spaced catches can blend one ready stance into the next.
-      const room = Math.max(0.12, gap);
+      const room = Math.max(0.36, gap);
       a.tail = Math.min(a.tail, room);
       b.tail = Math.min(b.tail, room);
     }
@@ -65,6 +65,86 @@ function aim(arm, d, base, y) {
   return arm.map((u, i) => mix(base[i], u, rate) + rate * y * [3.6, 1.55, 6.4, 2.7, 1.1, 1.75, 1.2, 1.1][i]);
 }
 
+// A raised arm needs space to come back down. Keep the beat in the
+// shoulder and let a bent elbow clear the shirt on the way to the hip.
+function lowPaths(raw, shape) {
+  const pool = [];
+  for (const [pitch, open, fold, turn, sweep, reach] of [
+    [12, 21, 48, 34, 0, -14],
+    [4, 25, 46, 29, 1, -8],
+    [-13, 25, 46, 29, -5, 6],
+    [21, 17, 54, 33, -5, -19],
+    [14, 17, 79, 24, 2, -18],
+    [21, 11, 43, 16, -10, -23],
+    [4, 29, 67, 39, 3, -6],
+    [-19, 24, 65, 19, 5, 11],
+    [2, 25, 32, 32, -11, 0],
+    [-5, 21, 57, 21, -8, 20],
+    [13, 25, 28, 35, 5, -5],
+    [32, 7, 72, 27, -6, -20],
+  ]) {
+    pool.push(
+      raw.map((r, i) => {
+        const u = 0.26;
+        const a = [
+          mix(pitch, r[0], u),
+          mix(open, Math.max(15, r[1]), u),
+          mix(fold, r[2], u),
+          mix(turn, r[3], u),
+          r[4],
+          sweep,
+          reach,
+          0,
+        ];
+        return shape(a, i);
+      }),
+    );
+  }
+  return pool;
+}
+
+function effort(way, raw) {
+  const weight = [1.45, 0.76, 0.67, 0.32, 0.19, 0.49, 0.54, 0.54];
+  let dist = 0;
+  for (let i = 0; i < way.length; i++) {
+    const u = i / (way.length - 1);
+    for (let j = 0; j < 8; j++) {
+      const offset = way[i][j] - raw[i][j];
+      dist += (0.3 + 1.8 * u * u) * Math.abs(offset) * weight[j];
+    }
+  }
+  return (dist * (0.00000014 / 24)) / way.length;
+}
+
+// In a rapid hand-off, the next anticipation can start while this arm is
+// still coming down. Sample with just that later arm deferred. Replay
+// the exact overlap on each trial, keeping its torso and opposite arm.
+function following(context, task, side) {
+  const row = context.cues.withdrawals[task.p.id];
+  const after = row.indexOf(task.r) + 1;
+  if (!after || after === row.length) return [];
+  return row
+    .slice(after)
+    .flatMap(r => r.swings ?? [])
+    .filter(s => s.direction < 0 && s.knots[side] && s.at - s.width - s.tail < task.s.at + task.s.width);
+}
+
+function separateStroke(later, act, t, side) {
+  const follow = [];
+  try {
+    for (const s of later) {
+      if (!swingWeight(s.at - t, s)) continue;
+      const stroke = { ...s, turn: undefined, knots: s.knots.slice() };
+      stroke.knots[1 - side] = null;
+      follow.push({ s, stroke, t });
+      s.knots[side] = null;
+    }
+    return { frame: act(t), follow };
+  } finally {
+    for (const { s, stroke } of follow) s.knots[side] = stroke.knots[side];
+  }
+}
+
 // Evaluate the moving neighbours once per sample. Refit the candidate
 // arm against these same skinned poses, then let the next arm see it.
 export function freeLane(context, task, side, fps, detail) {
@@ -77,10 +157,11 @@ export function freeLane(context, task, side, fps, detail) {
   const len = target?.length ?? Math.ceil(s.width / 0.135) + 1;
   const anchor = acts[p.id](t0 + s.join * sign * 0.86);
   const base = armAt(anchor, side);
+  const later = sign > 0 ? following(context, task, side) : [];
   const frames = [];
   const add = x => {
     const t = t0 + sign * x;
-    const frame = acts[p.id](t);
+    const { frame, follow } = later.length ? separateStroke(later, acts[p.id], t, side) : { frame: acts[p.id](t) };
     if (frame.pose.support || frame.solo || frame.pose.palms?.[side]?.weight) return;
     const obs = [],
       m = frame.mark;
@@ -91,7 +172,7 @@ export function freeLane(context, task, side, fps, detail) {
       const act = acts[person.id](t);
       obs.push(shell(person, act));
     }
-    frames.push({ frame, obs, w: swingWeight(x, s), b: swingBasis(x / s.width, len) });
+    frames.push({ frame, follow, obs, w: swingWeight(x, s), b: swingBasis(x / s.width, len) });
   };
   const intervals = Math.ceil(s.width * fps);
   for (let n = 1; n <= intervals; n++) add((n * s.width) / intervals);
@@ -110,6 +191,7 @@ export function freeLane(context, task, side, fps, detail) {
   function gaps(f, step) {
     const frame = isolate(f.frame, side);
     if (path) swingPose(frame.pose, side, f.w, path, f.b, step);
+    if (f.follow) for (const { stroke, t } of f.follow) swingArms(frame.pose, t, stroke);
     const m = shell(p, frame);
     const g = (b, upper = false) => clearance(m, side, b, 0.016, false, upper)?.gap ?? 0.016;
     return [g(m, true), g(m), ...f.obs.map(o => g(o)), face(m, side, f.obs)];
@@ -143,17 +225,21 @@ export function freeLane(context, task, side, fps, detail) {
   let loss = score(),
     chosen = target;
   const original = loss;
+  const effortCost = path => {
+    if (sign > 0) return effort(path, raw);
+    let dist = 0;
+    for (let i = 0; i < len; i++)
+      for (let j = 0; j < 6; j++) dist += Math.min(3, Math.abs(path[i][j] - raw[i][j]) / 24);
+    return (dist * 0.00000014) / len;
+  };
   const seek = templates => {
     // Prefer the recorded gesture when two solutions clear equally well.
-    let best = loss + 0.000006;
+    let best = loss + (s.direction > 0 && target ? effort(target, raw) : 0.000006);
     for (const a of templates) {
       path = a;
       const cost = score(best);
       if (cost === Infinity) continue;
-      let dist = 0;
-      for (let i = 0; i < len; i++)
-        for (let j = 0; j < 6; j++) dist += Math.min(3, Math.abs(a[i][j] - raw[i][j]) / 24);
-      const rank = cost + (dist * 0.00000014) / len;
+      const rank = cost + effortCost(a);
       if (rank < best) {
         chosen = path;
         best = rank;
@@ -162,12 +248,13 @@ export function freeLane(context, task, side, fps, detail) {
     }
     path = chosen;
   };
-  if (loss < 0.000004) {
+  if (loss < 0.000004 && !(s.direction > 0 && detail && target && effort(target, raw) > 0.00000038)) {
     s.knots[side] = path;
     return loss;
   }
   if (!target || detail) {
     const possible = [raw.map((r, i) => shape(r, i)), raw.map((_, i) => shape(base, i))];
+    if (s.direction > 0) possible.push(...lowPaths(raw, shape));
     for (const row of ready.concat(detail ? [...space, ...guards] : [])) {
       const goal = row.concat(0, 0);
       possible.push(raw.map((_, i) => shape(goal, i)));
@@ -290,6 +377,41 @@ function reachAside(ctx, job, blocked, cost, linked) {
   yieldSpace(ctx, job, linked, blocked);
 }
 
+// An impact behind a high hand can whip the full length of the arm
+// through an arc. Try a tucked elbow with a turn of the ribcage,
+// then keep it only if it leaves both fitted sleeves room.
+function absorbTurn(ctx, job) {
+  const { s, p } = job;
+  if (s.direction < 0 || s.turn || !s.knots.some(k => k?.at(-1)[0] > 95)) return;
+  const { impacts, solos } = ctx.cues;
+  const hi = s.at + s.width;
+  const shock = impacts?.[p.id]?.some(k => k.time > s.at + 0.2 && k.time < hi + 0.03 && k.impulse > 1.4 * k.mass);
+  if (!shock || solos?.[p.id]?.some(a => a.end > s.at && a.start < hi + s.tail)) return;
+  if (ctx.tasks.some(k => k.h.visitor === p.id && k.h.start < hi + s.tail + 0.037 && k.h.end > s.at - 0.037))
+    return;
+  const side = (s.knots[1]?.at(-1)[0] ?? 0) > (s.knots[0]?.at(-1)[0] ?? 0) ? 1 : 0;
+  const sign = side ? -1 : 1;
+  const saved = s.knots;
+  for (const [yaw, roll, lean] of [
+    [16, 6, 6],
+    [6, 13, 2],
+    [10, 11, -6],
+    [14, 2, 7],
+  ]) {
+    s.turn = [sign * yaw, sign * roll, lean];
+    s.knots = [null, null];
+    let loss = 0;
+    for (const rate of [16, 34, 80, 168]) {
+      loss = 0;
+      for (const j of [side, 1 - side]) loss += freeLane(ctx, job, j, rate, rate === 34);
+      if (loss > 0.00006) break;
+    }
+    if (loss < 0.000004 && s.knots.every(k => !k || k.at(-1)[0] < 75)) return;
+  }
+  delete s.turn;
+  s.knots = saved;
+}
+
 export function swingFit(people, tasks, acts, locate, shell, cues) {
   const ctx = { people, tasks, acts, locate, shell, cues };
   const jobs = periods(tasks, cues);
@@ -303,4 +425,5 @@ export function swingFit(people, tasks, acts, locate, shell, cues) {
       if (phase === 2 && loss > 0.000018) reachAside(ctx, job, cost[0] > cost[1] ? 0 : 1, loss, jobs);
     }
   }
+  for (const job of jobs) absorbTurn(ctx, job);
 }

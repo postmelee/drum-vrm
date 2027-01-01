@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { choreograph } from '../../src/band/crowd/choreography.ts';
-import { moments } from '../../src/band/crowd/moments.ts';
+import { moments, withoutArmFit } from '../../src/band/crowd/moments.ts';
 import { pathReader } from '../../src/band/crowd/flow.ts';
 import { listeners } from '../../src/band/crowd/people.ts';
 import { ease } from '../../src/band/model.ts';
@@ -52,19 +52,14 @@ export function focusScene(canvas, { duration, cues, paths }) {
   const rows = moments(people, cues, paths, duration, normal);
   const enabled = !!(
     cues.withdrawals?.some(r => r.length) ||
+    cues.cover?.some(row => row.some(f => f.bend)) ||
     cues.gestureRoom?.some(r => r.some(a => a.length)) ||
     cues.idleRoom?.some(r => r.some(a => a.length)) ||
     cues.idleReach?.some(r => r.some(a => a.length))
   );
   // Selection changes the camera only. The same fitted poses, including
   // hidden surroundings, still determine a planted palm and its target.
-  const raw = enabled
-    ? choreograph(
-        people,
-        { ...cues, withdrawals: undefined, gestureRoom: undefined, idleRoom: undefined, idleReach: undefined },
-        paths,
-      )
-    : normal;
+  const raw = enabled ? choreograph(people, withoutArmFit(cues), paths) : normal;
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, stencil: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
