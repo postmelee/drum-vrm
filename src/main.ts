@@ -3,6 +3,7 @@ import { mountLanguageControl } from './language-control';
 import { analyseRecording } from './recording-analysis';
 import { tempoTime, validTempo, tempoFrames, tempoDuration } from './tempo-sync';
 import { mountStrokeReview } from './stroke-review';
+import { losesAccents } from './correction-panel';
 import { applyDrumEdits, serializeDrumPart } from './drum-part';
 import { mountArrival } from './bookmark-arrival';
 import { mcpEnabled, mountStudioLink } from './studio-link';
@@ -558,13 +559,19 @@ async function adoptRig(model: HumanoidRigAdapter, mode: MotionMode = motionMode
       // A retained kit can still be unplayable at the newly measured seat.
       // Reject this switch before replacing the rig, evaluator or undo state.
       if(mode==='fitted' && previous instanceof SharedHumanoidRigAdapter && previous.model===model
-          && plan && staged.plan && losesAllHandHits(plan.hits,staged.plan.hits)) {
-        staged.dispose();
-        updateFrame(time);
-        feedback.warn(msg('No hand hits could be assigned. Kept the shared skeleton.',
-          '손 타격을 하나도 배정할 수 없어 공통 스켈레톤을 유지했습니다.'),
-          { label: msg('Edit drum layout', '드럼 배치 조정'), run: () => openPanel('drums') }, true);
-        return;
+          && plan && staged.plan) {
+        const noHands=losesAllHandHits(plan.hits,staged.plan.hits);
+        if(noHands || losesAccents(staged.plan,strokes.correction().accents)) {
+          staged.dispose();
+          updateFrame(time);
+          feedback.warn(noHands
+            ? msg('No hand hits could be assigned. Kept the shared skeleton.',
+              '손 타격을 하나도 배정할 수 없어 공통 스켈레톤을 유지했습니다.')
+            : msg('Kept the shared skeleton to preserve your accent edits.',
+              '강약 보정을 보존하기 위해 공통 스켈레톤을 유지했습니다.'),
+            { label: msg('Edit drum layout', '드럼 배치 조정'), run: () => openPanel('drums') }, true);
+          return;
+        }
       }
       layoutChanged=true;
       scene.setKitLayout(kit);

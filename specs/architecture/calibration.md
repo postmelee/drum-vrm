@@ -266,8 +266,10 @@ envelopes and broad `head-approach:<head>:<obstacle>` warnings, excluding report
 In fitted mode a complete import fit applies with persistent undo.
 An incomplete fit keeps the current kit and warns. Repeated imports use the last explicit layout to avoid
 compounding scale changes. On a shared-to-fitted switch for the same loaded character, reject the staged
-plan if the current song has hand hits and the candidate assigns none. Keep the shared plan, kit and seat,
-and offer layout editing. Partial assignments still use diagnostics. Saved projects bypass fitting and restore
+plan if it loses all existing hand assignments or would discard any applied accent edit. Match each
+accent by source event ID to a hit with a valid hand or pedal assignment. A change of playing hand
+is allowed. On rejection keep the shared plan, edits, kit and seat and offer layout editing.
+Other partial assignments still use diagnostics. Saved projects bypass fitting and restore
 their recorded setup. Repeating a successful fit leaves the layout unchanged with no local adjustments.
 Verify rendered motion across VRM and FBX shapes separately from the numeric guards.
 

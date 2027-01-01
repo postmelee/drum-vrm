@@ -2,7 +2,7 @@ import { describe,expect,it } from 'vitest';
 import { Vector3 } from 'three';
 import { analysePerformance,safeMove,type Move } from '../src/performance-analysis';
 import { displayPlan,performanceSwings,performancePose } from '../src/performance-motion';
-import { asMove,levelClips,mergeReview,restoreReview } from '../src/correction-panel';
+import { asMove,levelClips,losesAccents,mergeReview,restoreReview } from '../src/correction-panel';
 import type { Hit, PerformancePlan } from '../src/types';
 
 const snare:Hit={id:1,sourceEventId:'1:1',instrument:'snare',limb:0,time:1,tick:1,track:1,channel:9,note:38,
@@ -90,6 +90,26 @@ describe('audio performance corrections',()=>{
     expect(render(100,1.9)).toEqual(render(0,1.9));
     expect(render(100,2.1)[10]).toBeGreaterThan(render(0,2.1)[10]);
     expect(render(100,2.1).slice(12,57)).toEqual(pose.slice(12,57));
+  });
+  it('detects a fitted plan that would discard one accent while another hand hit survives',()=>{
+    const accents=[{id:'1:1',value:30,bounce:10},{id:'1:2',value:-50,bounce:-50}];
+    const before=structuredClone(accents);
+    const fitted={...plan,hits:[snare,{...hat,limb:null}]};
+    expect(losesAccents(fitted,accents)).toBe(true);
+    expect(restoreReview(fitted,[],{moves:[],accents}).accents).toEqual([before[0]]);
+    expect(restoreReview(plan,[],{moves:[],accents}).accents).toEqual(before);
+    expect(accents).toEqual(before);
+    expect(losesAccents(fitted,[accents[0]])).toBe(false);
+    expect(losesAccents(fitted,[])).toBe(false);
+  });
+  it('tracks accent IDs across hand changes and requires the correct pedal assignment',()=>{
+    const accents=[{id:'1:2',value:0,bounce:35}];
+    const kick:Hit={...snare,sourceEventId:'1:3',instrument:'kick',limb:3};
+    expect(losesAccents({...plan,hits:[{...hat,limb:1},snare]},accents)).toBe(false);
+    expect(losesAccents({...plan,hits:[snare,kick]},accents)).toBe(true);
+    const pedal=[{id:'1:3',value:20,bounce:0}];
+    expect(losesAccents({...plan,hits:[kick]},pedal)).toBe(false);
+    expect(losesAccents({...plan,hits:[{...kick,limb:2}]},pedal)).toBe(true);
   });
   it('keeps confirmed edits on reanalysis and drops conflicts after a replan',()=>{
     const {entries}=restoreReview(plan,[],{moves:[swap,add],accents:[]});

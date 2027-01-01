@@ -826,6 +826,7 @@ export const japanese: ReadonlyMap<string, string> = new Map([
   ["Preparing motion…","モーションを準備中…"],
   ["Motion mode changed","モーションモードを変更しました"],
   ["No hand hits could be assigned. Kept the shared skeleton.","手で叩く打音を割り当てられなかったため、共通スケルトンを維持しました。"],
+  ["Kept the shared skeleton to preserve your accent edits.","強弱の調整を保持するため、共通スケルトンを維持しました。"],
   ["Edit drum layout","ドラムの配置を調整"],
   ["VRM optimized · {0} → {1} MiB","VRMを最適化しました · {0} → {1} MiB"],
   ["Preparing character…","キャラクターを準備中…"],
