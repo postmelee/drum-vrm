@@ -7,6 +7,8 @@
 
 ## String Studio
 
+[웹 예제](../../docs/band.ko.md#웹에서-체험하기)에서는 같은 합주의 **기타·베이스**에서 해당 타브 파트와 재생 위치를 넘깁니다. 파트 파일 검사는 오프라인과 같습니다.
+
 `band:prepare` 다음에 `npm run string:studio -- take --player 1`을 실행하고
 데스크톱 Chrome에서 `.local/band.noindex/take/String Studio.html`을 엽니다.
 연주자 번호는 준비한 기타·베이스 파트 순서로 1부터 셉니다. 보컬 겸임 자세,

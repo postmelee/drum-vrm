@@ -30,3 +30,17 @@ The arrangement had no manual hand overrides. A separate authored
 tom and snare test covers three overrides and shuffled seeks through
 both installation paths. These are native transfer checks. They do
 not cover every fitted body or certify a saved browser project.
+
+## Same-build WebAssembly check
+
+Rebuilt the v79 release WASM on macOS arm64 with Node 24.15.0 and
+wasm-pack 0.15.0. The module SHA-256 was
+`9fbf8d10bff840820a0d4648c6252cbed991ac4ec51394636742bcc9c0488e12`.
+Reconstructed the exact v78 test input and profile, verified both
+digests, and ran the full planner with `from_json_with_profile`.
+The 3,097 hits included the same three unassigned hits. Restoring the
+fresh `prepared_json` with `from_prepared_json` in that module returned
+the identical serialized plan. Eight rig evaluations, including
+57.599, 57.600 and 57.601 seconds and out-of-order seeks, matched
+exactly. This covers the internal transfer. The [browser exercise](web-studios-070.md)
+used the separate 160-hit sample.

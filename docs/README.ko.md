@@ -4,7 +4,7 @@
 
 [데모 체험하기](https://postmelee.github.io/drum-vrm/?demo=1&lang=ko) · [MIDI 열기](https://postmelee.github.io/drum-vrm/?lang=ko#import) · [MIDI에서 영상까지](projects.ko.md#midi에서-영상까지)
 
-[한국어 앱 열기](https://postmelee.github.io/drum-vrm/?lang=ko). 첫 화면과 스튜디오의 지구본 메뉴에서 새로고침 없이 영어·한국어·[일본어](https://postmelee.github.io/drum-vrm/?lang=ja) 중 하나를 선택할 수 있습니다.
+[한국어 앱 열기](https://postmelee.github.io/drum-vrm/?lang=ko). 첫 화면과 Drum Studio의 지구본 메뉴에서 새로고침 없이 영어·한국어·[일본어](https://postmelee.github.io/drum-vrm/?lang=ja) 중 하나를 선택할 수 있습니다.
 
 [기능별 사용법](#연주-만들기) · [작동 원리](../specs/architecture/overview.ko.md) · [개발과 검증](#개발과-검증) · [이용 조건](#연구와-라이선스)
 
@@ -21,6 +21,7 @@
 | 녹음에 맞춰 연주하기 | [WAV 싱크 맞추기](export.ko.md#wav-싱크-맞추기) · [타격과 싱크 보정](export.ko.md#연주-보정하기) |
 | 연주를 저장하고 원본 파일 다시 연결하기 | [로컬 프로젝트](projects.ko.md) · [저장되는 보정 내용](projects.ko.md#저장되는-보정-내용) |
 | 구도를 잡고 결과물 저장하기 | [카메라 트랙 편집](projects.ko.md#카메라-트랙-편집) · [영상 내보내기](export.ko.md#영상-내보내기) |
+| 설치 없이 합주 체험하기 | [예제곡 편집과 악기 갤러리](band.ko.md#웹에서-체험하기) |
 | 내 컴퓨터에서 합주하기 | [공연 준비](band.ko.md#첫-공연-만들기) · [파트 편집](band.ko.md#파트별로-편집하기) · [카메라와 영상](band.ko.md#카메라-연출과-영상-저장) |
 
 ## 개발과 검증

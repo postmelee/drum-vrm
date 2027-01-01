@@ -2,9 +2,9 @@
 
 **English** · [한국어](README.ko.md)
 
-Turn drum MIDI into a 3D performance video. Edit a drum solo in your browser or stage a band on your computer. Drum VRM is free and open source.
+Make a 3D performance video in your browser. Play drums with your MIDI or try an example song to edit guitar and bass parts and direct a band. Drum VRM is free and open source.
 
-**[Try a demo](https://postmelee.github.io/drum-vrm/?demo=1&lang=en) · [Open your own MIDI](https://postmelee.github.io/drum-vrm/?lang=en#import)**
+**[Choose a studio](https://postmelee.github.io/drum-vrm/?lang=en) · [Drum demo](https://postmelee.github.io/drum-vrm/?demo=1&lang=en) · [Open your own MIDI](https://postmelee.github.io/drum-vrm/?lang=en#import)**
 
 [Use the app](#use-the-app) · [Features](#features) · [Where we’re headed](#where-were-headed) · [Documentation](#documentation)
 
@@ -25,8 +25,11 @@ Your browser processes imported MIDI, WAV and model files locally. Keep the orig
 | Studio | What you can do | Where it runs |
 | --- | --- | --- |
 | [Drum Studio](docs/projects.md) | Change which hand plays a hit, adjust accents and [sync to a WAV](docs/export.md#align-a-wav). | Web browser |
-| [String Studio](docs/band.md#refine-guitar-or-bass) | Edit guitar and bass [fingering and picking directions](specs/architecture/band-strings.md#fingering-and-picking) on the TAB. | [Local setup](docs/development.md#install-the-tools) |
-| [Band Studio](docs/band.md#make-your-first-take) | Stage a Guitar Pro score with a recording. Choose the cast, instruments, [audience](docs/band.md#add-an-audience) and cameras. | [Local setup](docs/development.md#install-the-tools) |
+| [String Studio](docs/band.md#refine-guitar-or-bass) | Edit guitar and bass [fingering and picking directions](specs/architecture/band-strings.md#fingering-and-picking) on the TAB. | [Web example](docs/band.md#try-it-in-your-browser) |
+| [Band Studio](docs/band.md#try-it-in-your-browser) | Change instruments and stage positions, edit camera cuts and save a video. | Web example |
+| [Instrument gallery](docs/band.md#choose-instruments-and-stage-positions) | Rotate and compare guitars, basses and drum kits. | Web browser |
+
+To stage your own Guitar Pro score with a recording or [add an audience](docs/band.md#add-an-audience), [prepare a local performance](docs/band.md#make-your-first-take).
 
 ## Where we’re headed
 

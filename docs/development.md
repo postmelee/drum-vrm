@@ -25,7 +25,9 @@ The build generates `src/wasm/`. Run `npm run build:wasm` again after changing R
 
 ## Run Drum Studio
 
-Run `npm run dev` and open `/drum-vrm/` at the address Vite prints. Select English, Korean or Japanese on the home page or in the studio. Append `?lang=ko` for Korean or `?lang=ja` for Japanese. To start in an empty studio, open `/drum-vrm/?studio=1`.
+Run `npm run dev` and open `/drum-vrm/` at the address Vite prints. Select English, Korean or Japanese on the home page or in Drum Studio. Append `?lang=ko` for Korean or `?lang=ja` for Japanese. To start in an empty studio, open `/drum-vrm/?studio=1`.
+
+The web examples at `band/`, `strings/` and `instruments/` use the same base path and support English and Korean. The [sample](band.md#try-it-in-your-browser) is generated at build time or on first request in development. Restart the dev server after changing the engine or score.
 
 For optional shared timing, run `npm run sync:server` in a separate terminal and set `VITE_SYNC_ORIGIN` to that server’s origin in the development environment before starting Vite.
 

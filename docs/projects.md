@@ -40,6 +40,8 @@ uploaded automatically or autosaved in browser storage.
 
 ## Reopen a project
 
+For a project saved in v0.6.0, use `drum-vrm-v0.6.0-pages.tar.gz` from the [v0.6.0 release](https://github.com/postmelee/drum-vrm/releases/tag/v0.6.0). Keep the original project and linked files.
+
 Use the [app build](https://github.com/postmelee/drum-vrm/releases) that saved the project. Exact reopening requires the same WASM engine binary and compatible rig measurements. Projects cannot migrate between engine revisions. If the version or rig differs, return to the matching build or start a new performance from the MIDI and reapply your edits. [File format and validation](../specs/architecture/project-format.md)
 
 1. In **Files / Audio**, choose **Open project…**. The current session stays

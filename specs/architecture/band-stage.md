@@ -1,19 +1,25 @@
-# Local band performance
+# Band performance
 
 **English** · [한국어](band-stage.ko.md) · [Architecture overview](overview.md)
 
 [Quick start](../../docs/band.md) · [Architecture](README.md)
 
-Band Studio is an offline entry point for a recorded ensemble. The public
+Band Studio plays the web example and locally prepared performances. The public
 drum app keeps its own import, project and export contracts. The two reuse
 the Rust MIDI reader, shared humanoid drummer, calibrated kit, stage clock
 dispatcher, camera focus pass and browser encoders.
 The [drum adapter](../../src/band/drummer.ts) loads the prepared performance,
 fits the kit and drummer, and returns a track for the band clock. The two
-studios have separate entry points, controls and builds. A validated
+studios have separate entry points and controls. A validated
 [drum part or saved project](drum-part.md) can replace that one track.
 The inline worker and the private builder share the document reader.
 The original score keeps its recording map and camera cut IDs.
+
+## Web example and offline performances
+
+The [site build](../../scripts/public-studios.ts) generates the score and recording for [Side Street](../../scripts/studio-sample.mjs) and prepares them with the shared engine. It emits the concert description, WAV, MIDI and drum motion under `sample/`. It never reads a private take directory. The [web entry point](../../src/web-studio.ts) loads assets for the selected studio, checks the performance revision and opens the existing editor. The gallery loads no music or score.
+
+The commands below prepare a user score and recording. Keep the local HTML containing these assets separate from the web build.
 
 ## Inputs and ownership
 

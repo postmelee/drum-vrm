@@ -4,7 +4,7 @@
 
 [Try a demo](https://postmelee.github.io/drum-vrm/?demo=1&lang=en) · [Open a MIDI](https://postmelee.github.io/drum-vrm/?lang=en#import) · [From MIDI to video](projects.md#from-midi-to-video)
 
-[Open the English app](https://postmelee.github.io/drum-vrm/?lang=en). Use the globe menu on the home page or in the studio to choose **English / 한국어 / [日本語](https://postmelee.github.io/drum-vrm/?lang=ja)** without reloading.
+[Open the English app](https://postmelee.github.io/drum-vrm/?lang=en). Use the globe menu on the home page or in Drum Studio to choose **English / 한국어 / [日本語](https://postmelee.github.io/drum-vrm/?lang=ja)** without reloading.
 
 [Guides by task](#work-on-a-performance) · [How it works](../specs/architecture/overview.md) · [Development](#develop-and-verify) · [Licenses](#research-and-licenses)
 
@@ -21,6 +21,7 @@
 | Play along with a recording | [Align a WAV](export.md#align-a-wav) · [Review hits and timing](export.md#review-a-performance) |
 | Save a session and relink the originals | [Local projects](projects.md) · [Saved corrections](projects.md#saved-corrections) |
 | Set up a shot and save the result | [Edit the camera track](projects.md#edit-the-camera-track) · [Export a video](export.md#export-a-video) |
+| Try a band in your browser | [Edit the example and explore instruments](band.md#try-it-in-your-browser) |
 | Stage a band locally | [Prepare a take](band.md#make-your-first-take) · [Edit parts](band.md#edit-individual-parts) · [Camera and video](band.md#direct-and-export-the-video) |
 
 ## Develop and verify

@@ -25,7 +25,9 @@ npm run build:wasm
 
 ## Drum Studio 실행하기
 
-`npm run dev`를 실행하고 Vite가 표시한 주소에서 `/drum-vrm/`을 여세요. 첫 화면이나 스튜디오에서 영어·한국어·일본어를 선택할 수 있습니다. 한국어는 `?lang=ko`, 일본어는 `?lang=ja`를 붙이세요. 빈 스튜디오로 바로 들어가려면 `/drum-vrm/?studio=1`을 여세요.
+`npm run dev`를 실행하고 Vite가 표시한 주소에서 `/drum-vrm/`을 여세요. 첫 화면이나 Drum Studio에서 영어·한국어·일본어를 선택할 수 있습니다. 한국어는 `?lang=ko`, 일본어는 `?lang=ja`를 붙이세요. 빈 스튜디오로 바로 들어가려면 `/drum-vrm/?studio=1`을 여세요.
+
+설치 없이 체험하는 페이지는 같은 주소 아래의 `band/`, `strings/`, `instruments/`입니다. 세 페이지는 한국어와 영어를 지원합니다. [웹 예제](band.ko.md#웹에서-체험하기)는 빌드할 때 생성합니다. 개발 서버는 첫 요청에 생성하므로 엔진이나 악보를 바꾸면 서버를 다시 시작하세요.
 
 선택 기능인 공유 싱크를 사용하려면 별도 터미널에서 `npm run sync:server`를 실행하세요. Vite를 시작하기 전에 개발 환경의 `VITE_SYNC_ORIGIN`에 해당 서버의 주소를 지정합니다.
 

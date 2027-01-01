@@ -1,8 +1,8 @@
-# Band Studio on your computer
+# Stage a band performance
 
 **English** · [한국어](band.ko.md) · [User guides](README.md) · [Local setup](development.md#install-the-tools) · [How it works](../specs/architecture/overview.md)
 
-Stage a song from a Guitar Pro score and a matching recording. The score tells each musician what to play. The recording sets the pace and supplies the sound. Start with the full band, refine individual parts as needed, then choose the camera shots for your video.
+[Try the web example](#try-it-in-your-browser) or prepare a Guitar Pro score and matching recording on your computer.
 
 1. [Make your first take](#make-your-first-take)
 2. [Choose performers and a singer](#choose-performers-and-a-singer)
@@ -10,6 +10,16 @@ Stage a song from a Guitar Pro score and a matching recording. The score tells e
 4. [Edit individual parts](#edit-individual-parts)
 5. [Add an audience](#add-an-audience)
 6. [Direct and export the video](#direct-and-export-the-video)
+
+## Try it in your browser
+
+Choose **Band Studio** on the home page to open **Side Street**, a 26-second example for guitar, bass and drums. Press play. Try **Stage & gear** to move the players or **Edit cuts** to change a shot.
+
+- In **String parts**, open **String Studio** next to a part to change fingering and pick direction at the same song position. Choose **Save part** and load that file in the band.
+- In **Drum part**, open **Drum Studio** to edit the same MIDI. Export the part in **Files / Audio** and load it in the band.
+- In the **Instrument gallery** on the home page, select an instrument and drag to rotate it.
+
+The band plays the original mix throughout. Save edited parts and camera cuts separately. The setup below is for staging your own music.
 
 ## Make your first take
 

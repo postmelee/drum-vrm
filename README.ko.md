@@ -2,9 +2,9 @@
 
 [English](README.md) · **한국어**
 
-드럼 MIDI로 3D 연주 영상을 만드세요. 브라우저에서 드럼 독주를 편집하거나 내 컴퓨터에서 밴드 공연을 연출할 수 있습니다. 무료 오픈 소스입니다.
+브라우저에서 3D 연주 영상을 만드세요. 내 MIDI로 드럼을 연주하거나 예제곡으로 기타와 베이스를 편집하고 밴드 무대를 연출할 수 있습니다. 무료 오픈 소스입니다.
 
-**[데모 체험하기](https://postmelee.github.io/drum-vrm/?demo=1&lang=ko) · [내 MIDI 열기](https://postmelee.github.io/drum-vrm/?lang=ko#import)**
+**[스튜디오 선택](https://postmelee.github.io/drum-vrm/?lang=ko) · [드럼 데모](https://postmelee.github.io/drum-vrm/?demo=1&lang=ko) · [내 MIDI 열기](https://postmelee.github.io/drum-vrm/?lang=ko#import)**
 
 [사용 방법](#사용-방법) · [주요 기능](#주요-기능) · [개발 방향](#개발-방향) · [문서 길잡이](#문서-길잡이)
 
@@ -25,8 +25,11 @@ https://github.com/user-attachments/assets/3f3fd9a9-35c7-4031-88a0-d5da38ce787e
 | 도구 | 할 수 있는 일 | 사용 환경 |
 | --- | --- | --- |
 | [Drum Studio](docs/projects.ko.md) | 타격할 손과 세기를 바꾸고 [WAV에 연주를 맞춥니다](docs/export.ko.md#wav-싱크-맞추기). | 웹 브라우저 |
-| [String Studio](docs/band.ko.md#기타와-베이스-다듬기) | 타브 악보에서 기타·베이스 [운지와 피킹 방향](specs/architecture/band-strings.ko.md#운지와-피킹-계획)을 바꿉니다. | [별도 준비](docs/development.ko.md#도구-설치하기) |
-| [Band Studio](docs/band.ko.md#첫-공연-만들기) | Guitar Pro 악보와 음원으로 합주를 만들고 연주자·악기·[관객](docs/band.ko.md#관객-추가하기)·카메라를 선택합니다. | [별도 준비](docs/development.ko.md#도구-설치하기) |
+| [String Studio](docs/band.ko.md#기타와-베이스-다듬기) | 타브 악보에서 기타·베이스 [운지와 피킹 방향](specs/architecture/band-strings.ko.md#운지와-피킹-계획)을 바꿉니다. | [웹 예제](docs/band.ko.md#웹에서-체험하기) |
+| [Band Studio](docs/band.ko.md#웹에서-체험하기) | 악기와 무대 배치를 바꾸고 카메라 컷을 편집해 영상으로 저장합니다. | 웹 예제 |
+| [악기 갤러리](docs/band.ko.md#악기와-무대-배치-고르기) | 기타, 베이스, 드럼 세트를 돌려 보고 비교합니다. | 웹 브라우저 |
+
+내 Guitar Pro 악보와 음원으로 공연을 만들거나 [관객을 추가](docs/band.ko.md#관객-추가하기)하려면 [로컬 공연 준비](docs/band.ko.md#첫-공연-만들기)를 참고하세요.
 
 ## 개발 방향
 

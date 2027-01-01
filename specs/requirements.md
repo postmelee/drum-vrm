@@ -6,7 +6,7 @@
 
 Turn an authored drum MIDI part into a 3D performance that a musician can inspect, synchronize with a recording, edit, reopen and export in the browser. Rust interprets the music and plans motion. WASM connects that engine to the browser. Three.js displays the selected rig.
 
-The [local studios](architecture/overview.md#one-stage-for-independent-parts) extend this workflow to a band. Our long-term goal is for musicians to direct a concert from the score, revise any one part and finish a video without rebuilding the other performances.
+The [ensemble studios](architecture/overview.md#one-stage-for-independent-parts) extend this workflow to a band. Our long-term goal is for musicians to direct a concert from the score, revise any one part and finish a video without rebuilding the other performances.
 
 These requirements describe the checked-out source and its quality goals. The [quick start](../README.md) explains the workflow. See [release records](../docs/approval.md) for what was published.
 
@@ -82,6 +82,8 @@ and keep measurements in Analysis. New UI should reduce the steps to hear,
 inspect or correct a passage.
 
 ### Local ensemble and direction
+
+The [web example](../docs/band.md#try-it-in-your-browser) supports editing a prepared performance. Local tools prepare the user’s own scores and recordings.
 
 [Band Studio](architecture/band-stage.md) stages a Guitar Pro arrangement against a recording. It accepts corrected [drums](architecture/drum-part.md) and [guitar or bass](architecture/band-strings.md) by part. A vocal line can animate a guitarist at the microphone or a separate singer. Playback uses the recorded mix. The solo drum app remains usable on its own.
 

@@ -16,7 +16,7 @@ without the band sources, read `git show codex/band-integration:AGENTS.md`
 before creating a task worktree. Hand off exact commits and test results
 to the designated integrator. Keep active checkouts and private takes in place.
 See the [v78 integration checks](verification/band-integration.md#shared-planner-and-concert-playback-on-2027-01-01) for the comparison inputs and playback limits.
-Before expanding save and reopen support, address the [same-engine fitted restore case](verification/band-integration.md#fitted-restore-remains-open).
+For the [v0.7.0 web review](verification/web-studios-070.md), check the shared example on a fresh browser profile. Keep the [fitted restore regression](verification/fitted-restore.md) when expanding save and reopen support.
 
 Use the [shared catalog](../src/band/gear/catalog.ts) for IDs and defaults.
 Run `npm run --silent band:studio -- --list-instruments` before scripting a take.

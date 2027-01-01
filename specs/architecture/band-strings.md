@@ -7,6 +7,8 @@ The [contact checks](band-stage.md#checking-fretboard-contact) measure the resul
 
 ## String Studio
 
+In the [web example](../../docs/band.md#try-it-in-your-browser), **String parts** passes the selected TAB part and song position from the band. Part files use the same validation as offline.
+
 After `band:prepare`, run `npm run string:studio -- take --player 1`.
 Open `.local/band.noindex/take/String Studio.html` in desktop Chrome.
 The player number counts the prepared string parts from one. The editor

@@ -40,6 +40,8 @@ MIDI를 선택하거나 끌어 놓으면 브라우저가 허용하는 경우 연
 
 ## 프로젝트 다시 열기
 
+v0.6.0에서 저장했다면 [해당 버전의 웹 앱](https://github.com/postmelee/drum-vrm/releases/tag/v0.6.0)에서 `drum-vrm-v0.6.0-pages.tar.gz`를 받아 사용하세요. 원본 프로젝트와 연결 파일은 보관하세요.
+
 저장할 때 사용한 [앱 빌드](https://github.com/postmelee/drum-vrm/releases)를 사용하세요. 같은 WASM 엔진 바이너리와 호환되는 체형 측정값이 있어야 연주를 그대로 복원할 수 있습니다. 엔진 버전 간 프로젝트 이관은 지원하지 않습니다. 버전이나 리그가 다르다는 알림이 나오면 같은 빌드로 돌아가거나 원본 MIDI로 새 연주를 준비해 다시 편집하세요. [파일 형식과 검증 기준](../specs/architecture/project-format.ko.md)
 
 1. **파일 · 오디오 → 프로젝트 열기…** 메뉴를 선택하세요. 필요한 파일이 없거나 검증에 실패하면
