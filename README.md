@@ -2,100 +2,46 @@
 
 **English** · [한국어](README.ko.md)
 
-Drum VRM is a free, open-source 3D drum studio that runs in your browser. Open a drum MIDI file to watch a character play the part. Listen with the built-in drum sounds or sync the performance to a WAV recording. You can also edit the camera shots and save a video.
+Turn a drum MIDI file into a 3D performance in your browser. Choose a character, play along with a recording, direct the camera and export a video. Drum VRM is free and open source.
 
-**[Open the app](https://postmelee.github.io/drum-vrm/?lang=en) · [User guides](docs/README.md) · [Technical documentation](specs/README.md) · [Releases](https://github.com/postmelee/drum-vrm/releases)**
+**[Try an interactive demo](https://postmelee.github.io/drum-vrm/?demo=1&lang=en) · [Open your own MIDI](https://postmelee.github.io/drum-vrm/?lang=en#import) · [User guides](docs/README.md)**
 
-![Drum VRM showing the Studio Groove performance, camera track and piano roll](docs/images/studio.png)
+https://github.com/user-attachments/assets/3f3fd9a9-35c7-4031-88a0-d5da38ce787e
 
-*Studio Groove demo · [AvatarSample_B](public/characters/avatar-sample-b-provenance.json) by VRoid Project (© pixiv Inc.)*
+*Almond Eye performing “Transparent Girl 1” · [Open the 30-second video](https://postmelee.github.io/drum-vrm/demos/transparent-girl-1-excerpt.mp4) · [Video and audio terms](public/demos/transparent-girl-1-excerpt-provenance.json)*
 
 ## Use the app
 
-Choose **Open studio** on the home page, then press **Play** to watch the 30-second **Studio Groove** demo. For a shorter exercise or a full song, go to **Files / Audio → Demo**, select **Posture study** (12 seconds) or **Transparent Girl 1** and press **Load**. [About the demos](docs/calibration.md#try-a-demo-score)
+Choose **Studio Groove** in the [demo list](https://postmelee.github.io/drum-vrm/?demo=1&lang=en). Press **Play** if needed. Drag the stage to look around, or choose **Player** to see the kit from the drummer’s seat. No files are required.
 
-### Start with a link, bookmark or tab audio
+<details>
+<summary>See the studio, camera track and piano roll</summary>
 
-Choose **Play your song** and paste a YouTube or Songsterr link, or select **How to play** to watch the silent bookmark walkthrough and jump between steps. Drag **Drum VRM** to your browser's bookmarks bar once. When viewing a Songsterr drum tab, click the **Drum VRM** bookmark to open Studio in a new tab with a non-blocking bottom-left sync dock (leaving the 3D camera and controls usable while loading) and automatic detection of any linked YouTube video. If saved sync timing exists—or if you drop an audio file while loading—Studio plays the YouTube video and 3D drummer together immediately; otherwise it starts with built-in drums while keeping the bottom-left sync dock ready. You can also drop a drum MIDI directly on the import section or choose **Open MIDI**.
+[![Drum VRM showing the Studio Groove performance, camera track and piano roll](docs/images/studio.png)](https://postmelee.github.io/drum-vrm/?demo=1&lang=en)
 
-To play in sync with YouTube or refine beat and tempo alignment, drop an MP3, WAV, M4A or FLAC recording (12 seconds to 7 minutes, up to 100 MiB) onto the bottom-left sync dock or stage, or choose **YouTube sync** / **Precise sync · MP3/WAV**. Studio analyzes the waveform in your browser and switches in place to synced YouTube co-playback (with one-click **Save sync**), or plays the synced audio in this tab when no video is linked. You can also manage audio in **Files / Audio → Open MP3 in this tab** or **Auto-sync from audio**. Remove tab audio, reload or close the tab to release it. Projects and video exports exclude this preview. [Save and restore timing](docs/projects.md)
+*Studio Groove demo · [AvatarSample_B](public/characters/avatar-sample-b-provenance.json) by VRoid Project (© pixiv Inc.)*
 
-### Open your own music
+</details>
 
-1. Choose **Import → Open MIDI** on the home page or **Files / Audio → Import MIDI** in the studio. You can also drop the file. If the browser blocks automatic playback, press **Play**.
-2. In **MIDI settings**, check the drum tracks, channels and instrument mapping. Choose **Apply settings** if you make changes. Long scores can start while the app finishes preparing motion. Pause after preparation to edit, save or export.
-3. Expand **Piano roll** to see the notes for each instrument. To loop a passage, turn on **Repeat**, move to each boundary and choose **Set start** and **Set end**. The loop applies only to the preview.
+1. **Load a part.** Drop a drum MIDI onto the home page’s **Import** section or choose **Files / Audio → Import MIDI** in the studio. Long parts can start playing while motion is still being prepared. Pause once preparation finishes, then check tracks, channels and drum mapping in **MIDI settings**. Confirm changes with **Apply settings**.
+2. **Listen.** Start with the built-in drums or choose **Files / Audio → Performance audio → Load WAV**. The recording replaces the drums. Check a hit near the start, a fill and the ending.
+3. **Frame the performance.** Open **Piano roll → Camera** on desktop or **Edit → Edit shot** on a phone. Select a shot, drag to frame it and choose **Pin to shot** to keep it when regenerating the sequence.
+4. **Save your work.** Pause and choose **Files / Audio → Save project** to create an editable `.drumvrm.json` file. **Export → Export video** produces a 1280 × 720 video at 30 fps.
 
-**Opening an older project** requires the same WASM engine that saved it. Use the matching [release](https://github.com/postmelee/drum-vrm/releases) or start a new performance from the original MIDI. See [project compatibility](docs/projects.md).
+**To reopen a project**, keep the original MIDI, any audio and model files, and the same WASM engine build. Use the matching [release](https://github.com/postmelee/drum-vrm/releases) or start a new performance from the MIDI. [Project compatibility](docs/projects.md#reopen-a-project)
 
-To play along with a recording, choose **Files / Audio → Performance audio → Load WAV**. The WAV replaces the built-in drum sounds. Adjust the start time and choose **Apply audio settings**. If the recording continues after the last MIDI note, enable **Keep WAV ending after MIDI**. [How to sync a WAV](docs/export.md)
+## Explore the studio
 
-For changing tempos, choose **Auto-sync tempo to WAV**. Motion and camera cuts follow the recording at its original speed and level. Fast snare and tom fills get a separate timing pass when it improves the match. **Undo tempo sync** restores manual settings.
+| I want to… | Start here |
+| --- | --- |
+| Play from a YouTube or Songsterr link | [Links, bookmarks and preview audio](docs/projects.md#start-with-a-link-or-bookmark) |
+| Change the performer without changing the part | [Character models](docs/models.md) and [seat, kit and contact points](docs/calibration.md) |
+| Check a difficult passage or change the playing hand | [Piano roll and analysis](docs/calibration.md#inspect-a-problem-passage) |
+| Match a recording or adjust individual hits | [WAV sync and corrections](docs/export.md#align-a-wav) |
+| Edit cuts, lock shots or follow a crash | [Camera track](docs/projects.md#edit-the-camera-track) |
+| Choose the view, lighting and sound for a video | [Video export](docs/export.md#export-a-video) |
 
-If drums continue beyond the final MIDI hit, open **Review ending** after sync. **Apply suggested** adds the stronger attacks to the animation. Use **Check hit** to audition uncertain ones individually. **Undo suggested** keeps your individual edits. Save the project before undoing sync or replacing the WAV, as either clears the ending edits.
-
-### Correct a performance using drum audio
-
-Open a MIDI and use **Files / Audio → Load WAV… → Sync & analyze WAV**. If tempo sync is already on, choose **Analyze loaded WAV**. For a reference you only want to audition, choose **Analyze drum audio…** or **Analyze another recording…**. Isolated drums work best (12 seconds to 7 minutes, up to 100 MiB).
-
-After analysis, try **Apply recommendations** and **Undo recommendations** at the same point in the song. The first sync stays in place. The button appears when there are supported changes. **Key passages** opens up to five optional comparisons, including ambiguous flams or doubles. **Fine-tune** opens the full timeline. Save the project to keep your choices.
-
-1. In **Performance corrections → Dynamics**, pick all instruments or hi-hat, snare, toms, cymbals, kick or hi-hat pedal. Adjust mix, contrast and rebound. Hold **Hold original** to compare. Choose **Apply** for the selected group.
-2. In **Review**, filter by Snare (Flam or Double), Missing hit, Remap or Pedals. Use the arrows or timeline markers. A choice takes effect immediately and plays twice from the same camera angle. Use **Adjust** for spacing and rebound or drum and hit strength. **Original** removes the edit.
-3. Drag the waveform to scrub. Space plays or pauses. Enable **Repeat preview** for continuous playback. Close with **×** or Esc to restore the song position and camera.
-
-Use **Kick patterns → Apply kicks** for recurring offbeats. **Undo kicks** preserves individual choices. **Rolls** lets you audition an extra or skipped snare or tom stroke. Check uncertain metal sounds under **Hats & cymbals**. With a reliable tempo match, both flam or double contacts can follow the recording. Adjusting its gap manually overrides the match.
-
-Use **Dynamics → Ghost notes** to soften supported quiet strokes. Under **Review → Roll density**, compare Original, Soft hit and Skip hit. Switch between the group and one hit with the count button. **Remap** also compares isolated toms in this recording. Under **Unmatched**, switch between **Strong** and **Soft + pairs** to include quiet attacks and closely spaced snare hits. Use the arrows to audition differences. The app checks the original recording before suggesting omissions. A protected hit may appear under Ghost notes instead.
-
-Choose **Review → Check audio** to compare each contact with the reference spectrum, the app detector, Soft + pairs and the supplemental kick and tom peaks. **F1** switches between timing offsets and scores for the whole performance. **Contact vs peak** compares the stereo signal at the gesture and a nearby peak. **Separate hits** shows how many of three windows distinguish two strokes. These readings estimate timing. They cannot identify every voice in a chord.
-
-Choose **Review → Both unmatched** for passages missed by both the reference spectrum and Soft + pairs. **Priority** narrows these to places with little local support. Switch between a group and one hit to compare character motion. Preview a softer hit or suggested skip, then choose **Apply** to keep it. For contested peaks or chords alone, compare the original with the current motion.
-
-Use **Quiet attacks** to audition tom, snare and kick dynamics. **Shared peaks** shows competing strokes together. Under **Duplicates**, check the original note numbers before combining simultaneous contacts by the same limb.
-
-With a stereo recording, **Review → Snare & kick** frames the stick and pedal together. Choose **Snare**, **Kick** or **Both together**. In **Tom resonance**, compare the original, a soft hit and a skip. An ambiguous sustained tone offers a softer preview with **Apply**. Use **Roll density** for cymbal wash and weak kicks. **Roll spacing** lets you compare a distinct inner attack with the written stroke. Hover over **Motion** for the offset in audio and animation time. These choices affect the displayed performance and leave the MIDI and recording intact.
-
-Use **Review → Phrases** to compare a slowing tom roll, low-end decay or a repeated fill. For a grouped choice, the short orange ticks show the written notes and the longer lines follow your selection. Try two hits or one with either hand, move two kicks with or without the snare, or soften or skip a pair of toms. Select **Original** (or **Two hits**) to undo the whole choice. The recording stays the same.
-
-Open **Review → Second pass** to listen for missing kicks, snares and toms after stereo analysis. **Fine sync ↗** leads to the timing change a hit needs. Apply it to return to the hit. Use **Group** to switch from the whole run to one stroke. The short ticks on either side show existing contacts. **Original** removes just the additions.
-
-Under **Check audio → Fading hits**, preview a single hit with **Original**, **Try softer** or **Skip hit**, then choose **Apply**. When a tom may still be ringing or only one channel suggests an attack, compare the original and a softer hit. In **Shared peaks**, orange marks the unmatched stroke and blue connects a peak with its existing owner. **Band rise** indicates that the same band rose in both channels. This supports keeping a motion without changing the timing score.
-
-To save **Fine sync**, first run **Auto-sync tempo to WAV** and analyze the same WAV as the drum recording. Compare **Original** with **Sync** and choose **Apply** or **Apply all**. **Undo all** here restores the initial automatic sync.
-
-**Run** moves nearby timing points together. Check **Quiet attacks** again after applying sync. **Soft** indicates a renewed attack with a low level. **Keep** preserves normal strength. Compare **Check** and **Unclear** by ear, switching to one hit for individual decisions. Eligible quiet, unclear hits also offer a skip preview.
-
-Choose **Kick** or **Hi-hat pedal** to see the footboard close up. **Review → Pedals** shows both feet. Listen before accepting a suggestion, especially when a ride or crash overlaps a foot close.
-
-[Applied motions](specs/architecture/project-format.md#audio-based-performance-corrections) appear in playback and video and are saved in projects. MIDI and sound stay unchanged. Reattach the reference to hear it again.
-
-### Choose a character and set up the drums
-
-- In **Character**, select one of ten presets or choose **My models → Import VRM / ZIP / FBX** to open your own model. Use **Discover** to [add models from VRoid Hub](docs/models.md#save-models-from-vroid-hub).
-- **Shared skeleton** keeps the performance and kit layout when you switch characters. Choose **Motion → Fit to character** to adjust the seat, drums and movement to the character’s proportions.
-- Adjust the seat in **Character**. In **Drums**, [move the contact points](docs/calibration.md) or change the look of the kit.
-- In **Analysis**, [review difficult passages](docs/calibration.md#inspect-a-problem-passage), change which hand plays a note or skip a hit without editing the original MIDI.
-
-### Edit the camera track
-
-**Director** switches camera angles as the song plays. To stay with one view, choose an angle such as **Front**, **Top** or **Player**. On a phone, changing the angle in **View** mode leaves your saved shots and exported video unchanged.
-
-1. Open **Piano roll → Camera** on desktop or **Edit → Edit shot** on a phone.
-2. Select a shot and drag the scene to frame it. Choose **Pin to shot** to lock the view and both ends of the shot.
-3. **Regenerate** creates a new sequence for all unlocked shots, including ones you edited by hand. Use **Undo** and **Redo** to compare the results.
-
-**Crash focus** follows a strong crash from the cymbal to the drummer’s face. Drag the marker on the camera track to time the shift, or choose **Shot → Crash focus** to add it yourself.
-
-[How to edit focus, split shots, move cuts and save views](docs/projects.md#edit-the-camera-track)
-
-### Save a project or export a video
-
-**Files / Audio → Save project** saves notes, edits and settings in a `.drumvrm.json` file. [Reopening a project](docs/projects.md) requires the same engine build. Keep the original MIDI, audio and model files with your project. If you switch engines, you’ll need to import the original MIDI and reapply your edits.
-
-In **Export**, choose **Follow camera track** to use your shot sequence or select a fixed view. Choose **Space → Studio** for studio lighting and shadows. You can also enable **Motion blur**.
-
-**Export video** saves a 1280 × 720 video at 30 fps with the selected audio. Choose **Export without audio** for a silent video.
+YouTube and tab audio are for preview. Use a performance WAV to include your recording in a video. See [all guides](docs/README.md).
 
 ## Supported files and browsers
 
@@ -127,7 +73,10 @@ npm run dev
 
 Open `/drum-vrm/` on the local URL printed by the server. Choose English, Korean or Japanese on the home page or in the studio. Use `?lang=ko` for Korean, `?lang=ja` for Japanese or `/drum-vrm/?studio=1` to start with an empty studio. `src/wasm/` is generated. Rebuild it after Rust changes with `npm run build:wasm`.
 
-After building, run `npm run preview -- --port 5503` and open `http://localhost:5503/drum-vrm/`. To test optional shared timing, run `npm run sync:server` and set `VITE_SYNC_ORIGIN=http://localhost:5420` in the development environment.
+After `npm run build`, run `npm run preview` and open `/drum-vrm/` at the address printed by Vite. For optional shared timing, run `npm run sync:server` and set `VITE_SYNC_ORIGIN` to that server’s origin in the development environment.
+
+<details>
+<summary>Checks, license notices and production build</summary>
 
 ```sh
 cargo fmt --check
@@ -142,6 +91,8 @@ npm run preview
 ```
 
 `npm run licenses` generates license notices from installed npm packages, the Rust packages listed in `Cargo.lock` and the original licenses. Run `cargo fetch --locked` or build the Rust code first. Production output is `dist/`, with Vite base path `/drum-vrm/`.
+
+</details>
 
 ## Band Studio on your computer
 
@@ -273,7 +224,7 @@ the original six-person `Pit.glb` with `npm run audience:build`.
 
 Rust interprets MIDI and builds a `PerformancePlan`. The WASM evaluator computes the pose at a requested song time, so playback, seeking and video export can follow the same motion. In Three.js, a `RigAdapter` adapts the pose to the built-in skeleton or a VRM or FBX character. The selected WAV or synthesized drums use the same playback position.
 
-See the [architecture diagram](specs/architecture/overview.md), [MIDI interpretation](specs/architecture/midi-interpretation.md), [body and kit calibration](specs/architecture/calibration.md), [rig compatibility](specs/architecture/rig-compatibility.md) and [dependency choices](specs/architecture/dependencies.md).
+[Technical design](specs/README.md) · [Development and testing](docs/handoff.md) · [Open issues](https://github.com/postmelee/drum-vrm/issues)
 
 ## Research and licenses
 

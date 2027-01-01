@@ -26,14 +26,17 @@ Each view selection frames the current equipment without changing its placement.
 
 Check the two rack toms together ahead of the snare, the floor tom on the right,
 and the hi-hat's pedal linkage. Some overhead cymbal overlap is expected; use the
-side views to inspect height and stick access. Compare AvatarSample_B, Seed-san
-and Twist with the same drum preset. A completed fit is not a whole-motion collision pass.
+side views to inspect height and stick access. [Compare different builds](models.md#compare-the-same-performance-across-models)
+on the same part and kit. Watch a shorter arm reach a distant cymbal and check the feet
+as the pedals rise. A fitted layout can still allow body or clothing overlap during play.
 
 **Drums → Hardware layout** switches between a floor tom on **Floor tom · three legs** and
 **Suspended floor tom · ride stand** mounting. This is independent of the kit's appearance.
 The suspended version removes the floor legs and uses a bounded clamp/rod
 assembly on the ride stand; fitting can reject a setup that cannot support that
-connection. Return to Floor tom · three legs to compare the default arrangement.
+connection. [Save a project](projects.md) before switching mounts. Changing hardware can refit
+the seat and contact points. Returning to the original mount may keep those adjustments.
+Reopen the saved project to compare with the entire original setup.
 
 Loading another MIDI/demo, preparing it again, or seeking retains the accepted
 kit and seat. Fitted character changes, physical equipment changes and explicit fitting/manual
@@ -50,11 +53,15 @@ In **Files / Audio → Demo**, choose a score under **Demo selection**, then pre
 | Interpretation check · 8 s | An independently authored pattern for count-in, hi-hat control, fills and explicit event inspection. |
 | Transparent Girl 1 · 3 min 13 s | A full-song example for comparing body fitting, fast fills and transitions with the same score. |
 
-The full-song demo loads explicit Logic Drum Kit Designer GM mapping, note-75 count-in and short open/close hi-hat interpretation at 20%. Its final extra snare is excluded from the arrangement so the ending uses **both crashes and kick**. The original MIDI bytes remain unchanged; inspect the retained note and omission in **Analysis**, or restore it through the note editor. The source has 1,760 positive note-ons; the configured arrangement has 1,720 strikes. This accounting does not certify natural posture or collision-free movement. No recorded WAV or VRM character is included.
+**Choosing Transparent Girl 1 from Demo** loads explicit Logic Drum Kit Designer GM mapping, note-75 count-in and short open/close hi-hat interpretation at 20%. Opening the same MIDI directly can produce different interpretation defaults. Its final extra snare is excluded from the arrangement so the ending uses **both crashes and kick**. The original MIDI bytes remain unchanged. Inspect the retained note and omission in **Analysis**, or restore it through the note editor. The source has 1,760 positive note-ons. The configured arrangement has 1,720 strikes. This accounting does not certify natural posture or collision-free movement. The score itself includes neither a recorded WAV nor a character.
 
 The MIDI is included with permission for this project's public distribution, separately from the application's MIT license. See its [provenance](../public/demos/transparent-girl-1-provenance.json) for the exact file and permission scope, and the [MIDI contract](../specs/architecture/midi-interpretation.md#bundled-demo-selections) for the selection boundary. Other uploaded files remain local.
 
 ## Inspect a problem passage
+
+Expand **Piano roll** to see the notes for each instrument. To loop a passage, turn on **Repeat**, move to each boundary and choose **Set start** and **Set end**. The loop applies only to the preview. Repeat is off during YouTube preview.
+
+Click a piano-roll note, or use **Note arrangement → Notes near current time**. The inspector lists all simultaneous source notes, including omitted notes. Choose **Auto / Left / Right** for a mapped hand strike, or **Omit this note** to omit it, then apply. Unchecking omission restores automatic interpretation; **Reset all note edits** clears the entire arrangement. Infeasible forced hands remain diagnosed rather than silently switching hands. Edits retain original MIDI/WAV and timing, use source-event IDs and can be saved in a [local project](projects.md). They change derived motion and synthesized preview, not an imported WAV recording.
 
 In **Analysis → Pose and synchronization review**, enter an exact song time or move to the previous/next hit. **Inspect pose** shows actual tool/foot marker error and the engine's approximate torso/arm/stick clearance; a negative measured-body clearance flags a possible proxy intersection, not measured skin penetration or failure of a physical-stick check. Body, clothing and arm warnings are advisory; whole-stick/equipment, stick/stick and structural leg/equipment checks remain separate constraints.
 
@@ -77,8 +84,6 @@ These are palm orientations, **not complete traditional-grip styles**: tradition
 For a short open-hi-hat/foot-close pattern, the explicit interpretation option drives a small left-foot opening/closing motion. It does not infer intent automatically. The upper cymbal moves only when the selected model provides a compatible moving part. See [MIDI interpretation](../specs/architecture/midi-interpretation.md) for the option and retained source evidence.
 
 The planner prefers **right-hand hi-hat and left-hand snare**, but may choose another hand to handle reach or timing. A current preference and skeletal proxy clearance checks do not guarantee that the arms always cross naturally or that skin stays clear.
-
-Click a piano-roll note, or use **Note arrangement → Notes near current time**. The inspector lists all simultaneous source notes, including omitted notes. Choose **Auto / Left / Right** for a mapped hand strike, or **Omit this note** to omit it, then apply. Unchecking omission restores automatic interpretation; **Reset all note edits** clears the entire arrangement. Infeasible forced hands remain diagnosed rather than silently switching hands. Edits retain original MIDI/WAV and timing, use source-event IDs and can be saved in a [local project](projects.md). They change derived motion and synthesized preview, not an imported WAV recording.
 
 ## Replace drum bodies while keeping hardware
 

@@ -4,83 +4,22 @@
 
 ## Purpose
 
-Turn an authored drum MIDI file into a reviewable 3D performance and an exported video.
-The immediate quality target is a natural, reviewable browser performance synchronized
-to the user’s WAV. The workflow is local file preparation, deterministic playback and
-seeking, character/kit adjustment, and reproducible review. Video output remains
-available; expanded production/interchange outputs follow this browser baseline. Rust owns musical events and
-motion planning; WASM connects the browser; Three.js renders the selected rig.
+Turn an authored drum MIDI part into a 3D performance that a musician can inspect, synchronize with a recording, edit, reopen and export in the browser. Rust interprets the music and plans motion. WASM connects that engine to the browser. Three.js displays the selected rig.
 
-This contract describes the checked-out implementation. Public availability is
-tracked in the [project README](../README.md),
-which identifies the deployed release separately from development work.
+These requirements describe the checked-out source and its quality goals. The [quick start](../README.md) explains the workflow. See [release records](../docs/approval.md) for what was published.
 
-## Next version completion goal
+## How to judge a complete performance
 
-Human playing motion is the primary quality goal. Review preparation, impact,
-rebound, rest and re-entry at normal speed in context. Preserve the timing and
-dynamics of the source. Check movement changes on independent full arrangements
-and [recorded drummer performances](../docs/research/drummer-midi.md) across
-tempos and meters. Use song timestamps to reproduce issues, never to choose
-an engine correction.
+Review natural playing at normal speed, from preparation through the final decay. A gesture should make sense in context. Watch the eyes anticipate a turn, the shoulders and trunk follow a reach, the wrist and stick respond to dynamics, and the arms settle before re-entry. Keep a sharp, neutral view available when judging motion.
 
-Complete one performance from source to the final audio fade. Use the
-[reviewed full song](../public/demos/transparent-girl-1-provenance.json)
-and a matching, privately relinked DAW mix. Preserve the 1,720 arranged hits,
-the paired count-in and the explicitly approved final chord. Require a
-repeatable project, complete playback and seek checks, and review of the
-rendered performance through the ending. The native skeleton and three public
-profiles must also retain the three shorter regression scores. Assignment,
-marker accuracy, interval clearance and the owner's visual review are separate
-acceptance checks. The [work entrypoint](../docs/handoff.md) links the evidence.
+| Question | What to compare |
+| --- | --- |
+| Did the musical intent survive? | Trace source events through interpretation and assignment. Distinguish source timing and velocity from explicit edits, count-ins and the mapping to recorded audio. Report infeasible hits. |
+| Does movement hold up across inputs? | Compare independent full arrangements and [recorded performances](../docs/research/drummer-midi.md) at different tempos and meters. Inspect short transfers and rests on the reference skeleton and contrasting body types. |
+| Is the kit playable? | Check stick and sole contacts, support through pedal travel, posture and clearance between hits. Inspect visible bodies, garments and equipment separately from geometric estimates. |
+| Can the musician finish and return? | Save, relink and reopen the same setup. Compare playback, out-of-order seeks and decoded export at the entrance, a busy phrase and the ending. Check the sound and the image. |
 
-## Studio direction and development principles
-
-The long-term goal is a studio where musicians play their own MIDI parts on
-one stage. While finishing the first song, prioritize the player's whole
-phrase. Let the eyes prepare for a change of direction, the head respond to
-accents and the arms settle between phrases. Check the sharp, neutral view
-first. A small space and lighting preset and optional blur for video export
-can proceed in parallel with body fit and first-load work. Each must preserve
-the prepared performance, audio clock and access to a clear inspection view.
-
-The local v0.4.0 candidate turns MIDI into a drum performance and an automatic
-camera sequence that users can edit on the timeline. Review the full output
-through the final fade before extending this workflow to an ensemble.
-
-A separate [offline ensemble](architecture/band-stage.md) exercises these
-principles with authored TAB and a recorded mix. Keep production integration
-and DAW support as separate decisions.
-
-1. Drive camera cuts and keyframes from the same song time as the drummer.
-   Keep free orbit available for inspection. Editing a shot must leave prepared
-   motion intact. Compare identical times during playback, seeking and export.
-2. Add bass as a second independent performance. Give each track its own input,
-   player and stage placement. Check that changing one part leaves the other
-   intact. Extend to guitar and other instruments after that test.
-3. Develop ensemble staging, lighting and direction. Later explore DAW track
-   assignment, host transport and an embedded view. Host support and live MIDI
-   with limited lookahead require separate design and validation.
-
-Keep the studio responsible for project time, tempo, audio, stage and output.
-Each instrument prepares its own musical interpretation and motion, evaluates
-it at an absolute time, then applies it through a display adapter. A drummer's
-limbs, kit and `PerformancePlan` belong to the drum engine. Introduce shared
-abstractions when a second use demonstrates the need.
-
-Prioritize accurate playing and fast preparation. Keep real kit proportions,
-mounting directions, striking surfaces and pedal travel. Use simple meshes
-and omit fine detail when it adds weight without clarifying how the kit works.
-Keep decorations inside the checked collision geometry. Changes to supports
-or contacts require new physical checks. Reuse the shared skeleton when
-changing appearance.
-
-**Make the common action simple.** Leave the performance, playback and position
-in view. Show detailed editing when requested. Keep one clear control for each
-action, labels and keyboard access in both languages, and a visible way to
-recover from errors. Use [shared feedback](architecture/notifications.md)
-and keep measurements in Analysis. New UI should reduce the steps to hear,
-inspect or correct a passage.
+Keep assignment, measured contact accuracy, interval clearance and the owner’s visual review as separate findings. [Regression cases](../docs/verification/performance-cases.md) identify specific arrangements, profiles and reproduction times. Use those details to reproduce faults. Never select an engine correction by song, timestamp or avatar identity.
 
 ## Invariants
 
@@ -102,7 +41,7 @@ inspect or correct a passage.
 The application accepts SMF MIDI with explicit GM/Logic mapping and optional count-in/
 hi-hat interpretation, preserving source evidence under the
 [MIDI interpretation contract](architecture/midi-interpretation.md). A bounded phrase
-planner assigns hits; playback and seeking use the piano roll and either synthesized
+planner assigns hits. Playback and seeking use the piano roll and either synthesized
 drums or a local WAV aligned to the same export clock.
 
 The shared semantic humanoid path serves the built-in skeleton and imported VRM 0.0/1.0 and mapped FBX
@@ -115,16 +54,40 @@ Seat/contact calibration and explicit static kit fitting can be retained in a
 can be replaced while retaining common hardware. Output uses fixed-frame browser
 encoding and a runtime codec check.
 
+Camera cuts and keyframes share song time with the drummer. Free orbit supports inspection. Editing a shot leaves the prepared motion intact. Applied performance corrections and camera edits can be saved with the project. Exact recovery requires the matching engine binary, compatible rig measurements and the original referenced files. Linked video and tab audio are preview sources. The export uses the selected performance audio or explicit silence.
+
 Exact limits and coordinate/time contracts belong in the
 [engine](architecture/engine-contract.md), [rig](architecture/rig-contract.md)
 and [audio/export](architecture/audio-export-contract.md) specifications.
 They are engineering bounds, not promises of performance on every accepted input.
 
+## Studio direction and development principles
+
+The studio owns project time, tempo, audio, stage, camera and output. The drum engine owns limb assignment, the kit and `PerformancePlan`. Each instrument interprets its own input, prepares motion, evaluates it at an absolute time and applies it through a display adapter. Introduce shared abstractions when a second use demonstrates the need.
+
+Prioritize accurate playing and fast preparation. Keep real kit proportions,
+mounting directions, striking surfaces and pedal travel. Use simple meshes
+and omit fine detail when it adds weight without clarifying how the kit works.
+Keep decorations inside the checked collision geometry. Changes to supports
+or contacts require new physical checks. Reuse the shared skeleton when
+changing appearance.
+
+**Make the common action simple.** Leave the performance, playback and position
+in view. Show detailed editing when requested. Keep one clear control for each
+action, labels and keyboard access in every supported language, and a visible way to
+recover from errors. Use [shared feedback](architecture/notifications.md)
+and keep measurements in Analysis. New UI should reduce the steps to hear,
+inspect or correct a passage.
+
+### Proposed ensemble workflow
+
+The long-term goal is a shared stage with independent MIDI parts. Test bass as a second part with its own input, player and placement. Verify that changing one part leaves the other intact before adding guitar or more instruments. Ensemble lighting, direction, DAW track assignment, host transport and an embedded view follow that separation. Host support and live MIDI with limited lookahead need separate designs and validation.
+
 ## Extension boundary
 
 Arbitrary humanoid GLB mapping, controlled body-proportion
 comparisons, measured anatomical joint limits, explicit
-playing styles, physically coupled pedal techniques and expressive motion remain
+playing styles, physically coupled pedal techniques and further expressive motion remain
 separate issue scopes. The existing right-hand-hi-hat/left-hand-snare preference is
 not a full crossed-arm style or collision solver.
 

@@ -2,16 +2,9 @@
 
 **English** · [한국어](notifications.ko.md)
 
-This contract describes the shared notifications in the checked-out app.
-[Issue #62](https://github.com/postmelee/drum-vrm/issues/62) owns scope and acceptance;
-[PR #63](https://github.com/postmelee/drum-vrm/pull/63) contains the implementation.
-The [interactive prototype](../../docs/design/notifications.html) remains a separate
-synthetic design study. Source implementation does not establish public deployment.
+Use shared notifications for operation results and recovery actions. Show current values beside controls and detailed evidence in Analysis. The [original issue](https://github.com/postmelee/drum-vrm/issues/62) and [implementation PR](https://github.com/postmelee/drum-vrm/pull/63) document the introduction of this design. The [interactive prototype](../../docs/design/notifications.html) uses synthetic data.
 
-English / 한국어 switches translate current cards, history and accessible labels
-in place. `?lang=en` / `?lang=ko` selects the initial language. Switching preserves
-remaining time and does not replay announcements; announcers retain the language
-of the event that was actually announced.
+Select the initial [interface language](../../src/i18n.ts) with `?lang=en`, `?lang=ko` or `?lang=ja`. Switching languages translates current cards, history and accessible labels in place. It preserves the remaining time without replaying announcements. The live region retains the language of the event it announced.
 
 ## Information belongs in one place
 
@@ -44,7 +37,7 @@ slots in source order. The report retains aggregate counts for every code.
 
 On desktop the tool rail opens inspectors beside the stage. Playback and
 language controls stay in the header. At 790 px and below the tools move to
-a separate top row. Keep primary actions usable at 390 px in both languages.
+a separate top row. Keep primary actions usable at 390 px in all supported languages.
 The bottom strip shows position and note density across the song. Expand
 the piano roll and repeat range controls on demand.
 During fitting or cancellable preparation, Cancel takes the place of the
@@ -206,7 +199,7 @@ Rust interpretation and planning remain unchanged by this UI migration.
 Verify normal/partial/ambiguous/failed import; cancellation and rapid replacement;
 one result per operation; queue overflow; persistent recovery after dismissal;
 stale action prevention; hover/focus/visibility timer pause; keyboard routing;
-no duplicate announcements; English/Korean; light/dark; reduced motion; 200% zoom;
+no duplicate announcements; all supported languages; light/dark; reduced motion; 200% zoom;
 desktop with inspector open/closed and a 390 px narrow layout.
 Capture actual UI evidence and test lifecycle behavior with controlled timers.
 Document checks alone do not verify these production behaviors.

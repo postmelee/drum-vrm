@@ -2,46 +2,35 @@
 
 [English](README.md) · **한국어** · [Drum VRM](../README.ko.md)
 
-[앱 사용 방법](../README.ko.md#사용-방법)에서 데모 재생과 MIDI 불러오기부터 시작하세요.
+[데모 체험하기](https://postmelee.github.io/drum-vrm/?demo=1&lang=ko) · [MIDI 열기](https://postmelee.github.io/drum-vrm/?lang=ko#import) · [MIDI에서 영상까지](../README.ko.md#사용-방법)
 
-[한국어 앱 열기](https://postmelee.github.io/drum-vrm/?lang=ko). 첫 화면과 스튜디오의 지구본 메뉴에서 새로고침 없이 **English / 한국어 / [日本語](https://postmelee.github.io/drum-vrm/?lang=ja)**를 선택할 수 있습니다.
+[한국어 앱 열기](https://postmelee.github.io/drum-vrm/?lang=ko). 첫 화면과 스튜디오의 지구본 메뉴에서 새로고침 없이 영어·한국어·[일본어](https://postmelee.github.io/drum-vrm/?lang=ja) 중 하나를 선택할 수 있습니다.
 
-## 사용과 꾸미기
+## 연주 만들기
 
-| 목적 | 안내 |
+| 작업 | 사용 안내 |
 | --- | --- |
-| 모델을 구하고 이용 조건을 확인한 뒤 VRM 불러오기 | [캐릭터 모델](models.ko.md) |
-| 좌석·손·발을 맞추고 드럼 부품 교체하기 | [보정과 드럼 부품](calibration.ko.md) |
-| 설정을 저장하고 원본 파일 다시 연결하기 | [로컬 프로젝트](projects.ko.md) |
-| 사용자 WAV를 맞추고 영상 출력하기 | [WAV와 영상 출력](export.ko.md) |
-| 교육 자료와 저자·출처 이해하기 | [연주 표현의 원칙](performance-foundations.ko.md) |
-| 34초 ‘No mocap’ 데모에 등장하는 모델과 드럼 | [제작자와 이용 조건](demo-credits.ko.md) |
+| 링크나 드럼 악보로 시작하기 | [북마크 설치와 미리듣기 음원](projects.ko.md#링크나-북마크로-시작하기) |
+| 캐릭터를 구하고 이용 조건 확인하기 | [캐릭터 모델](models.ko.md) |
+| 같은 파트로 여러 연주자 비교하기 | [모델 바꾸기](models.ko.md#같은-연주로-모델-비교하기) · [데모 악보](calibration.ko.md#데모-악보-사용하기) |
+| 좌석과 페달, 타격 위치 조절하기 | [키트 맞추기](calibration.ko.md#캐릭터를-키트에-맞추기) · [드럼 몸체 교체](calibration.ko.md#받침대페달을-유지하며-드럼-몸체-교체하기) |
+| 손 배정이나 닿지 않는 타격 확인하기 | [문제 구간 검수](calibration.ko.md#문제-구간-검수하기) |
+| 녹음에 맞춰 연주하기 | [WAV 싱크 맞추기](export.ko.md#wav-싱크-맞추기) · [타격과 싱크 보정](export.ko.md#연주-보정하기) |
+| 연주를 저장하고 원본 파일 다시 연결하기 | [로컬 프로젝트](projects.ko.md) · [저장되는 보정 내용](projects.ko.md#저장되는-보정-내용) |
+| 구도를 잡고 결과물 저장하기 | [카메라 트랙 편집](projects.ko.md#카메라-트랙-편집) · [영상 내보내기](export.ko.md#영상-내보내기) |
 
-## 설계 살펴보기
+## 개발과 검증
 
-[기술 설계 안내](../specs/README.ko.md)에서 요구사항과 구현 경계를 설명합니다. [전체 구조](../specs/architecture/overview.ko.md), [체형·키트 보정](../specs/architecture/calibration.ko.md), [VRM 호환성](../specs/architecture/rig-compatibility.ko.md), [연주 표현](../specs/architecture/performance-expression.ko.md), [의존성 선택](../specs/architecture/dependencies.ko.md)이 좋은 출발점입니다.
+[로컬 개발 환경](../README.ko.md#로컬-개발)과 [작업 안내](handoff.md)에서 시작하세요. [기술 설계](../specs/README.ko.md)에서 구현을, [개발 방향](plan.md)에서 다음 목표를 정하는 기준을 설명합니다. 진행 중인 작업은 [이슈](https://github.com/postmelee/drum-vrm/issues)에서 확인하세요.
 
-[연구·재사용 대장](research/references.md)은 애니메이션 논문·도구·데이터를 정리합니다. [VRM 모델](research/vrm-models.md), [드럼 에셋](research/drum-assets.md), [후속 에셋 조사](research/drum-assets-followup.md)는 출처별 조사 결과와 이용 조건을 보존합니다. [설계 결정](decisions/README.md)에는 채택한 선택의 근거를 남깁니다.
-
-## 검증
-
-검증 기록은 특정 환경과 리비전에서의 결과이며 모든 환경 지원이나 새 릴리스를 뜻하지 않습니다.
-
-| 범위 | 근거 |
+| 확인할 내용 | 참고 자료 |
 | --- | --- |
-| 캐릭터 프리셋 9종과 VRoid Hub 모델의 브라우저 저장 | [이전 Pages 배포 기록](verification/character-presets.md#guided-character-library-on-pages) |
-| 전곡 재생, WAV, 프로젝트 저장과 영상 출력 | [0.6.0 통합 검증](verification/studio-0.6-candidate.md) |
-| v0.4.0 연주와 카메라 편집 | [릴리스 노트](studio-0.4.ko.md) · [통합 검증](verification/studio-0.4-candidate.md) |
-| v0.3.0 프리셋 3종, 프로젝트 복원과 스튜디오 비교 | [릴리스 파일과 검증값](https://github.com/postmelee/drum-vrm/releases/tag/v0.3.0) · [로컬 검증](verification/studio-0.3-candidate.md) |
-| 하이햇 전환, 스네어 롤 손목과 공통 동작 | [v49 동작 검증](verification/hat-release-and-roll-wrists.md) |
-| 공통 시간축·간소화한 스튜디오·스틱 복귀 | [스튜디오와 동작 검증](verification/studio-motion.md) |
-| 상세 탐 홀더·심벌 스탠드·여러 시점의 배치 | [하드웨어 검사](verification/detailed-hardware.md) |
-| 자동 맞춤·측정 체형 간격·시간 기반 양팔 협응 | [체형 간격 검증](verification/body-clearance-measurements.md) |
-| 공개 브라우저 배포 | [Pages 배포 근거](verification/pages-browser-performance.md) |
-| 공개 MIDI→영상 흐름 | [v0.2 스튜디오 검사](verification/studio-0.2.md) |
-| 어쿠스틱 킷과 조명 | [재질 검사](verification/acoustic-finishes.md) |
-| VRM 앱과 출력 경로 | [VRM 검사](verification/vrm-studio-unreleased.md) |
-| 좌석·타점·공통 하드웨어 | [보정 검사](verification/calibration-unreleased.md) |
-| 손바닥 방향과 남은 손목 한계 | [손바닥 검사](verification/palm-orientation-unreleased.md) |
+| 입력이 달라도 지켜야 할 동작 | [제품 요구사항](../specs/requirements.ko.md)과 [구성 요소별 책임](../specs/architecture/overview.ko.md) |
+| 특정 환경과 리비전에서 실제로 검사한 내용 | [연주 검증 사례](verification/performance-cases.md)와 [검증 기록](verification/) |
+| 실제로 공개된 버전 | [릴리스](https://github.com/postmelee/drum-vrm/releases)와 [배포 기록](approval.md) |
 
-에셋 조건은 [포함 모델 출처](../public/models/README.ko.md)와 [배포 고지](../public/licenses.txt)를 참고하세요. 앱 자체 코드는 [MIT 라이선스](../LICENSE)를 사용합니다.
+## 출처와 저작자
+
+[연주 표현의 원칙](performance-foundations.ko.md)에서 그립과 주법을, [설계 결정](decisions/README.md)에서 구현 근거를 확인하세요. 자료별 출처와 이용 조건은 [연구·재사용 대장](research/references.md), [VRM 모델](research/vrm-models.md), [드럼 에셋](research/drum-assets.md), [후속 조사](research/drum-assets-followup.md)에 있습니다.
+
+[30초 연주 영상](../public/demos/transparent-girl-1-excerpt-provenance.json)과 [34초 ‘No mocap’ 데모](demo-credits.ko.md)는 각각 별도의 저작자 표시가 있습니다. 에셋 조건은 [포함 모델 출처](../public/models/README.ko.md)와 [배포 고지](../public/licenses.txt)를 참고하세요. 앱 자체 코드는 [MIT 라이선스](../LICENSE)를 사용합니다.
