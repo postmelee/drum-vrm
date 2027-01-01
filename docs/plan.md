@@ -29,7 +29,7 @@ When the remaining difference only appears in one frozen view, record it in the 
 
 The [local studios](../specs/architecture/overview.md#one-stage-for-independent-parts) already exchange drum and string performances. The next proposed outcome is one editable concert that can be reopened and rendered from the same choices.
 
-1. Start from the prepared take and existing versioned parts. Record the chosen revisions, cast, instruments, stage order, audience, cuts and playhead. Relink local assets by content. An incompatible part or engine must leave the current session usable.
+1. Start from the prepared take and existing versioned parts. Record the engine and part revisions, time map, cast, instruments, stage order, lighting, audience, cuts, playhead and output settings. Relink local assets by content. An incompatible part or engine must leave the current session usable.
 2. Replace the bass fingering, then reopen. Compare the unchanged drum events, recording map, other edits and shot boundaries in preview and command-line output. Repeat on a second arrangement with a different lineup. Track first playback and repeat loads separately.
 3. Compare the opening, a busy transition and the decoded ending at normal speed. Use [stopping criteria](../AGENTS.md#shared-direction-and-stopping-criteria) for follow-up decisions. Keep new instruments and host integration separate from this milestone.
 

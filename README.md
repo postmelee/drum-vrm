@@ -59,9 +59,9 @@ The diagram shows the local workflow. Dashed lines mark future work. You can sta
 
 ```mermaid
 flowchart TB
-  P["Concert project · planned"] -.-> T["Score and recording"]
-  P -.-> C["Performers and instruments"]
-  P -.-> V["Vocal editor · proposed"]
+  P["Shared concert project · planned"] -.-> T["Score, audio and timeline"]
+  P -.-> C["Cast, VRMs and instruments"]
+  P -.-> V["Vocal Studio · proposed"]
   P -.-> D
   P -.-> S
   D["Drum Studio"] -->|Drum part| R["Shared performance runtime"]
@@ -71,9 +71,8 @@ flowchart TB
   C --> R
   R --> B["Band Studio"]
   B --> L["Venue, lights and audience"]
-  B --> A["Camera cuts"]
-  L --> X["Preview and video"]
-  A --> X
+  B --> A["Automatic and edited shots"]
+  B --> X["Preview and video"]
   classDef core fill:#dbeafe,stroke:#2563eb,color:#10244b
   classDef upcoming fill:#ffedd5,stroke:#c65d16,color:#5f280b,stroke-dasharray:4 3
   class P,V upcoming

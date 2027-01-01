@@ -59,9 +59,9 @@ YouTube와 탭 음원은 미리듣기용입니다. 녹음한 음원을 영상에
 
 ```mermaid
 flowchart TB
-  P["공연 프로젝트 · 계획"] -.-> T["악보와 음원"]
-  P -.-> C["연주자와 악기"]
-  P -.-> V["보컬 편집기 · 구상"]
+  P["공통 공연 프로젝트 · 계획"] -.-> T["악보·음원·공통 시간축"]
+  P -.-> C["배역·VRM·악기 설정"]
+  P -.-> V["Vocal Studio · 구상"]
   P -.-> D
   P -.-> S
   D["Drum Studio"] -->|드럼 파트| R["공통 연주 런타임"]
@@ -71,9 +71,8 @@ flowchart TB
   C --> R
   R --> B["Band Studio"]
   B --> L["공연장·조명·관객"]
-  B --> A["카메라 컷"]
-  L --> X["미리보기와 영상 출력"]
-  A --> X
+  B --> A["자동 연출·카메라 편집"]
+  B --> X["미리보기와 영상 출력"]
   classDef core fill:#dbeafe,stroke:#2563eb,color:#10244b
   classDef upcoming fill:#ffedd5,stroke:#c65d16,color:#5f280b,stroke-dasharray:4 3
   class P,V upcoming
