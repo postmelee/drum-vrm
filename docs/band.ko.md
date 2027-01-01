@@ -1,6 +1,6 @@
 # 내 컴퓨터에서 밴드 스튜디오 사용하기
 
-[English](band.md) · **한국어** · [사용 안내](README.ko.md) · [로컬 환경 준비](development.ko.md#도구-설치하기)
+[English](band.md) · **한국어** · [사용 안내](README.ko.md) · [로컬 환경 준비](development.ko.md#도구-설치하기) · [작동 원리](../specs/architecture/overview.ko.md)
 
 Guitar Pro 악보와 같은 편곡의 음원으로 공연을 만드세요. 악보에 따라 각 연주자가 움직이고, 녹음한 음원에 맞춰 합주가 진행됩니다. 먼저 전체 연주를 보고 필요한 파트만 다듬은 뒤 영상에 담을 장면을 고르세요.
 

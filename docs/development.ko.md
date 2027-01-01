@@ -1,6 +1,6 @@
 # 로컬 개발
 
-[English](development.md) · **한국어** · [사용 안내](README.ko.md) · [작업 안내](handoff.md)
+[English](development.md) · **한국어** · [사용 안내](README.ko.md) · [작업 안내](handoff.md) · [작동 원리](../specs/architecture/overview.ko.md)
 
 저장소 최상위 폴더에서 명령을 실행하세요. Drum Studio와 Band Studio는 같은 WebAssembly 엔진을 사용합니다. 엔진을 빌드한 뒤 웹 앱을 실행하거나 [로컬 밴드 공연을 준비](band.ko.md#첫-공연-만들기)할 수 있습니다.
 

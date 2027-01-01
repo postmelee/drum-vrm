@@ -1,6 +1,6 @@
 # Band Studio on your computer
 
-**English** · [한국어](band.ko.md) · [User guides](README.md) · [Local setup](development.md#install-the-tools)
+**English** · [한국어](band.ko.md) · [User guides](README.md) · [Local setup](development.md#install-the-tools) · [How it works](../specs/architecture/overview.md)
 
 Stage a song from a Guitar Pro score and a matching recording. The score tells each musician what to play. The recording sets the pace and supplies the sound. Start with the full band, refine individual parts as needed, then choose the camera shots for your video.
 

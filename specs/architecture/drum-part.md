@@ -1,6 +1,6 @@
 # Drum parts for a local ensemble
 
-**English** · [한국어](drum-part.ko.md)
+**English** · [한국어](drum-part.ko.md) · [Architecture overview](overview.md)
 
 [Band Studio](band-stage.md) · [Solo projects](project-format.md) · [Architecture](README.md)
 

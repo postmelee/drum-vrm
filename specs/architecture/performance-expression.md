@@ -1,6 +1,6 @@
 # Technique and constrained performance expression
 
-**English** · [한국어](performance-expression.ko.md)
+**English** · [한국어](performance-expression.ko.md) · [Architecture overview](overview.md)
 
 Musical intent, physical fit, playing technique and optional [head and eye movement](studio-runtime.md#head-movement-and-gaze)
 are separate layers. The original

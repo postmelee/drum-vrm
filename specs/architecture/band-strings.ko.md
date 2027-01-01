@@ -1,6 +1,6 @@
 # 기타와 베이스 연주 동작
 
-[English](band-strings.md) · **한국어**
+[English](band-strings.md) · **한국어** · [아키텍처 개요](overview.ko.md)
 
 [밴드 스튜디오](band-stage.ko.md)의 기타·베이스 연주 기준입니다.
 연주 시각마다 [지판 접촉](band-stage.ko.md#지판-접촉-검사)을 따로 확인합니다.

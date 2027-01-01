@@ -1,6 +1,6 @@
 # Guitar and bass performance
 
-**English** · [한국어](band-strings.ko.md)
+**English** · [한국어](band-strings.ko.md) · [Architecture overview](overview.md)
 
 These rules govern the string players in [Band Studio](band-stage.md).
 The [contact checks](band-stage.md#checking-fretboard-contact) measure the resulting motion.

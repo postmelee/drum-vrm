@@ -1,6 +1,6 @@
 # Local band performance
 
-**English** · [한국어](band-stage.ko.md)
+**English** · [한국어](band-stage.ko.md) · [Architecture overview](overview.md)
 
 [Quick start](../../docs/band.md) · [Architecture](README.md)
 

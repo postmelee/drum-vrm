@@ -1,6 +1,6 @@
 # 로컬 밴드 연주
 
-[English](band-stage.md) · **한국어**
+[English](band-stage.md) · **한국어** · [아키텍처 개요](overview.ko.md)
 
 [빠른 시작](../../docs/band.ko.md) · [아키텍처](README.ko.md)
 

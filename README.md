@@ -6,7 +6,7 @@ Turn drum MIDI into a 3D performance video. Edit a drum solo in your browser or 
 
 **[Try a demo](https://postmelee.github.io/drum-vrm/?demo=1&lang=en) · [Open your own MIDI](https://postmelee.github.io/drum-vrm/?lang=en#import)**
 
-[Use the app](#use-the-app) · [Features](#features) · [Where we’re headed](#where-were-headed) · [Learn more](#learn-more)
+[Use the app](#use-the-app) · [Features](#features) · [Where we’re headed](#where-were-headed) · [Documentation](#documentation)
 
 https://github.com/user-attachments/assets/3f3fd9a9-35c7-4031-88a0-d5da38ce787e
 
@@ -14,9 +14,9 @@ https://github.com/user-attachments/assets/3f3fd9a9-35c7-4031-88a0-d5da38ce787e
 
 ## Use the app
 
-1. **Start** with a demo or drop in a drum MIDI file.
-2. **Edit** the character, kit and camera shots. Add a WAV to match the performance to your recording.
-3. **Save** a project to keep editing or export a video to share.
+1. **Start** with a demo or [load your drum MIDI](docs/projects.md#from-midi-to-video).
+2. **Edit** your [character](docs/models.md), kit and [camera shots](docs/projects.md#edit-the-camera-track).
+3. **Save** a [project](docs/projects.md#save-a-performance) to keep editing or export a [video](docs/export.md#export-a-video) to share.
 
 Your browser processes imported MIDI, WAV and model files locally. Keep the original files and the same engine version to [reopen your project](docs/projects.md#reopen-a-project).
 
@@ -24,15 +24,13 @@ Your browser processes imported MIDI, WAV and model files locally. Keep the orig
 
 | Studio | What you can do | Where it runs |
 | --- | --- | --- |
-| [Drum Studio](docs/projects.md) | Change which hand plays a hit, adjust accents and align a recording. | Web browser |
-| [String Studio](docs/band.md#refine-guitar-or-bass) | Edit guitar and bass fingering and picking directions on the TAB. | [Local setup](docs/development.md#install-the-tools) |
-| [Band Studio](docs/band.md) | Stage a Guitar Pro score with a recording. Choose the cast, instruments, audience and cameras. | [Local setup](docs/development.md#install-the-tools) |
-
-[Change characters](docs/models.md) · [Correct a performance](docs/export.md#review-a-performance) · [Export video](docs/export.md#export-a-video) · [Start a band](docs/band.md)
+| [Drum Studio](docs/projects.md) | Change which hand plays a hit, adjust accents and [sync to a WAV](docs/export.md#align-a-wav). | Web browser |
+| [String Studio](docs/band.md#refine-guitar-or-bass) | Edit guitar and bass [fingering and picking directions](specs/architecture/band-strings.md#fingering-and-picking) on the TAB. | [Local setup](docs/development.md#install-the-tools) |
+| [Band Studio](docs/band.md#make-your-first-take) | Stage a Guitar Pro score with a recording. Choose the cast, instruments, [audience](docs/band.md#add-an-audience) and cameras. | [Local setup](docs/development.md#install-the-tools) |
 
 ## Where we’re headed
 
-**Edit one part and pick up the whole show where you left off.** Today you save individual parts and camera cuts separately. Our next goal is to reopen the cast, stage, edits and playback position together.
+**Edit one part and pick up the whole show where you left off.** Today you save [individual parts](docs/band.md#edit-individual-parts) and [camera cuts](docs/band.md#direct-and-export-the-video) separately. Our next goal is to reopen the cast, stage, edits and playback position together.
 
 ```mermaid
 flowchart TB
@@ -56,10 +54,12 @@ flowchart TB
   class R,B core
 ```
 
-Dashed lines show planned or proposed features. [See how the studios work today](specs/architecture/overview.md)
+Dashed lines show [planned or proposed features](specs/requirements.md#local-ensemble-and-direction).
 
-## Learn more
+## Documentation
 
-[User guides](docs/README.md) · [Supported files and browsers](docs/projects.md#supported-files-and-browsers) · [Developer setup](docs/development.md) · [Technical design](specs/README.md)
+- **Using the studios** · [Guides by task](docs/README.md#work-on-a-performance) · [Supported files](docs/projects.md#supported-files-and-browsers) · [Stage a band](docs/band.md)
+- **How it works** · [Architecture overview](specs/architecture/overview.md) · [Playing technique](docs/performance-foundations.md)
+- **Development** · [Local setup](docs/development.md) · [Technical specifications](specs/README.md)
 
 The code uses the [MIT license](LICENSE). Models, music and videos have separate terms. Check [licenses and credits](docs/README.md#research-and-licenses) before publishing.

@@ -1,6 +1,6 @@
 # 주법과 제약을 지키는 연주 표현
 
-[English](performance-expression.md) · **한국어**
+[English](performance-expression.md) · **한국어** · [아키텍처 개요](overview.ko.md)
 
 음악적 의도, 물리적 맞춤, 연주 주법과 선택적 [고개와 시선 움직임](studio-runtime.ko.md#고개와-시선)을
 분리합니다. 기존 [ADR 0006](../../docs/decisions/0006-technique-and-expression-foundation.md)에

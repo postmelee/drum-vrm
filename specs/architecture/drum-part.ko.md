@@ -1,6 +1,6 @@
 # 로컬 합주용 드럼 파트
 
-[English](drum-part.md) · **한국어**
+[English](drum-part.md) · **한국어** · [아키텍처 개요](overview.ko.md)
 
 [Band Studio](band-stage.ko.md) · [단독 연주 프로젝트](project-format.ko.md) · [아키텍처](README.ko.md)
 

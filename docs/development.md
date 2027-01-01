@@ -1,6 +1,6 @@
 # Local development
 
-**English** · [한국어](development.ko.md) · [User guides](README.md) · [Work entrypoint](handoff.md)
+**English** · [한국어](development.ko.md) · [User guides](README.md) · [Work entrypoint](handoff.md) · [How it works](../specs/architecture/overview.md)
 
 Run commands from the repository root. Drum Studio and Band Studio share a WebAssembly engine. Once you build it, you can run the web app or [prepare a local band performance](band.md#make-your-first-take).
 

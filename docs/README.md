@@ -6,12 +6,13 @@
 
 [Open the English app](https://postmelee.github.io/drum-vrm/?lang=en). Use the globe menu on the home page or in the studio to choose **English / 한국어 / [日本語](https://postmelee.github.io/drum-vrm/?lang=ja)** without reloading.
 
-[Features](#work-on-a-performance) · [Supported files](projects.md#supported-files-and-browsers) · [Architecture](../specs/architecture/overview.md) · [Licenses](#research-and-licenses)
+[Guides by task](#work-on-a-performance) · [How it works](../specs/architecture/overview.md) · [Development](#develop-and-verify) · [Licenses](#research-and-licenses)
 
 ## Work on a performance
 
 | Task | Guide |
 | --- | --- |
+| Use your own files | [Supported files and browsers](projects.md#supported-files-and-browsers) · [Import MIDI](projects.md#from-midi-to-video) |
 | Start from a link or a drum tab | [Bookmark setup and preview audio](projects.md#start-with-a-link-or-bookmark) |
 | Find a character and check its terms | [Character models](models.md) |
 | Compare performers on the same part | [Switch models](models.md#compare-the-same-performance-across-models) · [Demo scores](calibration.md#try-a-demo-score) |
@@ -20,7 +21,7 @@
 | Play along with a recording | [Align a WAV](export.md#align-a-wav) · [Review hits and timing](export.md#review-a-performance) |
 | Save a session and relink the originals | [Local projects](projects.md) · [Saved corrections](projects.md#saved-corrections) |
 | Set up a shot and save the result | [Edit the camera track](projects.md#edit-the-camera-track) · [Export a video](export.md#export-a-video) |
-| Stage a band locally | [Prepare the show and edit parts](band.md) |
+| Stage a band locally | [Prepare a take](band.md#make-your-first-take) · [Edit parts](band.md#edit-individual-parts) · [Camera and video](band.md#direct-and-export-the-video) |
 
 ## Develop and verify
 
