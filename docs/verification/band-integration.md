@@ -52,7 +52,7 @@ for this run was `fc92b600c54fbb12203ff61d4de193d3f37e0d91e6d917d074640338a10841
 Local macOS arm64, Node 24.15.0, Chrome 159 and FFmpeg 8.1. Scores,
 recordings, local models, generated pages and captures stayed private.
 
-- Formatting, Clippy, the release workspace suite (561 drum and 20 fret
+- Formatting, Clippy, the debug and release workspace suites (561 drum and 20 fret
   tests), type checking and the production web build passed. Vitest passed
   1,455 tests in 162 files with three workers and a 30 s timeout. The band
   subset passed 375 tests in 45 files. The review commands passed 32 tests.
@@ -108,6 +108,33 @@ audit found no issues in 1,980 frames. Shared stick adjustments went from
 against approximate geometry. They include small positive gaps. The 1 s
 720p30 command-line export decoded to 30 H.264 frames with one second of
 AAC. The midpoint showed the selected drummer, kit and bass player.
+
+Adding a guitar part to the exercise gave a three-person cast. A shorter
+six-bar version did not provide a unique alignment. The full 16-bar
+exercise matched all 94 drum onsets. A fresh build with the same 19 motion
+clips generated 228 listeners and 40 visits. The forward and shuffled
+seeks matched in both rooms. All 7,296 sampled performer values agreed
+with the empty room. All seven shots on the edited track survived file reload,
+a position swap, and instrument and kit changes.
+
+### Fitted restore remains open
+
+Repeated one of the [previously rejected transfers](layout-wrist-continuity.md)
+on v78. Use arrangement A, the Raised layout (floor tom at 82 cm) and
+the recorded Seed-san fitted profile. Pass the same source plan, rig and
+kit to `Performance.from_json_with_profile`, then serialize with
+`prepared_json`. Restore in that same WASM module with the original MIDI
+hash and requested profile. The plan contained 3,097 hits, including 1,913
+assigned to hands and three unassigned. The conservative grip was selected.
+`from_prepared_json` rejected a hand orientation under the requested grip
+policy. This reproduces an internal transfer failure from v76 and v77.
+The browser project-opening workflow and the Mounted layout were not
+retested here. No corruption of a saved user project was demonstrated.
+
+For the next restore change, check the selected grip in both serial and
+worker planning. Require a same-build round trip with the original
+assignments and edits, plus a rejected-input control that keeps the
+previous performance usable. Keep the hand orientation check in force.
 
 Keep the [crowd recovery limits](arm-recovery.md) and earlier fitted
 rejection cases as separate regressions. Coverage here excludes clearance
