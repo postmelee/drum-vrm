@@ -193,6 +193,16 @@ export class PlayerRig {
   solve(chain: Limb, target: Vector3, pole: Vector3, end: Quaternion) {
     const start = this.local(chain.a),
       dest = target.clone();
+    const side = chain === this.arms.left ? 'left' : chain === this.arms.right ? 'right' : undefined;
+    if (this.frets && side) {
+      // The elbow can travel around the shoulder-to-wrist axis. Start
+      // with its outward pole, then favour the line of this actual palm.
+      const axis = dest.clone().sub(start).normalize();
+      const knuckle = this.fingers[side][2].offset.clone().applyQuaternion(end).normalize();
+      const roll = pole.clone().projectOnPlane(axis);
+      if (roll.lengthSq() > 1e-6)
+        pole = roll.normalize().addScaledVector(knuckle, side === 'left' ? -0.66 : -0.68);
+    }
     const elbow = solveBentChain(start, dest, chain.lengths, pole);
     this.aim(chain.a, chain.axes[0], elbow.clone().sub(start));
     const forearm = dest.clone().sub(elbow).normalize();

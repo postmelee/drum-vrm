@@ -124,7 +124,10 @@ See the [round-trip checks](../../docs/verification/band-string-parts.md).
   in the string plane by −0.24 radians in free playing, fading to
   −0.03 at a loaded mute, in addition to the local pick angle. Move
   the elbow back over the bridge phrase. Leave more of the return to
-  the forearm on the side of the arc toward thicker strings.
+  the forearm on the side of the arc toward thicker strings. At the bridge,
+  solve the approach to the measured wrist and turn the grip toward the
+  forearm by up to 0.225 radians in the string plane. The elbow pole also
+  follows the player's wrist-to-middle-knuckle line on both arms.
 - Keep the hand near a palm mute for 300 ms on each side. Fade this
   preference out over the following 500 ms. Overlapping windows combine
   by multiplying the two release amounts. Only the actual mute loads the
@@ -146,9 +149,12 @@ The [grip](../../src/band/pick-grip.ts) uses the thumb pad and side of a
 flexed index on opposite faces of a [1 mm blade](../../src/band/gear/plectrum.ts).
 Measure posed skin against its outline at fit time. Adjust the two contact
 depths toward 0.08 mm of overlap, with an offset search up to 4 mm if
-needed. Keep the fitted shape rigid through the stroke and return. The
-little-finger side of the measured hand supports the heel where available.
-Skin compression is not simulated.
+needed. If the thumb base sits over 3 mm below the reference plane,
+test three other pinch directions. Aim for 9 mm of visible tip. Slide the
+hand back along the blade by up to 3.8 mm, halving that shift until both
+absolute gaps are below 0.25 mm or keeping the original pinch. The grip
+stays rigid on the stroke and return. The little-finger side of the measured
+hand supports the heel where available. Skin compression is not simulated.
 
 At the base of the middle, ring and little fingers the reference flexions
 are 23°, 28°, 7° in free picking and 6°, 11°, 4° at the bridge. Modulate
@@ -157,8 +163,12 @@ little finger at its base by 12.6° to 13.2° with up to −2° of axial roll.
 [Predict clearance](../../src/band/grip-clearance.ts) by interpolating
 six skin samples across effort and bridge load. Rotate around the tip
 toward the heel axis when needed. Allow the guitar clearance plane to
-follow 57% of pick lift. On bass maintain the next attack's clearance
-through the return.
+follow 57% of pick lift. For the second tilt on bass, reserve room for the next
+attack and lower the clearance plane by 68% of lift beyond 7 mm. To do this,
+combine the thumb and index with the three free fingers. Each projected
+vertex limits tilt about the tip in two directions. Target 0.62 mm of
+extra room and limit rotation to 0.258 radians in free playing, falling
+to 0.018 radians with full bridge support.
 
 The frame audit records blade gap, overlap, missing projections and
 exposed length by face in `blade`. It reports the maximum angle between
@@ -212,8 +222,9 @@ audible muting or collision clearance for the complete body.
   distinct grip. The minimum gap over each clipped interval occurs at
   an endpoint. The fitter samples 32 additional positions in the first
   quarter of an incoming slide and in the last quarter of a release
-  slide held by the grip. It checks the landing and approach with the
-  live pressure correction. In rests over 1.42 seconds after an
+  slide held by the grip. On a bent chord also check each eighth of
+  its duration before the grip starts moving. Rank candidates by the
+  worst sampled error using the live pressure correction. In rests over 1.42 seconds after an
   unconnected release, the free fingers spread over 120 ms and the
   wrist relaxes into a lightly arched posture over 200 ms. The hand
   settles toward the middle of the neck over 540 ms after an 80 ms delay.
@@ -229,6 +240,17 @@ audible muting or collision clearance for the complete body.
   the index rolls into or out of a barre, the free little finger can
   arc outward up to another 7 mm along the neck and 3 mm across it.
   These offsets disappear at the seated endpoints and skip planted pads.
+  Stagger stops within the available fret lane, accounting for hand width.
+  For a dead stroke or a lower-numbered finger sharing the same fret,
+  limit the normal release delay to 2 ms. A free little finger may
+  approach a loaded pair from up to 1.8 mm farther outside.
+  [Hand measurements](../../src/band/fret-profile.ts) include index and
+  middle lengths, thumb-to-index ratio and index-to-little knuckle span.
+  The span blends narrow and wide poses over 42–49 mm. A fitted thumb
+  can adjust by up to 12 mm behind the neck. The pad can roll toward
+  the edge of a stop to clear a neighbouring vibrating course. During a
+  transition, allow up to three lateral corrections of at most 0.68 mm
+  each per adjacent course and recheck depth on the written wire.
   The [hand solver](../../src/band/palm.ts) tests curved
   and flattened poses with the measured hand. It scores palm and thumb
   clearance against a tapered neck, wrist deviation, reach, pad pressure
@@ -260,11 +282,12 @@ audible muting or collision clearance for the complete body.
   a half turn.
   The instrument anticipates a long reach with a smoothed 60 Hz support
   curve. The scalar reach adjustment changes by at most 0.21 m/s.
-  A separate, loose [outer cuff](../../src/band/sleeves.ts) can be drawn
-  back from the wrist if an underlying surface covers the joint.
-  With continuous inner coverage further up the forearm the picking
-  cuff gathers 33.5% of forearm length behind the wrist. Otherwise
-  an eligible cuff draws back by 10%. Skin and bones keep their lengths.
+  Draw a loose [outer cuff](../../src/band/sleeves.ts) back only over
+  an underlying surface. A separate cuff gathers 10% of a forearm
+  length behind the wrist or 33.5% on the picking side with extended
+  coverage. In a merged mesh, group connected surfaces around the wrist
+  and test the covering layer and underlying arm independently. Gather
+  eligible cloth to 20.5% without rewriting skin, bone lengths or face normals.
   Finger coverage along a short wire segment cannot certify all skin,
   clothing and neighbouring string clearances.
 
@@ -275,9 +298,14 @@ audible muting or collision clearance for the complete body.
   for large shifts. The feet stay planted while weight changes sides.
   The nominal strap drop is 23.5% of fretting arm length on guitar and
   25% on bass, capped at 134 mm. Starting neck pitches are 0.679 and
-  0.736 radians. The support curve starts drawing the neck toward the
-  shoulder around 84% of arm reach. The instrument follows weight
-  transfer with a 92 ms lag. The jack and camera sample the same pose.
+  0.736 radians. Start bringing the neck toward the shoulder at 84% of
+  arm reach, decreasing to 79.5% as the scale-to-arm ratio crosses
+  1.89–2.13. The instrument follows weight transfer with a 92 ms lag.
+  The jack and camera sample the same pose.
+  Before suspension, sample the picking wrist at 6 Hz. Use a single
+  upward and inward shift for the performance. Aim for 90% arm reach
+  at the 98.5th percentile of required travel and 92.3% at the peak.
+  Limit travel to 52 mm on guitar and 37 mm on bass.
 - The [strap](../../src/band/strap.ts) follows the left shoulder in a
   frame aligned with the upper torso. To measure the shoulder once, aim
   the left upper arm down and slightly back, then restore its rotation.

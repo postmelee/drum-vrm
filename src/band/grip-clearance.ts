@@ -32,3 +32,57 @@ export function clearStrings(
   }
   return new Quaternion().setFromAxisAngle(axis, Math.min(0.2, roll));
 }
+
+// Turning away from the strings on just one side can bury the thumb.
+// In the tangent plane about the pick tip each vertex constrains the
+// tilt to a half-plane. Project onto their intersection, keeping a
+// smaller angular budget as the heel takes the weight.
+export function seatGrip(
+  plate: Quaternion, roll: Quaternion, bridge: number, plane: number, grip: V[],
+  shapes: V[][], effort: number, low: V[] = [],
+) {
+  const q = roll.clone().multiply(plate);
+  const k = bridge < 0.5 ? 0 : 2, t = 2 * bridge - k / 2;
+  const max = 0.24 * (1 - bridge) + 0.018;
+  let count = 0;
+  const p = v(), upper = v();
+  const target = plane + 0.00062;
+  function add() {
+    p.applyQuaternion(q);
+    if (p.z - target <= max * (Math.abs(p.x) + Math.abs(p.y))) (low[count++] ??= v()).copy(p);
+  }
+  for (const point of grip) {
+    p.copy(point);
+    add();
+  }
+  for (let i = 0; i < shapes[k].length; i++) {
+    p.lerpVectors(shapes[k][i], shapes[k + 1][i], effort)
+      .lerp(upper.lerpVectors(shapes[k + 2][i], shapes[k + 3][i], effort), t);
+    add();
+  }
+  let x = 0, y = 0;
+  for (let i = 0; i < count; i++) {
+    const a = low[i], h = target - a.z;
+    if (a.x * x + a.y * y >= h - 1e-8) continue;
+    const r = Math.hypot(a.x, a.y);
+    if (r < 0.005) continue;
+    const u = a.x / r, w = a.y / r;
+    const cx = u * h / r, cy = w * h / r;
+    let from = -Infinity, to = Infinity;
+    for (let j = 0; j < i; j++) {
+      const b = low[j], along = b.y * u - b.x * w;
+      const room = target - b.z - cx * b.x - cy * b.y;
+      if (along > 1e-7) from = Math.max(from, room / along);
+      if (along < -1e-7) to = Math.min(to, room / along);
+    }
+    if (from > to) break;
+    const d = Math.max(from, Math.min(to, 0));
+    x = cx - d * w;
+    y = cy + d * u;
+  }
+  const slope = Math.hypot(x, y);
+  if (slope > 1e-6) {
+    const axis = v(y / slope, -x / slope, 0);
+    roll.premultiply(new Quaternion().setFromAxisAngle(axis, Math.min(max, Math.atan(slope))));
+  }
+}

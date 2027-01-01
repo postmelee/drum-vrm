@@ -775,3 +775,21 @@ describe('swept plectrum depth', () => {
     }
   });
 });
+
+it('splits the space above a crowded stop without rolling a pad off the high fret', () => {
+  const f = frame(0, [
+    note({ string: 6, finger: 4, fret: 14 }),
+    note({ string: 5, finger: 2, fret: 13 }),
+    note({ string: 4, finger: 3, fret: 14 }),
+  ]);
+  const p = part(f);
+  const { fingers, contacts } = fretting(p, 0.648, 0, 0.05);
+  expect(contacts.map(c => c.string)).toEqual([6, 5, 4]);
+  const [, middle, ring, little] = fingers;
+  expect(ring.tip.x).toBeGreaterThan(fretX(0.648, 14));
+  expect(ring.tip.x).toBeLessThan(fretX(0.648, 13));
+  expect(ring.tip.x - little.tip.x).toBeCloseTo(middle.tip.x - ring.tip.x, 6);
+  expect(little.tip.x).toBeGreaterThan(fretX(0.648, 14));
+  expect(fretting(p, 0.648, -0.2, 0.05).release).toBeCloseTo(0.008);
+  expect(fretting(p, 0.648, 0, 0.05).release).toBe(0);
+});

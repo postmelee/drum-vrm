@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
-import { clearStrings } from '../src/band/grip-clearance';
-import { pickFinger } from '../src/band/pick-grip';
+import { clearStrings, seatGrip } from '../src/band/grip-clearance';
+import { pickExposure, pickFinger } from '../src/band/pick-grip';
 import { solveBentChain } from '../src/rig-humanoid';
 import {
   alignForearm,
@@ -254,5 +254,36 @@ describe('side grip on a plectrum', () => {
     const contact = result.last.clone().addScaledVector(result.direction, result.bearing);
     expect(contact.distanceTo(base)).toBeLessThan(0.061);
     expect(contact.distanceTo(result.target)).toBeGreaterThan(0.07);
+  });
+});
+
+describe('pick seating across hand sizes', () => {
+  it('reserves the narrow exposed end of a real pick and keeps a finite pinch on its wide section', () => {
+    expect(pickExposure(0.013, 0.0091)).toBe(0);
+    expect(pickExposure(0.011, 0.006)).toBeCloseTo(0.003, 9);
+    expect(pickExposure(0.002, 0.012)).toBeCloseTo(0.0038, 9);
+  });
+
+  it('lifts the thumb and curled fingers together with no pick-tip translation', () => {
+    const held = [new Vector3(0.023, 0.024, -0.0004)];
+    const curled = [new Vector3(0.024, -0.028, 0.001)];
+    const shapes = Array.from({ length: 6 }, () => curled);
+    const plate = new Quaternion();
+    const scratch: Vector3[] = [];
+    const place = (bridge: number) => {
+      const turn = new Quaternion();
+      seatGrip(plate, turn, bridge, 0.0024, held, shapes, 0.42, scratch);
+      return turn;
+    };
+    const free = place(0);
+    for (const pt of [...held, ...curled])
+      expect(pt.clone().applyQuaternion(free).z).toBeGreaterThan(0.0024);
+    expect(place(1).angleTo(plate)).toBeLessThanOrEqual(0.018001);
+    // Neither a second pose nor the previous scratch length can leak back through a seek.
+    const raised = new Quaternion();
+    seatGrip(plate, raised, 0, -0.1, held, shapes, 0.42, scratch);
+    expect(raised.angleTo(plate)).toBe(0);
+    expect(place(0).angleTo(free)).toBeLessThan(1e-7);
+    expect(place(0).angleTo(plate)).toBeGreaterThan(0.018);
   });
 });
