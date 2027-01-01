@@ -1,4 +1,5 @@
 import './band.css';
+import { addStudioHome, isStudioWeb } from './studio-home';
 import { createElement, Maximize, Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { msg, setLocale, translate } from '../i18n';
@@ -37,7 +38,7 @@ const shell = el('app');
 shell.innerHTML = `
 <header class="top">
   <div class="brand" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-  <h1></h1><small class="optional">BAND STUDIO</small>
+  <div class="headline"><h1></h1><small class="optional">BAND STUDIO</small></div>
   <label class="push" for="lens">${tr('Camera', '카메라')}</label>
   <select id="lens"></select>
   <button id="tab" aria-pressed="false" aria-controls="tabPanel">${tr('TAB', '타브')}</button>
@@ -119,6 +120,7 @@ shell.innerHTML = `
   <h2 id="partTitle">${tr('Drum part', '드럼 파트')}</h2>
   <p id="partName"></p>
   <p id="partSummary"></p>
+  ${isStudioWeb ? `<a class="drum-studio-link" href="../?studio=1&amp;sample=side-street&amp;lang=${ko ? 'ko' : 'en'}" target="_blank" rel="noopener">Drum Studio ↗</a>` : ''}
   <input id="drumFile" type="file" accept=".drumpart.json,.drumvrm.json,.json" hidden>
   <form method="dialog">
     <button id="choosePart" type="button">${tr('Open part or project…', '파트 또는 프로젝트 열기…')}</button>
@@ -155,6 +157,7 @@ shell.innerHTML = `
   <form method="dialog"><button>${tr('Close', '닫기')}</button></form>
 </dialog>
 <dialog id="errorDialog"><p id="errorText"></p><form method="dialog"><button>${tr('Close', '닫기')}</button></form></dialog>`;
+const home = addStudioHome(shell.querySelector('header')!);
 shell.querySelector('h1')!.textContent = show.title;
 el('credits').textContent = notices;
 const frame = el('stage'),
@@ -436,7 +439,7 @@ async function start(stage: BandStage) {
   }
   const refresh = () => { updateAnalysis(); render(); };
   function soloURL(index: number) {
-    const url = new URL('String Studio.html', location.href);
+    const url = new URL(isStudioWeb ? '../strings/' : 'String Studio.html', location.href);
     url.search = new URLSearchParams({
       time: String(now), player: String(index + 1), view: 'grip',
       instruments: stage.gear.strings.join(','), 'stage-order': stage.stageOrder,
@@ -505,13 +508,13 @@ async function start(stage: BandStage) {
     );
     seek.title = clock(t) + ' · ' + shotName(shots[i]);
   };
-  button('tab').onclick = () => {
-    const visible = !!el('tabPanel').hidden;
+  function showTab(visible: boolean) {
     el('tabPanel').hidden = !visible;
     document.body.dataset.tab = visible ? 'yes' : 'no';
     setPressed('tab', visible);
     if (visible) render();
-  };
+  }
+  button('tab').onclick = () => showTab(!!el('tabPanel').hidden);
   button('follow').onclick = () => {
     follow = !follow;
     changeView(follow ? 'fret-' + part : 'auto');
@@ -615,6 +618,7 @@ async function start(stage: BandStage) {
     movie.hidden = true;
     cancelMovie.hidden = false;
     cancelMovie.focus();
+    if (home) home.inert = true;
     const controls = shell.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(
       'button:not(#cancelMovie):not(#bell):not(dialog *):not(.notification *),select,input',
     );
@@ -652,6 +656,7 @@ async function start(stage: BandStage) {
       encoding = undefined;
       orbit.enabled = wasOrbit;
       for (const node of controls) node.disabled = false;
+      if (home) home.inert = false;
       movie.hidden = false;
       cancelMovie.hidden = true;
       resize();
@@ -697,6 +702,9 @@ async function start(stage: BandStage) {
     stage.render(0);
   } else {
     if (now > 0) media.currentTime = now;
+    // Use the room below a 16:9 shot on a portrait phone for the live TAB.
+    if (isStudioWeb && matchMedia('(max-width: 625px) and (min-height: 750px)').matches &&
+        frame.clientHeight - frame.clientWidth * 9 / 16 >= 190) showTab(true);
     resize();
     const edits = params.get('edits'),
       view = params.get('view');

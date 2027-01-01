@@ -1,6 +1,6 @@
 {
   "name": "drum-vrm",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -28,7 +28,7 @@
     "build:wasm": "wasm-pack build crates/drum-engine --target web --out-dir ../../src/wasm --out-name drum_engine --release",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build:web": "npm run typecheck && vite build",
+    "build:web": "npm run typecheck && vite build && node scripts/check-web-studios.mjs",
     "build": "npm run build:wasm && npm run build:web",
     "preview": "vite preview --host localhost",
     "licenses": "node scripts/licenses.mjs",

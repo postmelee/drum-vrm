@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createServer, defineConfig, type Plugin, searchForWorkspaceRoot } from 'vite';
+import { publicStudios } from './scripts/public-studios.ts';
 import { songSearchPlugin } from './scripts/song-search.ts';
 import { localCharacterLibrary } from './scripts/local-character-library.ts';
 
@@ -28,7 +29,7 @@ function grooveAsset(): Plugin {
 
 export default defineConfig(({mode})=>({
   base: '/drum-vrm/',
-  plugins: [localCharacterLibrary(),songSearchPlugin(),grooveAsset()],
+  plugins: [localCharacterLibrary(),songSearchPlugin(),grooveAsset(),publicStudios()],
   define: {
     'import.meta.env.STUDIO_BETA':mode==='studio-beta',
     'import.meta.env.SEARCH_SCORES': Boolean(process.env.BRAVE_SEARCH_API_KEY),
@@ -41,5 +42,11 @@ export default defineConfig(({mode})=>({
     deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**',
       '**/.local/**', '**/character-library/**', '**/vroid-hub/**', '**/credential*.json*', '**/*.sqlite*'],
   } },
-  build: { target: 'es2022', sourcemap: mode!=='studio-beta' },
+  build: {
+    target: 'es2022',
+    sourcemap: mode!=='studio-beta',
+    rolldownOptions: {
+      input: ['index.html', 'band/index.html', 'strings/index.html', 'instruments/index.html'],
+    },
+  },
 }));

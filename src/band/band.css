@@ -49,6 +49,30 @@ header.top {
   border-bottom: 1px solid #292f37;
   min-height: 58px;
 }
+.headline {
+  display: contents;
+}
+[data-studio-web] .headline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+[data-studio-web] .headline small {
+  display: block;
+  order: -1;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: 620;
+  letter-spacing: .05em;
+}
+[data-studio-web] .headline h1 {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+}
 h1 {
   font-size: 16px;
   font-weight: 580;
@@ -501,6 +525,28 @@ summary {
   }
 }
 @media (max-width: 625px) {
+  [data-studio-web] header.top {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    padding-block: 6px;
+  }
+  [data-studio-web] .headline {
+    grid-column: 2 / 4;
+    gap: 8px;
+  }
+  [data-studio-web] .headline h1 {
+    min-width: 0;
+    padding-left: 8px;
+    font-size: 13px;
+  }
+  [data-studio-web] #bell {
+    justify-self: end;
+  }
+  [data-studio-web] header.top #lens {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
   header.top {
     flex-wrap: wrap;
   }
@@ -581,6 +627,33 @@ summary {
   }
   .xs {
     display: none;
+  }
+}
+@media (max-width: 520px) {
+  [data-studio-web] .transport {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    row-gap: 3px;
+  }
+  [data-studio-web] #current {
+    grid-column: 1 / 3;
+    font-size: 12px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  [data-studio-web] footer {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding-block: 7px;
+  }
+  [data-studio-web] footer button,
+  [data-studio-web] footer #cancelMovie {
+    margin: 0;
+    padding-inline: 2px;
+    min-height: 36px;
+    white-space: normal;
+    word-break: keep-all;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -680,3 +753,12 @@ summary {
   footer .xs { display: none; }
   footer { flex-wrap: wrap; }
 }
+
+.drum-studio-link {
+  display: inline-flex;
+  color: var(--accent);
+  padding-block: 8px;
+  margin-bottom: 10px;
+  text-decoration: none;
+}
+.drum-studio-link:hover { text-decoration: underline; }

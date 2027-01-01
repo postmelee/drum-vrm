@@ -1,4 +1,5 @@
 import './style.css';
+import { addStudioHome } from '../studio-home';
 import { drumFloor, drumView } from './drum-view';
 import * as T from 'three';
 import { createElement, Download, Rotate3d, Plus, Minus, Focus, CircleHelp } from 'lucide';
@@ -56,6 +57,7 @@ main.innerHTML = `
   <details><summary>${tr('Credits and licenses', '출처 및 라이선스')}</summary><pre></pre></details>
   <form method="dialog"><button>${tr('Close', '닫기')}</button></form>
 </dialog><dialog id="failure"><p></p><form method="dialog"><button>${tr('Close', '닫기')}</button></form></dialog>`;
+addStudioHome(main.querySelector('.bar')!);
 const help = document.querySelector('dialog')!;
 btn('help').onclick = () => {
   help.querySelector('pre')!.textContent = new TextDecoder().decode(read('credits'));

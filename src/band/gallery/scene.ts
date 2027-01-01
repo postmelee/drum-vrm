@@ -7,12 +7,10 @@ import { pieceInstrument } from '../../types';
 import { initializeWasm } from '../../wasm-runtime';
 import { measureBackline, parseBackline } from '../backline';
 import { applyKitModel, type KitId } from '../kits';
+import { bytes } from '../embedded';
 
 export function read(id: string) {
-  const bin = atob(document.getElementById(id)!.textContent!);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
+  return bytes(id, true);
 }
 
 export async function buildKit(id: KitId) {

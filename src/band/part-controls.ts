@@ -110,6 +110,14 @@ export function partControls(
       if (!state?.drumRefit && !state?.stringRefit) return;
       const { drumRefit, stringRefit, ...rest } = state;
       history.replaceState(rest, '');
+      if ((drumRefit?.file && drumRefit.revision !== revision) ||
+          (stringRefit?.edits?.length && stringRefit.revision !== revision)) {
+        feedback.store.post('project', 'warning', {
+          title: tr('The performance changed. Reopen the edited parts.',
+            '공연이 변경되었습니다. 편집한 파트를 다시 열어 주세요.'),
+        });
+        return;
+      }
       if (stringRefit?.revision === revision && stringRefit.edits?.length) {
         try {
           stage.strings.install(stringRefit.edits);

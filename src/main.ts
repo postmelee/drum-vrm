@@ -2669,7 +2669,23 @@ if (import.meta.env.DEV && import.meta.env.DRUM_CONNECT && location.hash.startsW
     }
   })();
 } else if (pageParams.get('studio') === '1') {
-  void initializeStudio(!!import.meta.env.STUDIO_BETA);
+  if (pageParams.get('sample') === 'side-street') {
+    // Use the same exported SMF as the band. An import started by the user
+    // always takes precedence over a late response for the example.
+    const generation = loadGeneration;
+    void initializeStudio(true).then(async () => {
+      const current = () => generation === loadGeneration && !disposed && !bytes && !busy && !modelBusy && !exporting;
+      if (!current()) return;
+      try {
+        const response = await fetch(import.meta.env.BASE_URL + 'sample/score.mid', { cache: 'no-cache', signal: AbortSignal.timeout(20000) });
+        if (!response.ok) throw Error('Sample MIDI unavailable');
+        const data = new Uint8Array(await response.arrayBuffer());
+        if (current()) await loadFile(data, 'Side Street.mid');
+      } catch {
+        if (current()) midiStartError(msg('Could not load the sample MIDI.', '예제 MIDI를 불러올 수 없습니다.'));
+      }
+    });
+  } else void initializeStudio(!!import.meta.env.STUDIO_BETA);
 } else {
   app.hidden = true;
   const { mountLanding } = await import('./landing').catch(() => ({ mountLanding: null }));

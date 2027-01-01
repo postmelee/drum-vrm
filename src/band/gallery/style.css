@@ -486,6 +486,17 @@ summary {
   min-width: 0;
 }
 @media (max-width: 400px) {
+  [data-studio-web] .bar {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  [data-studio-web] .bar strong {
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  [data-studio-web] .bar button {
+    min-width: 36px;
+  }
   #make,
   #spec {
     white-space: normal;

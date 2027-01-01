@@ -1,0 +1,26 @@
+.studio-home {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.studio-home[inert] {
+  opacity: 0.4;
+}
+.studio-home:hover {
+  color: var(--text);
+  background: var(--active);
+}
+.studio-home:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (max-width: 900px) {
+  .studio-home + .brand,
+  .studio-home + .mark {
+    display: none;
+  }
+}

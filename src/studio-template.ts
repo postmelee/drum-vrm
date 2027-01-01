@@ -49,7 +49,9 @@ export function mountStudioChrome(root: HTMLElement, compact = matchMedia('(max-
 /** Action-first workspace. Detailed diagnostics live in Analysis. */
 export const studioTemplate = `  <header class="toolbar">
     <div class="project-title">
-      <img id="studio-logo" src="${import.meta.env.BASE_URL}icons/headphones.png" alt="">
+      <a id="drum-home" href="?lang=en" aria-label="${msg('Home', '홈')}" title="${msg('Home','홈')}">
+        <img id="studio-logo" src="${import.meta.env.BASE_URL}icons/headphones.png" alt="">
+      </a>
       <div id="modes" role="group" aria-label="${msg('Workspace','작업 모드')}">
         <button id="view-mode" aria-pressed="true">${msg('View','보기')}</button>
         <button id="edit-mode" aria-pressed="false" aria-controls="roll-detail">${msg('Edit','편집')}</button>

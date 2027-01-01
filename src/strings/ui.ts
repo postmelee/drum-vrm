@@ -3,6 +3,7 @@ import {
   Download, Focus, FolderOpen, Minus, Plus, Redo2, Repeat2, RotateCcw, Search, SkipBack, SkipForward, Undo2,
 } from 'lucide';
 import { bindAttribute, bindText, msg } from '../i18n';
+import { addStudioHome } from '../band/studio-home';
 import { NotificationFeedback } from '../notification-feedback';
 import { NotificationStore } from '../notification-store';
 import { mountNotifications } from '../notifications';
@@ -158,6 +159,7 @@ export function layout(song: string, credits: string) {
     </dialog>
     <dialog id="problem"><pre id="detail"></pre><form method="dialog"><button>${t('Close', '닫기')}</button></form></dialog>`;
   shell.querySelectorAll<HTMLElement>('[data-text]').forEach(n => bindText(n, texts[Number(n.dataset.text)]));
+  addStudioHome(shell.querySelector('.identity')!);
   document.title = song + ' · String Studio';
   shell.querySelector('h1')!.textContent = song;
   el('notices').textContent = credits;
