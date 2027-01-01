@@ -2,7 +2,16 @@ use super::*;
 use crate::phrase_tests::reference_native_phrase;
 
 pub(super) fn planned(notes: &[(u32, u8, u8)], limbs: &[usize]) -> (Motion, Motion) {
+    planned_with_tom(notes, limbs, [0.; 3])
+}
+
+fn planned_with_tom(notes: &[(u32, u8, u8)], limbs: &[usize], shift: Vec3) -> (Motion, Motion) {
     let (mut q, p) = reference_native_phrase(notes);
+    if shift != [0.; 3] {
+        let tom = q.kit.iter_mut().find(|piece| piece.id == "tomLow").unwrap();
+        tom.position = add(tom.position, shift);
+        crate::contact::apply(&mut q, &p);
+    }
     for (hit, &hand) in q.hits.iter().zip(limbs) {
         q.hand_overrides.insert(hit.source_event_id.clone(), hand);
     }
@@ -156,6 +165,69 @@ fn an_off_grid_grip_turn_keeps_the_bead_path_and_replays_on_either_side() {
         assert!(peak[1][0] < peak[0][0]);
         assert!(peak[1][1] < 0.5 * peak[0][1]);
         assert_eq!(replay.evaluate_rig(hit + dir * 0.022), mid);
+    }
+}
+
+#[test]
+fn shifted_floor_toms_release_continuously_toward_the_open_hat() {
+    // Compare an outgoing stroke and a return trip. Change the playing
+    // distance without changing either the limb or the contact times.
+    for (notes, index, shift) in [
+        (&[(196, 43, 91), (112, 46, 113)][..], 0, [-0.02, 0., 0.]),
+        (
+            &[(218, 46, 120), (145, 43, 105), (97, 46, 120)][..],
+            1,
+            [0.04, 0., 0.03],
+        ),
+    ] {
+        let (mut source, replay) = planned_with_tom(notes, &[1; 3][..notes.len()], shift);
+        let t = source.plan.hits[index].time;
+        let first_step = t + 1. / 960.;
+        assert_eq!(
+            source.evaluate_rig(first_step),
+            replay.evaluate_rig(first_step)
+        );
+        source.impacts[1].clear();
+        for hit in &source.plan.hits {
+            assert_eq!(hit.limb, Some(1));
+            assert_eq!(source.evaluate_rig(hit.time), replay.evaluate_rig(hit.time));
+        }
+
+        let hand = |m: &Motion, at| m.playback_arms(at).unwrap().hands[1].unwrap();
+        let contact = hand(&source, t);
+        let before = distance(contact.end, hand(&source, first_step).end);
+        let after = distance(contact.end, hand(&replay, first_step).end);
+        assert!(before > 8. / 960., "{shift:?} produced {before} m");
+        assert!(before > 2. * distance(contact.tip, hand(&source, first_step).tip));
+        assert!(after <= 8. / 960. && after < 0.8 * before);
+
+        // Check the whole release and the return to the original route. A
+        // smaller first step alone could simply postpone the discontinuity.
+        let mut peak = [0_f64; 2];
+        let mut last = [contact.end; 2];
+        let mut previous = [[0.; 3]; 2];
+        let mut acceleration_sq = [0.; 2];
+        for i in 1..=336 {
+            let at = t + i as f64 / 7680.;
+            let raw = source.recovery_sample(1, at).unwrap();
+            let fixed = replay.recovery_sample(1, at).unwrap();
+            assert!(raw.allows(fixed.before, crate::posture::MARGIN));
+            assert_eq!(raw.hands[1].tip, fixed.hands[1].tip);
+            for (j, h) in [raw.hands[1], fixed.hands[1]].into_iter().enumerate() {
+                let step = sub(h.end, last[j]);
+                peak[j] = peak[j].max(dot(step, step));
+                if i > 1 {
+                    // Equal steps in time give both curves the same scale factor.
+                    let delta = sub(step, previous[j]);
+                    acceleration_sq[j] += dot(delta, delta);
+                }
+                last[j] = h.end;
+                previous[j] = step;
+            }
+        }
+        assert_eq!(last[0], last[1]);
+        assert!(peak[1] < peak[0]);
+        assert!(acceleration_sq[1] < acceleration_sq[0]);
     }
 }
 
