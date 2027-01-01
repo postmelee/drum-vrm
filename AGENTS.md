@@ -7,6 +7,16 @@
 - Keep scope and acceptance on the issue; explain the final change, executed checks and limitations in the PR. Complex work may need one linked plan or evidence report; scale the process to the change.
 - Do not merge a PR without the owner's instruction. Release tags, GitHub Releases and Pages deployment require separate explicit approval of the reviewed batch and exact candidate commit. CI success and previous approvals are insufficient. Follow the [release policy](docs/release-policy.md).
 
+## Shared direction and stopping criteria
+
+Help a musician turn a score and recording into a complete performance, change one part, reopen the work and export the same show. Keep solo drum use independent. Share the song clock, part validation and playback behavior wherever the studios need them. Favor reliable edits, natural playing at normal speed, quick preparation and clear framing across different arrangements.
+
+- Before coding, state the user action, the observable problem, the acceptance check and what is outside this pass. For parallel work, identify the owner of each shared file or contract and the one integration writer. Check for an existing solution, test or viewer before creating another.
+- For movement or timing, compare the same passage at 1× in context and repeat on an independent arrangement, body or layout appropriate to the claim. Use slow motion, dense sampling and individual timestamps to diagnose a problem. Keep per-song and per-cast choices in the local take. Put reusable behavior behind measured inputs and cover it with an independently authored case.
+- Protect source identity and timing, user edits, playback, seek, reopen and export. Treat loss or corruption, a broken workflow, or a violated contract as actionable even on one input. Reject an incompatible replacement safely and keep the previous performance usable.
+- Finish when the agreed outcome is demonstrated and relevant regressions are checked. Record residual artifacts with reproduction steps and their visible impact. Revisit an isolated frame when it affects the intended shot or workflow, breaks a contract, recurs on independent material, or the owner explicitly asks for that detail. A better proxy score alone does not justify another tuning round.
+- Hand off the reviewed commit, evidence, limitations and next user-visible blocker. Keep experiments separate from the candidate. If a check fails, preserve evidence and resolve or identify the blocker before claiming completion. Scope the next iteration separately.
+
 ## Band Studio work across sessions
 
 Use `codex/band-integration` as the default base for **full-band** work, including instruments, playing motion, singers, venue, audience, cameras and concert export. This repository also contains the standalone drum app. Keep drum-only, release and unrelated tasks on their own requested bases. An explicit owner choice takes precedence.

@@ -79,9 +79,13 @@ recover from errors. Use [shared feedback](architecture/notifications.md)
 and keep measurements in Analysis. New UI should reduce the steps to hear,
 inspect or correct a passage.
 
-### Proposed ensemble workflow
+### Local ensemble and direction
 
-The long-term goal is a shared stage with independent MIDI parts. Test bass as a second part with its own input, player and placement. Verify that changing one part leaves the other intact before adding guitar or more instruments. Ensemble lighting, direction, DAW track assignment, host transport and an embedded view follow that separation. Host support and live MIDI with limited lookahead need separate designs and validation.
+[Band Studio](architecture/band-stage.md) stages a Guitar Pro arrangement against a recording. It accepts corrected [drums](architecture/drum-part.md) and [guitar or bass](architecture/band-strings.md) by part. A vocal line drives a shared or separate singer. Playback uses the recorded mix. The solo drum app remains usable on its own.
+
+Our next goal is to resume an entire show. Imagine revising the bass fingering tomorrow, then rendering the same shot. The drum edits, recording map, cast, gear, stage order and camera edits should survive. Reopening needs to identify incompatible inputs before changing the current performance. Check this on contrasting arrangements, including an out-of-order seek and the final audio decay.
+
+Independent vocal editing, more instruments, DAW transport and live MIDI with limited lookahead are longer-term design questions. See [how the studios share a stage](architecture/overview.md#one-stage-for-independent-parts).
 
 ## Extension boundary
 

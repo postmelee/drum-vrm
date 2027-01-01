@@ -6,6 +6,8 @@ Turn a drum MIDI file into a 3D performance in your browser. Choose a character,
 
 **[Try an interactive demo](https://postmelee.github.io/drum-vrm/?demo=1&lang=en) · [Open your own MIDI](https://postmelee.github.io/drum-vrm/?lang=en#import) · [User guides](docs/README.md)**
 
+You can also [stage a band locally](#band-studio-on-your-computer) from Guitar Pro and a recording. [See how the studios fit together](#how-it-works).
+
 https://github.com/user-attachments/assets/3f3fd9a9-35c7-4031-88a0-d5da38ce787e
 
 *Almond Eye performing “Transparent Girl 1” · [Open the 30-second video](https://postmelee.github.io/drum-vrm/demos/transparent-girl-1-excerpt.mp4) · [Video and audio terms](public/demos/transparent-girl-1-excerpt-provenance.json)*
@@ -42,6 +44,47 @@ Choose **Studio Groove** in the [demo list](https://postmelee.github.io/drum-vrm
 | Choose the view, lighting and sound for a video | [Video export](docs/export.md#export-a-video) |
 
 YouTube and tab audio are for preview. Use a performance WAV to include your recording in a video. See [all guides](docs/README.md).
+
+## How it works
+
+Our goal is to let musicians direct a whole concert, one part at a time. You should be able to change a bass fingering, keep the drummer’s edits and film the same chorus from a different angle.
+
+| Where to start | What you can do today |
+| --- | --- |
+| **Drum Studio** · [web app](https://postmelee.github.io/drum-vrm/?lang=en) | Play a MIDI file, align a WAV, adjust the performance and save a solo project or video. |
+| **[String Studio](specs/architecture/band-strings.md)** · local build | Edit guitar or bass fingering and picking against the recording. Save each track separately. |
+| **[Band Studio](specs/architecture/band-stage.md)** · local build | Stage a Guitar Pro score with VRM performers, a singer and an optional audience. Direct cuts and export a concert with the supplied mix. |
+
+The diagram shows the local workflow. Dashed lines mark future work. You can start a concert directly from the score and recording. The part editors are optional.
+
+```mermaid
+flowchart TB
+  P["Concert project · planned"] -.-> T["Score and recording"]
+  P -.-> C["Performers and instruments"]
+  P -.-> V["Vocal editor · proposed"]
+  P -.-> D
+  P -.-> S
+  D["Drum Studio"] -->|Drum part| R["Shared performance runtime"]
+  S["String Studio"] -->|Guitar or bass part| R
+  V -.-> R
+  T --> R
+  C --> R
+  R --> B["Band Studio"]
+  B --> L["Venue, lights and audience"]
+  B --> A["Camera cuts"]
+  L --> X["Preview and video"]
+  A --> X
+  classDef core fill:#dbeafe,stroke:#2563eb,color:#10244b
+  classDef upcoming fill:#ffedd5,stroke:#c65d16,color:#5f280b,stroke-dasharray:4 3
+  class P,V upcoming
+  class R,B core
+```
+
+Rust plans drum motion and assigns fingers to the written TAB. WebAssembly exposes both planners to the browser. Three.js puts each performer on the stage at the requested time. The [architecture overview](specs/architecture/overview.md#one-stage-for-independent-parts) follows a frame from the recording to the camera.
+
+**Next goal.** Reopen the whole show with the same parts, cast, instruments, stage, cuts and playhead, then render that exact setup. Today, keep the part and cut files. Changes in an open tab do not update the standalone HTML used by the command-line renderer. [Project direction](specs/requirements.md#local-ensemble-and-direction)
+
+[Technical design](specs/README.md) · [Development and testing](docs/handoff.md) · [Open issues](https://github.com/postmelee/drum-vrm/issues)
 
 ## Supported files and browsers
 
@@ -112,6 +155,11 @@ npm run band:render -- take --label Live
 npm run band:render -- take --view boards --label Fretboards
 ```
 
+Open `.local/band.noindex/take/Band Studio.html` in Chrome. Use **All fretboards** to compare parts, edit a cut and choose **Export video** for 720p30. The local renderer defaults to 1080p60. Keep the take and HTML private because they contain the recording and models.
+
+<details>
+<summary>Cast performers, edit parts and render a saved cut list</summary>
+
 To cast local VRMs, add `--drummer drums.vrm --player-vrm 1=lead.vrm
 --player-vrm 2=rhythm.vrm --player-vrm 3=bass.vrm` to `band:prepare`.
 Use the string parts in score order and omit any unused slots. The same
@@ -181,14 +229,14 @@ writes contact and drum diagnostics to a private JSON file.
 For a full 60 fps contact check, run `npm run band:audit -- take --frames`.
 The report records peak overlap times for adjacent fingers on both hands,
 including rests, contact with both faces of the pick and maximum wrist bend.
-Open `.local/band.noindex/take/Band Studio.html` in Chrome. **All fretboards**
-compares the hands with scrolling TAB. **Follow fretboard** tracks one
-player. Edit the cuts, then use **Export video** to save a cut or the full
-performance at 720p30. For a 1080p60 MP4 with your edits, add
-`--cuts path/to/cuts.json` to the first render command and choose a new
-label. Add `--pipe` to a render command to skip the intermediate H.264 file.
-The take directory and standalone page include the local recording
-and models. Keep them private. [Inputs, shortcuts and limitations](specs/architecture/band-stage.md)
+**Follow fretboard** tracks one player. For a 1080p60 MP4 with your edits,
+add `--cuts path/to/cuts.json` to the first render command and choose a new
+label. Add `--pipe` to skip the intermediate H.264 file. [Inputs, shortcuts and limitations](specs/architecture/band-stage.md)
+
+</details>
+
+<details>
+<summary>Add an audience, inspect a catch or export loops</summary>
 
 Run `npm run band:studio -- take --audience` to add 228 concertgoers.
 The score and recording drive the pit. People enter, collide, regain
@@ -226,11 +274,7 @@ crowd with `--motion`, keeping footwork for upper-body clips, inspecting
 individual collisions, exporting the entrants and solo clips, and building
 the original six-person `Pit.glb` with `npm run audience:build`.
 
-## How it works
-
-Rust interprets MIDI and builds a `PerformancePlan`. The WASM evaluator computes the pose at a requested song time, so playback, seeking and video export can follow the same motion. In Three.js, a `RigAdapter` adapts the pose to the built-in skeleton or a VRM or FBX character. The selected WAV or synthesized drums use the same playback position.
-
-[Technical design](specs/README.md) · [Development and testing](docs/handoff.md) · [Open issues](https://github.com/postmelee/drum-vrm/issues)
+</details>
 
 ## Research and licenses
 

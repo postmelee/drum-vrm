@@ -18,6 +18,7 @@
 | 녹음에 맞춰 연주하기 | [WAV 싱크 맞추기](export.ko.md#wav-싱크-맞추기) · [타격과 싱크 보정](export.ko.md#연주-보정하기) |
 | 연주를 저장하고 원본 파일 다시 연결하기 | [로컬 프로젝트](projects.ko.md) · [저장되는 보정 내용](projects.ko.md#저장되는-보정-내용) |
 | 구도를 잡고 결과물 저장하기 | [카메라 트랙 편집](projects.ko.md#카메라-트랙-편집) · [영상 내보내기](export.ko.md#영상-내보내기) |
+| 내 컴퓨터에서 합주하기 | [공연 준비와 출력](../README.ko.md#내-컴퓨터에서-밴드-스튜디오-사용하기) · [드럼 가져오기](../specs/architecture/drum-part.ko.md) · [기타·베이스 편집](../specs/architecture/band-strings.ko.md) |
 
 ## 개발과 검증
 

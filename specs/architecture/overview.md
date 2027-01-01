@@ -2,6 +2,48 @@
 
 **English** · [한국어](overview.ko.md)
 
+## One stage for independent parts
+
+[Drum Studio](../../src/main.ts) can finish a solo performance on its own. [Band Studio](band-stage.md) starts from Guitar Pro and a matching recording, with an optional matching MIDI. [String Studio](band-strings.md) edits one guitar or bass track from that prepared take. Each has its own entry point. The band can use the prepared performances or accept replacements from either editor.
+
+```mermaid
+flowchart TB
+  G["Guitar Pro + optional MIDI"] --> P["Prepare a take"]
+  W["MP3 or WAV"] --> P
+  P --> T["Recording ↔ score map"]
+  P --> M["Prepared parts and cast"]
+  D["Drum Studio"] -->|Drum part or solo project| I["Validate replacements"]
+  S["String Studio"] -->|String parts| I
+  M --> I
+  I --> R["Active performers"]
+  T --> R
+  R --> B["StudioStage at song time"]
+  B --> V["Three.js scene and camera"]
+  V --> X["Preview or export"]
+  W -->|Original mix| X
+  classDef core fill:#dbeafe,stroke:#2563eb,color:#10244b
+  class B,T core
+```
+
+### From the recording to a frame
+
+1. [Preparation](../../scripts/band-prepare.mjs) expands the score, checks the MIDI and maps score events to the recording. [Rust](../../crates/drum-engine/src/lib.rs) interprets MIDI and plans the drummer. The [fret planner](../../crates/fret-engine/src/lib.rs) assigns fingers to written strings and frets. Both run through the same WebAssembly build.
+2. [Band Studio](../../src/band/stage.ts) converts the requested recording time to score time once. [StudioStage](../../src/studio-stage.ts) passes that instant to the performers and director. The crowd follows the recording. A seek can evaluate the destination directly. The renderer samples the same timeline for every output frame.
+3. The [drummer](../../src/band/drummer.ts) applies the calibrated kit and pose. [String players](../../src/band/players.ts) fit the instrument, hands and strap to each body. A vocal line can drive a singer or a guitarist at the mic. The [director](../../src/band/director.ts) frames the resulting scene. A shot change leaves the music intact.
+
+### What survives an edit
+
+A bass player can move across the stage and keep the same TAB track, fingering and close-up target. [String edits](../../src/strings/session.ts) belong to score tracks. A [drum replacement](drum-part.md) keeps the band’s time map and cut identities. Changed drum accents can still affect how other players and the lights respond.
+
+| Stored item | Scope |
+| --- | --- |
+| [Solo project](project-format.md) | Drum setup, edits, solo camera, playback position and references to local files. Exact reopening requires the matching engine and inputs. |
+| [Drum part](drum-part.md) and [string parts](band-strings.md) | Validated performance data or track edits for a compatible take. Keep the source files for future builds. |
+| [Offline build](../../scripts/band-studio.mjs) | The selected parts, models, stage settings, recording and engine at build time. This HTML contains private assets. |
+| [Cut list](band-stage.md) | Camera choices at the take’s cut boundaries. Pass the file to the [renderer](../../scripts/band-render.mjs) to reproduce an edit. |
+
+The next [project goal](../requirements.md#local-ensemble-and-direction) is to reopen these choices together. Today, a part opened in the tab affects its preview and browser export. Rebuild with the selected part files for a later command-line render. The [studio decision](../../docs/decisions/0007-band-studio-boundary.md) explains why the editors share a repository and runtime.
+
 ## Boundaries
 
 The Rust engine is independent of Three.js objects and source model mesh names.

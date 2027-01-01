@@ -4,6 +4,10 @@
 2. Follow the relevant [technical contract](../specs/README.md). Reproduce the problem on the target revision before changing behavior. Record the input, browser, rig mode, kit, audio source and clock that matter to the result.
 3. Use the [local setup and commands](../README.md#local-development). After a production build, run `npm run preview` and open `/drum-vrm/` on the origin printed by Vite. Use a fresh profile when testing first use.
 
+## Choose a stopping point
+
+Use the [shared criteria](../AGENTS.md#shared-direction-and-stopping-criteria) before tuning a passage. For new ensemble work, see the [current data flow](../specs/architecture/overview.md#one-stage-for-independent-parts) and [next outcome](plan.md#proposed-ensemble-work). Start by reproducing a part change in a fresh session. Record what the tab retains, what the offline build contains and what the renderer receives.
+
 ## Integrate parallel band work
 
 Follow the [Band Studio worktree and integration procedure](../AGENTS.md#band-studio-work-across-sessions).
@@ -51,6 +55,9 @@ shared vocal role. See [the combined playback checks](verification/band-playing-
 Check same-time seeks, both hands during transitions, string contacts,
 paths between hits and the decoded movie. The production drum workflow below remains independent.
 
+<details>
+<summary>Audience, contacts and exported loops</summary>
+
 For the full floor, run `npm run band:studio -- take --audience`.
 Inspect the same opening from the pit, stage and crowd cameras on both
 sides of a seek. Run `npm run audience:audit -- take` for the marker checks.
@@ -82,6 +89,8 @@ For the portable loops run `npm run audience:live` and
 to check the timing of the other. For the original six-person set run
 `npm run audience:build` and `npm run audience:check`. Changes to the
 shared rig affect both sets. See the [earlier loop measurements](verification/audience-loops.md).
+
+</details>
 
 ## Choose checks for the change
 

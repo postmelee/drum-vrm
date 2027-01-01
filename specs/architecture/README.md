@@ -13,6 +13,7 @@ Start with the [overview](overview.md), then read the boundary relevant to the c
 | [Audio and export](audio-export-contract.md) | Song/output time, PCM, playback clock and encoding |
 | [Local project format](project-format.md) | Versioned settings, source evidence, exact file relinking and restore validation |
 | [Band Studio](band-stage.md) | Local ensemble, TAB, recording alignment and alternate views |
+| [String Studio](band-strings.md) | Fingering, stroke direction, undo and per-track edits |
 | [Drum part](drum-part.md) | Bring corrected Drum Studio motion into a band |
 | [Concert audience](audience.md) | Crowd motion, local pose capture, tracking cameras and looped GLBs |
 | [Pit catches](rim-support.md) | Two-hand contacts, pressure through the crowd and GLB clips |

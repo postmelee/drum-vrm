@@ -263,14 +263,11 @@ return the **original layout unchanged**, `scale: 1`, zero translation, `pieceAd
 arrangement and structural lower-limb failures. Optional `advisoryLayoutViolations` lists measured leg/foot
 envelopes and broad `head-approach:<head>:<obstacle>` warnings, excluding reported hard failures. It never gates
 `complete`; absence in an older response means unreported, not clear. Review these in Analysis without raising a fit-failure notification.
-In fitted mode a complete import fit applies with persistent undo.
-An incomplete fit keeps the current kit and warns. Repeated imports use the last explicit layout to avoid
-compounding scale changes. On a shared-to-fitted switch for the same loaded character, reject the staged
-plan if it loses all existing hand assignments or would discard any applied accent edit. Match each
-accent by source event ID to a hit with a valid hand or pedal assignment. A change of playing hand
-is allowed. On rejection keep the shared plan, edits, kit and seat and offer layout editing.
-Other partial assignments still use diagnostics. Saved projects bypass fitting and restore
-their recorded setup. Repeating a successful fit leaves the layout unchanged with no local adjustments.
+A complete fit on import supports persistent undo. An incomplete fit warns and keeps the kit. Repeated imports start from the last explicit layout to avoid compounding scale changes.
+When switching the same character from shared to fitted, reject a plan that loses all hand assignments or any applied accent edit.
+Each edited source event ID must retain a valid hand or pedal assignment. The playing hand may change.
+On rejection keep the shared plan, edits, kit and seat and offer layout editing. Report other partial assignments in diagnostics.
+Saved projects restore their setup without fitting. Repeating a successful fit leaves the layout unchanged with no local adjustments.
 Verify rendered motion across VRM and FBX shapes separately from the numeric guards.
 
 The result includes `capabilities`: a bounded ordered left/right target-pair audit, geometry source,

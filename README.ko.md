@@ -6,6 +6,8 @@
 
 **[데모 직접 체험하기](https://postmelee.github.io/drum-vrm/?demo=1&lang=ko) · [내 MIDI 열기](https://postmelee.github.io/drum-vrm/?lang=ko#import) · [사용 안내](docs/README.ko.md)**
 
+Guitar Pro 악보와 녹음이 있다면 [내 컴퓨터에서 밴드 공연을 만들 수 있습니다](#내-컴퓨터에서-밴드-스튜디오-사용하기). [스튜디오의 구조와 목표](#동작-구조)도 살펴보세요.
+
 https://github.com/user-attachments/assets/3f3fd9a9-35c7-4031-88a0-d5da38ce787e
 
 *아몬드 아이의 〈투명소녀1〉 연주 예시 · [30초 영상 직접 열기](https://postmelee.github.io/drum-vrm/demos/transparent-girl-1-excerpt.mp4) · [영상과 음원 이용 조건](public/demos/transparent-girl-1-excerpt-provenance.json)*
@@ -42,6 +44,47 @@ https://github.com/user-attachments/assets/3f3fd9a9-35c7-4031-88a0-d5da38ce787e
 | 영상에 쓸 시점·조명·소리 선택하기 | [영상 내보내기](docs/export.ko.md#영상-내보내기) |
 
 YouTube와 탭 음원은 미리듣기용입니다. 녹음한 음원을 영상에 넣으려면 연주 오디오로 WAV를 불러오세요. [전체 사용 안내](docs/README.ko.md)
+
+## 동작 구조
+
+우리의 목표는 음악가가 악기별로 연주를 다듬고 공연 전체를 직접 연출할 수 있게 하는 것입니다. 예를 들어 드럼 보정은 그대로 두고 베이스 운지만 바꾼 뒤 같은 후렴을 다른 각도에서 촬영할 수 있어야 합니다.
+
+| 시작할 곳 | 지금 할 수 있는 일 |
+| --- | --- |
+| **Drum Studio** · [웹 앱](https://postmelee.github.io/drum-vrm/?lang=ko) | MIDI를 재생하고 WAV에 맞춰 연주를 보정한 뒤 단독 프로젝트나 영상으로 저장합니다. |
+| **[String Studio](specs/architecture/band-strings.ko.md)** · 로컬 빌드 | 녹음을 들으며 기타·베이스 운지와 피킹을 편집하고 트랙별로 저장합니다. |
+| **[Band Studio](specs/architecture/band-stage.ko.md)** · 로컬 빌드 | Guitar Pro 악보에 맞춰 VRM 연주자와 보컬을 배치하고 관객을 추가할 수 있습니다. 컷을 편집하고 준비한 음원과 함께 공연 영상으로 내보냅니다. |
+
+아래 그림은 로컬 제작 과정을 보여 줍니다. 점선은 앞으로 검토하거나 구현할 기능입니다. 악보와 음원만으로 합주를 시작할 수 있고, 원하는 파트만 별도로 편집할 수 있습니다.
+
+```mermaid
+flowchart TB
+  P["공연 프로젝트 · 계획"] -.-> T["악보와 음원"]
+  P -.-> C["연주자와 악기"]
+  P -.-> V["보컬 편집기 · 구상"]
+  P -.-> D
+  P -.-> S
+  D["Drum Studio"] -->|드럼 파트| R["공통 연주 런타임"]
+  S["String Studio"] -->|기타·베이스 파트| R
+  V -.-> R
+  T --> R
+  C --> R
+  R --> B["Band Studio"]
+  B --> L["공연장·조명·관객"]
+  B --> A["카메라 컷"]
+  L --> X["미리보기와 영상 출력"]
+  A --> X
+  classDef core fill:#dbeafe,stroke:#2563eb,color:#10244b
+  classDef upcoming fill:#ffedd5,stroke:#c65d16,color:#5f280b,stroke-dasharray:4 3
+  class P,V upcoming
+  class R,B core
+```
+
+Rust가 드럼 동작과 타브 악보의 운지를 계획하고 WebAssembly를 통해 두 기능을 브라우저에 제공합니다. Three.js는 지정한 시각에 맞춰 연주자를 무대에 그립니다. [아키텍처 개요](specs/architecture/overview.ko.md#여러-파트가-공유하는-무대)에서 음원 재생 위치가 영상 한 프레임이 되는 과정을 살펴볼 수 있습니다.
+
+**다음 목표**는 파트와 배역, 악기, 무대, 컷과 재생 위치까지 공연 전체를 다시 열고 같은 설정으로 영상을 출력하는 것입니다. 현재는 파트와 컷 파일을 따로 보관하세요. 탭에서 바꾼 내용이 명령줄 렌더러가 읽는 HTML에 자동으로 저장되지는 않습니다. [개발 방향](specs/requirements.ko.md#로컬-합주와-향후-방향)
+
+[기술 설계](specs/README.ko.md) · [개발과 검증](docs/handoff.md) · [열린 이슈](https://github.com/postmelee/drum-vrm/issues)
 
 ## 지원 파일과 사용 환경
 
@@ -112,6 +155,11 @@ npm run band:render -- take --label Live
 npm run band:render -- take --view boards --label Fretboards
 ```
 
+Chrome에서 `.local/band.noindex/take/Band Studio.html`을 여세요. **지판 모아보기**로 각 파트를 비교하고 컷을 편집한 뒤 **영상 저장**을 선택하면 720p 30fps로 저장합니다. 로컬 렌더러의 기본값은 1080p 60fps입니다. 테이크와 HTML에는 녹음과 모델이 포함되므로 비공개로 보관하세요.
+
+<details>
+<summary>배역 지정, 파트 편집과 저장한 컷으로 영상 만들기</summary>
+
 로컬 VRM을 쓰려면 `band:prepare`에 `--drummer drums.vrm --player-vrm 1=lead.vrm
 --player-vrm 2=rhythm.vrm --player-vrm 3=bass.vrm`을 추가하세요.
 기타·베이스 번호는 악보 순서대로 지정하고 없는 파트는 생략합니다.
@@ -181,14 +229,14 @@ TL62B, Jazzmaster, 4001, Ludwig Classic Maple을 기본으로 사용합니다.
 60fps의 모든 프레임을 검사하려면 `npm run band:audit -- take --frames`를 실행하세요.
 보고서에는 쉼표를 포함해 양손의 이웃한 손가락이 가장 많이 겹친 시각,
 엄지와 검지가 피크 양면에 닿는 정도, 오른손목이 가장 많이 꺾인 각도도 기록합니다.
-Chrome에서 `.local/band.noindex/take/Band Studio.html`을 여세요.
-**지판 모아보기**에서 여러 연주자의 손과 움직이는 타브를 비교하고
-**지판 따라가기**에서 한 연주자의 손을 가까이 볼 수 있습니다. 컷을 편집한 뒤
-**영상 저장**에서 한 컷 또는 전곡을 720p 30fps로 저장하세요. 편집본을
-1080p 60fps MP4로 만들려면 첫 번째 렌더 명령에 `--cuts path/to/cuts.json`을
-추가하고 새 이름을 지정합니다. 렌더 명령에 `--pipe`를 추가하면 중간 H.264
-파일 생성을 생략합니다. 작업 폴더와 독립 실행 HTML에 음원과 모델이
-들어가므로 비공개로 보관하세요. [입력 형식과 단축키, 한계](specs/architecture/band-stage.ko.md)
+**지판 따라가기**로 한 연주자의 손을 가까이 볼 수 있습니다. 편집한 컷으로 1080p 60fps MP4를 만들려면
+첫 번째 렌더 명령에 `--cuts path/to/cuts.json`을 추가하고 새 이름을 지정합니다.
+`--pipe`를 추가하면 중간 H.264 파일 생성을 생략합니다. [입력 형식과 단축키, 한계](specs/architecture/band-stage.ko.md)
+
+</details>
+
+<details>
+<summary>관객 추가, 받기 동작 확인과 반복 동작 내보내기</summary>
 
 공연에 관객 228명을 넣으려면 `npm run band:studio -- take --audience`를
 실행하세요. 음원과 악보의 강약에 맞춰 모시핏에 들어오고 서로 부딪힌 뒤
@@ -225,11 +273,7 @@ Chrome에서 `.local/band.noindex/take/Band Studio.html`을 여세요.
 입히는 방법, 개별 충돌 확인, 진입자와 개인 동작 내보내기,
 `npm run audience:build`로 기존 6인용 `Pit.glb`를 만드는 방법을 확인하세요.
 
-## 동작 구조
-
-Rust가 MIDI를 해석해 `PerformancePlan`을 만듭니다. WebAssembly(WASM)는 재생 위치를 기준으로 자세를 계산합니다. 같은 시점이라면 재생, 탐색, 영상 내보내기에서 같은 동작을 볼 수 있습니다. Three.js에서는 `RigAdapter`가 기본 스켈레톤이나 VRM·FBX 캐릭터의 체형에 맞춰 자세를 적용합니다. WAV 음원이나 합성 드럼 소리도 같은 시간축을 따릅니다.
-
-[기술 설계](specs/README.ko.md) · [개발과 검증](docs/handoff.md) · [열린 이슈](https://github.com/postmelee/drum-vrm/issues)
+</details>
 
 ## 연구와 라이선스
 

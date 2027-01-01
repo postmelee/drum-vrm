@@ -18,6 +18,7 @@
 | Play along with a recording | [Align a WAV](export.md#align-a-wav) · [Review hits and timing](export.md#review-a-performance) |
 | Save a session and relink the originals | [Local projects](projects.md) · [Saved corrections](projects.md#saved-corrections) |
 | Set up a shot and save the result | [Edit the camera track](projects.md#edit-the-camera-track) · [Export a video](export.md#export-a-video) |
+| Stage a band locally | [Prepare and render a take](../README.md#band-studio-on-your-computer) · [Transfer drums](../specs/architecture/drum-part.md) · [Edit guitar or bass](../specs/architecture/band-strings.md) |
 
 ## Develop and verify
 
