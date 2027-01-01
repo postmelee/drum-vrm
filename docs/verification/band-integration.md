@@ -97,6 +97,13 @@ isolates playback from the cost of fitting the crowd.
    identities and cast. The visible instruments and physical order matched
    the selections. There were no page errors or HTTP requests.
 
+Repeated the comparison after fitting all 228 listeners from the same
+19 motion clips for this 136-bar arrangement. The new fit produced 267
+visits and 1,507 contact pairs. All 12 shuffled seeks matched again.
+Performer samples agreed with the empty room, and all 64 cuts survived
+reload, reordering and gear changes. This checks playback and edit
+retention. The contact counts do not measure collision clearance.
+
 ### Independent input and limits
 
 A 16-bar, 120 BPM bass and drum exercise used a 33 s mono test recording
