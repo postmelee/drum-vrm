@@ -9,6 +9,8 @@ use std::collections::{HashMap, HashSet};
 mod layout;
 #[path = "fit_lower_limb.rs"]
 mod lower_limb;
+#[path = "fit_mount.rs"]
+mod mount;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1439,14 +1441,46 @@ fn add_equipment_misses(profile: &RigProfile, result: &mut KitFitProposal) {
 }
 
 pub fn fit_kit(profile: &RigProfile, kit: &[KitPiece]) -> Result<KitFitProposal, String> {
+    fit_request(profile, kit, None)
+}
+
+fn fit_request(
+    profile: &RigProfile,
+    kit: &[KitPiece],
+    mounting: Option<mount::Request>,
+) -> Result<KitFitProposal, String> {
     profile.validate()?;
     if !valid(kit) {
         return Err("키트 배치가 지원 범위를 벗어납니다.".into());
     }
     let cache = FitCache::default();
+    let requested = kit;
+    let oriented = mounting.and_then(|edit| mount::orient(requested, &cache, edit));
+    let kit = oriented.as_deref().unwrap_or(requested);
     let original_profile = fit_profile::candidate(profile, [0.; 3], kit);
     let offsets = seat_offsets(profile);
-    let fixed = fixed_layout_fit(profile, kit, &offsets, &cache);
+    let fixed = match mounting {
+        Some(edit) if offsets.first() == Some(&[0.; 3]) => {
+            // Check the current seat before searching the local neighborhood.
+            // No other seating choice can clear an unresolved stand.
+            let routed = kit_clearance_ids(kit).is_empty();
+            let unchanged = if routed {
+                fixed_layout_fit(profile, kit, &offsets[..1], &cache)
+            } else {
+                None
+            };
+            unchanged
+                .or_else(|| mount::local_fit(profile, requested, &cache, edit))
+                .or_else(|| {
+                    if routed {
+                        fixed_layout_fit(profile, kit, &offsets[1..], &cache)
+                    } else {
+                        None
+                    }
+                })
+        }
+        _ => fixed_layout_fit(profile, kit, &offsets, &cache),
+    };
     cache.limit.set(12_000);
     let mut result = match fixed {
         Some(result) => result,
@@ -1527,6 +1561,30 @@ pub fn fit_kit(profile: &RigProfile, kit: &[KitPiece]) -> Result<KitFitProposal,
 mod fit_profile;
 
 pub fn fit_kit_json(profile_json: &str, kit_json: &str) -> Result<String, String> {
+    fit_json(profile_json, kit_json, None)
+}
+
+pub(crate) fn fit_hardware_json(
+    profile_json: &str,
+    kit_json: &str,
+    prefer_ride: bool,
+    previous_clear: bool,
+) -> Result<String, String> {
+    fit_json(
+        profile_json,
+        kit_json,
+        Some(mount::Request {
+            prefer_ride,
+            previous_clear,
+        }),
+    )
+}
+
+fn fit_json(
+    profile_json: &str,
+    kit_json: &str,
+    mounting: Option<mount::Request>,
+) -> Result<String, String> {
     if kit_json.len() > 128 * 1024 {
         return Err("키트 배치 크기가 한계를 초과합니다.".into());
     }
@@ -1534,7 +1592,11 @@ pub fn fit_kit_json(profile_json: &str, kit_json: &str) -> Result<String, String
     // KitPiece's legacy deserializer fills missing voice fields by physical id.
     let kit: Vec<KitPiece> =
         serde_json::from_str(kit_json).map_err(|e| format!("키트 배치 형식 오류: {e}"))?;
-    serde_json::to_string(&fit_kit(&profile, &kit)?).map_err(|e| e.to_string())
+    let result = match mounting {
+        Some(edit) => fit_request(&profile, &kit, Some(edit)),
+        None => fit_kit(&profile, &kit),
+    }?;
+    serde_json::to_string(&result).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

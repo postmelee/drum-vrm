@@ -1,5 +1,6 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
-import type { BodyGeometry, RigProfile } from './types';
+import { freeTurn, rapidSweep } from './rig-wrist';
+import type { BodyGeometry, Hit, RigProfile } from './types';
 
 /** Let the stick pitch without steering the entire elbow on a low
  * lateral stroke. Fade out if the two bend directions oppose. */
@@ -40,7 +41,7 @@ function crossingRoom(pose: Float32Array, geometry: BodyGeometry, limb: number, 
 /** Swivel free elbows downhill and carry crossing sleeves around the chest.
  * Solve after both wrists so this cannot steer the tool or depend on order. */
 export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quaternion, shoulders?: readonly Vector3[],
-  rest = 0, roll?: { x: number; weight: number }): void {
+  rest = 0, roll?: { x: number; weight: number }, hits?: readonly Hit[], time = 0): void {
   const geometry = body.bodyGeometry;
   if (geometry?.source !== 'mesh-estimate') return;
   const inverse = torso.clone().invert();
@@ -124,7 +125,14 @@ export function lowerElbows(pose: Float32Array, body: RigProfile, torso: Quatern
       const lever = tangent.applyQuaternion(inverse).multiply(scale).dot(normal) * (1 - t);
       const away = Math.max(0, 1.12 - nearest) * lever / (.18 + lever * lever);
       const ease = 1 - MathUtils.smoothstep(bend, .77, .98);
-      swivel += MathUtils.clamp(outward + away, -.45, .45) * across * extension * crossing * ease;
+      // Near a diameter the projected sleeve normal reverses. Smooth the
+      // radial part while the forearm is free to cross the torso.
+      const fadeRadius = .08;
+      const fade = nearest < fadeRadius && hits && rapidSweep(hits, limb, time)
+        ? (1 - MathUtils.smoothstep(nearest, 0, fadeRadius)) * freeTurn(hits, limb, time, .002, .008) : 0;
+      const motion = MathUtils.clamp(outward + away, -.45, .45);
+      const correction = MathUtils.lerp(motion, MathUtils.clamp(outward, -.45, .45), fade);
+      swivel += correction * across * extension * crossing * ease;
     }
     arm.applyAxisAngle(axis, swivel);
     // Leave a crossing to the existing forward swivel. As the wrist

@@ -265,11 +265,23 @@ pub struct ChokeGrab {
     pub normal: Vec3,
 }
 
+/// Final cross-body swings for which the primary curve passed the
+/// speed, acceleration and clearance checks. Derived from motion only.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PacedCrossing {
+    pub from_hit_id: usize,
+    pub to_hit_id: usize,
+    pub tip_speed_fraction: f64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PerformancePlan {
     #[serde(skip_deserializing, skip_serializing_if = "Vec::is_empty")]
     pub choke_grabs: Vec<ChokeGrab>,
+    #[serde(skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub paced_crossings: Vec<PacedCrossing>,
     pub schema_version: u32,
     pub engine_version: String,
     pub planner_version: String,

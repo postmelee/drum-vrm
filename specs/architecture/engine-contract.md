@@ -48,7 +48,7 @@ absolute-time mechanism state across motion, feedback and separate actual-marker
 inspection. The [equipment contact contract](equipment-contact.md#shared-contact-records-and-hi-hat-state)
 owns their fields, regeneration and capability limits.
 
-Planner `phrase-beam-8-beat-horizon-24-posture-v74` uses an eight-candidate beam with lookahead
+Planner `phrase-beam-8-beat-horizon-24-posture-v78` uses an eight-candidate beam with lookahead
 up to 24 events and two local quarter notes, with the time horizon clamped to
 0.35–1.20 s. The current simultaneous
 group can extend that horizon, capped at 32 events. Future hits consume limbs in each
@@ -108,6 +108,7 @@ Unsupported notes and supported-but-unassigned hits are different diagnostics.
 | `inspect_midi(bytes)` | Return inspection/track metadata as JSON |
 | `plan_midi(bytes, selectionJson)` | Interpret and assign a source plan without constructing runtime motion tracks |
 | `fit_kit(profileJson, kitJson)` | Return a bounded static kit-fit proposal without changing source events |
+| `fit_hardware(profileJson, kitJson, preferRide, previousClear)` | Return the same proposal type with [mount alternatives](project-format.md#hardware-changes). The flags select the less played piece and report whether the previous supports were clear. |
 | `ready_pose(profileJson, kitJson)` | Return a validated dual-snare reference pose without a score |
 | `Performance(bytes, selectionJson)` | Build the retained legacy performance path |
 | `Performance.from_json(planJson)` | Load the legacy primitive comparison path |
@@ -135,9 +136,8 @@ for the common target-dependent wrist solver. Older profiles without them retain
 the fixed-orientation behavior. Optional `torsoPivot` supplies the measured spine
 pivot for coordinated facing; without it, torso yaw remains zero. Both fields keep
 schema 1 compatible. The profile is supplied separately from the plan.
-A plan's `calibrationId` alone cannot
-reconstruct the profile. The [rig contract](rig-contract.md) defines coordinate and
-attachment semantics.
+A plan's `calibrationId` alone cannot reconstruct the profile.
+The [rig contract](rig-contract.md) defines coordinates and attachments.
 
 `fit_kit` also returns `seatOffset` (metres in profile coordinates) and bounded
 `searchFailures` entries `{stage, pieceId, branches}`. Apply a nonzero seat offset
@@ -209,39 +209,23 @@ At 240 Hz share the torso measurement for penetration and proximity. Cap upper a
 
 [prepared.rs](../../crates/drum-engine/src/prepared.rs) owns internal transfer format
 11, containing the plan, numeric profile, torso, elbow/orientation, physical hand segments and equipment-approach tracks,
-and an FNV-1a integrity checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts. Planner version `phrase-beam-8-beat-horizon-24-posture-v74` identifies
-coupled count-in transitions, ordinary-body-aware hand assignment and selected
-fixed-bone hand curves, crash recovery, [accent-dependent preparation and rebound on snares and toms](performance-expression.md#stroke-articulation), [wrist-led hi-hat and ride repeats](cymbal-strokes.md), [continuous torso turns](shoulder-phrasing.md) and [wrist and elbow continuity](performance-expression.md#movement-between-hits) through rebound, hats, crash returns and repeated toms. Rebuild earlier prepared candidates. If the open grip has missing contacts or sampled path failures, the planner also tries the previous grip with identical equipment and body geometry. It retains the conservative plan for the song when opening the grip loses contacts or worsens a sampled failure count or depth in any class. Prepared data binds the requested profile and the selected grip.
-After a rigid plane and tool repair, measure speed from each source impact to the first sample at least 1/480 s inside the segment. If either joint exceeds 8 m/s, [retry with wrist flex](../../crates/drum-engine/src/physical_hand_recovery.rs) once. Both peak endpoint speeds (elbow and wrist) and the dense motion cost must decrease under the same physical checks. For repeated contacts on the same target, phase refinement tests a wrist-flex curve measured at the rebound apex against the existing paired-path and equipment checks. Long transfers can approach the destination rim diagonally, reaching clearance height near the rim.
-The base physical segments are independent per hand and retain the routed tip
-before the subsequent grip and clearance adjustments. A virtual lever combines the measured hand-local lower arm with the
-complete grip and tip offset; reconstruction preserves both real bone lengths.
-This algebraic construction does not replace anatomical or collision checks.
-Phase refinement retains the selected impact poses and original hit times. Phase coefficients, canonical
-endpoints and endpoint measurements are validated on restoration; invalid curves
-cannot silently fall back to the ordinary solver. Replay evaluates stored curves
-without an optimizer or playback history. On restoration evaluate the two hands once at each shared interior sample, keeping the separate endpoint checks for both curves at a join. The final interval checks include the
-other hand, equipment, ordinary body core and the existing wrist/palm policy.
-Physical segments have a separate preliminary transfer cap of 36,000 (six times
-the 6,000-control budget), followed by the tighter canonical interval count and
-per-hand non-overlap checks. Each curve has eight bounded coefficients in ±π;
-payloads cannot supply a free oscillation frequency or sampling count.
-Start with the measured endpoint curve. Hold local forearm/wrist flex fixed and optimize plane and twist. A failure or fast transfer permits all eight coefficients.
-For a fit between two source impacts, retry at half the plane/twist seed when the two absolute plane coefficients sum to at least 0.25 rad and either joint peaks at 3.5 m/s or more at the boundaries. If that fails with a wrist peak of at least 3.5 m/s and nonzero flex, try half the wrist seed alone, then 70% of all coefficients. If flex is zero and the elbow peaks at 6 m/s or above, retry at 30% plane/twist after the half seed fails. When both peaks are below 3.5 m/s but the wrist reaches 3 m/s and any absolute flex coefficient reaches 0.5 rad, try only 75% plane/twist with the same 0.25 rad plane trigger. Start from the original fit each time. Accept the first physical fit reducing both peaks and dense motion cost. When the plane sum is below 0.25 rad, any absolute flex coefficient reaches 0.3 rad and wrist speed reaches 1.25 m/s and exceeds four times elbow speed, retry with 20% of all coefficients.
-On an approach to an impact starting away from a source hit, restart at 5% of all coefficients once if both speeds reach 3.5 m/s and any flex magnitude reaches 0.5 rad. For a source-to-source transfer with a plane sum of at least 0.25 rad, examine the fit after the regular retries. Reserve any reversal against the preceding selected strike for the paired pass. If the first minus second plane coefficient has magnitude at least 0.5 rad, flex is nonzero, the elbow reaches 3 m/s and the wrist stays below 75% of the elbow speed, try half of all eight coefficients once. Retain the same physical checks, lower peaks and lower dense cost.
-Before the per-phase speed gate below, use the paired plane coefficient test (0.5 rad) and require zero flex and a simultaneous twist reversal using the same sum and difference test (1 rad). When the incoming and outgoing velocity vectors differ by at least 4 m/s at the elbow and 3 m/s at the wrist, refit each phase with both plane and twist seeds scaled to 75%. On failure retry with only the twist seed scaled to 65%. Both phases must improve both peak speeds and dense cost, pass the physical checks and jointly reduce both velocity changes.
-Across three adjacent same-hand source hits, compare the incoming plane coefficient sum with the outgoing difference (first minus second). If both have the same sign, both magnitudes reach 0.5 rad and both phases peak at 3 m/s or more at the elbow, retry both at half plane/twist. Replace them together only if each passes the same improvement and physical checks against the selected opposite arm. Reuse each interior torso-relative elbow direction across adjacent costs. Ordinary fitted paths consume the routed tip directly. Cue connectors still solve the original hand for their target. Each solve has at most 48 feasibility and
-16 motion iterations, 12 backtracks, a 0.15 trust step and four collocation rounds.
-Each round reuses fixed interpolation terms and selected poses at the active samples. Only positive feasibility residuals need finite differences. Within one round, reuse the motion cost from a full probe only for a bit-identical parameter vector. Try the last nearest equipment body first on the next probe, recomputing distances and contact exceptions.
-Backtracking can stop once a trial’s partial sum of squared violations exceeds its acceptance limit. Accepted trials, the motion Jacobian and dense validation still use every relevant sample. Both search spaces and restart ranking share the initial measurement. Restarts and rebound trials measure their own curves.
-Endpoint residuals can be reused because corrections vanish there.
-Near a protected contact the curve coefficients have little influence. Feasibility damping is bounded by the largest active diagonal of the normal matrix so a small correctable wrist error can still converge.
-A single certified restart reuses the same static witness family. Both hands and
-restoration share the absolute 480 Hz lattice, canonical boundaries, control times
-and known inspection times. Non-source joins align outward to feasible existing controls; overlapping coverage is united and split at source/held-cue boundaries, while raw stroke breakpoints remain sampled. Adjacent ordinary phases may coalesce once without
-crossing an own source contact or held cue. A failed phase is retried once only
-when a newly accepted opposite-hand curve overlaps it. Simplification requires a lower dense motion cost and all physical checks.
-The cost alone cannot establish physiological limits or natural movement.
+and an FNV-1a integrity checksum. The worker includes the selected grip transfer ordinals (up to 6,000 phrases) and one rebound choice per applicable sample (up to 128,000). The receiver rebuilds grip weights, elbow swivel and the original contact poses. It validates the chosen transfers and rebounds on the original time grid, including the preceding pose, endpoints, arm and tool geometry and requested palm policy. The ordinals cannot supply custom poses or sample times. This avoids rerunning the full transfer search and rebound optimization. Repeated strikes may share a neutral grip and transport its wrist pitch with the actual tip rise. A transfer to another piece may move the tip between source contacts.
+
+Planner `phrase-beam-8-beat-horizon-24-posture-v78` coordinates count-in transitions, hand assignment with body clearance, fixed-length arm motion, crash recovery, [accent-dependent preparation and rebound on snares and toms](performance-expression.md#stroke-articulation), [wrist-led hi-hat and ride repeats](cymbal-strokes.md), [continuous torso turns](shoulder-phrasing.md) and [wrist and elbow continuity](performance-expression.md#movement-between-hits) through rebound, hats, crash returns and repeated toms. It stabilizes [rebound below overhead bodies](equipment-contact.md#complete-tool-approach-and-motion), [routed grip and inward transfers](rig-contract.md#hands-feet-and-repeatability) and short stick crossings. Long transfers have a bounded retry.
+
+If the open grip has missing contacts or sampled path failures, the planner also tries the previous grip with identical equipment and body geometry. It retains the conservative plan for the song when opening the grip loses contacts or worsens a sampled failure count or depth in any class. Prepared data binds the requested profile and the selected grip.
+
+### One motion for both studios
+
+Drum Studio and Band Studio use the same planner. Fresh preparation and [restoration](../../crates/drum-engine/src/prepared.rs) both fit the [hand paths](hand-transfers.md) against the settled opposite hand. After the fixed-tip corrections, they apply the following steps in order.
+
+1. Check each whole stick against the other stick and the kit, then check both sticks against the opposite arms.
+2. Make room with the waiting forearm at the other hand’s impact. Smooth eligible fast swings between fixed contacts. Retry a wide crossing by path length only if the ordinary search fails.
+3. Fit the torso turn, then check each hand for wrist jumps on approach and release. Each check sees the other hand’s accepted motion.
+
+Only accepted wide crossings can contribute `pacedCrossings` to the solved plan. The [shared rig](hand-transfers.md#crossing-on-a-shared-body) uses these hit pairs and their straight-line speed fractions. The engine ignores supplied cues when reading a plan, omits them from the prepared buffer and derives them again on restore. Read the restored evaluator’s `plan_json()` for playback.
+
+### Grip and clearance checks
 
 For an isolated strike at a strict positive minimum of [forearm roll](../../crates/drum-engine/src/forearm_roll.rs) weight w, limit the approach and release weights to w + (1 − w) × smoothstep of distance in time over 1.5 × (1 − w) / 8 seconds. Require at least 400 ms to adjacent strikes of that hand and no opposite-hand strike within twice that window. Retain the rate limit of 8 per second and certify the resulting poses.
 During roll smoothing, reuse a successful hand check only at the same sample and unchanged weight. Recheck the pair when either weight changes. The stick-pair rejection pass tries its most recent failure first within a search. Passing candidates retain the original sample order for scoring and ties.
@@ -282,7 +266,7 @@ For stick pairs and torso clearance the search checks up to 265 ms on
 either side of the trigger. A single-arm peak can lead or trail by
 20, 40 or 80 ms and must be at least 16 ms from both endpoints. If the
 primary directions cannot clear the torso, a fallback checks 128 more
-axes with leads up to 60 ms. If neither arm can separate crossed sticks
+axes with leads up to 60 ms. For a stick crossing with no single-arm solution on the primary axes, try axes (1, ±2, 0) within 100 ms on either side of the trigger after clipping to the free interval. Keep the same turn-rate and clearance checks. If neither arm can separate crossed sticks
 alone, both arms can move with a shared peak shifted by up to 80 ms in
 20 ms steps. Each arm stays between its own contacts and outside active
 count-in. Both pass the whole-window checks together.
@@ -309,11 +293,19 @@ If rigid pivots fail, the solver can tilt the grip 0.02–0.09 rad about the tip
 
 An equipment repair must clear the affected stick on changed samples, a pair repair must restore 2 mm of separation and a torso repair must clear the affected arm and tool from the ordinary core. Reject worse sampled physical penetrations, arm or requested palm violations. Remaining torso penetration contributes 16 times its square to the cost alongside extra squared arm and costume proxy overlap. These advisory overlaps can increase at this stage. Failed searches leave the original route in place.
 
-After fixed-tip recovery, planning and restore [check the composed swings](../../crates/drum-engine/src/tool_detours.rs) before fitting torso tangents. Use the inspection grid plus 240 Hz. Use the full tapered stick from the butt through the grip to the tip. For each opposite arm, test the upper arm, elbow-to-wrist capsule and hand volume with the same terminal subdivisions as the stick pair. Keep the separate wrist-to-tip proxy for inspection. Subdivide a cell to 3,840 Hz when either endpoint is within 12 mm of a stick, arm or equipment collision. Check at 15,360 Hz around stick-pair and stick-arm gaps under 2 mm, equipment gap changes over 4 mm and within four ticks of each hand impact. Retain up to 4,096 probes deeper than 1 µm for each of five cases, the stick pair and each stick against equipment or the opposite arm. Try the first 64 clusters, separated by at least 24 ms or an intervening strike of the affected hand.
-Each arm stays between its own hits and outside count-ins, side sticks and catches. The stick pair and equipment share one correction lane per hand. A second lane rechecks their combined path against the opposite arm. Corrections in the same lane cannot overlap. For two sticks, try shoulder and elbow turns within 240 ms on each side. For an opposite arm, try 280 or 240 ms each side, clipped to 280 ms from the crossing. Also try moving the peak 32 ms earlier or later. Search the nine fixed axes and 24 hemisphere directions for all obstacles, adding 128 hemisphere directions for the opposite arm. Prefer smaller rotations on the hand with more time. For hardware, try shoulder, elbow and wrist turns within 40 or 90 ms per side. The apex stays at least 16 ms inside the free interval. If the rounded lower bound exceeds the upper bound, skip that interval. Cap the angle at 4 rad/s times the shorter ramp and at 0.8 rad for a stick or arm crossing or 0.2 rad for hardware. An upward transfer may instead pitch the stick up to 0.23 rad under the same rate rule while drawing the wrist back by at most 90 mm and 1.5 m/s times the shorter ramp. Refit the elbow at the original bone lengths. For crossings 200–600 ms apart, the waiting hand may hold an earlier pose while the other forearm rises after its strike. Accept both changes together.
+### Whole-stick clearance after recovery
+
+After fixed-tip recovery, planning and restore [check the composed swings](../../crates/drum-engine/src/tool_detours.rs) before adjusting the waiting hand and timing the fast swings. Use the inspection grid plus 240 Hz. Use the full tapered stick from the butt through the grip to the tip. For each opposite arm, test the upper arm, elbow-to-wrist capsule and hand volume with the same terminal subdivisions as the stick pair. Keep the separate wrist-to-tip proxy for inspection. Subdivide a cell to 3,840 Hz when either endpoint is within 12 mm of a stick, arm or equipment collision. Check at 15,360 Hz around stick-pair and stick-arm gaps under 2 mm, equipment gap changes over 4 mm and within four ticks of each hand impact. Retain up to 4,096 probes deeper than 1 µm for each of five cases, the stick pair and each stick against equipment or the opposite arm. Try the first 64 clusters, separated by at least 24 ms or an intervening strike of the affected hand.
+
+Each arm stays between its own hits and outside count-ins, side sticks and catches. The stick pair and equipment share one correction lane per hand. A second lane rechecks their combined path against the opposite arm. Corrections in the same lane cannot overlap.
+
+For two sticks, try shoulder and elbow turns within 240 ms on each side. For an opposite arm, try 280 or 240 ms each side, clipped to 280 ms from the crossing. Also try moving the peak 32 ms earlier or later. Search the nine fixed axes and 24 hemisphere directions for all obstacles, adding 128 hemisphere directions for the opposite arm. Prefer smaller rotations on the hand with more time. For hardware, try shoulder, elbow and wrist turns within 40 or 90 ms per side. The apex stays at least 16 ms inside the free interval. If the rounded lower bound exceeds the upper bound, skip that interval. Cap the angle at 4 rad/s times the shorter ramp and at 0.8 rad for a stick or arm crossing or 0.2 rad for hardware. An upward transfer may instead pitch the stick up to 0.23 rad under the same rate rule while drawing the wrist back by at most 90 mm and 1.5 m/s times the shorter ramp. Refit the elbow at the original bone lengths. For crossings 200–600 ms apart, the waiting hand may hold an earlier pose while the other forearm rises after its strike. Accept both changes together.
+
 Check the affected interval at the original grid, 3,840 Hz and 15,360 Hz within 24 ms of the trigger. Require 2 mm separation for a corrected stick pair or stick against the opposite arm. Require physical tool clearance for a hardware correction. All three searches reject any increase in each stick’s worst overlap with the opposite arm at each sample. Reject lost reach, worsened posture, palm or clearance deficits, or a changed tip step longer than 12 m/s times the step plus 1 µm. Source hits and final inspection remain unchanged. These sampled checks do not certify continuous mesh clearance.
 
-The transfer shape remains format 11. Planner v74 retains the v64 rebuild of [articulation, snare returns, wrist and elbow timing, rebound and accents](performance-expression.md#stroke-articulation) after routing. Recompute turn tangents after recovery. Rebuild v73 and older buffers. The [saved project](project-format.md)
+### Restoring a prepared performance
+
+The transfer shape remains format 11. Planner v78 retains the v64 rebuild of [articulation, snare returns, wrist and elbow timing, rebound and accents](performance-expression.md#stroke-articulation) after routing. Rebuild buffers from v77 and earlier, then prepare a fresh band take with the same WASM build used to export the drum part. The [saved project](project-format.md)
 also checks the exact engine module hash. Reopen an old project with its matching
 build or prepare a new performance from the original MIDI.
 

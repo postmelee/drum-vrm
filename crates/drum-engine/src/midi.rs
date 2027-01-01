@@ -489,6 +489,7 @@ impl Parsed<'_> {
             duration,
             hits,
             choke_grabs: Vec::new(),
+            paced_crossings: Vec::new(),
             contact_events: Vec::new(),
             hihat_motion: crate::hihat_motion::HihatMotionTrack::default(),
             diagnostics,

@@ -720,8 +720,67 @@ fn optimize_segment(
             }
         }
     }
-    None
+    // A contact-to-contact transfer can have a poor restart at its
+    // tightest obstacle even though the routed hand is feasible on either
+    // side. Try those poses only after the ordinary repairs have failed.
+    // Keep the same endpoints, routed tip, dense checks and cost function.
+    if already_valid {
+        return None;
+    }
+    refit_from_guide(&segment, samples, selected, &all)
 }
+
+fn refit_from_guide(
+    segment: &Segment,
+    samples: &[Sample],
+    selected: &[Segment],
+    all: &[usize],
+) -> Option<Segment> {
+    let limb = segment.limb;
+    // Limit the retry to returns longer than a free hand transition.
+    // Short fills retain their coupled choice with the opposite hand.
+    if !segment.from.source
+        || !segment.to.source
+        || segment.end - segment.start <= crate::motion::transfer::MAX_HAND_TRANSITION
+    {
+        return None;
+    }
+    let from = samples.first()?.input.intended_pieces[limb].as_deref()?;
+    let to = samples.last()?.input.intended_pieces[limb].as_deref()?;
+    if from == to {
+        return None;
+    }
+    let offset = samples.len() / 4;
+    if offset == 0 {
+        return None;
+    }
+    let mut cost = original_motion_cost(samples, selected, limb);
+    let mut best = None;
+    for index in [offset, samples.len() - 1 - offset] {
+        let s = &samples[index];
+        let pair = evaluated(s, selected);
+        if !physical_valid(s, &pair, limb) {
+            continue;
+        }
+        let Some(parameters) = seed_from_hand(segment, s, &pair[limb]) else {
+            continue;
+        };
+        let mut seed = segment.clone();
+        seed.parameters = parameters;
+        let initial = initial_constraints(&seed, samples, selected);
+        let Some(fit) = fit_segment(seed, samples, selected, &initial, Some(index), false) else {
+            continue;
+        };
+        let candidate = recovery::relax_transfer(&fit, samples, selected, all).unwrap_or(fit);
+        let current = motion_cost(samples, all, &candidate, selected);
+        if current < cost - 1e-12 * cost.abs().max(1.) {
+            cost = current;
+            best = Some(candidate);
+        }
+    }
+    best
+}
+
 fn initial_constraints(
     segment: &Segment,
     samples: &[Sample],
@@ -1421,9 +1480,10 @@ pub(crate) fn plan(
     if matches!(work, slices::Work::Slice { .. }) {
         return selected;
     }
-    recovery::ease_reversals(&mut selected, |s| {
-        samples(s.start, s.end, &shared_times, swivels, orientations, &input)
-    });
+    let lattice =
+        |s: &Segment| samples(s.start, s.end, &shared_times, swivels, orientations, &input);
+    recovery::ease_reversals(&mut selected, lattice);
+    recovery::ease_reaches(&mut selected, lattice);
     selected
 }
 pub(crate) fn validate(

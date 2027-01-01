@@ -46,6 +46,35 @@ enum Movement {
     },
 }
 
+#[path = "transfer_pace.rs"]
+mod transfer_pace;
+
+#[path = "impact_turn.rs"]
+mod impact_turn;
+pub(super) use impact_turn::Impact;
+pub(super) use transfer_pace::Pace;
+
+fn align_forearm(
+    p: &RigProfile,
+    l: usize,
+    middle: Vec3,
+    end: Vec3,
+    rotation: Quat,
+    limit: f64,
+) -> Quat {
+    let neutral = rotate(rotation, local_forearm(p, l));
+    let physical = normalized(sub(end, middle));
+    let angle = dot(neutral, physical).clamp(-1., 1.).acos();
+    if angle > 0.595 {
+        return turn(
+            rotation,
+            normalized(cross(neutral, physical)),
+            (angle - 0.595).min(limit),
+        );
+    }
+    rotation
+}
+
 fn local_forearm(p: &RigProfile, l: usize) -> Vec3 {
     let [x, y, z, w] = p.contact_rotations[l];
     rotate([-x, -y, -z, w], p.hand_frames.as_ref().unwrap()[l].forearm)
@@ -161,16 +190,7 @@ impl Recovery {
                 }
                 let pole = sub(lerp(h.middle, pose.middle, w), root);
                 let (middle, end) = two_bone_lengths(root, goal, pole, p.lengths[l]);
-                let neutral = rotate(rotation, local_forearm(p, l));
-                let physical = normalized(sub(end, middle));
-                let angle = dot(neutral, physical).clamp(-1., 1.).acos();
-                if angle > 0.595 {
-                    rotation = turn(
-                        rotation,
-                        normalized(cross(neutral, physical)),
-                        (angle - 0.595).min(2. * w.min(1. - w)),
-                    );
-                }
+                rotation = align_forearm(p, l, middle, end, rotation, 2. * w.min(1. - w));
                 HandSolution {
                     middle,
                     end,
@@ -198,6 +218,30 @@ struct Sample {
     p: RigProfile,
     hands: [HandSolution; 2],
     before: [f64; 11],
+}
+impl Sample {
+    // A clear wrist-to-tip line can still leave the shaft inside the other
+    // arm. Later waiting, pacing and impact passes must respect both tools.
+    fn preserves_arms(&self, l: usize, hand: HandSolution) -> bool {
+        let mut before = self.hands;
+        before[l] = packed(before[l]);
+        let mut after = before;
+        after[l] = packed(hand);
+        (0..2).all(|i| {
+            crate::clearance::tool_arm_clearance(&self.p, i, &after)
+                >= crate::clearance::tool_arm_clearance(&self.p, i, &before).min(0.) - 1e-11
+        })
+    }
+
+    fn allows(&self, values: [f64; 11], shaft_margin: f64) -> bool {
+        // Preserve existing deficits. For the final passes retain
+        // available clearance up to the physical stick-pair margin too.
+        values[10] >= self.before[10].min(shaft_margin) - 1e-11
+            && values
+                .into_iter()
+                .zip(self.before)
+                .all(|(a, b)| a >= b.min(0.) - 1e-11)
+    }
 }
 
 // Also defines the composition order of the fixed-tip recovery lanes.
@@ -227,15 +271,20 @@ impl Motion {
         p: &RigProfile,
         h: HandSolution,
     ) -> HandSolution {
-        [&self.recoveries[l], &self.refinements[l]]
+        let hand = [&self.recoveries[l], &self.refinements[l]]
             .into_iter()
             .chain(&self.corrections[l])
             .chain(&self.contact_turns[l])
-            .chain([&self.tool_detours[l], &self.arm_detours[l]])
+            .chain([
+                &self.tool_detours[l],
+                &self.arm_detours[l],
+                &self.waiting_sticks[l],
+            ])
             .fold(h, |hand, lane| {
                 lane.get(lane.partition_point(|r| r.end <= t))
                     .map_or(hand, |r| r.at(l, t, p, hand))
-            })
+            });
+        self.pace_hand(l, t, p, hand)
     }
 
     fn recovery_limits(
@@ -273,7 +322,11 @@ impl Motion {
     }
 
     fn recovery_sample(&self, l: usize, t: f64) -> Option<Sample> {
-        let (p, mut hands) = self.technique_sample(t)?;
+        // Earlier passes have no turn tangents or impact curves yet.
+        // Later ones must include both in the reference and other hand.
+        let arms = self.playback_arms(t)?;
+        let p = arms.profile;
+        let mut hands = [arms.hands[0]?, arms.hands[1]?];
         hands[1 - l] = packed(hands[1 - l]);
         Some(Sample {
             t,
@@ -284,17 +337,22 @@ impl Motion {
     }
 
     fn check_recovery(&self, l: usize, r: Recovery, samples: &[Sample]) -> Option<usize> {
+        self.check_with_margin(l, r, samples, 0.)
+    }
+
+    fn check_with_margin(
+        &self,
+        l: usize,
+        r: Recovery,
+        samples: &[Sample],
+        margin: f64,
+    ) -> Option<usize> {
         // Reject failing spans cheaply before checking every sample.
         if samples.len() > 16 {
             for s in samples.iter().step_by(16) {
                 let mut hands = s.hands;
                 hands[l] = r.at(l, s.t, &s.p, hands[l]);
-                if !self
-                    .recovery_limits(s.t, l, &s.p, hands)
-                    .iter()
-                    .zip(s.before)
-                    .all(|(&a, b)| a >= b.min(0.) - 1e-11)
-                {
+                if !s.allows(self.recovery_limits(s.t, l, &s.p, hands), margin) {
                     return None;
                 }
             }
@@ -318,11 +376,7 @@ impl Motion {
             previous = Some((s.t, h.tip, s.hands[l].tip));
             hands[l] = h;
             let after = self.recovery_limits(s.t, l, &s.p, hands);
-            if !after
-                .iter()
-                .zip(s.before)
-                .all(|(&a, b)| a >= b.min(0.) - 1e-11)
-            {
+            if !s.allows(after, margin) || (margin > 0. && !s.preserves_arms(l, h)) {
                 return None;
             }
             if after[5] >= 0.
@@ -601,6 +655,134 @@ impl Motion {
         // the only non-overlapping window before a longer excursion.
         self.settle_contacts(&dense, ContactPass::BetweenSamples);
         self.settle_tools(&dense);
+        // Changes below are reconstructed from the completed plan.
+        // Check each later swing against the already settled opposite hand.
+        self.separate_waiting_sticks(&dense);
+        self.prepare_pacing(&dense);
+    }
+
+    // A raised waiting stick can cross the wrist-to-tip envelope while
+    // both physical shafts are clear. Only move the free hand.
+    fn separate_waiting_sticks(&mut self, grid: &[f64]) {
+        let mut tried = 0;
+        for hit in &self.plan.hits {
+            let Some(striking @ (0 | 1)) = hit.limb else {
+                continue;
+            };
+            let l = 1 - striking;
+            let peak = hit.time;
+            let Some((p, hands)) = self.technique_sample(peak) else {
+                continue;
+            };
+            let pair = hands.map(packed);
+            if crate::clearance::pair_clearance(&p, &pair[0], &pair[1]).sticks >= -1e-6 {
+                continue;
+            }
+            let Some((start, end)) = self.waiting_interval(l, peak) else {
+                continue;
+            };
+            let mut dense = grid
+                [grid.partition_point(|&t| t < start)..grid.partition_point(|&t| t <= end)]
+                .to_vec();
+            dense.extend(
+                ((start * 1920.).ceil() as i64..=(end * 1920.).floor() as i64)
+                    .map(|i| i as f64 / 1920.),
+            );
+            dense.push(peak);
+            dense.sort_by(f64::total_cmp);
+            if let Some(rows) = self.recovery_samples(l, start, end, &dense) {
+                if let Some(turn) = self.waiting_turn(l, peak, &rows) {
+                    self.waiting_sticks[l].push(turn);
+                }
+            }
+            tried += 1;
+            if tried == 64 {
+                break;
+            }
+        }
+    }
+
+    fn waiting_interval(&self, l: usize, peak: f64) -> Option<(f64, f64)> {
+        let (mut start, mut end) = self.count_in.free_interval(peak, 0.08)?;
+        let ids = &self.limbs[l];
+        let i = ids.partition_point(|&id| self.plan.hits[id].time < peak);
+        if let Some(prev) = i.checked_sub(1).map(|j| &self.plan.hits[ids[j]]) {
+            start = start.max(prev.time);
+        }
+        if let Some(&id) = ids.get(i) {
+            end = end.min(self.plan.hits[id].time);
+        }
+        if let Some(prev) = self.waiting_sticks[l].last() {
+            start = start.max(prev.end);
+        }
+        if (peak - start).min(end - peak) < 0.015 || self.protected_gesture(l, start, end) {
+            return None;
+        }
+        Some((start, end))
+    }
+
+    fn protected_gesture(&self, l: usize, start: f64, end: f64) -> bool {
+        self.plan
+            .choke_grabs
+            .iter()
+            .any(|g| g.limb == l && g.time - 0.15 < end && start < g.time + 0.43)
+            || {
+                let ids = &self.limbs[l];
+                let i = ids.partition_point(|&id| self.plan.hits[id].time <= start - 0.15);
+                ids[i..]
+                    .iter()
+                    .map(|&id| &self.plan.hits[id])
+                    .take_while(|h| h.time < end + 0.15)
+                    .any(|h| h.articulation == "sideStick")
+            }
+    }
+
+    fn waiting_turn(&self, l: usize, peak: f64, rows: &[Sample]) -> Option<Recovery> {
+        let start = rows.first()?.t;
+        let end = rows.last()?.t;
+        let ramp = (peak - start).min(end - peak);
+        let at = rows.get(rows.partition_point(|r| r.t < peak - 1e-9))?;
+        let shaft = |h: HandSolution| sub(h.tip, h.end);
+        let a = shaft(at.hands[l]);
+        let tilt = cross(a, cross(a, shaft(at.hands[1 - l])));
+        for amount in [
+            0.003, 0.006, 0.010, 0.015, 0.022, 0.030, 0.040, 0.055, 0.075, 0.1, 0.12, 0.14, 0.15,
+        ] {
+            if amount > 4. * ramp {
+                break;
+            }
+            for axis in [tilt, [1., 0., 0.], [0., 0., 1.], [0., 1., 0.]] {
+                if dot(axis, axis) < 1e-12 {
+                    continue;
+                }
+                for angle in [amount, -amount] {
+                    let r = Recovery {
+                        start,
+                        peak,
+                        release: peak,
+                        end,
+                        movement: Movement::Turn {
+                            axis,
+                            angle,
+                            joint: 1,
+                        },
+                    };
+                    let mut trial = at.hands;
+                    trial[l] = packed(r.at(l, at.t, &at.p, trial[l]));
+                    if crate::clearance::pair_clearance(&at.p, &trial[0], &trial[1]).sticks < 0.0005
+                    {
+                        continue;
+                    }
+                    if self
+                        .check_with_margin(l, r, rows, crate::posture::MARGIN)
+                        .is_some()
+                    {
+                        return Some(r);
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// Free-swing repairs stop at the musical endpoints. At a remaining
@@ -979,6 +1161,10 @@ impl Motion {
 
 // A short rebound can let the striking stick fall across the return of
 // the opposite hand. Reserve both arcs together or discard both of them.
+#[cfg(test)]
+#[path = "transfer_pace_tests.rs"]
+mod free_transfer_tests;
+
 #[path = "choke_grab.rs"]
 mod choke_grab;
 

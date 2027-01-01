@@ -31,6 +31,7 @@ const DETAIL_HZ: f64 = 3840.;
 const PAIR_RADIUS: f64 = 0.030;
 const EASE: f64 = 0.15;
 const CORE_AXES: usize = 128;
+const PAIR_AXES: [Vec3; 2] = [[1., 2., 0.], [1., -2., 0.]];
 
 pub(super) fn hemisphere<const N: usize>() -> [Vec3; N] {
     std::array::from_fn(|i| {
@@ -115,6 +116,13 @@ impl Arc {
                         Turn::Swivel | Turn::TipPivot => true,
                     }
             })
+    }
+    pub(super) fn extend_swivel_checks(&self, grid: &mut Vec<f64>) {
+        if matches!(self.turn, Turn::Swivel) && self.end - self.start <= 2. * SHORT_CORE + 1e-9 {
+            let first = (self.start * DETAIL_HZ).ceil() as i64;
+            let last = (self.end * DETAIL_HZ).floor() as i64;
+            grid.extend((first..=last).map(|tick| tick as f64 / DETAIL_HZ));
+        }
     }
     fn ramp(self) -> f64 {
         (self.peak - self.start).min(self.end - self.peak)
@@ -520,26 +528,28 @@ impl Motion {
             [2., 0., 1.],
             [2., 0., -1.],
         ];
-        // Only a torso fold that could not be cleared on the primary axes
-        // warrants a finer directional search. Opposite signs cover both
-        // hemispheres. Limit the fallback to short ramps.
+        // For a stubborn stick crossing, mix a small lift into the yaw of
+        // one arm before displacing both wrists. Reserve the finer hemisphere
+        // search for torso folds. Both fallbacks use the original arc checks.
         static FINE: std::sync::OnceLock<[Vec3; CORE_AXES]> = std::sync::OnceLock::new();
         let mut pair_order: Vec<_> = if obstacle == Obstacle::Pair {
             (0..samples.len()).collect()
         } else {
             Vec::new()
         };
-        for dense in [false, true] {
-            if dense && (best.is_some() || !matches!(obstacle, Obstacle::Core(_))) {
+        for fallback in [false, true] {
+            if fallback && best.is_some() {
                 break;
             }
-            let axes: &[Vec3] = if dense {
-                FINE.get_or_init(hemisphere)
-            } else {
-                &primary
+            let axes: &[Vec3] = match (fallback, obstacle) {
+                (false, _) => &primary,
+                (true, Obstacle::Core(_)) => FINE.get_or_init(hemisphere),
+                (true, Obstacle::Pair) => &PAIR_AXES,
+                (true, Obstacle::Equipment(_)) => break,
             };
+            let pair_fallback = fallback && obstacle == Obstacle::Pair;
             for &(lead, delay, tail) in short.iter().chain(long) {
-                if dense && lead > 0.06 {
+                if fallback && !pair_fallback && lead > 0.06 {
                     continue;
                 }
                 let peak = collision + delay;
@@ -550,6 +560,12 @@ impl Motion {
                     for &(l, start, end) in &ranges {
                         let start = start.max(collision - lead);
                         let end = end.min(collision + tail);
+                        // A longer template may become a short turn when both
+                        // ends are clipped by contacts. Check the actual span.
+                        if pair_fallback && (start < collision - RADIUS || end > collision + RADIUS)
+                        {
+                            continue;
+                        }
                         // A scrape can sit a millisecond from an exact impact. Move the
                         // apex into free space, leaving the contact and zero velocity
                         // at both endpoints intact. Recheck the rate on the clipped arc.
@@ -1527,6 +1543,42 @@ mod tests {
             }
             for opposite in [Obstacle::Core(1 - l), Obstacle::Equipment(1 - l)] {
                 assert!(motion.same_stroke(opposite, before, after));
+            }
+        }
+    }
+
+    #[test]
+    fn diagonal_pair_turns_preserve_their_endpoints_and_segment_lengths() {
+        let motion = crossed_swing(0.16);
+        let sample = motion.arc_sample(-0.125).unwrap();
+        for (l, hand) in sample.hands.into_iter().enumerate() {
+            let root = sample.profile.roots[l];
+            for axis in PAIR_AXES {
+                let arc = Arc {
+                    start: sample.time - RADIUS,
+                    peak: sample.time,
+                    end: sample.time + RADIUS,
+                    turn: Turn::Chain { axis, elbow: false },
+                    angle: if l == 0 { 0.34 } else { -0.34 },
+                };
+                assert!(Arc::valid_track(&[arc], 1., false));
+                for t in [arc.start, arc.end] {
+                    let fixed = arc.at(t, root, hand);
+                    assert_eq!(fixed.end, hand.end);
+                    assert_eq!(fixed.tip, hand.tip);
+                }
+                let swung = arc.at(arc.peak, root, hand);
+                assert!(distance(swung.tip, hand.tip) > 0.01);
+                let lengths = |h: HandSolution| {
+                    [
+                        distance(root, h.middle),
+                        distance(h.middle, h.end),
+                        distance(h.end, h.tip),
+                    ]
+                };
+                for (before, after) in lengths(hand).into_iter().zip(lengths(swung)) {
+                    assert!((before - after).abs() < 1e-8);
+                }
             }
         }
     }

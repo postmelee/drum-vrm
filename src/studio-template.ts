@@ -180,6 +180,7 @@ export const studioTemplate = `  <header class="toolbar">
       <section id="panel-drums" class="panel" hidden>
         <label class="field">${msg("Drum kit", "드럼 세트")}<select id="kit-preset"><option value="studio">${msg("Built-in · Studio", "기본 · Studio")}</option><option value="vintage">${msg("Built-in · Vintage", "기본 · Vintage")}</option><option value="electronic">${msg("Built-in · Electronic", "기본 · Electronic")}</option><option value="library">${msg("Acoustic · Innerscene", "어쿠스틱 · Innerscene")}</option><option value="batoski">${msg("Acoustic · Batoski", "어쿠스틱 · Batoski")}</option><option value="smoj">${msg("Low poly · smoj", "로우 폴리 · smoj")}</option></select></label>
         <label class="field">${msg("Hardware layout", "하드웨어 배치")}<select id="kit-hardware"><option value="floor-legs">${msg("Floor tom · three legs", "플로어 탐 · 세 다리")}</option><option value="suspended-floor">${msg("Suspended floor tom · ride stand", "서스펜션 플로어 탐 · 라이드 스탠드")}</option><option value="custom" disabled>${msg("Custom support", "사용자 지정 받침대")}</option></select></label>
+        <button id="kit-hardware-restore" hidden disabled>${msg("Undo hardware change", "장착 변경 되돌리기")}</button>
         <h3>${msg("Kit pieces", "세트 구성")}</h3>
         <label class="field">${msg("Piece", "부품")}<select id="piece"><option value="kick">Kick</option><option value="snare">Snare</option><option value="hihat">Hi-hat</option><option value="tomHigh">High tom</option><option value="tomMid">Mid tom</option><option value="tomLow">Low tom</option><option value="crash">Crash L</option><option value="crashRight">Crash R</option><option value="ride">Ride</option></select></label>
         <details><summary>${msg("Manual layout / contacts", "배치 · 타점 수동 조정")}</summary>
@@ -292,6 +293,15 @@ export const studioTemplate = `  <header class="toolbar">
       </section>
       <section id="panel-analysis" class="panel" hidden>
         <p id="analysis-summary">${msg("Load a MIDI file to view the analysis.", "MIDI를 불러오면 분석 결과를 확인할 수 있습니다.")}</p>
+        <details id="hardware-review" hidden>
+          <summary>${msg("Hardware comparison", "장착 전후 비교")}</summary>
+          <div id="hardware-summary"></div>
+          <div id="hardware-actions" class="button-row" hidden>
+            <button id="hardware-discard">${msg("Keep current layout", "기존 배치 유지")}</button>
+            <button id="hardware-accept">${msg("Apply reviewed layout", "검토한 배치 적용")}</button>
+          </div>
+          <div id="hardware-results"></div>
+        </details>
         <details id="operation-details"><summary>${msg("Task details", "작업 상세")}</summary><p id="operation-detail" tabindex="-1"></p></details>
         <details><summary>${msg("Mapping comparison", "매핑 비교")}</summary><p id="automatic-mapping" hidden></p><table id="mapping-table" hidden><thead><tr><th scope="col">${msg("Mapping", "매핑")}</th><th scope="col">${msg("Supported notes", "지원 음표")}</th></tr></thead><tbody id="mapping-comparison"></tbody></table><p id="mapping-evidence"></p></details><details><summary>${msg("Audio alignment", "오디오 정렬")}</summary><p id="audio-details"></p></details>
         <p id="fit-details" class="hint"></p>

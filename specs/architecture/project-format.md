@@ -227,6 +227,84 @@ the entire calibrated **planning** profile on restore. In shared mode, the
 profile's body envelopes describe the native skeleton. They cannot certify
 clearance for the character's hands, footwear or clothing.
 
+## Hardware changes
+
+The [hardware history](../../src/hardware-change.ts) belongs to one open editor.
+Neither its undo state nor an uncommitted proposal enters the project. The active
+setup and existing appearance references remain authoritative. Replacing the
+song, arrangement, project, rig or measured appearance invalidates history.
+A cosmetic finish change stays independent.
+
+Start at the accepted seat with the measured kit. Only a mount edit invokes
+[the local search](../../crates/drum-engine/src/fit_mount.rs). On an unresolved
+support, Rust can rotate the ride tripod for a clamp or the floor legs for
+the reverse change. It tries up to 24 phases on the 15° grid, nearest zero
+first. This search respects a specified angle. If the preceding assembly was
+already unresolved, only a conflict confined to the affected pair qualifies
+for the rotation pass.
+
+Try unchanged surfaces first. When the preceding supports were clear and
+the new mount fails at the current seat, try translating one member of the
+pair along one axis. Try 5 mm before 10 mm. At each distance try the less
+played instrument first, then the other. The [active arrangement](../../src/kit-layout-presets.ts)
+breaks the tie between instruments by hit count, with the tom first for equal
+counts or no song. Axis order is +Z, −Z, +X, −X. Each trial starts from the
+same request and checks support angles, reach, both pedals, seated legs and
+paired hands. Stop at the first complete static fit. This adds at most 16
+translations and 17 sets of up to 24 orientation trials within the existing
+[fit budget](calibration.md#bounded-kit-fitting).
+
+If these trials fail, resume the ordinary seat and layout search without
+carrying over a trial translation. Require a complete fit with the requested
+mount. The manual fit reference retains the support choice separately from
+the proposed offsets.
+
+With a song loaded, [compare both players](../../src/hardware-review.ts) before
+installation. Use the selected Rust plan's per-class counts and maxima, including
+the union of posture warnings and its arm and palm components. Retain these
+measurements with their evaluator in memory. A serialized player with a warning
+but no supporting measurement requires a fresh plan. A clean score is never
+inferred from a smaller count in another class.
+
+Inspect both players on the same [30 Hz score grid](../../src/performance-review.ts)
+with hits, 60 ms neighbors, count-in cues, boundaries and the first warning times
+from both plans. Check body overlap at hand impacts. Check equipment, torso and
+stick paths throughout. Use the [packed-pose tolerance](../../src/review-clearance.ts)
+for signed clearances. Record the first new or deeper overlap, affected hits,
+peak depth and longest sampled run. A single sample spans zero time. A gap over
+one frame breaks a run. These observations supplement the planner's refined times.
+
+Compare the two wrist positions on the same grid using each player's exact
+77-float pose before avatar retargeting. Record the largest Euclidean distance
+above the packed-pose tolerance and offer a jump to that score time. This
+captures changes between unchanged hits. A malformed or nonfinite pose
+leaves the comparison incomplete. The maximum describes sampled movement,
+not the distance between visible meshes.
+
+- Keep the active setup on a changed score or edit, new unassigned hit, lost
+  planned contact, changed foot assignment, infeasible override, unresolved
+  support, pitch or count-in, worsening stick obstruction or incomplete evidence.
+- Show signed millimetre deltas for seat height and depth, piece centre and
+  radius changes above `1e-10` m. Count the shared hi-hat surface once. Any
+  such change needs an explicit decision, including unused pieces and sessions
+  with no song. A support or tripod angle alone does not trigger this rule.
+- Also require review for a changed wrist path, automatic sticking change
+  or a worse posture, body or equipment warning. An increased count, greater
+  maximum, changed first warning or worse paired sample can trigger review.
+  Seek and save still use the accepted setup. An explicit decision applies the
+  retained candidate or frees it. Replacing the underlying plan invalidates it.
+- Apply other complete fits directly. With no song, report static checks only.
+  The comparison, pending evaluator and one-step history stay outside the file.
+
+Stage the new player before changing the scene. Commit only after the scene
+resolves its supports. On failure or cancellation discard the candidate and
+retain the accepted player and previous undo. A successful switch retains at
+most one prior player for the same source, profile and layout. Undo restores
+the calibration, measured kit, manual reference and prior automatic-fit undo
+at the current playhead. If the player cannot be reused, prepare the stored
+layout without fitting. Reselecting the previous mount is an undo only until
+the next manual or automatic adjustment. The explicit undo includes those edits.
+
 ## Restore transaction
 
 The browser checks schema/version, finite bounded settings, required piece identities,

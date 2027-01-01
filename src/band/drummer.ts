@@ -38,8 +38,11 @@ export async function prepareDrummer(canvas: HTMLCanvasElement, vrm: VRM, source
   const defaultPlayer = () => baseline ??= Performance.from_prepared_json(
     source.prepared, source.midiHash, JSON.stringify(source.profile),
   );
-  const original: PerformancePlan = source.embedded ? JSON.parse(source.prepared).plan
-    : JSON.parse(defaultPlayer().plan_json());
+  // The prepared input omits derived cues such as paced crossings and
+  // choke grabs. Restore the evaluator's full plan when returning to it.
+  let restored: PerformancePlan | undefined;
+  const defaultPlan = (): PerformancePlan => restored ??= JSON.parse(defaultPlayer().plan_json());
+  const original: PerformancePlan = source.embedded ? JSON.parse(source.prepared).plan : defaultPlan();
   const kit = await parseBackline(source.kit);
   if (source.model !== 'original') applyKitModel(kit, source.model);
   await drum.setKitPreset('library', kit);
@@ -60,7 +63,7 @@ export async function prepareDrummer(canvas: HTMLCanvasElement, vrm: VRM, source
 
   async function install(part?: ImportedDrumPart) {
     const perf = part?.perf ?? defaultPlayer();
-    const plan = part?.plan ?? original;
+    const plan = part?.plan ?? defaultPlan();
     const rig = part?.motionMode === 'fitted' ? body : shared();
     // A previous display plan may include extra or shifted strikes. Clear
     // the source identity and pedal/swing tracks before fitting this plan.
@@ -153,7 +156,7 @@ export async function prepareDrummer(canvas: HTMLCanvasElement, vrm: VRM, source
     original,
     embeddedHash: embedded?.digest,
     replace,
-    get plan() { return active?.plan ?? original; },
+    get plan() { return active?.plan ?? defaultPlan(); },
     get part() {
       if (!active) return;
       return {

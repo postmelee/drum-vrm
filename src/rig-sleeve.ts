@@ -1,11 +1,13 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import { solveBentChain } from './rig-humanoid';
-import { freeTurn } from './rig-wrist';
+import { freeTurn, rapidSweep } from './rig-wrist';
 import { STICK_PROFILE } from './stick-geometry';
 import type { BodyGeometry, Hit, RigProfile } from './types';
 
 const smooth = MathUtils.smoothstep;
 const shaftRadius = STICK_PROFILE.terminal.at(-1)![1];
+const capSlope = Math.max(...STICK_PROFILE.terminal.slice(1).map(([s, r]) => r / s));
+const rimWidth = Math.sqrt(1 - capSlope ** 2);
 const fraction = (value: number) => MathUtils.clamp(value, 0, 1);
 export interface Capsule { start: Vector3; line: Vector3; radius: number }
 
@@ -40,20 +42,79 @@ export function hand(geometry: BodyGeometry, limb: number, wrist: Vector3, grip:
 /** Keep a separating plane between the complete shafts, including both
  * butts. Bound how far the rotating butt can travel toward the
  * opposite shaft along the initial separation normal. */
-function turnRoom(a: Capsule, b: Capsule, swing: Quaternion) {
+function planeRoom(a: Capsule, b: Capsule, swing: Quaternion) {
   const normal = separation(a, b);
   const gap = normal.length() - a.radius - b.radius;
   normal.normalize();
   const axis = new Vector3(swing.x, swing.y, swing.z);
   const theta = 2 * Math.atan2(axis.length(), swing.w);
-  if (!theta) return 1;
   // The projection derivative is sinusoidal. Its most negative value
   // is bounded by the worse endpoint rate divided by cos(theta / 2).
   const tangent = axis.normalize().cross(a.line);
   const rate = Math.min(0, tangent.dot(normal), tangent.applyQuaternion(swing).dot(normal));
-  if (rate === 0) return 1;
   const loss = -rate * theta / swing.w - Math.max(0, normal.dot(a.line));
-  return loss <= 0 ? 1 : fraction(gap / (1.25 * loss));
+  return { gap, loss: 1.25 * Math.max(0, loss), normal };
+}
+
+/** A rounded capsule at the stick tip can overlap the opposite
+ * shaft even when the actual taper has room. Bound the gap for
+ * the full swing along a fixed separating normal. */
+function taperRoom(a: Capsule, b: Capsule, swing: Quaternion, normal: Vector3) {
+  const length = a.line.length();
+  const dir = a.line.clone().normalize();
+  const end = dir.clone().applyQuaternion(swing);
+  const axis = new Vector3(swing.x, swing.y, swing.z).normalize();
+  // The projection of a rotating unit shaft has the form
+  // c + u cos(t) + v sin(t). Over an arc shorter than pi, a minimum
+  // inside the interval requires a negative then positive derivative.
+  const tangent = normal.clone().cross(axis);
+  const rate = tangent.dot(dir);
+  let along = Math.min(normal.dot(dir), normal.dot(end));
+  if (rate < 0 && tangent.dot(end) > 0) {
+    const fixed = normal.dot(axis) * axis.dot(dir);
+    along = fixed - Math.hypot(normal.dot(dir) - fixed, rate);
+  }
+  // Bound each lathe ring by its radius. All faces between successive
+  // rings lie inside their convex hull. Keep the full opposing capsule.
+  let extent = length * along - a.radius;
+  for (const [station, radius] of STICK_PROFILE.terminal) extent = Math.min(extent, station * along - radius);
+  return normal.dot(a.start.clone().sub(b.start)) - Math.max(0, normal.dot(b.line)) - b.radius + extent;
+}
+
+function turnRoom(a: Capsule, b: Capsule, swing: Quaternion, hits: readonly Hit[], limb: number, time: number) {
+  const { gap, loss } = planeRoom(a, b, swing);
+  if (gap >= loss) return 1;
+  if (!rapidSweep(hits, limb, time, .20)) return loss ? fraction(gap / loss) : 1;
+  // With overlapping capsules, a vanishing loss alone would switch
+  // from a blocked turn to a full turn in one sample.
+  const available = loss ? fraction(gap / loss) : 0;
+  const end = { ...a, line: a.line.clone().applyQuaternion(swing) };
+  const back = planeRoom(end, b, swing.clone().invert());
+  const reverse = smooth(back.gap - back.loss, 0, shaftRadius);
+  if (reverse === 1) return 1;
+  // Near the tip, try the end normal and the normals from the first
+  // rings up to the widest part of the bead. Each must clear the
+  // entire moving stick and the full opposite capsule on its own.
+  const reserve = .00065;
+  let margin = taperRoom(a, b, swing, back.normal);
+  for (let i = 1; i <= STICK_PROFILE.beadStation && margin < reserve; ++i) {
+    const [station] = STICK_PROFILE.terminal[i];
+    const center = a.start.clone().addScaledVector(a.line, station / a.line.length());
+    const normal = separation({ start: center, line: new Vector3(), radius: 0 }, b).normalize();
+    margin = Math.max(margin, taperRoom(a, b, swing, normal));
+  }
+  if (margin >= reserve) return 1;
+  // When both sticks meet near an end, the closest normal to a
+  // ring may point through the next one. Try the taper's supporting
+  // cone at both ends of the turn as well.
+  const nose = separation({ start: a.start, line: new Vector3(), radius: 0 }, b);
+  for (const line of [a.line, end.line]) {
+    if (margin >= reserve) break;
+    const dir = line.clone().normalize();
+    const normal = nose.clone().addScaledVector(dir, -nose.dot(dir)).setLength(rimWidth).addScaledVector(dir, capSlope);
+    margin = Math.max(margin, taperRoom(a, b, swing, normal));
+  }
+  return Math.max(available, reverse, smooth(margin, 0, reserve));
 }
 
 function room(before: Capsule, after: Capsule, obstacle: Capsule) {
@@ -84,10 +145,17 @@ function sleevePressure(g: BodyGeometry, limb: number, center: Vector3, inverse:
   // forearm axis already clears it. Bound the reserve for a flared sleeve.
   const flare = Math.max(0, r - g.armRadii[limb][0]);
   const clearance = .024 + Math.min(.012, flare) * smooth(t, .36, .70);
-  if (radius >= 1 + clearance / Math.min(x + r, z + r) || height >= y + r || radius < .1) return;
+  if (radius >= 1 + clearance / Math.min(x + r, z + r) || height >= y + r || radius < 1e-8) return;
   normal.multiply(scale);
   const depth = clearance + (1 - radius) * radius / normal.length();
-  if (depth > 0) return { normal: normal.normalize(), depth, weight: 1 - smooth(height, y, y + r) };
+  if (depth <= 0) return;
+  // At the centre the escape normal is undefined. Fade both the
+  // correction and its slope before it reverses under a folded arm.
+  // Near the wrist, release pressure closer to the centre so it does
+  // not fall away twice as the wrist approaches its next strike.
+  const width = .35 - .18 * smooth(t, .7, 1);
+  const weight = smooth(radius, 0, width) * (1 - smooth(height, y, y + r));
+  return { normal: normal.normalize(), depth, weight };
 }
 
 function handDirection(body: RigProfile, limb: number, grip: Quaternion) {
@@ -154,7 +222,7 @@ export function easeSleeves(pose: Float32Array, body: RigProfile, torso: Quatern
     // Keep both the measured hand and the conservative wrist-to-tip
     // reach clear as the wrist turns around the fixed tip.
     const reachLine = (a: Vector3, b: Vector3) => ({ start: a, line: b.clone().sub(a), radius: shaftRadius });
-    const strength = Math.min(turnRoom(stick, opposite, swing),
+    const strength = Math.min(turnRoom(stick, opposite, swing, hits, limb, time),
       room(palm, nextPalm, opposite), room(palm, nextPalm, otherPalm),
       room(stick, shaft(body, limb, tip, nextGrip), otherPalm),
       room(palm, nextPalm, reachLine(otherWrist, otherTip)),

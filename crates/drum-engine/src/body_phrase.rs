@@ -87,12 +87,15 @@ impl Motion {
     pub(super) fn playback_arms(&self, time: f64) -> Option<Arms> {
         let routed = self.routed_arms(time)?;
         let offset = carry(&self.turn_tangents, time);
-        if offset != 0. {
-            if let Some(continued) = self.continue_turn(&routed, offset) {
-                return Some(continued);
-            }
+        let mut arms = if offset != 0. {
+            self.continue_turn(&routed, offset).unwrap_or(routed)
+        } else {
+            routed
+        };
+        for (l, hand) in arms.hands.iter_mut().enumerate() {
+            *hand = hand.map(|h| self.at_impact(l, time, &arms.profile, h));
         }
-        Some(routed)
+        Some(arms)
     }
 
     fn turn_clear(&self, slopes: &[f64], time: f64) -> bool {
@@ -127,7 +130,9 @@ impl Motion {
             }
         }
         let pair = crate::clearance::pair_clearance(p, &hands[0], &hands[1]);
-        if pair.arms.min(pair.cross).min(pair.sticks) < 0. {
+        if pair.arms.min(pair.cross).min(pair.sticks) < 0.
+            || (0..2).any(|l| crate::clearance::tool_arm_clearance(p, l, &hands) < 0.)
+        {
             return false;
         }
         // Tool transforms are identical. Only body clearance can change.
@@ -144,7 +149,19 @@ impl Motion {
         if slopes.iter().all(|v| *v == 0.) {
             return;
         }
-        let grid = self.inspection_times();
+        let mut grid = self.inspection_times();
+        // A torso tangent changes the pole even with both wrists fixed.
+        // Keep the fine probes that certified a short elbow swivel.
+        for arc in self
+            .clearance_arcs
+            .iter()
+            .chain(&self.socket_swivels)
+            .flatten()
+        {
+            arc.extend_swivel_checks(&mut grid);
+        }
+        grid.sort_by(f64::total_cmp);
+        grid.dedup();
         // A veto removes both tangents of the span. Recheck the earlier
         // neighbor if it lost a tangent. Each tangent can be removed once.
         let mut i = 0;

@@ -37,7 +37,7 @@ mod technique;
 mod tool_pair_path;
 #[path = "motion_transfer.rs"]
 pub(crate) mod transfer;
-pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v74";
+pub(crate) const PLANNER_VERSION: &str = "phrase-beam-8-beat-horizon-24-posture-v78";
 pub(crate) const MAX_GRIP_SLICES: usize = 5;
 
 // Rig calibration is independent of any Three.js object/bone names.
@@ -1156,6 +1156,9 @@ pub struct Motion {
     hat_releases: Option<Vec<arm_continuity::HatRelease>>,
     crash_recoveries: Vec<arm_continuity::Recovery>,
     arm_bridges: [Vec<arm_continuity::Bridge>; 2],
+    pacing: [Vec<hand_recovery::Pace>; 2],
+    impacts: [Vec<hand_recovery::Impact>; 2],
+    waiting_sticks: [Vec<hand_recovery::Recovery>; 2],
     contact_turns: [[Vec<hand_recovery::Recovery>; 3]; 2],
     tool_detours: [Vec<hand_recovery::Recovery>; 2],
     arm_detours: [Vec<hand_recovery::Recovery>; 2],
@@ -1387,6 +1390,7 @@ impl Motion {
         requested_grip_profile: Option<RigProfile>,
     ) -> Result<Self, String> {
         validate_plan(&plan)?;
+        plan.paced_crossings.clear();
         crate::contact::refresh_events(&mut plan);
         let equipment = crate::equipment_motion::EquipmentContext::for_kit(&plan.kit);
         let mut contacts = std::collections::BTreeMap::new();
@@ -1478,6 +1482,9 @@ impl Motion {
             requested_grip_profile,
             recoveries: Default::default(),
             refinements: Default::default(),
+            pacing: Default::default(),
+            impacts: Default::default(),
+            waiting_sticks: Default::default(),
             contact_turns: Default::default(),
             tool_detours: Default::default(),
             arm_detours: Default::default(),
@@ -1817,6 +1824,7 @@ impl Motion {
         motion.prepare_techniques();
         motion.prepare_recoveries();
         motion.prepare_turns();
+        motion.prepare_impacts();
         motion.reconcile_source_pitch_warnings(provisional_source_pitches);
         motion
             .plan
@@ -2780,7 +2788,11 @@ impl Motion {
                 tip
             };
         let foot = limb >= 2;
-        let max_height = if foot { 0.045 } else { 0.11 };
+        let max_height = if foot {
+            0.045
+        } else {
+            transfer::MAX_HAND_REBOUND
+        };
         let stroke_pitch = |velocity: u8, interval: f64| {
             (0.12 + 0.30 * velocity as f64 / 127.0) * (interval / 0.20).min(1.0)
         };

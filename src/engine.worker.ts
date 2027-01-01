@@ -47,7 +47,7 @@ self.onmessage = async (event: MessageEvent<WithModule<EngineRequest & {requestI
         self.postMessage({requestId, block}, {transfer:[block.times.buffer, block.poses.buffer]});
       }
       serve(player);
-      self.postMessage({requestId, ok:true, editor:{planJson,prepared:response.prepared,sameAudio}});
+      self.postMessage({requestId, ok:true, editor:{planJson,prepared:response.prepared,sameAudio,failures:response.failures}});
       return;
     }
     self.postMessage({requestId,ok:true,json});

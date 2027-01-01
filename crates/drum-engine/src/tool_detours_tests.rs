@@ -187,6 +187,11 @@ fn separate_an_opposite_forearm_without_changing_either_stick_contact() {
     let endpoints = [0., 1.].map(|t| m.evaluate_rig(t));
     m.settle_tools(&[0., 0.5, 1.]);
     assert_eq!(m.arm_detours[0].len(), 1);
+    // A later timing pass must not restore the intersecting arm, even when
+    // both stick tips follow their original paths.
+    let fixed = m.recovery_sample(0, 0.5).unwrap();
+    assert!(fixed.preserves_arms(0, fixed.hands[0]));
+    assert!(!fixed.preserves_arms(0, hands[0]));
     assert!(m.arm_detours[1].is_empty());
     let peak = m.evaluate_rig(0.5);
     for i in (0..=768).rev() {

@@ -32,11 +32,28 @@ as the pedals rise. A fitted layout can still allow body or clothing overlap dur
 
 **Drums → Hardware layout** switches between a floor tom on **Floor tom · three legs** and
 **Suspended floor tom · ride stand** mounting. This is independent of the kit's appearance.
-The suspended version removes the floor legs and uses a bounded clamp/rod
-assembly on the ride stand; fitting can reject a setup that cannot support that
-connection. [Save a project](projects.md) before switching mounts. Changing hardware can refit
-the seat and contact points. Returning to the original mount may keep those adjustments.
-Reopen the saved project to compare with the entire original setup.
+The suspended version removes the legs and connects the tom to the ride stand.
+The studio first tries the existing seat, pedals and playing surfaces. If needed,
+it can propose a 5 or 10 mm step sideways or forward/back on one of the two
+instruments before trying a wider fit. Check the signed changes in millimetres
+under **Analysis → Hardware comparison**. You decide whether to accept a change
+to the seat, position or radius, even for an instrument the song never plays.
+
+With a song loaded, look for changes to hand assignments, wrist paths and
+warnings. Select the peak wrist difference to inspect that time in the current
+take. This distance compares the rig before character adaptation. On a narrow
+screen, open the notification's **View details** action. Choose **Keep current
+layout** or **Apply reviewed layout** when offered. The existing layout stays
+active if the fit or comparison fails, required hits or contacts are lost, or
+stick obstructions worsen. Without a song the check covers supports, reach
+and pedals only.
+
+**Undo hardware change** restores the preceding seat, palm setting, targets, pedals,
+stand angles and **Undo fit** state at the current playhead. Reselecting the previous
+mount does the same until you adjust the layout. After an adjustment, changing the
+mount uses your edits. **Undo hardware and later setup edits** explicitly discards them.
+Only one step is available. Replacing the song, arrangement, rig, project or instrument
+dimensions clears it. [Save a project](projects.md) to keep a layout across sessions.
 
 Loading another MIDI/demo, preparing it again, or seeking retains the accepted
 kit and seat. Fitted character changes, physical equipment changes and explicit fitting/manual

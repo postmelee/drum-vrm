@@ -259,6 +259,13 @@ summary { cursor: pointer; }
 .track-option span { flex: 1; }
 .track-option small { color: var(--muted); white-space: nowrap; }
 #analysis-summary { margin-top: 0; font-weight: 500; }
+#hardware-review .metrics div { flex-wrap: wrap; gap: 3px 8px; }
+#hardware-review .metrics dd { margin-inline-start: auto; text-align: end; overflow-wrap: anywhere; }
+#hardware-review .button-row { flex-wrap: wrap; margin: 10px 0; }
+#hardware-review .metrics:last-of-type div { display: grid; grid-template-columns: 1fr; gap: 4px; }
+#hardware-review .metrics:last-of-type dd { font-size: 12px; }
+#hardware-summary button { margin: 2px 4px 2px 0; }
+#hardware-review button, #kit-hardware-restore { white-space: normal; height: auto; min-height: 32px; }
 #mapping-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 #mapping-table :is(th,td) { text-align: left; padding: 6px 0; border-bottom: 1px solid var(--border); }
 #mapping-table tbody th { font-weight: 400; }

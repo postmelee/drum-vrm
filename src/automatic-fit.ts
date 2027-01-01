@@ -1,7 +1,14 @@
 import type { HumanoidCalibration } from './rig-humanoid';
 import { msg, joinMessages } from './i18n';
 import { validateKitLayout } from './kit-calibration';
-import type { KitFitProposal, KitPiece, RigProfile } from './types';
+import type { Hit, KitFitProposal, KitPiece, RigProfile } from './types';
+
+// Compare the active arrangement with the staged one. Pedal hits and
+// secondary tool contacts can survive even if neither hand can play.
+export function losesAllHandHits(current: readonly Pick<Hit, 'limb'>[], fitted: readonly Pick<Hit, 'limb'>[]): boolean {
+  const hand = ({ limb }: Pick<Hit, 'limb'>) => limb === 0 || limb === 1;
+  return current.some(hand) && !fitted.some(hand);
+}
 
 export function layoutViolationMessage(code: string): string {
   const messages: Record<string, string> = {
