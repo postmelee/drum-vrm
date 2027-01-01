@@ -42,8 +42,10 @@ Keep the HTML, take and rendered films private. Review the
 [measurement limits](verification/band-stage.md) and the
 [hand, strap and stick checks](verification/band-motion.md) before comparing
 a new rig.
-Re-prepare with the intended models for the hand-span estimates and
-shared vocal role. See [the combined playback checks](verification/band-playing-fit.md).
+Prepare a new take with `--drummer file.vrm` and repeat `--player-vrm N=file.vrm`
+in TAB order. Inspect the shared vocal role, hardware and stick fit after a cast change.
+See the [combined playback checks](verification/band-playing-fit.md) and
+[cast and grip verification](verification/band-cast-fit.md).
 Check same-time seeks, both hands during transitions, string contacts,
 paths between hits and the decoded movie. The production drum workflow below remains independent.
 
