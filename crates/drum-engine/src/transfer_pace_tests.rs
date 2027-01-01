@@ -1,7 +1,7 @@
 use super::*;
 use crate::phrase_tests::reference_native_phrase;
 
-fn planned(notes: &[(u32, u8, u8)], limbs: &[usize]) -> (Motion, Motion) {
+pub(super) fn planned(notes: &[(u32, u8, u8)], limbs: &[usize]) -> (Motion, Motion) {
     let (mut q, p) = reference_native_phrase(notes);
     for (hit, &hand) in q.hits.iter().zip(limbs) {
         q.hand_overrides.insert(hit.source_event_id.clone(), hand);
@@ -201,6 +201,26 @@ fn only_a_solved_crossing_emits_a_shared_turn_and_restore_derives_it_again() {
             }
         }
     }
+}
+
+#[test]
+fn crossing_screen_requires_room_on_both_sides_and_the_playing_direction() {
+    let (q, _) = reference_native_phrase(&[(192, 43, 83), (96, 46, 111)]);
+    let [mut a, mut b]: [_; 2] = q.hits.try_into().unwrap();
+    a.target[0] = 0.54;
+    b.target[0] = -0.36;
+    assert!(transfer_pace::rapid_crossing(1, &a, &b));
+    assert!(!transfer_pace::rapid_crossing(0, &a, &b));
+    a.target[0] = -0.54;
+    b.target[0] = 0.36;
+    assert!(transfer_pace::rapid_crossing(0, &a, &b));
+    b.target[0] = 0.10;
+    assert!(!transfer_pace::rapid_crossing(0, &a, &b));
+    b.target[0] = 0.36;
+    b.time = a.time + 0.145;
+    assert!(!transfer_pace::rapid_crossing(0, &a, &b));
+    b.time = a.time + 0.040;
+    assert!(!transfer_pace::rapid_crossing(0, &a, &b));
 }
 
 #[test]

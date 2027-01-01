@@ -151,9 +151,28 @@ speed and integrated acceleration tests, no rise in either joint's peak
 acceleration, reachable poses, clearance and a wrist step below 80%
 of the old one. At the first feasible width minimize peak wrist speed
 plus 0.25 times peak elbow speed and 0.5 times mean wrist speed over
-the first 1/960 s. Keep the prior motion on failure. These constraints
-apply to sampled primary motion. A rendered sleeve and a wrist mapped
-onto another body need their own checks.
+the first 1/960 s.
+
+If an ordinary release leads into a wide crossing as defined above and
+its window exceeds 10 ms, also try a 10 ms release. This applies
+even when the planner retained the original tip path. Compare both
+releases on the longer grid, including the motion after the short join.
+Require the same physical and motion tests on the short interval and
+on the longer grid against the uncorrected route. Limit the first wrist
+step to 8 m/s × 1/960 s. Prefer the short release only if it lowers peak
+wrist acceleration, integrated squared wrist acceleration and the sum
+of the integrated squared accelerations of the wrist and elbow relative
+to the longer release.
+
+If all ordinary widths fail, retry the reachable intervals in the same
+order. First return towards the moving route sooner, replacing the weight
+`u⁴` with `u(2−u)` in the blend and twist limit. Then try the original
+blend with a turn of +8° or −8° scaled by `4u(1−u)` about the elbow-to-tip
+line. Keep the same checks and also require the wrist step to fall to
+8 m/s × 1/960 s or less. Keep the prior motion if all candidates fail.
+
+These constraints apply to sampled primary motion. A rendered sleeve
+and a wrist mapped onto another body need their own checks.
 
 ## Crossing on a shared body
 

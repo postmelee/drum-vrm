@@ -4,6 +4,18 @@
 use super::*;
 use crate::motion::{MAX_TIP_SPEED, MIN_INTERVAL};
 
+// Both the swing planner and the local grip release use the actual
+// displacement. A cue only exists for swings the planner could replace.
+pub(super) fn rapid_crossing(l: usize, a: &crate::model::Hit, b: &crate::model::Hit) -> bool {
+    let dt = b.time - a.time;
+    let side = if l == 0 { -1. } else { 1. };
+    let travel = side * (a.target[0] - b.target[0]);
+    (MIN_INTERVAL..=0.14).contains(&dt)
+        && a.piece_id != b.piece_id
+        && travel >= 0.5 * MAX_TIP_SPEED * dt
+        && (side * a.target[0]).min(-side * b.target[0]) >= 0.25 * travel
+}
+
 const DEGREE: usize = 24;
 pub(super) const CHECK_HZ: f64 = 3840.;
 
@@ -225,10 +237,7 @@ impl Motion {
                 }
                 // Long cross-body changes must turn the shaft while the
                 // tip is already travelling near its speed ceiling.
-                let side = if l == 0 { -1. } else { 1. };
-                let travel = side * (a.target[0] - b.target[0]);
-                let crosses = travel >= 0.5 * MAX_TIP_SPEED * dt
-                    && (side * a.target[0]).min(-side * b.target[0]) >= 0.25 * travel;
+                let crosses = rapid_crossing(l, a, b);
                 if let Some(pace) = self.find_pace(l, start, end, grid, crosses) {
                     if crosses {
                         self.plan.paced_crossings.push(crate::model::PacedCrossing {
@@ -350,6 +359,14 @@ impl MotionCost {
             && (!even || self.no_harder_stop(old))
     }
 
+    pub(super) fn gentler_release(&self, longer: &Self, old: &Self) -> bool {
+        self.smoother_joints(old)
+            && self.no_harder_stop(old)
+            && self.peak_acceleration_sq[1] < longer.peak_acceleration_sq[1]
+            && self.acceleration[1] < longer.acceleration[1]
+            && self.acceleration.iter().sum::<f64>() < longer.acceleration.iter().sum::<f64>()
+    }
+
     pub(super) fn no_harder_stop(&self, old: &Self) -> bool {
         (0..2).all(|j| self.peak_acceleration_sq[j] <= old.peak_acceleration_sq[j])
     }
@@ -401,6 +418,39 @@ pub(super) fn motion(samples: &[Sample], hand: impl Fn(usize) -> HandSolution) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shorter_release_must_ease_the_wrist_without_a_harder_stop() {
+        let old = MotionCost {
+            peak: [6., 10., 12.],
+            acceleration: [800., 900.],
+            peak_acceleration_sq: [16_000., 25_000.],
+        };
+        let longer = MotionCost {
+            peak: [5., 8., 12.],
+            acceleration: [500., 750.],
+            peak_acceleration_sq: [13_000., 22_000.],
+        };
+        let mut short = MotionCost {
+            peak: [5., 8., 12.],
+            acceleration: [550., 600.],
+            peak_acceleration_sq: [14_000., 18_000.],
+        };
+        assert!(short.gentler_release(&longer, &old));
+        short.acceleration[0] = 700.;
+        assert!(!short.gentler_release(&longer, &old));
+        short.acceleration[0] = 450.;
+        short.peak_acceleration_sq[1] = 23_000.;
+        assert!(!short.gentler_release(&longer, &old));
+        short.peak_acceleration_sq = [17_000., 18_000.];
+        assert!(!short.gentler_release(&longer, &old));
+        short.peak_acceleration_sq[0] = 14_000.;
+        short.acceleration[1] = 760.;
+        assert!(!short.gentler_release(&longer, &old));
+        short.acceleration[1] = 600.;
+        short.peak[1] = 9.6;
+        assert!(!short.gentler_release(&longer, &old));
+    }
 
     #[test]
     fn a_faster_stop_disqualifies_an_otherwise_smoother_crossing() {

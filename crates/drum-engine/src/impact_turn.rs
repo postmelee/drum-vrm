@@ -1,7 +1,7 @@
 //! A grip knot a fraction of a millisecond from an impact can send
 //! the wrist across a large arc while the stick tip barely moves.
 //! Resolve only the free side of the hit, after the torso turn is known.
-use super::transfer_pace::{motion, CHECK_HZ};
+use super::transfer_pace::{motion, rapid_crossing, CHECK_HZ};
 use super::*;
 use std::f64::consts::{PI, TAU};
 
@@ -9,6 +9,13 @@ const STEP: f64 = 4. / CHECK_HZ;
 const WINDOW: f64 = 0.040;
 const MIN_WINDOW: f64 = 0.010;
 const MAX_TRIALS: usize = 64;
+
+#[derive(Clone, Copy)]
+enum GripArc {
+    Direct,
+    Follow,
+    Offset(f64),
+}
 
 #[derive(Clone, Copy)]
 pub(in crate::motion) struct Impact {
@@ -20,6 +27,7 @@ pub(in crate::motion) struct Impact {
     ahead: f64,
     lift: f64,
     slope: f64,
+    arc: GripArc,
 }
 
 fn bearing(h: HandSolution) -> Option<Vec3> {
@@ -78,7 +86,10 @@ impl Impact {
         let bias = add(mul(forward, self.ahead), [0., self.lift, 0.]);
         // Fade into the moving route. Match its direction and velocity at
         // the join while suppressing the original turn near the impact.
-        let rejoin = u.powi(4);
+        let rejoin = match self.arc {
+            GripArc::Follow => u * (2. - u),
+            _ => u.powi(4),
+        };
         let aimed = normalized(add(guide, mul(bias, bell)));
         let original = normalized(sub(old.middle, root));
         let middle = add(root, mul(normalized(lerp(aimed, original, rejoin)), upper));
@@ -98,7 +109,11 @@ impl Impact {
         ));
         let center = angle(reference);
         let arc = center + (angle(axis) - center + PI).rem_euclid(TAU) - PI;
-        let pole = rotate(turn([0., 0., 0., 1.], axis, arc * w), start);
+        let angle = match self.arc {
+            GripArc::Offset(radians) => arc * w + radians * bell,
+            _ => arc * w,
+        };
+        let pole = rotate(turn([0., 0., 0., 1.], axis, angle), start);
         let pole = if rejoin > 0. {
             lerp(pole, bearing(old)?, rejoin)
         } else {
@@ -134,9 +149,56 @@ impl Impact {
         Some(h)
     }
 
+    // A long correction can overlap a second change of direction in a
+    // fast swing. Try rejoining before it. Compare the two releases on
+    // the *same* longer interval, including motion after the short join.
+    fn early_release(
+        self,
+        m: &Motion,
+        l: usize,
+        rows: &[Sample],
+        jump: f64,
+        grid: &[f64],
+    ) -> Option<Self> {
+        let at = self.hit + STEP;
+        let early = m.transfer_samples(l, self.hit, self.hit + MIN_WINDOW, grid, Some(at))?;
+        if early.iter().any(|s| !s.hands[l].reachable) {
+            return None;
+        }
+        let short = Self::fit(m, l, &early, false, jump, GripArc::Direct)?;
+        let evaluate = |curve: Self| {
+            rows.iter()
+                .map(|s| curve.pose(l, s.t, &s.p, s.hands[l]))
+                .collect::<Option<Vec<_>>>()
+        };
+        let trial = evaluate(short)?;
+        let probe = rows.partition_point(|s| s.t < at - 1e-9);
+        if distance(self.contact.end, trial[probe].end) > 8. * STEP {
+            return None;
+        }
+        let held = evaluate(self)?;
+        let old = motion(rows, |i| rows[i].hands[l]);
+        let longer = motion(rows, |i| held[i]);
+        let cost = motion(rows, |i| trial[i]);
+        (cost.gentler_release(&longer, &old)
+            && rows
+                .iter()
+                .zip(trial)
+                .take_while(|(s, _)| s.t < short.edge)
+                .all(|(s, h)| s.allows_hand(m, l, h)))
+        .then_some(short)
+    }
+
     // Order shapes by wrist speed, breaking close ties with the
     // elbow speed and the size of the first step out of the contact.
-    fn fit(m: &Motion, l: usize, rows: &[Sample], reverse: bool, jump: f64) -> Option<Self> {
+    fn fit(
+        m: &Motion,
+        l: usize,
+        rows: &[Sample],
+        reverse: bool,
+        jump: f64,
+        arc: GripArc,
+    ) -> Option<Self> {
         let first = if reverse { rows.len() - 1 } else { 0 };
         let last = rows.len() - 1 - first;
         let hit = rows[first].t;
@@ -149,7 +211,7 @@ impl Impact {
         let score = |curve: &Self, bound: f64| {
             let evaluate = |s: &Sample| curve.pose(l, s.t, &s.p, s.hands[l]);
             let step = distance(contact.end, evaluate(&rows[index])?.end);
-            if step >= 0.8 * jump {
+            if step >= 0.8 * jump || (!matches!(arc, GripArc::Direct) && step > 8. * STEP) {
                 return None;
             }
             // Reject bad directions cheaply. Every winner must still
@@ -183,6 +245,7 @@ impl Impact {
                         ahead,
                         lift,
                         slope,
+                        arc,
                     };
                     if let Some(value) = score(&curve, bound) {
                         best = Some(curve);
@@ -260,7 +323,11 @@ impl Motion {
                     {
                         continue;
                     }
-                    if let Some(turn) = self.find_impact(l, t, edge, jump, &grid) {
+                    let crossing = sign > 0.
+                        && lane.get(i + 1).is_some_and(|&next| {
+                            rapid_crossing(l, &self.plan.hits[id], &self.plan.hits[next])
+                        });
+                    if let Some(turn) = self.find_impact(l, t, edge, jump, &grid, crossing) {
                         self.impacts[l].push(turn);
                     }
                     trials += 1;
@@ -272,22 +339,97 @@ impl Motion {
         }
     }
 
-    fn find_impact(&self, l: usize, t: f64, edge: f64, jump: f64, grid: &[f64]) -> Option<Impact> {
+    fn find_impact(
+        &self,
+        l: usize,
+        t: f64,
+        edge: f64,
+        jump: f64,
+        grid: &[f64],
+        crossing: bool,
+    ) -> Option<Impact> {
         let sign = (edge - t).signum();
         let span = (edge - t).abs();
         let shorter = [0.032, 0.024, 0.016, MIN_WINDOW]
             .into_iter()
             .filter(|&width| width < span - 1e-9)
             .map(|width| t + sign * width);
+        let mut deferred = Vec::new();
         for edge in std::iter::once(edge).chain(shorter) {
             let at = t + sign * STEP;
             let rows = self.transfer_samples(l, t.min(edge), t.max(edge), grid, Some(at))?;
             if rows.iter().all(|s| s.hands[l].reachable) {
-                if let Some(curve) = Impact::fit(self, l, &rows, sign < 0., jump) {
+                if let Some(curve) = Impact::fit(self, l, &rows, sign < 0., jump, GripArc::Direct) {
+                    if crossing && edge - t > MIN_WINDOW + 1e-9 {
+                        if let Some(short) = curve.early_release(self, l, &rows, jump, grid) {
+                            return Some(short);
+                        }
+                    }
+                    return Some(curve);
+                }
+                deferred.push(rows);
+            }
+        }
+        // At a tight pass a straight interpolation of the grip can run
+        // out of space. Follow the routed hand sooner or bend around the
+        // elbow-to-tip axis. Keep both endpoints and the same limits.
+        let turn = 8_f64.to_radians();
+        for rows in deferred {
+            for arc in [
+                GripArc::Follow,
+                GripArc::Offset(turn),
+                GripArc::Offset(-turn),
+            ] {
+                if let Some(curve) = Impact::fit(self, l, &rows, sign < 0., jump, arc) {
                     return Some(curve);
                 }
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alternate_grip_arcs_keep_the_bead_lengths_and_moving_join() {
+        let (mut m, _) = super::super::free_transfer_tests::planned(&[(191, 43, 96)], &[1]);
+        let original = m.impacts[1].pop().unwrap();
+        let sample = |t| m.recovery_sample(1, t).unwrap();
+        let step = |u| sample(original.hit + u * (original.edge - original.hit));
+        let midpoint = step(0.5);
+        let direct = original
+            .pose(1, midpoint.t, &midpoint.p, midpoint.hands[1])
+            .unwrap();
+        for arc in [
+            GripArc::Follow,
+            GripArc::Offset(8_f64.to_radians()),
+            GripArc::Offset(-8_f64.to_radians()),
+        ] {
+            let turn = Impact { arc, ..original };
+            let pose = |s: &Sample| turn.pose(1, s.t, &s.p, s.hands[1]).unwrap();
+            assert!(distance(pose(&midpoint).end, direct.end) > 1e-5);
+            for t in [turn.hit - STEP, turn.hit, turn.edge, turn.edge + STEP] {
+                let s = sample(t);
+                let h = pose(&s);
+                assert_eq!(h.end, s.hands[1].end);
+                assert_eq!(h.middle, s.hands[1].middle);
+                assert_eq!(h.rotation, s.hands[1].rotation);
+            }
+            for i in 1..160 {
+                let s = step(i as f64 / 160.);
+                let h = pose(&s);
+                let [upper, lower] = s.p.lengths[1];
+                assert_eq!(h.tip, s.hands[1].tip);
+                assert!((distance(s.p.roots[1], h.middle) - upper).abs() < 1e-8);
+                assert!((distance(h.middle, h.end) - lower).abs() < 1e-8);
+                assert!(distance(add(h.end, s.p.offset(1, h.rotation)), h.tip) < 1e-8);
+            }
+            let near = sample(turn.edge - 1e-6);
+            assert!(distance(pose(&near).end, near.hands[1].end) < 1e-8);
+            assert!(distance(pose(&near).middle, near.hands[1].middle) < 1e-8);
+        }
     }
 }
