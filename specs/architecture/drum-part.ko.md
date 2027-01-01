@@ -6,7 +6,7 @@
 
 ## 사용 순서
 
-1. 사용할 음원, Guitar Pro 악보, 드러머로 [합주를 준비](../../README.ko.md#내-컴퓨터에서-밴드-스튜디오-사용하기)합니다.
+1. 사용할 음원, Guitar Pro 악보, 드러머로 [합주를 준비](../../docs/band.ko.md)합니다.
    두 스튜디오에서는 같은 다중 트랙 MIDI를 사용하세요. `band:prepare`가
    `.local/band.noindex/take/score.mid`에 저장합니다. `--midi`를 생략했다면
    생성된 이 파일을 Drum Studio에서 여세요. MIDI를 보관하기 전의 합주는

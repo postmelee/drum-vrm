@@ -2,7 +2,8 @@
 
 **English** · [한국어](README.ko.md)
 
-Start with the [overview](overview.md), then read the boundary relevant to the change.
+The [overview](overview.md) follows a performance from score to video.
+[Studio runtime](studio-runtime.md) covers the implementation, from playback timing to camera shots and lighting.
 
 | Contract | Owns |
 | --- | --- |

@@ -2,7 +2,7 @@
 
 **English** · [한국어](band-stage.ko.md)
 
-[Quick start](../../README.md#band-studio-on-your-computer) · [Architecture](README.md)
+[Quick start](../../docs/band.md) · [Architecture](README.md)
 
 Band Studio is an offline entry point for a recorded ensemble. The public
 drum app keeps its own import, project and export contracts. The two reuse

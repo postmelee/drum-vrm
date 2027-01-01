@@ -468,7 +468,7 @@ the foot, upper cymbal and stick target. Kick beater and sole contacts are separ
 This is kinematics, not full heel-up/down dynamics or measured shoe-surface support.
 
 Each evaluation resets the normalized pose and spring state, applies torso rotation
-before the solved limb pose, and updates VRM at delta zero. Optional [head and eye movement](overview.md) and node constraints are
+before the solved limb pose, and updates VRM at delta zero. Optional [head and eye movement](studio-runtime.md#head-movement-and-gaze) and node constraints are
 applied. A shared rig may use spring membership to select a lock for a stateless display correction.
 Dynamic hair/clothing integration is outside this deterministic contract.
 

@@ -408,7 +408,7 @@ limitation.
 
 Use the matching source and dependencies for each engine. Keep the generated `drum_engine.js` and
 `drum_engine_bg.wasm` together in each ES module directory. See
-[local development](../../README.md#local-development). Use the current adapter for both. Keep
+[local development](../development.md). Use the current adapter for both. Keep
 measurements under `.local/`.
 
 Save two accepted kits from Studio, the second after one edit. Place the saves and a matrix file in

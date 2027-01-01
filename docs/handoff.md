@@ -2,7 +2,7 @@
 
 1. Read the [issue or PR](https://github.com/postmelee/drum-vrm/issues) for the user-visible outcome, affected inputs and acceptance criteria. Use the [development plan](plan.md) to prioritize work across issues.
 2. Follow the relevant [technical contract](../specs/README.md). Reproduce the problem on the target revision before changing behavior. Record the input, browser, rig mode, kit, audio source and clock that matter to the result.
-3. Use the [local setup and commands](../README.md#local-development). After a production build, run `npm run preview` and open `/drum-vrm/` on the origin printed by Vite. Use a fresh profile when testing first use.
+3. Use the [local setup and commands](development.md). After a production build, run `npm run preview` and open `/drum-vrm/` on the origin printed by Vite. Use a fresh profile when testing first use.
 
 ## Choose a stopping point
 
@@ -31,7 +31,7 @@ Use `--stage-order` for positions and preserve TAB indices for casts, gear and s
 
 Use [Band Studio](../specs/architecture/band-stage.md) for local GP, SMF
 and recording work. Build WASM, then run `band:prepare`, `band:studio`,
-`band:audit` and `band:render` as in the [quick start](../README.md#band-studio-on-your-computer).
+`band:audit` and `band:render` as in the [quick start](band.md).
 For a [drum part](../specs/architecture/drum-part.md), prepare once with the same
 MIDI, then use **Drum part** in the tab or add `--drum-part file.drumpart.json`
 to `band:studio` for a persistent build. A `.drumvrm.json` project also works.

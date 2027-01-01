@@ -303,7 +303,7 @@ These pages and private recordings were only built on this machine.
 ## How to repeat the checks
 
 Use a fresh private take and the same rig order. Follow the
-[local commands](../../README.md#band-studio-on-your-computer). Keep
+[local commands](../band.md). Keep
 prepared motion and the WASM revision together.
 
 1. Prepare from GP and the supplied recording with and without the

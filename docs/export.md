@@ -34,7 +34,7 @@ Pause after preparation finishes. Check the [camera track](projects.md#edit-the-
 
 For softer stick motion, enable **Motion blur** before exporting. It draws five poses per frame and takes longer. Leave it off to check individual contacts. Choose **Space → Studio** for bronze cymbals, coated heads and chrome reflections on the built-in acoustic kit. Try **Concert** for a bright blue rim or **Cinematic** for gentler reflections and a warm side light. **Clean** restores the neutral look. **Lighting** changes both the lights and the reflections in preview and export.
 
-Output is 1280 × 720 at 30 fps, with 0.5 seconds before the performance and 0.25 seconds after it. The [browser and available codecs](../README.md#supported-files-and-browsers) determine whether you get MP4 or WebM. Long files need memory for decoded audio, aligned audio and video. If audio encoding fails, the app reports the error. Select silent output explicitly if that suits your project.
+Output is 1280 × 720 at 30 fps, with 0.5 seconds before the performance and 0.25 seconds after it. The [browser and available codecs](projects.md#supported-files-and-browsers) determine whether you get MP4 or WebM. Long files need memory for decoded audio, aligned audio and video. If audio encoding fails, the app reports the error. Select silent output explicitly if that suits your project.
 
 ## Review a performance
 

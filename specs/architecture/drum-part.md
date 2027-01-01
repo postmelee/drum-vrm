@@ -6,7 +6,7 @@
 
 ## Workflow
 
-1. Prepare the [take](../../README.md#band-studio-on-your-computer) with the
+1. Prepare the [take](../../docs/band.md) with the
    intended recording, Guitar Pro score and drummer. Use the same multitrack
    MIDI in both studios. `band:prepare` keeps it at
    `.local/band.noindex/take/score.mid`. With no `--midi`, open this generated

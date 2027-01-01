@@ -2,7 +2,7 @@
 
 [English](performance-expression.md) · **한국어**
 
-음악적 의도, 물리적 맞춤, 연주 주법과 선택적 [고개와 시선 움직임](overview.ko.md)을
+음악적 의도, 물리적 맞춤, 연주 주법과 선택적 [고개와 시선 움직임](studio-runtime.ko.md#고개와-시선)을
 분리합니다. 기존 [ADR 0006](../../docs/decisions/0006-technique-and-expression-foundation.md)에
 제안 범위, T01–T09 식별자와 수용 판단의 근거가 보존되어 있습니다.
 [MIDI 해석 계약](midi-interpretation.ko.md)은 원본 근거, 매핑과 명시적 의도·추론한

@@ -2,7 +2,7 @@
 
 **English** · [한국어](performance-expression.ko.md)
 
-Musical intent, physical fit, playing technique and optional [head and eye movement](overview.md)
+Musical intent, physical fit, playing technique and optional [head and eye movement](studio-runtime.md#head-movement-and-gaze)
 are separate layers. The original
 [ADR 0006](../../docs/decisions/0006-technique-and-expression-foundation.md) preserves the
 proposal's scope, T01–T09 identifiers and acceptance reasoning.
