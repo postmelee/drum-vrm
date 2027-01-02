@@ -6,6 +6,8 @@
 
 Turn an authored drum MIDI part into a 3D performance that a musician can inspect, synchronize with a recording, edit, reopen and export in the browser. Rust interprets the music and plans motion. WASM connects that engine to the browser. Three.js displays the selected rig.
 
+The [ensemble studios](architecture/overview.md#one-stage-for-independent-parts) extend this workflow to a band. Our long-term goal is for musicians to direct a concert from the score, revise any one part and finish a video without rebuilding the other performances.
+
 These requirements describe the checked-out source and its quality goals. The [quick start](../README.md) explains the workflow. See [release records](../docs/approval.md) for what was published.
 
 ## How to judge a complete performance
@@ -79,9 +81,17 @@ recover from errors. Use [shared feedback](architecture/notifications.md)
 and keep measurements in Analysis. New UI should reduce the steps to hear,
 inspect or correct a passage.
 
-### Proposed ensemble workflow
+### Local ensemble and direction
 
-The long-term goal is a shared stage with independent MIDI parts. Test bass as a second part with its own input, player and placement. Verify that changing one part leaves the other intact before adding guitar or more instruments. Ensemble lighting, direction, DAW track assignment, host transport and an embedded view follow that separation. Host support and live MIDI with limited lookahead need separate designs and validation.
+The [web example](../docs/band.md#try-it-in-your-browser) supports editing a prepared performance. Local tools prepare the user’s own scores and recordings.
+
+[Band Studio](architecture/band-stage.md) stages a Guitar Pro arrangement against a recording. It accepts corrected [drums](architecture/drum-part.md) and [guitar or bass](architecture/band-strings.md) by part. A vocal line can animate a guitarist at the microphone or a separate singer. Playback uses the recorded mix. The solo drum app remains usable on its own.
+
+Our next goal is to resume an entire show. Imagine revising the bass fingering tomorrow, then rendering the same shot. The drum edits, recording map, cast, gear, stage order and camera edits should survive. Reopening needs to identify incompatible inputs before changing the current performance. Check this on contrasting arrangements, including an out-of-order seek and the final audio decay.
+
+The proposed project would refer to the original media and models by content, retain compatible part revisions, lighting, crowd, playhead and export settings, and record the engine version. Musicians should be able to relink files after moving them. A later goal is to prepare the take and choose the cast in a graphical interface.
+
+Independent vocal editing, more instruments, DAW transport and live MIDI with limited lookahead are longer-term design questions. See [how the studios share a stage](architecture/overview.md#one-stage-for-independent-parts).
 
 ## Extension boundary
 

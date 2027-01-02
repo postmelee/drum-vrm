@@ -32,6 +32,32 @@ function fixture(){
   return {requests,engine,...inputs()};
 }
 
+it('fingerprints only the committed evaluator across project restores', async () => {
+  const {engine, rig, bytes, selection, profile, kit} = fixture();
+  try {
+    await engine.setSetup(profile,kit);
+    const candidate = await engine.plan(bytes,selection,false);
+    await expect(engine.motionHashFor(candidate)).rejects.toThrow();
+    const plan = await engine.restorePlan(candidate,profile,kit);
+    const hash = await engine.motionHashFor(plan);
+    const times = [.415, .731, .017, .415];
+    const samples = await engine.withRigEvaluator(plan, async evaluate => times.map(evaluate));
+    expect(samples).toEqual((await engine.exact(times)).map(frame => frame.pose));
+    await expect(engine.withRigEvaluator({ ...plan, duration: plan.duration + 2 }, async () => null)).rejects.toThrow();
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    await expect(engine.motionHashFor({ ...plan, duration: plan.duration + 1 })).rejects.toThrow();
+    const other = engine.forkForProject();
+    try {
+      await expect(other.motionHashFor(plan)).rejects.toThrow();
+      const reopened = await other.restorePlan(structuredClone(plan),profile,kit);
+      expect(await other.motionHashFor(reopened)).toBe(hash);
+      other.clearPerformance();
+      await expect(other.motionHashFor(reopened)).rejects.toThrow();
+    } finally { other.dispose(); }
+    expect(await engine.motionHashFor(plan)).toBe(hash);
+  } finally { engine.dispose(); rig.dispose(); }
+}, WASM_SHORT_PLAN_MS);
+
 it('accepts only a matching, validated landing performance and falls back to the worker', async () => {
   const { requests, rig, profile, kit, bytes, selection, engine } = fixture();
   try {
@@ -204,6 +230,33 @@ it('installs the same finalized candidate without repeating planning after audio
   }finally{engine.dispose();rig.dispose();}
 });
 
+it('parks one player for an exact hardware undo, survives canceled commits, and releases it on invalidation', async () => {
+  const { requests, rig, profile, bytes, selection, kit, engine } = fixture();
+  try {
+    await engine.setSetup(profile, kit);
+    const original = await engine.plan(bytes, selection);
+    const pose = engine.evaluate(.5);
+    const next = await engine.prepareSetup(profile, kit, 'change');
+    next.commit();
+    const count = requests.length;
+    const stale = await engine.prepareSetup(profile, kit, 'restore');
+    engine.cancel();
+    expect(() => stale.commit()).toThrow();
+    stale.dispose();
+    const undo = await engine.prepareSetup(profile, kit, 'restore');
+    expect(undo.evaluate(.5)).toEqual(pose);
+    expect(undo.commit()).toEqual(original);
+    expect(requests).toHaveLength(count);
+    expect(engine.evaluate(.5)).toEqual(pose);
+    const again = await engine.prepareSetup(profile, kit, 'change');
+    again.commit();
+    const expired = await engine.prepareSetup(profile, kit, 'restore');
+    engine.releaseHardwareUndo();
+    expect(() => expired.commit()).toThrow();
+    expect(engine.evaluate(.5)).toEqual(pose);
+  } finally { engine.dispose(); rig.dispose(); }
+}, WASM_SHORT_PLAN_MS);
+
 it('checks the proposed playhead pose without replacing the active performance',async()=>{
   const {rig,profile,bytes,selection,kit,engine}=fixture();
   try{
@@ -213,6 +266,11 @@ it('checks the proposed playhead pose without replacing the active performance',
     const staged=await engine.prepareSetup(profile,kit);
     try{
       expect(staged.evaluate(.5)).toEqual(before);
+      const [active, proposed] = await Promise.all([engine.inspectLayout([.5]), staged.inspect([.5])]);
+      expect(active[0].pose).toEqual(before);
+      expect(proposed[0].pose).toEqual(before);
+      expect(proposed[0].inspection).toEqual(active[0].inspection);
+      expect(active[0].inspection?.scope).toBe('skeletal-proxies');
       engine.evaluate(.8);
       expect(staged.evaluate(.5)).toEqual(before);
     }finally{staged.dispose();}

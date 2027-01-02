@@ -4,7 +4,25 @@
 
 Save an editable performance as a local `.drumvrm.json` file. Keep the original files with it. A [measurement report](calibration.md#inspect-a-problem-passage) is useful for diagnosing a problem, but you can only resume editing from a project.
 
-[Reopen a project](#reopen-a-project) · [Links and bookmarks](#start-with-a-link-or-bookmark) · [Audio edits](#saved-corrections) · [Camera](#edit-the-camera-track)
+[From MIDI to video](#from-midi-to-video) · [Supported files](#supported-files-and-browsers) · [Reopen a project](#reopen-a-project) · [Links and bookmarks](#start-with-a-link-or-bookmark) · [Audio edits](#saved-corrections) · [Camera](#edit-the-camera-track)
+
+## From MIDI to video
+
+Choose **Studio Groove** in the [demo list](https://postmelee.github.io/drum-vrm/?demo=1&lang=en). Press **Play** if needed. Drag the stage to look around, or choose **Player** to see the kit from the drummer’s seat. No files are required.
+
+<details>
+<summary>See the studio, camera track and piano roll</summary>
+
+[![Drum VRM showing the Studio Groove performance, camera track and piano roll](images/studio.png)](https://postmelee.github.io/drum-vrm/?demo=1&lang=en)
+
+*Studio Groove demo · [AvatarSample_B](../public/characters/avatar-sample-b-provenance.json) by VRoid Project (© pixiv Inc.)*
+
+</details>
+
+1. **Load a part.** Drop a drum MIDI onto the home page’s **Import** section or choose **Files / Audio → Import MIDI** in the studio. Long parts can start playing while motion is still being prepared. Pause once preparation finishes, then check tracks, channels and drum mapping in **MIDI settings**. Confirm changes with **Apply settings**.
+2. **Listen.** Start with the built-in drums or choose **Files / Audio → Performance audio → Load WAV**. The recording replaces the drums. Check a hit near the start, a fill and the ending.
+3. **Frame the performance.** Open **Piano roll → Camera** on desktop or **Edit → Edit shot** on a phone. Select a shot, drag to frame it and choose **Pin to shot** to keep it when regenerating the sequence.
+4. **Save your work.** Pause and choose **Files / Audio → Save project** to create an editable `.drumvrm.json` file. **Export → Export video** produces a 1280 × 720 video at 30 fps.
 
 ## Save a performance
 
@@ -21,6 +39,8 @@ project. Saving it does not grant permission to redistribute those assets. Proje
 uploaded automatically or autosaved in browser storage.
 
 ## Reopen a project
+
+For a project saved in v0.6.0, use `drum-vrm-v0.6.0-pages.tar.gz` from the [v0.6.0 release](https://github.com/postmelee/drum-vrm/releases/tag/v0.6.0). Keep the original project and linked files.
 
 Use the [app build](https://github.com/postmelee/drum-vrm/releases) that saved the project. Exact reopening requires the same WASM engine binary and compatible rig measurements. Projects cannot migrate between engine revisions. If the version or rig differs, return to the matching build or start a new performance from the MIDI and reapply your edits. [File format and validation](../specs/architecture/project-format.md)
 
@@ -41,6 +61,18 @@ reopen. Older VRM and FBX projects retain **Fit to character**. Older projects
 with only the default skeleton use **Shared skeleton** when you add a model.
 
 FBX projects also preserve explicit humanoid bone paths, metre conversion, material-image assignments and the automatic file settings/matte/unlit appearance choice. Keep every selected PNG/JPEG companion with the FBX. Renamed identical files are accepted by their hashes. See [FBX import](models.md#import-a-rigged-fbx).
+
+## Play the drums in Band Studio
+
+In the local builds, choose **Files / Audio → Export drum part** to save
+a `.drumpart.json` for the ensemble. You can also open your existing
+`.drumvrm.json` directly under **Drum part** in Band Studio.
+Use the same MIDI and engine build. For **Fit to character**, use the
+same VRM. With a shared VRM, you can also use **Character → Adjust stick
+paths** before saving. This adjustment belongs to that VRM. To play with
+a different cast, undo it and export with **Shared skeleton**.
+The [part](../specs/architecture/drum-part.md) carries your drum edits.
+Keep the full project to resume editing the solo setup, WAV sync and camera.
 
 ## Start with a link or bookmark
 
@@ -156,3 +188,20 @@ Lock the shot before regenerating to retain the edit.
   a song, reopen a project or replan the MIDI.
 - Saving and reopening a project keeps all shots and their lock states.
   Older projects without a camera track open on their saved view.
+
+## Supported files and browsers
+
+Your browser processes MIDI, WAV and model files on your device without uploading them to a server.
+
+| File | Formats and limits |
+| --- | --- |
+| MIDI | `.mid` or `.midi` (SMF 0 or 1 with PPQ timing). Up to 10 MiB, 512 tracks and 200,000 events. The selected tracks can span up to 7 minutes and contain up to 50,000 supported hits. |
+| [WAV](export.md) | Mono or stereo PCM or floating-point audio. Up to 100 MiB and 7 minutes. Adjust the start time by up to 300 seconds in either direction. |
+| [Character](models.md#supported-files) | Self-contained VRM 0.0 or 1.0, including VRM inside ZIP (up to 1 GiB). VRM up to 256 MiB must fit 50 MiB after optimization. Rigged binary FBX 7.4 or 7.5 up to 50 MiB. |
+| [Drum model](calibration.md#replace-drum-bodies-while-keeping-hardware) | Static GLB 2.0 with embedded resources. Up to 25 MiB. |
+
+Preparing a full song can take tens of seconds. Dense scores can reach the [motion planning limit](../specs/architecture/engine-contract.md#preparation-and-worker-boundary) even for small files. Fast passages, body proportions and clothing can cause abrupt movements or visible overlap with the drums.
+
+The app requires WebGL, WebAssembly and Web Audio. Video export also requires WebCodecs and HTTPS or localhost. Depending on the browser and operating system, the app can save MP4 (H.264/AAC) or WebM (VP9 or VP8 with Opus). Videos include 0.5 seconds before the performance and 0.25 seconds after it.
+
+This guide describes the source in this repository. Features may vary between the web app and downloadable releases.

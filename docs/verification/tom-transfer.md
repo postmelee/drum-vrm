@@ -107,7 +107,7 @@ factors, a base texture and no separate shade texture. After the existing
 import migration, both sides of the toon mix had the same inputs.
 
 Use the [MToon material controls](https://pixiv.github.io/three-vrm/docs/classes/three-vrm.MToonMaterial.html)
-only on the [eligible surfaces](../../specs/architecture/overview.md#studio-and-instruments).
+only on the [eligible surfaces](../../specs/architecture/studio-runtime.md#studio-and-instruments).
 Adjusting the shadow input and transition recovers directional shading.
 The existing hemisphere, key and rear light use a more neutral balance.
 There is no extra render pass. Painted textures, hair geometry and

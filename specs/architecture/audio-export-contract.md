@@ -2,6 +2,11 @@
 
 **English** · [한국어](audio-export-contract.ko.md)
 
+The public studio uses the song clock below. The offline [Band Studio](band-stage.md)
+passes `clock: 'recording'` for a trimmed recording. That path starts at zero,
+samples each frame at `i / 30` and rounds the selected duration up to a
+whole frame, with silence to the next frame boundary.
+
 ## Shared time axis
 
 Source MIDI time remains unchanged. Output time adds a 0.5-second preparation window

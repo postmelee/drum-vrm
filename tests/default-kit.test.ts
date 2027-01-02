@@ -1,14 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
-import { initSync, plan_midi, Performance } from '../src/wasm/drum_engine';
+import { initSync, plan_midi, Performance, fit_hardware, fit_kit } from '../src/wasm/drum_engine';
+import { applyKitHardwarePreset } from '../src/kit-layout-presets';
 import { DEFAULT_KIT } from '../src/kit-default';
 import { createMeasuredInstrumentBody } from '../src/instrument-body';
 import { disposeModel, resolvePieceVisual } from '../src/model-procedural';
 import { solveKitGeometry } from '../src/kit-hardware';
 import { applyKitLayout, validateKitLayout } from '../src/kit-calibration';
 import { NativeHumanoidRigAdapter } from '../src/rig-humanoid';
-import type { PerformancePlan } from '../src/types';
+import type { KitFitProposal, KitPiece, PerformancePlan } from '../src/types';
 import { makePostureDemo } from '../src/demo';
 
 beforeAll(() => initSync({ module: readFileSync(new URL('../src/wasm/drum_engine_bg.wasm', import.meta.url)) }));
@@ -35,6 +36,95 @@ function measuredStudioKit() {
 it('starts the measured studio kit without body, approach or generated support collisions', () => {
   expect(solveKitGeometry(measuredStudioKit()).unresolvedPieceIds).toEqual([]);
 });
+
+function mount(kit: KitPiece[], preferRide: boolean, priorClear = true) {
+  const rig = new NativeHumanoidRigAdapter();
+  try {
+    const profile = rig.setCalibration(rig.getCalibration(), kit);
+    return JSON.parse(fit_hardware(JSON.stringify(profile), JSON.stringify(kit), preferRide, priorClear)) as KitFitProposal;
+  } finally { rig.dispose(); }
+}
+
+it('resolves the reference clamp through Rust without moving any target or changing a pinned stand', () => {
+  const kit = applyKitHardwarePreset(measuredStudioKit(), 'suspended-floor');
+  const result = mount(kit, true);
+  expect(result.complete).toBe(true);
+  expect(solveKitGeometry(result.kit).unresolvedPieceIds).toEqual([]);
+  expect(result.kit.map(p => p.position)).toEqual(DEFAULT_KIT.map(p => p.position));
+  expect(result.seatOffset).toEqual([0,0,0]);
+  expect(result.pieceAdjustments).toEqual([]);
+  const ride = kit.find(p => p.id === 'ride')!;
+  expect(ride.standRotation).toBeUndefined();
+  ride.standRotation = Math.PI/12;
+  const pinned = mount(kit, false);
+  expect(pinned.kit.find(p => p.id === 'ride')!.standRotation).toBe(ride.standRotation);
+  expect(pinned.searchCandidates).toBe(0);
+});
+
+it('keeps the raised head, seated body and pedals while moving a single support surface', () => {
+  const kit = applyKitHardwarePreset(measuredStudioKit(), 'suspended-floor');
+  kit.find(p => p.id === 'tomLow')!.position[1] += .02;
+  const original = structuredClone(kit);
+  for (const [preferRide, id, x] of [[true, 'ride', .005], [false, 'tomLow', -.005]] as const) {
+    const result = mount(kit, preferRide);
+    expect(result.complete).toBe(true);
+    expect(result.seatOffset).toEqual([0,0,0]);
+    expect(result.pieceAdjustments).toEqual([{ pieceId: id, translation: [x,0,0] }]);
+    expect(result.searchCandidates).toBeLessThanOrEqual(24 + 16 * (1 + 24));
+    expect(solveKitGeometry(result.kit).unresolvedPieceIds).toEqual([]);
+    for (const p of result.kit) {
+      const expected = [...kit.find(k => k.id === p.id)!.position];
+      if (p.id === id) expected[0] += x;
+      expect(p.position).toEqual(expected);
+    }
+    expect(kit).toEqual(original);
+  }
+}, 30000);
+
+it('tries a 10 mm alternative from the original position and handles returning to floor legs', () => {
+  const legs = measuredStudioKit();
+  legs.find(p => p.id === 'ride')!.position[2] = .68;
+  expect(solveKitGeometry(legs).unresolvedPieceIds).toEqual([]);
+  const hung = mount(applyKitHardwarePreset(legs, 'suspended-floor'), true);
+  expect(hung.complete).toBe(true);
+  expect(hung.seatOffset).toEqual([0,0,0]);
+  expect(hung.pieceAdjustments).toEqual([{pieceId:'ride',translation:[0,0,.01]}]);
+  expect(hung.kit.find(p => p.id === 'ride')!.position[2]).toBeCloseTo(.69);
+  expect(hung.searchCandidates).toBeLessThanOrEqual(24 + 16 * (1 + 24));
+
+  // A later manual edit makes the reverse request a fresh fit, not undo.
+  const adjusted = applyKitHardwarePreset(measuredStudioKit(), 'suspended-floor');
+  const ride = adjusted.find(p => p.id === 'ride')!;
+  ride.position[2] = .53;
+  ride.standRotation = Math.PI/12;
+  expect(solveKitGeometry(adjusted).unresolvedPieceIds).toEqual([]);
+  const result = mount(applyKitHardwarePreset(adjusted, 'floor-legs'), true);
+  expect(result.complete).toBe(true);
+  expect(result.pieceAdjustments).toEqual([{pieceId:'ride',translation:[0,0,.005]}]);
+  expect(result.kit.find(p => p.id === 'ride')!.standRotation).toBe(ride.standRotation);
+  expect(result.kit.find(p => p.id === 'tomLow')!.mount).toBeUndefined();
+  expect(solveKitGeometry(result.kit).unresolvedPieceIds).toEqual([]);
+}, 30000);
+
+it('limits the smaller seat-preserving search to mount edits with a clear starting assembly', () => {
+  const kit = applyKitHardwarePreset(measuredStudioKit(), 'suspended-floor');
+  const ride = kit.find(p => p.id === 'ride')!;
+  ride.position[2] = .53;
+  const result = mount(kit, true);
+  expect(result.complete).toBe(true);
+  expect(result.seatOffset).toEqual([0,0,0]);
+  expect(result.pieceAdjustments).toEqual([{pieceId:'ride',translation:[0,0,.005]}]);
+  const unresolved = mount(kit, true, false);
+  expect(unresolved.seatOffset).toEqual([0,0,-.08]);
+  const rig = new NativeHumanoidRigAdapter();
+  try {
+    ride.standRotation = Math.PI/12;
+    const profile = rig.setCalibration(rig.getCalibration(), kit);
+    const ordinary = JSON.parse(fit_kit(JSON.stringify(profile), JSON.stringify(kit)));
+    expect(ordinary.seatOffset).toEqual(unresolved.seatOffset);
+    expect(ordinary.pieceAdjustments).toEqual([]);
+  } finally { rig.dispose(); }
+}, 30000);
 
 it('keeps the ride bell and outer bow within right-hand reach after leaning on the measured kit', () => {
   const kit = measuredStudioKit(), ride = kit.find(piece => piece.id === 'ride')!;

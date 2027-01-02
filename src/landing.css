@@ -332,3 +332,27 @@ html:has(#landing) { background: #0a0a0f; color-scheme: dark; }
 #landing:lang(ja) .hero-copy { container-type: inline-size; }
 #landing:lang(ja) h1 { font-size: min(14cqi, 88px); }
 #landing:lang(ja) .subtitle { font-size: clamp(15px, 5.25cqi, 23px); }
+
+#landing .studio-list { display: grid; gap: 8px; max-width: 340px; }
+#landing .studio-list > :is(a,button) {
+  display: grid; grid-template-columns: 38px 1fr auto; gap: 14px; width: 100%;
+  min-height: 68px; padding: 10px 18px 10px 14px; border-radius: 14px;
+  background: #12131bee; border-color: #2b2c37; color: var(--ink);
+  font-size: 17px; font-weight: 600; letter-spacing: -.02em; line-height: 1.35;
+}
+#landing .studio-list > :is(a,button):hover { background: #1a1d29; border-color: #484d64; }
+#landing .studio-list small { display: block; margin-top: 3px; color: var(--body); font-size: 13px; font-weight: 400; letter-spacing: 0; }
+#landing .studio-list svg:first-child { width: 38px; height: 38px; padding: 8px; border-radius: 10px; color: #a1c4f7; background: #1a2b47; }
+#landing .studio-list a:first-of-type svg:first-child { color: #c5b0ff; background: #2c2446; }
+#landing .studio-list a:last-child svg:first-child { color: #ffb387; background: #3c271f; }
+#landing .studio-list svg:last-child { color: var(--muted); }
+#landing .studio-list > :hover svg:last-child { color: var(--ink); }
+#landing .gallery-link { color: #82dbcf; margin-top: 16px; min-height: 36px; font-size: 14px; }
+@media (max-width:760px) {
+  #landing .studio-list { max-width: none; gap: 6px; }
+  #landing .studio-list > :is(a,button) { min-height: 56px; font-size: 16px; padding: 7px 14px; gap: 12px; }
+  #landing .studio-list small { margin-top: 1px; font-size: 12px; }
+  #landing .gallery-link { margin-top: 9px; }
+  #landing .hero .subtitle { margin-bottom: 18px; }
+  #landing .hero:has(.studio-list) .stage-wrap { height: clamp(300px, 45svh, 500px); }
+}

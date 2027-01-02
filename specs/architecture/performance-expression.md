@@ -1,8 +1,8 @@
 # Technique and constrained performance expression
 
-**English** · [한국어](performance-expression.ko.md)
+**English** · [한국어](performance-expression.ko.md) · [Architecture overview](overview.md)
 
-Musical intent, physical fit, playing technique and optional [head and eye movement](overview.md)
+Musical intent, physical fit, playing technique and optional [head and eye movement](studio-runtime.md#head-movement-and-gaze)
 are separate layers. The original
 [ADR 0006](../../docs/decisions/0006-technique-and-expression-foundation.md) preserves the
 proposal's scope, T01–T09 identifiers and acceptance reasoning.
@@ -395,7 +395,7 @@ The outward term is `1.6 × max(0, 0.20 − A·R/a) × tanh(4 T·R/a)`.
 At the nearest forearm point (fraction t from elbow to wrist, normalized
 radius ρ), project T into the scaled torso plane. Let L be its component
 along the support normal times (1 − t). Add `max(0, 1.12 − ρ) × L / (0.18 + L²)`.
-Clamp the sum to ±0.45 rad. Weight by inward wrist travel (0.06–0.28 arm
+Clamp the sum to ±0.45 rad and [ease near the centre](sleeve-clearance.md#forearm-and-cuff). Weight by inward wrist travel (0.06–0.28 arm
 lengths), reach, opposite hand clearance and inverse wrist bend (0.77–0.98 rad).
 The shoulder and wrist remain fixed during the swivel.
 Only for the crossing correction, take the larger of the opposite hand weight and smoothstep(c, 0, 0.54). Here c is the cosine between the elbow-to-wrist vector and the vector from the wrist to the opposite hand capsule centre. Use zero for a degenerate vector.

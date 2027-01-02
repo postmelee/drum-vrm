@@ -554,6 +554,49 @@ fn safe_but_reversing_witness_motion_prefers_lower_motion_endpoint_path() {
 }
 
 #[test]
+fn guide_restart_keeps_the_tip_and_both_contacts_on_the_original_lattice() {
+    let inputs = |t: f64| {
+        let mut row = input(t);
+        row.tips = [row.profile.rest_tips[0], row.profile.rest_tips[1]];
+        row.tips[0][0] -= 0.015 * t;
+        row.pitches = [0.; 2];
+        row.pitches[0] = 0.03 * (std::f64::consts::TAU * t).sin().powi(2);
+        row.intended_pieces[0] = Some(if t < 0.5 { "cymbal" } else { "drum" }.to_owned());
+        row
+    };
+    let controls = controls();
+    let times: Vec<_> = (0..=480).map(|i| i as f64 / CHECK_HZ).collect();
+    let mut path = samples(0., 1., &times, &controls, &[], &inputs);
+    let count = path.len();
+    let all: Vec<_> = (0..count).collect();
+    let base = make_segment(0, 0., 1., &[0., 1.], &controls, &[], &inputs).unwrap();
+    let retry = |samples: &[Sample]| refit_from_guide(&base, samples, &[], &all);
+    let guide = retry(&path).expect("a feasible branch lowers the original motion cost");
+    assert!(motion_cost(&path, &all, &guide, &[]) < original_motion_cost(&path, &[], 0));
+    for (index, s) in path.iter().enumerate() {
+        let pair = candidate_hands(s, &guide, &[]).unwrap();
+        assert!(physical_valid(s, &pair, 0));
+        assert!(distance(pair[0].tip, s.targets[0]) < 1e-9);
+        assert_eq!(pair[1].end, s.hands[1].end);
+        if index == 0 || index + 1 == count {
+            assert!(distance(pair[0].end, s.hands[0].end) < 1e-9);
+            assert!(distance(pair[0].middle, s.hands[0].middle) < 1e-9);
+        }
+    }
+    let mut short = base.clone();
+    short.end = short.start + crate::motion::transfer::MAX_HAND_TRANSITION;
+    assert!(refit_from_guide(&short, &path, &[], &all).is_none());
+    let different = path.last_mut().unwrap().input.intended_pieces[0].take();
+    path.last_mut().unwrap().input.intended_pieces[0] = Some("cymbal".into());
+    assert!(retry(&path).is_none());
+    path.last_mut().unwrap().input.intended_pieces[0] = different;
+    for index in [count / 4, count - 1 - count / 4] {
+        path[index].hands[1] = path[index].hands[0];
+    }
+    assert!(retry(&path).is_none());
+}
+
+#[test]
 fn transfer_retry_reduces_both_joint_peaks_and_preserves_both_impacts() {
     let inputs = |time: f64| {
         let mut i = input(time);
@@ -627,6 +670,65 @@ fn abrupt_plane_turn_retries_wrist_flex_without_moving_the_impact_or_breaking_cl
                 assert!(distance(hands[0].end, original.end) < 1e-12);
             }
         }
+    }
+}
+
+#[test]
+fn final_pair_relaxes_a_detour_without_moving_a_contact_or_its_peer() {
+    // A free approach and a source-to-source reach. Deliberately install
+    // the same unnecessary plane excursion in both.
+    for (duration, approach) in [(0.115, true), (0.85, false)] {
+        let inputs = |time: f64| {
+            let mut i = input(time);
+            i.tips = [i.profile.rest_tips[0], i.profile.rest_tips[1]];
+            i.pitches = [0.; 2];
+            i.intended_pieces[0] = Some(if time < duration / 2. { "a" } else { "b" }.to_owned());
+            i
+        };
+        let controls = controls();
+        let grid: Vec<_> = (1..(duration * CHECK_HZ).ceil() as usize)
+            .map(|i| i as f64 / CHECK_HZ)
+            .collect();
+        let sample = |_: &Segment| samples(0., duration, &grid, &controls, &[], &inputs);
+        let sources = [0., duration];
+        let mut old = make_segment(
+            0,
+            0.,
+            duration,
+            &sources[usize::from(approach)..],
+            &controls,
+            &[],
+            &inputs,
+        )
+        .unwrap();
+        old.parameters = [0.36, 0.24, 0.04, 0., 0.04, 0.08, 0., 0.];
+        let mut selected = [old.clone()];
+        recovery::ease_reaches(&mut selected, sample);
+        let rows = sample(&old);
+        let all: Vec<_> = (0..rows.len()).collect();
+        let [new] = selected;
+        assert!(
+            motion_cost(&rows, &all, &new, &[]) < motion_cost(&rows, &all, &old, &[]),
+            "{duration}"
+        );
+        for s in &rows {
+            let hands = candidate_hands(s, &new, &[]).unwrap();
+            assert!(physical_valid(s, &hands, 0));
+            assert!(distance(hands[0].tip, s.targets[0]) < 1e-10);
+            assert_eq!(hands[1].end, s.hands[1].end);
+            if s.input.time == 0. || s.input.time == duration {
+                let peer = candidate_hands(s, &old, &[]).unwrap()[0];
+                assert!(distance(hands[0].middle, peer.middle) < 1e-10);
+                assert!(distance(hands[0].end, peer.end) < 1e-10);
+            }
+        }
+        let mut same = [old.clone()];
+        recovery::ease_reaches(&mut same, |s| {
+            let mut rows = sample(s);
+            rows.last_mut().unwrap().input.intended_pieces[0] = Some("a".to_owned());
+            rows
+        });
+        assert_eq!(same[0], old);
     }
 }
 

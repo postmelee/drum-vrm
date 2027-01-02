@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { guideSideStroke, lowerElbows } from '../src/rig-elbow';
 import { NativeHumanoidRigAdapter, solveBentChain } from '../src/rig-humanoid';
+import type { Hit } from '../src/types';
 
 function loweredArmFixture() {
   const body = new NativeHumanoidRigAdapter().getProfile();
@@ -246,4 +247,40 @@ it('keeps the bend plane when clearance vanishes or the elbow points the other w
     guideSideStroke(pole, new Vector3(), new Vector3(0, -.3, .2), new Quaternion(), 1, weight);
     expect(pole).toEqual(original);
   }
+});
+
+it.each([0, 1])('eases the sleeve normal across a diameter, protecting the strikes on hand %i', limb => {
+  const side = limb ? 1 : -1, i = limb * 12;
+  const hit = (time: number, x: number, hand = limb) =>
+    ({ time, limb: hand, target: [side * x, 1, .5] } as Hit);
+  const hits = [hit(1, .44), hit(1.06, .1, 1 - limb), hit(1.12, -.4)];
+  const measure = (depth: number, time: number, events = hits) => {
+    const { body, pose } = loweredArmFixture();
+    const root = new Vector3(side * .18, 1, 0);
+    const elbow = new Vector3(side * .12, .79, depth);
+    const wrist = new Vector3(-side * .08, .74, depth);
+    body.roots[limb] = root.toArray();
+    body.lengths[limb] = [root.distanceTo(elbow), elbow.distanceTo(wrist)];
+    const frame = body.handFrames![limb];
+    frame.palmReference = 'shaftHeading';
+    frame.forearm = wrist.clone().sub(elbow).normalize().toArray();
+    delete body.handFrames![1 - limb].palmReference;
+    body.contactRotations[limb] = [0, 0, 0, 1];
+    pose.set([...root.toArray(), ...elbow.toArray(), ...wrist.toArray()], i);
+    pose.set([-.55 * side, 1, .3], (1 - limb) * 12 + 6);
+    const before = pose.slice();
+    lowerElbows(pose, body, new Quaternion(), undefined, 0, undefined, events, time);
+    const moved = new Vector3().fromArray(pose, i + 3);
+    expect(moved.distanceTo(root)).toBeCloseTo(body.lengths[limb][0], 6);
+    expect(moved.distanceTo(wrist)).toBeCloseTo(body.lengths[limb][1], 6);
+    expect(pose.slice(0, i + 3)).toEqual(before.slice(0, i + 3));
+    expect(pose.slice(i + 6)).toEqual(before.slice(i + 6));
+    return moved;
+  };
+  const gap = (t: number) => measure(1e-5, t).distanceTo(measure(-1e-5, t));
+  expect(gap(1.06)).toBeLessThan(.0001);
+  expect(gap(1.06)).toBeLessThan(gap(1));
+  for (const t of [1, 1.001, 1.119, 1.12]) expect(measure(.001, t)).toEqual(measure(.001, t, []));
+  expect(measure(.03, 1.06)).toEqual(measure(.03, 1.06, []));
+  expect(measure(.001, 1.06, [hit(1, .44), hit(1.12, .1)])).toEqual(measure(.001, 1.06, []));
 });

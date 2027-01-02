@@ -1,6 +1,6 @@
 import { languageControl } from './language-control';
 import { songStartMarkup } from './song-start';
-import { ArrowRight, ArrowUpRight, BookOpen, CircleHelp, ChevronDown, Heart,
+import { Drum, Guitar, UsersRound, Box, ArrowRight, ArrowUpRight, BookOpen, CircleHelp, ChevronDown, Heart,
   House, Import, Pause, Play, RotateCcw, Volume2, VolumeX, ZoomIn, ZoomOut, type IconNode } from 'lucide';
 import { getLocale, msg } from './i18n';
 import { version } from '../package.json';
@@ -42,7 +42,7 @@ const navigation = `
   <a href="#guide">${icon(BookOpen,16)}<span>${msg('Guide','가이드')}</span></a>
   <a href="#import">${icon(Import,16)}<span>${msg('Import','곡 불러오기')}</span></a>
   <a href="#faq">${icon(CircleHelp,16)}<span>FAQ</span></a>`;
-const studioLabel = msg('Open studio', '스튜디오 열기');
+const studioLabel = msg('Open Drum Studio', '드럼 스튜디오 열기');
 const actions = `<div class="actions">
   <button class="enter solid"><span>${studioLabel}</span><small>v${version}</small></button>
   <a class="secondary" href="#guide">${msg('Read the guide','가이드 보기')}</a>
@@ -58,13 +58,22 @@ const hero = demoPage ? `
     <button id="transparent-play"><span>${msg('Transparent Girl 1','투명소녀1')}<small>${msg('3 min 13 s · Studio drums','3분 13초 · 스튜디오 드럼')}</small></span>${icon(Play)}</button>
   </div>
   <a class="text-link" href="?lang=${getLocale()}#import">${msg('Paste a link','링크로 시작')} ${icon(ArrowRight,16)}</a>` : `
-  <h1>${msg('Drums in 3D.', '나만의 드러머.')}</h1>
-  <p class="subtitle">${msg('A 3D drum studio in your browser', '브라우저에서 만나는 3D 드럼 스튜디오')}</p>
-  <p>${msg('Watch your avatar play a song you love. Frame the shot and export a video.', '좋아하는 곡을 내 캐릭터로 연주하고 원하는 각도에서 영상으로 남겨 보세요.')}</p>
-  <div class="actions">
-    <button class="enter solid">${studioLabel}</button>
-    <a class="secondary" href="#import">${msg('Play your song','내 곡으로 연주하기')} ${icon(ArrowRight,16)}</a>
-  </div>`;
+  <h1>${msg('Your stage.', '나만의 무대.')}</h1>
+  <p class="subtitle">${msg('Play solo or bring the band together.', '드럼 독주부터 밴드 합주까지.')}</p>
+  <nav class="studio-list" aria-label="${msg('Choose a studio','스튜디오 선택')}">
+    <button class="enter" type="button">
+      ${icon(Drum,22)}<span>Drum Studio<small>${msg('Play and edit drums','드럼 연주와 편집')}</small></span>${icon(ArrowRight,18)}
+    </button>
+    <a href="strings/?lang=${getLocale()}" data-studio-link>
+      ${icon(Guitar,22)}<span>String Studio<small>${msg('Guitar and bass','기타와 베이스')}</small></span>${icon(ArrowRight,18)}
+    </a>
+    <a href="band/?lang=${getLocale()}" data-studio-link>
+      ${icon(UsersRound,22)}<span>Band Studio<small>${msg('Stage and camera','무대와 카메라 연출')}</small></span>${icon(ArrowRight,18)}
+    </a>
+  </nav>
+  <a class="text-link gallery-link" href="instruments/?lang=${getLocale()}" data-studio-link>
+    ${icon(Box,17)} ${msg('Instrument gallery','악기 갤러리')} ${icon(ArrowUpRight,15)}
+  </a>`;
 const faq = (q: string, a: string) => `<details><summary>${q}</summary><p>${a}</p></details>`;
 
 export const landingTemplate = `
@@ -72,7 +81,7 @@ ${languageControl('landing-language')}
 <aside>
   <div class="side-content">
     <a class="brand" href="#home"><img src="${appIcon}" width="48" height="48" alt="">
-      <span><b>Drum VRM</b><small>${msg('3D drum studio', '3D 드럼 스튜디오')}</small></span>
+      <span><b>Drum VRM</b><small>${msg('3D music studio', '3D 음악 스튜디오')}</small></span>
     </a>
     <nav class="sections">${navigation}</nav>
     <div class="launch">

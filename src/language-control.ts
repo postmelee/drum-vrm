@@ -15,7 +15,7 @@ export function languageControl(id: 'language' | 'landing-language') {
 export function mountLanguageControl(root: HTMLElement) {
   const select = root.querySelector<HTMLSelectElement>('.language-control select')!;
   const label = select.previousElementSibling!;
-  const links = root.querySelectorAll<HTMLAnchorElement>('a[href^="?"][href*="lang="]');
+  const links = root.querySelectorAll<HTMLAnchorElement>('a[href^="?"][href*="lang="], a[data-studio-link]');
   const update = () => {
     select.value = getLocale();
     label.textContent = root.id === 'landing' ? select.selectedOptions[0].text : select.value.toUpperCase();

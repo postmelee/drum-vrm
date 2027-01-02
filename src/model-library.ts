@@ -195,7 +195,10 @@ export function buildLibraryKit(scene: THREE.Object3D, preset: LibraryPreset = '
     const byRole = batches.get(instrument) ?? new Map(); batches.set(instrument, byRole);
     // Preserve the existing semantic upper contact across every source adapter;
     // otherwise material batching welds the two hats into one immovable surface.
-    const batchRole = instrument === 'hihat' && contact && role === 'surface' ? 'upperSurface' : role;
+    // The Innerscene lathe lines share a material across both hats. Split
+    // them with their own plate, leaving only the bronze as the contact.
+    const upper = contact || (preset === 'library' && name.startsWith('14 inch upper hi-hat '));
+    const batchRole = instrument === 'hihat' && upper && role === 'surface' ? 'upperSurface' : role;
     const byMaterial = byRole.get(batchRole) ?? new Map(); byRole.set(batchRole, byMaterial);
     const geometries = byMaterial.get(material) ?? []; geometries.push(geometry); byMaterial.set(material, geometries);
     if (contact) {
@@ -234,6 +237,7 @@ export function buildLibraryKit(scene: THREE.Object3D, preset: LibraryPreset = '
         const mesh = new THREE.Mesh(merged, material.clone());
         mesh.name = `${instrument}/${role}/${material.name}`; mesh.userData.hitResponseRole = role === 'upperSurface' ? 'surface' : role;
         if (role === 'upperSurface') mesh.userData.mechanismRole = 'hihatTop';
+        else if (preset === 'library' && instrument === 'hihat' && role === 'surface') mesh.userData.mechanismRole = 'hihatBottom';
         group.add(mesh);
       }
     }

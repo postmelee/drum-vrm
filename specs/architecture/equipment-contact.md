@@ -107,7 +107,7 @@ if present, it cannot silently select another phase. A tripod base may still mov
 within its existing limits; floor-tom brackets remain shell-mounted. Fitting tests this adjustment against
 seated legs while preserving the instrument's position. It is not a collision
 exemption. Saved layouts retain the accepted phase. Switching to the suspended
-floor preset removes the obsolete floor-leg phase.
+floor preset removes the obsolete floor-leg phase. See the [hardware transaction](project-format.md#hardware-changes).
 
 An optional `mount: {kind: 'standClamp', supportPieceId: 'ride'}` selects a
 suspended floor tom. Only `tomLow` may depend on a distinct ride/crash stand
@@ -121,14 +121,11 @@ body-centre projections must lie inside the host tripod triangle. Other supports
 the shell and the rod retain collision checks. A failed route stays unresolved;
 the preset does not hide legs and draw an unchecked connector.
 
-Boom stands use three nested tube diameters, locking collars, memory locks, a
-boom pivot, a straight boom with a rear tail, a separate cymbal tilter, sleeve and
-felt, and double-braced tripod legs with rubber feet. One leg points toward the
-boom within the bounded tripod-rotation search. A projected cymbal-centre check
-keeps the load within the support triangle;
-it is a geometric plausibility constraint, not a mass, torque or tipping analysis.
-Native cymbal mounts use the radial profile's local axis, not the sloped bow's
-contact normal. This keeps the mounting spindle aligned with the bell hole.
+Boom stands have three nested tube diameters, collars, memory locks, a pivot, a straight boom with a rear tail,
+a separate tilter, sleeve and felt, and double-braced rubber-footed legs. The bounded tripod rotation search
+points one leg toward the boom. The projected cymbal centre must lie inside the support triangle.
+This geometric check omits mass, torque and tipping. Native spindles align with the bell hole
+using the radial profile's axis independently of the sloped bow's contact normal.
 
 [Manufacturer references](../../docs/research/drum-hardware.md) separate published dimensions from our
 engineering bounds. [equipment_hardware.rs](../../crates/drum-engine/src/equipment_hardware.rs) routes
@@ -142,8 +139,11 @@ Orthogonal, equal-radius `tomArm` runs sharing an endpoint on one piece each dra
 their own capsule. The bend radius equals the capsule radius and the rod radius is 90% of it.
 Short or unmatched runs stay straight. The receiver locks outward. A gasket faces the shell radially.
 Tripod bars and pins follow the leg. Procedural acoustic lugs carry narrow tension rods to the hoops.
-The tapered footboard and rounded base stay inside the pedal boxes. The centre tread preserves the
-sole plane and hinge. These details add no planner queries, contact targets or load guarantees.
+The tapered footboard and rounded base fit the pedal boxes. The centre tread preserves the sole plane and hinge.
+Felt, washer and wing nut fit the cymbal support capsule. The kick has a rounded felt face within the beater
+sphere and rubber spur tips. The [pedal linkage](../../src/pedal-drive.ts) follows heel pivot and board yaw.
+Its strap joins the moving toe to the fixed axle at each pitch. The heel bracket, strap and cam are visual only.
+These details add no planner queries or contact targets. Belt winding, linkage collisions and load capacity are unmodelled.
 
 The direct hi-hat mast is constrained to the pedal's toe-side axis, 0.12 m ahead
 of the sole anchor **along its own horizontal direction**. Hi-hat tripod legs
@@ -369,8 +369,8 @@ Source-pitch certification and source-preserving torso checks also
 require an ordinary-core-clear witness. Joint tool routing must preserve that source certificate. After final coordination, only provisional unsupported source-pitch warnings whose actual target, reach, anatomy, palm, equipment, core and simultaneous-source pair checks all pass are retired; unrelated warnings remain. A hypothetical different pitch or turn cannot validate stored motion.
 
 [motion_transfer.rs](../../crates/drum-engine/src/motion_transfer.rs) shapes travel before
-scalar corrections. Arch clearance uses the smoothstep chord's obstacle entry/exit,
-not just its midpoint; an available underpass limits rebound below overhead bodies.
+scalar corrections. To limit rebound under an obstacle, measure vertical gaps from a plane 12 mm below its underside.
+Use the smaller gap at the smoothstep chord's entry and exit as R and the gap above the higher contact as H. When R is positive, the soft compression ceiling is `min(R, max(H, 110 mm))`. A tight gap still limits the rebound. Moving the edge horizontally over the lower end of a sloping path leaves the rebound unchanged while R exceeds the height-based limit.
 For a waypoint leg crossing a radial surface’s box, skip the empty corner if the segment stays outside the horizontal projection of a sphere enclosing all profile rings plus 8 mm. Whole-stick and hardware checks still apply. Different-height contacts may use two smoothstep legs through a body-face waypoint,
 chosen for the complete interval, independent of playback phase. Candidates preserve
 both contact points/times, add at most 0.20 m vertically, and obey the 12 m/s tip

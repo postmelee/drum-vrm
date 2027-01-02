@@ -56,11 +56,11 @@ export function applyKitLayout(plan: PerformancePlan, layout: readonly KitPiece[
   }),diagnostics:plan.diagnostics.map(d=>({...d}))};
 }
 
-/** Ignore JSON object-key order and sub-nanometre round-trip noise, not actual
- * equipment edits. Keep the accepted descriptor rather than remeasure it. */
-export function sameKitLayout(a: readonly KitPiece[], b: readonly KitPiece[]): boolean {
+/** Ignore object-key order. Editor round trips allow sub-nanometre noise.
+ * Set the tolerance to zero when reusing an installed motion. */
+export function sameKitLayout(a: readonly KitPiece[], b: readonly KitPiece[], tolerance: 0 | 1e-10 = 1e-10): boolean {
   const same = (left: unknown, right: unknown): boolean => {
-    if (typeof left === 'number' && typeof right === 'number') return Number.isFinite(left) && Number.isFinite(right) && Math.abs(left - right) <= 1e-10;
+    if (typeof left === 'number' && typeof right === 'number') return Number.isFinite(left) && Number.isFinite(right) && Math.abs(left - right) <= tolerance;
     if (left === right) return true;
     if (Array.isArray(left) && Array.isArray(right)) return left.length === right.length && left.every((value, index) => same(value, right[index]));
     if (!left || !right || typeof left !== 'object' || typeof right !== 'object' || Array.isArray(left) || Array.isArray(right)) return false;

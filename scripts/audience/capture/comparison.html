@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Motion Study</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ground: #0d1116;
+        --stroke: #2a343e;
+        --teal: #79e0cf;
+        --text: #f7f8f9;
+        font:
+          14px/1.4 -apple-system,
+          BlinkMacSystemFont,
+          sans-serif;
+        color: var(--text);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        height: 100dvh;
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        background: var(--ground);
+        user-select: none;
+      }
+      header,
+      footer {
+        padding: 13px clamp(14px, 3vw, 50px);
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      header {
+        border-bottom: 1px solid var(--stroke);
+      }
+      h1 {
+        font-size: 19px;
+        letter-spacing: -0.045em;
+        margin: 0;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 650;
+      }
+      h1 svg {
+        width: 34px;
+        height: 26px;
+        fill: none;
+        stroke-width: 4;
+        stroke-linecap: round;
+      }
+      main {
+        display: grid;
+        place-items: center;
+        background: #0b0f14;
+        min-height: 0;
+        min-width: 0;
+        position: relative;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      #portrait {
+        display: none;
+      }
+      @media (max-aspect-ratio: 9/10) {
+        canvas:first-of-type {
+          display: none;
+        }
+        #portrait {
+          display: block;
+        }
+      }
+      button,
+      select {
+        font: inherit;
+        font-weight: 550;
+        min-height: 37px;
+        min-width: 38px;
+        border-radius: 9px;
+        border: 1px solid var(--stroke);
+        background: #19212a;
+        padding: 0 11px;
+        color: var(--text);
+        cursor: pointer;
+      }
+      button:hover,
+      select:hover {
+        background: #26303c;
+      }
+      select {
+        max-width: 240px;
+      }
+      #play {
+        background: var(--teal);
+        color: #0a1616;
+        min-width: 82px;
+        font-weight: 650;
+      }
+      button[aria-pressed='true'] {
+        color: var(--teal);
+        border-color: var(--teal);
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--teal);
+        outline-offset: 2px;
+      }
+      input {
+        flex: 1;
+        width: 70%;
+        accent-color: var(--teal);
+        cursor: pointer;
+      }
+      footer {
+        border-top: 1px solid var(--stroke);
+      }
+      nav,
+      div {
+        display: flex;
+        gap: 7px;
+        align-items: center;
+      }
+      output {
+        font:
+          13px ui-monospace,
+          monospace;
+        font-variant-numeric: tabular-nums;
+        color: #c5cdd3;
+        white-space: nowrap;
+      }
+      @media (max-width: 720px) {
+        h1 {
+          font-size: 0;
+          gap: 0;
+        }
+        header,
+        footer {
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+        select {
+          max-width: 45vw;
+        }
+        button,
+        select {
+          font-size: 12px;
+          padding: 0 8px;
+        }
+        output {
+          font-size: 11px;
+        }
+        input {
+          min-width: 55%;
+        }
+        footer nav {
+          order: 1;
+        }
+        footer div {
+          order: 2;
+        }
+      }
+      @media (max-height: 430px) {
+        header,
+        footer {
+          padding-block: 4px;
+          gap: 6px;
+        }
+        button,
+        select {
+          min-height: 29px;
+        }
+        footer {
+          flex-wrap: nowrap;
+        }
+        input {
+          min-width: 15%;
+        }
+        footer nav {
+          order: 0;
+        }
+        h1 {
+          font-size: 14px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>
+        <svg viewBox="0 0 38 28" aria-hidden="true">
+          <path d="M23 8 13 20C1 33-2 5 11 5h5" stroke="#79e0cf" />
+          <path d="M15 20 25 8C37-5 40 23 27 23h-5" stroke="#ffb074" /></svg
+        >Motion Study
+      </h1>
+      <select id="clip"></select>
+      <nav><button id="bones" aria-pressed="false"></button><button id="lang">EN</button></nav>
+    </header>
+    <main>
+      <p id="error" hidden></p>
+      <canvas width="1920" height="1080" role="img"></canvas>
+      <canvas id="portrait" width="960" height="1817" role="img"></canvas>
+    </main>
+    <footer>
+      <nav><button id="prev">❮</button><button id="play"></button><button id="next">❯</button></nav>
+      <input id="time" type="range" min="0" max="1" step="any" value="0" /><output id="clock"></output>
+      <div>
+        <select id="speed">
+          <option value=".25">0.25×</option>
+          <option value=".5">0.5×</option>
+          <option value="1" selected>1×</option>
+        </select>
+        <button id="fullscreen">⛶</button>
+      </div>
+    </footer>
+    <!-- joints -->
+    <!-- license -->
+    <!-- player -->
+  </body>
+</html>

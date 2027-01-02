@@ -1,11 +1,13 @@
 import { Quaternion, Ray, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { NativeHumanoidRigAdapter, solveBentChain } from '../src/rig-humanoid';
-import { armFreedom } from '../src/rig-phrase';
+import { applyFlights, flightClearance, planFlights } from '../src/rig-flight';
+import { turnAroundBead } from '../src/rig-flight-tip';
+import { armFreedom, bellTransfer } from '../src/rig-phrase';
 import { guidePassage, stickPassages } from '../src/rig-passage';
 import { easeSleeves } from '../src/rig-sleeve';
 import { STICK_PROFILE } from '../src/stick-geometry';
-import type { Hit, Instrument, PerformancePlan, RigProfile, Vec3 } from '../src/types';
+import type { Hit, Instrument, KitGeometry, PerformancePlan, RigProfile, Vec3 } from '../src/types';
 
 function hit(time: number, limb: number, instrument: Instrument, target: Vec3): Hit {
   const tick = Math.round(480 * time);
@@ -196,6 +198,81 @@ it('retains the separating plane when turning a wrist would swing the butt into 
   expect(pose.slice(9, 12)).toEqual(before.slice(9, 12));
 });
 
+it('keeps a fast wrist turn continuous when the closest point leaves the tip', () => {
+  const { body, pose } = fixture();
+  const start = hit(1, 0, 'tomLow', [-.45, .8, .55]);
+  const end = hit(1.1, 0, 'openHat', [.41, .95, .41]);
+  const tip = new Vector3().fromArray(pose, 9);
+  const spans: [number, number][] = [[1, 1.2], [Infinity, -Infinity]];
+  const at = (dx: number, dz: number, arrival = end.time) => {
+    const p = pose.slice();
+    // Sweep the perpendicular shaft past the tip. The rear section
+    // may stay clear even when the initial plane no longer proves it.
+    const opposite = tip.clone().add(new Vector3(-dx, .18, dz));
+    opposite.toArray(p, 21);
+    new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2).toArray(p, 61);
+    easeSleeves(p, body, new Quaternion(), [start, { ...end, time: arrival }], spans, 1.05, 1);
+    const butt = opposite.clone().add(new Vector3(0, -body.tipOffsets[1][2] - STICK_PROFILE.buttLength, 0));
+    const grip = new Quaternion().fromArray(p, 57);
+    for (let i = 0; i <= 20; i++) {
+      const axis = new Vector3(0, 0, -1).applyQuaternion(new Quaternion().slerp(grip, i / 20));
+      const radius = STICK_PROFILE.terminal.at(-1)![1];
+      if (dx >= 2 * radius) {
+        const d = new Ray(tip, axis).distanceSqToSegment(opposite, butt);
+        expect(Math.sqrt(d)).toBeGreaterThanOrEqual(2 * radius - 1e-7);
+      } else {
+        // Check the real taper against a fixed plane independent of the solver.
+        // The other shaft is parallel to Y, so both ends have the same projection.
+        const normal = new Vector3(Math.sqrt(3) / 2, 0, -.5);
+        const gap = tip.clone().sub(opposite).dot(normal) - radius;
+        for (const [back, r] of STICK_PROFILE.terminal) {
+          expect(gap + back * normal.dot(axis)).toBeGreaterThan(r);
+        }
+        expect(gap + (body.tipOffsets[0][2] + STICK_PROFILE.buttLength) * normal.dot(axis)).toBeGreaterThan(radius);
+      }
+    }
+    expect(p.slice(9, 12)).toEqual(pose.slice(9, 12));
+    return new Vector3().fromArray(p, 6);
+  };
+  const neutral = new Vector3().fromArray(pose, 6);
+  const before = at(.021, -.001), after = at(.021, .001);
+  expect(before.distanceTo(neutral)).toBeGreaterThan(.012);
+  expect(before.distanceTo(after)).toBeLessThan(1e-6);
+  // A narrow gap at the tip must leave the whole safe swing available.
+  for (const dx of [.0125, .0102]) {
+    for (const dz of [-.001, 0, .001]) expect(at(dx, dz).distanceTo(before)).toBeLessThan(1e-6);
+  }
+  // A wide setup can require the same precaution over a longer interval.
+  expect(at(.0125, -.001, 1.142).distanceTo(before)).toBeLessThan(1e-6);
+  // A plane tangent to the taper still clears even when both full
+  // capsules overlap and the projected loss passes through zero.
+  expect(at(.0076, 0).distanceTo(before)).toBeLessThan(1e-6);
+  expect(at(.0076, .00028).distanceTo(at(.0076, .00033))).toBeLessThan(.0005);
+  // At the full-width shaft the same swing would strike the other stick.
+  expect(at(.0125, -.16).distanceTo(neutral)).toBeLessThan(.002);
+});
+
+it('fades the sleeve normal through the torso centre without moving the tip', () => {
+  const { body, pose } = fixture();
+  const wrist = new Vector3().fromArray(pose, 6);
+  let last: Vector3 | undefined;
+  for (let mm = -45; mm <= 45; mm++) {
+    body.bodyGeometry!.torso.center = [wrist.x + mm / 1000, .95, wrist.z];
+    const p = pose.slice();
+    easeSleeves(p, body, new Quaternion(), [low, high], [[1, 1.34], [Infinity, -Infinity]], 1.14, 1);
+    checkChain(p, body);
+    expect(p.slice(9, 12)).toEqual(pose.slice(9, 12));
+    const here = new Vector3().fromArray(p, 6);
+    if (last) expect(here.distanceTo(last)).toBeLessThan(.0035);
+    if (!mm) expect(here.distanceTo(wrist)).toBeLessThan(1e-6);
+    // On the wrist side the closest point is the end of the forearm.
+    // Recover most of its pressure before the next impact fades it out.
+    if (mm === 30) expect(here.distanceTo(wrist)).toBeGreaterThan(.055);
+    if (mm === 45) expect(here.distanceTo(wrist)).toBeGreaterThan(.03);
+    last = here;
+  }
+});
+
 it('lifts the crossing stick clear of a folded sleeve, counting its entire rear section', () => {
   const { body, pose } = fixture();
   const point = (i: number) => new Vector3().fromArray(pose, i);
@@ -314,15 +391,24 @@ it('protects the catch, regrip, bell, unsupported hand and skeleton fallback', (
     expect(freedom(protectedPlan, 1.2)).toBe(0);
     expect(freedom(protectedPlan, 1.35)).toBeCloseTo(.5);
   }
+  const transfer = (p: PerformancePlan, t: number) => bellTransfer(body, levers, p, p.hits, t);
+  const one = makePlan([{ ...low, articulation: 'bell' }]);
+  expect(transfer(one, 1.15)).toBe(false);
+  expect(transfer(one, 1.21)).toBe(true);
+  expect(transfer(makePlan([{ ...low, articulation: 'sideStick' }]), 1.39)).toBe(false);
+  expect(transfer(makePlan([{ ...low, articulation: 'bell' }, { ...next, articulation: 'bell' }]), 1.21)).toBe(false);
+  expect(bellTransfer(body, [null, levers[1]], one, one.hits, 1.31)).toBe(false);
   const pairedPlan = makePlan(fill);
   pairedPlan.contactEvents = [{ version: 1, id: 'pair', sourceEventId: 'count', hitId: null,
     time: .96, timeUs: 960000, velocity: 70, limb: 1, role: 'pairedTool', toolPart: 'stickShaft',
     pieceId: null, surfaceId: 'shaft', frame: 'world', localPoint: [0, .9, .5], localNormal: null,
     mechanismOffset: [0, 0, 0], status: 'planned' }];
+  expect(transfer(pairedPlan, 1.28)).toBe(false);
   expect(freedom(pairedPlan, 1.12)).toBe(0);
   expect(freedom(pairedPlan, .61)).toBeCloseTo(.5);
   const catchPlan = makePlan(fill);
   catchPlan.chokeGrabs = [{ hitId: 42, limb: 1, time: 1.23, edge: [0, 1, .6], normal: [0, 1, 0] }];
+  expect(transfer(catchPlan, 1.6)).toBe(false);
   expect(freedom(catchPlan, 1.34)).toBe(0);
   expect(armFreedom(body, [null, levers[1]], plan, fill, 1.2)).toBe(0);
   body.bodyGeometry!.source = 'skeleton-fallback';
@@ -330,4 +416,226 @@ it('protects the catch, regrip, bell, unsupported hand and skeleton fallback', (
   body.bodyGeometry!.source = 'mesh-estimate';
   delete body.handFrames![0].palmReference;
   expect(freedom(plan, 1.2)).toBe(0);
+});
+
+function freeCrossing() {
+  const { body, pose } = fixture();
+  const kit: KitGeometry = { version: 1, bodies: [], pedals: [], supports: [], unresolvedPieceIds: [] };
+  const plan: PerformancePlan = {
+    schemaVersion: 2, duration: 1, tempoCount: 1, diagnostics: [], kit: [],
+    hits: [.25, .75].flatMap(time => [{ ...hat, time }, { ...low, time }]),
+  };
+  // Two converging rebounds. The crossing occurs between two fixed pairs.
+  const at = (t: number) => {
+    const p = pose.slice();
+    const angle = .66 * Math.exp(-(((t - .5) / .079) ** 2));
+    for (const i of [0, 1]) {
+      const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), i ? -angle : angle);
+      const offset = new Vector3(...body.gripOffsets[i]).add(new Vector3(...body.tipOffsets[i]));
+      offset.applyQuaternion(q).add(new Vector3().fromArray(p, i * 12 + 6)).toArray(p, i * 12 + 9);
+      q.toArray(p, 57 + 4 * i);
+    }
+    return p;
+  };
+  return { body, kit, plan, at };
+}
+
+it('plans an absolute-time turn between rebounds without changing either pair of contacts', () => {
+  const { body, plan, kit, at } = freeCrossing();
+  expect(flightClearance(body, at(.5))).toBeLessThan(0);
+  const { flights, unresolved } = planFlights(body, plan, kit, at, () => true);
+  expect(flights).toHaveLength(1);
+  expect(unresolved).toBe(0);
+  const { start, end, enter, exit, angle } = flights[0];
+  expect(1.5 * angle / Math.min(enter - start, end - exit)).toBeLessThanOrEqual(8);
+  const sample = (t: number) => {
+    const p = at(t);
+    applyFlights(p, flights, t, body);
+    return p;
+  };
+  const peak = sample(.5);
+  for (let i = 0; i <= 960; i++) {
+    const t = i / 960;
+    expect(flightClearance(body, sample(t))).toBeGreaterThan(0);
+  }
+  for (const t of [.75, .735, start, .25, end, .265]) expect(sample(t)).toEqual(at(t));
+  for (const t of [.53, .56, .44, .49, .5]) checkChain(sample(t), body);
+  expect(sample(.5)).toEqual(peak);
+});
+
+
+it('clears the side of a jacket during a strike by swivelling around a moving tip', () => {
+  const { body, pose } = fixture();
+  const { plan, kit } = freeCrossing();
+  pose.set(body.chest, 51);
+  pose.set(body.head, 54);
+  const at = (t: number) => {
+    const p = pose.slice();
+    const root = new Vector3(...body.roots[1]);
+    const width = .05 * (1 - Math.exp(-(((t - .5) / .042) ** 2)));
+    const wrist = new Vector3(.102 + width, .89, .318);
+    const elbow = solveBentChain(root, wrist, body.lengths[1], new Vector3(1, -.45, -.1));
+    elbow.toArray(p, 15);
+    wrist.toArray(p, 18);
+    wrist.add(new Vector3(...body.gripOffsets[1])).add(new Vector3(...body.tipOffsets[1])).toArray(p, 21);
+    return p;
+  };
+  plan.hits = [hit(.5, 1, 'snare', new Vector3().fromArray(at(.5), 21).toArray())];
+  expect(flightClearance(body, at(.5))).toBeLessThan(0);
+  expect(planFlights(body, plan, kit, at, () => false).unresolved).toBe(1);
+  const { flights, unresolved } = planFlights(body, plan, kit, at, () => true);
+  expect(unresolved).toBe(0);
+  expect(flights).toHaveLength(1);
+  expect(flights[0].pinTip).toBe(true);
+  for (const t of [.5, .476, .523, .51, .4, .5]) {
+    const source = at(t), result = source.slice();
+    applyFlights(result, flights, t, body);
+    expect(result.slice(0, 15)).toEqual(source.slice(0, 15));
+    expect(result.slice(21, 24)).toEqual(source.slice(21, 24));
+    expect(flightClearance(body, result)).toBeGreaterThan(0);
+    checkChain(result, body);
+  }
+});
+
+it('measures hand-mounted sticks when the requested point is out of reach', () => {
+  const { body, at, plan, kit } = freeCrossing();
+  const pastReach = (t: number) => {
+    const pose = at(t);
+    // The two unattainable markers are far apart. The held shafts still cross.
+    pose[10] += .04;
+    pose[22] -= .04;
+    return pose;
+  };
+  expect(flightClearance(body, pastReach(.5))).toBeCloseTo(flightClearance(body, at(.5)), 7);
+  const { flights, unresolved } = planFlights(body, plan, kit, pastReach, () => true);
+  expect(unresolved).toBe(0);
+  expect(flights).toHaveLength(1);
+  const middle = pastReach(.5);
+  applyFlights(middle, flights, .5, body);
+  expect(flightClearance(body, middle)).toBeGreaterThan(0);
+});
+
+it('keeps a torso recovery centred on the crossing while the tips stay on their paths', () => {
+  const { body, pose } = fixture();
+  const { plan, kit } = freeCrossing();
+  pose.set(body.chest, 51);
+  pose.set(body.head, 54);
+  const root = new Vector3(...body.roots[1]);
+  const at = (t: number) => {
+    const p = pose.slice();
+    const width = .105 * (1 - Math.exp(-(((t - .5) / .046) ** 2)));
+    const wrist = new Vector3(.034 + width, .95, .33);
+    const elbow = solveBentChain(root, wrist, body.lengths[1], new Vector3(1, -.45, -.1));
+    elbow.toArray(p, 15);
+    wrist.toArray(p, 18);
+    wrist.add(new Vector3(...body.gripOffsets[1])).add(new Vector3(...body.tipOffsets[1])).toArray(p, 21);
+    return p;
+  };
+  plan.hits = [hit(.5, 1, 'hihat', new Vector3().fromArray(at(.5), 21).toArray())];
+  expect(flightClearance(body, at(.5))).toBeLessThan(-.01);
+  const { flights, unresolved } = planFlights(body, plan, kit, at, () => true);
+  expect(unresolved).toBe(0);
+  expect(flights).toHaveLength(1);
+  const turn = flights[0];
+  expect(turn.pinTip).toBe(true);
+  expect(1.5 * Math.abs(turn.angle) / (turn.enter - turn.start)).toBeLessThanOrEqual(8);
+  let least = Infinity;
+  for (let i = 0; i <= 960; i++) {
+    const original = at(i / 960), p = original.slice();
+    applyFlights(p, flights, i / 960, body);
+    if (i % 12 === 0) {
+      expect(p.slice(9, 12)).toEqual(original.slice(9, 12));
+      expect(p.slice(21, 24)).toEqual(original.slice(21, 24));
+      checkChain(p, body);
+    }
+    least = Math.min(least, flightClearance(body, p));
+  }
+  expect(least).toBeGreaterThan(.005);
+});
+
+it('reserves only a two-degree margin turn in the permitted part of a phrase transition', () => {
+  const { body, plan, kit, at } = freeCrossing();
+  const near = (time: number) => {
+    const pose = at(time);
+    for (let i = 13; i < 24; i += 3) pose[i] += .0127;
+    return pose;
+  };
+  const permitted = (t: number) => t > .3 && t < .7;
+  expect(flightClearance(body, near(.5))).toBeGreaterThan(0);
+  expect(flightClearance(body, near(.5))).toBeLessThan(.001);
+  expect(planFlights(body, plan, kit, near, () => false).unresolved).toBe(1);
+  expect(planFlights(body, plan, kit, at, () => false, permitted).unresolved).toBe(1);
+  const { flights, unresolved } = planFlights(body, plan, kit, near, () => false, permitted);
+  expect(unresolved).toBe(0);
+  expect(flights).toHaveLength(1);
+  expect(flights[0].angle).toBeCloseTo(Math.PI / 90);
+  for (const t of [.7, .75, .25, .3, .5, .7]) {
+    const original = near(t), p = original.slice();
+    applyFlights(p, flights, t, body);
+    if (!permitted(t)) expect(p).toEqual(original);
+    else expect(flightClearance(body, p)).toBeGreaterThan(.005);
+  }
+});
+
+it('leaves protected, blocked and pinned crossings unresolved instead of shifting an attack', () => {
+  const { body, plan, kit, at } = freeCrossing();
+  const blocked = { flights: [], unresolved: 1 };
+  expect(planFlights(body, plan, kit, at, () => false)).toEqual(blocked);
+  kit.bodies.push({ pieceId: 'test', center: [0, 1, .4], halfExtents: [.6, .6, .6], rotation: [0, .6, 0, .8] });
+  expect(planFlights(body, plan, kit, at, () => true)).toEqual(blocked);
+  kit.bodies = [];
+  kit.supports.push({ pieceId: 'test', start: [0, .7, .4], end: [0, 1.3, .4], radius: .52 });
+  expect(planFlights(body, plan, kit, at, () => true)).toEqual(blocked);
+  kit.supports = [];
+  plan.hits = plan.hits.map(h => ({ ...h, time: .5 }));
+  expect(planFlights(body, plan, kit, at, () => true)).toEqual(blocked);
+  body.bodyGeometry = undefined;
+  expect(planFlights(body, plan, kit, at, () => true)).toEqual({ flights: [], unresolved: 0 });
+});
+
+it('preserves the actual bead when the shaft is too deep for a shoulder swivel', () => {
+  const { body, pose } = fixture();
+  const { plan, kit } = freeCrossing();
+  pose.set(body.chest, 51);
+  pose.set(body.head, 54);
+  const root = new Vector3(...body.roots[1]);
+  const at = (t: number) => {
+    const p = pose.slice();
+    const width = .15 * (1 - Math.exp(-(((t - .5) / .046) ** 2)));
+    const wrist = new Vector3(-.004 + width, .95, .317);
+    const elbow = solveBentChain(root, wrist, body.lengths[1], new Vector3(1, -.45, -.1));
+    elbow.toArray(p, 15);
+    wrist.toArray(p, 18);
+    wrist.add(new Vector3(...body.gripOffsets[1])).add(new Vector3(...body.tipOffsets[1])).toArray(p, 21);
+    return p;
+  };
+  plan.hits = [hit(.5, 1, 'hihat', new Vector3().fromArray(at(.5), 21).toArray())];
+  expect(flightClearance(body, at(.5))).toBeLessThan(-.01);
+  const { flights, unresolved } = planFlights(body, plan, kit, at, () => true);
+  expect(unresolved).toBe(0);
+  expect(flights).toHaveLength(1);
+  const turn = flights[0];
+  expect(turn.pinTip).toBe(true);
+  expect(turn.pivot).toBe(3);
+  expect(1.5 * Math.abs(turn.angle) / (turn.enter - turn.start)).toBeLessThanOrEqual(8);
+  let least = Infinity;
+  for (let i = 0; i <= 960; i++) {
+    const original = at(i / 960), p = original.slice();
+    applyFlights(p, flights, i / 960, body);
+    if (i % 12 === 0) {
+      expect(p.slice(9, 12)).toEqual(original.slice(9, 12));
+      expect(p.slice(21, 24)).toEqual(original.slice(21, 24));
+      checkChain(p, body);
+    }
+    least = Math.min(least, flightClearance(body, p));
+  }
+  expect(least).toBeGreaterThan(.001);
+});
+
+it('rejects an unreachable bead pivot without partially writing the arm', () => {
+  const { pose, body } = fixture();
+  const before = pose.slice();
+  expect(turnAroundBead(pose, body, 0, new Vector3(0, 0, 4),
+    new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI))).toBe(false);
+  expect(pose).toEqual(before);
 });

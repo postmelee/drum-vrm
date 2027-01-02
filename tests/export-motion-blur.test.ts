@@ -62,6 +62,17 @@ describe('export shutter', () => {
     expect(createElement).not.toHaveBeenCalled();
   });
 
+  it('keeps a trimmed recording at zero and preserves the partial last frame', async () => {
+    const { options, times } = fixture();
+    const result = await exportVideo({
+      ...options, plan: { duration: .987 }, clock:'recording',
+    });
+    expect(result).toMatchObject({ frames:30, duration:1 });
+    expect(times).toEqual(Array.from({ length:30 }, (_,i) => i / 30));
+    expect(frames[0]).toEqual({ pixel:1, timestamp:0, duration:1/30 });
+    expect(frames.at(-1)?.timestamp).toBe(29/30);
+  });
+
   it('samples around each exact pose, keeps its contour and starts a fresh exposure every frame', async () => {
     const { options, times, createElement, output } = fixture();
     const result = await exportVideo({ ...options, motionBlur: true });

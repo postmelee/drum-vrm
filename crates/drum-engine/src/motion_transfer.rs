@@ -4,6 +4,8 @@
 use super::{distance, Vec3, MAX_TIP_SPEED};
 use crate::equipment::{box_world_half_extents, EquipmentBox};
 
+pub(super) const MAX_HAND_REBOUND: f64 = 0.11;
+pub(crate) const MAX_HAND_TRANSITION: f64 = 0.65;
 const READY_CLEARANCE: f64 = 0.035;
 const MAX_ARCH_HEIGHT: f64 = 0.20;
 const CORRIDOR_MARGIN: f64 = 0.008;
@@ -14,7 +16,7 @@ const ARCH_SLOPE_BOUND: f64 = 3.08;
 /// Distance-owned lower bound for a free hand transition. It preserves the
 /// existing preparation/recovery floors and the 0.65 s transition cap.
 pub(crate) fn hand_transition_duration(distance: f64, minimum: f64) -> f64 {
-    (distance / 2.5).clamp(minimum, 0.65)
+    (distance / 2.5).clamp(minimum, MAX_HAND_TRANSITION)
 }
 
 /// Use spare time to settle gently without consuming the next preparation.
@@ -23,7 +25,7 @@ pub(crate) fn hand_transition_duration(distance: f64, minimum: f64) -> f64 {
 pub(crate) fn settling_duration(distance: f64, available: f64) -> f64 {
     hand_transition_duration(distance, 0.18)
         .max(available.max(0.) * 0.5)
-        .min(0.65)
+        .min(MAX_HAND_TRANSITION)
 }
 
 /// Allocate only this hand's slack. The opposite hand may be keeping time
@@ -39,7 +41,7 @@ pub(super) fn hand_windows(
     let limit = if approach.is_some() && return_leg.is_some() {
         0.60
     } else {
-        0.65
+        MAX_HAND_TRANSITION
     };
     let leg = |segment: Option<(f64, f64)>, floor: f64| {
         let Some((distance, clear)) = segment else {
@@ -278,7 +280,12 @@ pub(super) fn lift(
                 .fold(f64::NEG_INFINITY, f64::max);
             let room = bottom - TOP_MARGIN - corridor_height;
             if room > 0. {
-                ceiling = ceiling.min(room);
+                // Anchor the optional arch to the higher contact, independent
+                // of where the edge projects onto a sloping transfer. Keep
+                // room for one normal rebound if it fits locally. A tighter
+                // local underpass always wins, including beneath a high start.
+                let at_high_end = bottom - TOP_MARGIN - a[1].max(b[1]);
+                ceiling = ceiling.min(room).min(at_high_end.max(MAX_HAND_REBOUND));
                 continue;
             }
             height = height.max(top + TOP_MARGIN);
@@ -552,6 +559,44 @@ mod tests {
             assert_eq!(lift(a, b, 1., 0., 0.25, same, &bodies), 0.);
         }
     }
+    #[test]
+    fn sloping_underpass_keeps_the_same_arc_when_a_clear_edge_moves() {
+        let high = [-0.28, 1.12, 0.84];
+        let low = [0.46, 0.84, 0.56];
+        let lid = |x| body([x, 1.18, 0.56], [0.16, 0.03, 0.18]);
+        for (a, b) in [(high, low), (low, high)] {
+            for step in 0..=120 {
+                let u = step as f64 / 120.;
+                let rebound = 0.08 * (std::f64::consts::PI * u).sin();
+                let guided = |x| lift(a, b, u, rebound, 0.30, false, &[lid(x)]);
+                let fixed = guided(0.48);
+                for x in [0.46, 0.475, 0.485, 0.50] {
+                    assert_eq!(guided(x), fixed, "edge at {x}, phase {u}");
+                }
+                assert!(fixed <= MAX_HAND_REBOUND);
+                if (1..120).contains(&step) {
+                    assert!(fixed > 0.);
+                }
+            }
+            assert_eq!(point(a, b, 0., 0.30, &[lid(0.48)]), a);
+            assert!(distance(point(a, b, 1., 0.30, &[lid(0.48)]), b) < 1e-12);
+        }
+    }
+
+    #[test]
+    fn a_tighter_local_underpass_still_limits_the_whole_transfer() {
+        let high = [0., 1.11, 0.];
+        let low = [0.6, 0.85, 0.];
+        let far = body([0.6, 1.16, 0.], [0.12, 0.025, 0.1]);
+        let near = body([0.10, 1.16, 0.], [0.12, 0.025, 0.1]);
+        let guide = |bodies: &[EquipmentBox]| lift(high, low, 0.5, 0.08, 0.30, false, bodies);
+        let local = guide(std::slice::from_ref(&near));
+        assert!(local > 0. && local < 1.16 - 0.025 - TOP_MARGIN - high[1]);
+        assert!(local < guide(std::slice::from_ref(&far)));
+        assert_eq!(guide(&[near.clone(), far.clone()]), local);
+        assert_eq!(guide(&[far, near]), local);
+    }
+
     #[test]
     fn descending_crash_to_hat_keeps_the_underpass_reached_before_the_overhead_crash() {
         let a = [0.8, 1.4, 0.];

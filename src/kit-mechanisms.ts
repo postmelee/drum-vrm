@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { posePedalDrive } from './pedal-drive';
 import type { EquipmentMechanism } from './equipment-types';
 import type { Hit, KitGeometry, Vec3 } from './types';
 
 interface MovingNode { node: THREE.Object3D; rest: THREE.Vector3; direction: THREE.Vector3; }
-interface MechanismBinding { frame: EquipmentMechanism; board?: THREE.Object3D; beater?: THREE.Object3D; marker?: THREE.Object3D; top: MovingNode[]; }
+interface MechanismBinding { frame: EquipmentMechanism; board?: THREE.Object3D; drive?: THREE.Object3D; beater?: THREE.Object3D; marker?: THREE.Object3D; top: MovingNode[]; }
 const up = new THREE.Vector3(0, 1, 0);
 const smooth = (value: number) => { const x = Math.max(0, Math.min(1, value)); return x * x * (3 - 2 * x); };
 
@@ -40,6 +41,7 @@ export class KitMechanismLayer {
       const binding: MechanismBinding = { frame, top: [] };
       owner?.traverse(node => {
         if (node.userData.mechanismRole === 'footboardPivot') binding.board = node;
+        if (node.userData.mechanismRole === 'pedalDrive') binding.drive = node;
         if (node.userData.mechanismRole === 'beaterPivot') binding.beater = node;
       });
       if (binding.beater) {
@@ -69,12 +71,13 @@ export class KitMechanismLayer {
   }
   apply(songTime: number, hihatOpening: number, pose?: ArrayLike<number>, response?:ReadonlyMap<number,number>): void {
     const opening = Math.max(0, Math.min(1, Number.isFinite(hihatOpening) ? hihatOpening : 0));
-    for (const { frame, board, beater, top } of this.bindings) {
+    for (const { frame, board, drive, beater, top } of this.bindings) {
       if (board) {
         const pitch = pedalPitchFromPose(pose, frame.kind === 'kick' ? 3 : 2);
         board.quaternion.fromArray(frame.boardRotation ?? [0, 0, 0, 1]);
         this.pitchRotation.set(Math.sin(pitch * .5), 0, 0, Math.cos(pitch * .5));
         board.quaternion.multiply(this.pitchRotation);
+        if (drive) posePedalDrive(drive, pitch);
       }
       if (beater) beater.rotation.x = -frame.restAngle * (1 - kickMechanismAmount(this.kickTimes, songTime, response));
       for (const moving of top) moving.node.position.copy(moving.rest).addScaledVector(moving.direction, frame.maxOpening * opening);

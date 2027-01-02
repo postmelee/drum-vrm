@@ -65,6 +65,12 @@ pub fn inspect_midi(bytes: &[u8]) -> Result<String, JsValue> {
         .map_err(|e| JsValue::from_str(&e))
 }
 
+/// Assign the fingers and picking of an independent, authored tab part.
+#[wasm_bindgen]
+pub fn plan_frets(json: &str) -> Result<String, JsValue> {
+    fret_engine::plan_frets(json).map_err(|error| JsValue::from_str(&error))
+}
+
 /// Parse and assign source events without constructing body or equipment motion tracks.
 #[wasm_bindgen]
 pub fn plan_midi(bytes: &[u8], selection_json: &str) -> Result<String, JsValue> {
@@ -81,6 +87,18 @@ pub fn plan_midi(bytes: &[u8], selection_json: &str) -> Result<String, JsValue> 
 #[wasm_bindgen]
 pub fn fit_kit(profile_json: &str, kit_json: &str) -> Result<String, JsValue> {
     fit::fit_kit_json(profile_json, kit_json).map_err(|error| JsValue::from_str(&error))
+}
+
+/// Mount-only alternatives use the same static certificate and candidate limit.
+#[wasm_bindgen]
+pub fn fit_hardware(
+    profile_json: &str,
+    kit_json: &str,
+    prefer_ride: bool,
+    previous_clear: bool,
+) -> Result<String, JsValue> {
+    fit::fit_hardware_json(profile_json, kit_json, prefer_ride, previous_clear)
+        .map_err(|error| JsValue::from_str(&error))
 }
 
 /// Shared bodies, mounting hardware and pedal envelopes in world coordinates.

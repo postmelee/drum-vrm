@@ -3,7 +3,45 @@ import { expect, it } from 'vitest';
 import { createRestRigPose, NativeHumanoidRigAdapter } from '../src/rig-humanoid';
 import { SharedHumanoidRigAdapter } from '../src/rig-shared';
 import { shoulderReach } from '../src/rig-shoulder';
-import type { Hit, PerformancePlan, Vec3 } from '../src/types';
+import { DEFAULT_KIT } from '../src/kit-default';
+import type { Hit, KitPiece, PerformancePlan, Vec3 } from '../src/types';
+
+it.each([0, 1])('ranks uncapped reach before limiting the torso turn on side %i', limb => {
+  const model = new NativeHumanoidRigAdapter();
+  const body = model.getProfile(), sign = limb ? 1 : -1;
+  body.torsoPivot = [0, 1, 0];
+  body.roots[limb] = [sign * .2, 1.3, 0];
+  model.getProfile = model.setCalibration = () => structuredClone(body);
+  const shared = new SharedHumanoidRigAdapter(model);
+  try {
+    const seat = shared.getCalibration();
+    const pedals = DEFAULT_KIT.filter(p => p.id === 'kick' || p.id === 'pedalHat');
+    const forward = structuredClone(DEFAULT_KIT.find(p => p.id === 'crash')!);
+    const lateral = structuredClone(DEFAULT_KIT.find(p => p.id === 'ride')!);
+    forward.position = [sign * .45, 1.09, 1.44];
+    lateral.position = [sign * 1.55, 1.50, .20];
+    const facing = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), sign * .24);
+    const turn = (...pieces: KitPiece[]) => {
+      const pose = createRestRigPose(shared.setCalibration(seat, [...pedals, ...pieces]));
+      facing.toArray(pose, 73);
+      const result = new Quaternion();
+      shared.applyAt(pose, null, 0, attached => {
+        result.fromArray(attached, 73).normalize();
+        return attached;
+      });
+      return result.multiply(facing.clone().invert());
+    };
+    const strong = turn(forward), weak = turn(lateral);
+    expect(strong.angleTo(new Quaternion())).toBeCloseTo(.32, 5);
+    expect(weak.angleTo(new Quaternion())).toBeCloseTo(.32, 5);
+    expect(strong.angleTo(weak)).toBeGreaterThan(.1);
+    for (const z of [.195, .200, .205]) {
+      lateral.position[2] = z;
+      expect(turn(lateral, forward).angleTo(strong)).toBeLessThan(1e-6);
+      expect(turn(forward, lateral).angleTo(strong)).toBeLessThan(1e-6);
+    }
+  } finally { shared.dispose(); }
+});
 
 function passage(limb: number) {
   const native = new NativeHumanoidRigAdapter(), body = native.getProfile();

@@ -30,6 +30,7 @@ export class NotificationFeedback {
       performance: msg('Could not prepare the performance', '연주를 준비하지 못했습니다'),
       character: msg('Could not load the character', '캐릭터를 불러오지 못했습니다'),
       equipment: msg('Could not update the drums', '드럼을 변경하지 못했습니다'),
+      hardware: msg('Could not update the drums', '드럼을 변경하지 못했습니다'),
       layout: msg('Could not apply the layout', '배치를 적용하지 못했습니다'),
       audio: msg('Could not apply the audio', '오디오를 적용하지 못했습니다'),
       project: msg('Could not complete the project task', '프로젝트 작업을 완료하지 못했습니다'),

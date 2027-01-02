@@ -1,3 +1,4 @@
+import { assertSameSource, textDigest } from './performance-source';
 import { engineMessage } from './engine-messages';
 import { msg } from './i18n';
 import { WorkerPerformance, type ExactFrame } from './worker-performance';
@@ -5,14 +6,24 @@ import { OpeningPlayback, scoreKey } from './opening-playback';
 import { OpeningPlayer, Performance, plan_midi, ready_pose } from './wasm/drum_engine';
 import { initializeWasm, startWorkerJob } from './wasm-runtime';
 import type { KitPiece, KitFitProposal, MidiInfo, PerformancePlan, RigProfile, Selection } from './types';
-import { applyKitLayout, validateKitLayout } from './kit-calibration';
+import { applyKitLayout, sameKitLayout, validateKitLayout } from './kit-calibration';
+import type { MountFit } from './kit-layout-presets';
 import { FitClient } from './fit-client';
-import type { EngineRequest, PreparedResponse } from './engine-protocol';
+import type { EngineRequest, PreparedResponse, PathFailures } from './engine-protocol';
 
 type Evaluator = Performance | WorkerPerformance;
-interface EditorTransfer { planJson: string; prepared: string; sameAudio: boolean }
+async function inspectPlayer(player: Evaluator, times: number[]): Promise<ExactFrame[]> {
+  if (player instanceof WorkerPerformance) return player.exact(times, true);
+  return times.map(time => ({
+    pose: player.evaluate_rig_at(time),
+    inspection: JSON.parse(player.inspect_pose_at(time)),
+  }));
+}
+
+interface EditorTransfer { planJson: string; prepared: string; sameAudio: boolean; failures?: PathFailures }
 
 interface PreparedCache {
+  failures?: PathFailures;
   keys: string[];
   prepared: string;
   // One immutable MIDI snapshot, only for plans built from original bytes.
@@ -47,6 +58,31 @@ export class EngineClient {
     if (!cache?.request || cache.preflight || !this.performance || cache.installed!==this.performance) return;
     return {...cache.request,bytes:[...cache.request.bytes],prepared:cache.prepared};
   }
+  /** Bind a part to the committed motion without exporting the engine's private
+   * worker cache. Project restores and kit refits may lack a MIDI request. */
+  private committedMotion(plan: PerformancePlan) {
+    const cache = this.cache;
+    if (!cache || cache.preflight || this.reject || !this.performance || cache.installed !== this.performance ||
+        JSON.stringify(JSON.parse(this.performance.plan_json())) !== JSON.stringify(plan)) {
+      throw new Error(msg('Finish preparing this performance first.', '현재 연주 준비를 먼저 완료해 주세요.'));
+    }
+    return cache.prepared;
+  }
+  async motionHashFor(plan: PerformancePlan) {
+    return textDigest(this.committedMotion(plan));
+  }
+
+  /** Real-time worker previews can interpolate. The path fitter needs exact
+   * random access, including the adaptive samples in between display frames. */
+  async withRigEvaluator<T>(plan: PerformancePlan, work: (evaluate: (t: number) => Float32Array) => Promise<T>): Promise<T> {
+    const prepared = this.committedMotion(plan);
+    const current = this.performance!;
+    if (!(current instanceof WorkerPerformance)) return work(t => current.evaluate_rig_at(t));
+    const exact = Performance.from_prepared_json(prepared, plan.midiHash ?? '',
+      this.profile ? JSON.stringify(this.profile) : '');
+    try { return await work(t => exact.evaluate_rig_at(t)); }
+    finally { exact.free(); }
+  }
   private readonly fitter = new FitClient();
   private worker: Worker | null = null;
   private reject: ((reason: Error) => void) | null = null;
@@ -57,6 +93,15 @@ export class EngineClient {
   private profile: RigProfile | null = null;
   private layout: KitPiece[] | null = null;
   private cache: PreparedCache | null = null;
+  private installedFailures?: PathFailures;
+  get pathFailures() { return this.installedFailures; }
+  // Only a committed hardware change may park a previous player. It is never
+  // transferred to another project or used by the ordinary prepared cache.
+  private hardwareUndo?: { failures?: PathFailures; player: Evaluator; source: PerformancePlan; profile: RigProfile; kit: KitPiece[] };
+  releaseHardwareUndo() {
+    this.hardwareUndo?.player.free();
+    this.hardwareUndo = undefined;
+  }
   constructor(private readonly createWorker=()=>new Worker(new URL('./engine.worker.ts',import.meta.url),{type:'module'})) {}
 
   /** Reopening in this tab still validates the original assets and builds an
@@ -66,12 +111,12 @@ export class EngineClient {
     const next = new EngineClient(this.createWorker);
     if (this.cache && !this.cache.preflight && this.performance) {
       if (this.sourcePlan) this.ensureKeys(this.cache,this.sourcePlan);
-      next.cache = { keys: [...this.cache.keys], prepared: this.cache.prepared, request: this.cache.request };
+      next.cache = { keys: [...this.cache.keys], prepared: this.cache.prepared, request: this.cache.request, failures: this.cache.failures };
     }
     return next;
   }
 
-  async fitKit(profile: RigProfile, kit: readonly KitPiece[]): Promise<KitFitProposal> { return this.fitter.fit(profile,validateKitLayout(kit)); }
+  async fitKit(profile: RigProfile, kit: readonly KitPiece[], mounting?: MountFit): Promise<KitFitProposal> { return this.fitter.fit(profile,validateKitLayout(kit),mounting); }
   cancelFit() { this.fitter.cancel(); }
   private async initialize() {
     await initializeWasm();
@@ -97,6 +142,7 @@ export class EngineClient {
     this.performance?.free();
     this.performance=candidate;
     cache.installed=candidate;
+    this.installedFailures = cache.failures;
   }
   /** A late audio failure must never discard a newer request's candidate. */
   discardPreflight(plan:PerformancePlan) {
@@ -147,9 +193,7 @@ export class EngineClient {
   inspect(bytes:Uint8Array){return this.request<MidiInfo>({kind:'inspect',bytes},this.begin());}
   async validateProjectSource(bytes:Uint8Array,selection:Selection,stored:PerformancePlan):Promise<void> {
     const generation=this.begin(),parsed=await this.request<PerformancePlan>({kind:'source',bytes,selection},generation);this.assertCurrent(generation);
-    for(const key of ['midiHash','sourceEvents','tempoMap','timeSignatures','duration','ppq','mappingProfile','mappingVersion','countInNote75','hihatPolicy','hihatOpenness','controls','interpretations','omittedSourceEventIds','handOverrides'] as const){
-      if(JSON.stringify(parsed[key])!==JSON.stringify(stored[key]))throw new Error(msg("The relinked MIDI does not match the project's source and interpretation.", "프로젝트의 원본·해석과 다시 연결한 MIDI가 일치하지 않습니다."));
-    }
+    assertSameSource(parsed,stored);
   }
   private key(plan:PerformancePlan,profile:RigProfile|null){return JSON.stringify([plan,profile]);}
   private async prepareEvaluator(source:PerformancePlan,profile:RigProfile|null,generation:number) {
@@ -158,7 +202,7 @@ export class EngineClient {
     const cached=this.cache?.keys.includes(key)?this.cache:null;
     // A failed replacement must not leave an unrelated candidate available.
     if(!cached)this.clearCache();
-    const {prepared}=cached??await this.request<PreparedResponse>({kind:'prepare',plan:source,profile},generation);
+    const {prepared, failures}=cached??await this.request<PreparedResponse>({kind:'prepare',plan:source,profile},generation);
     if(!cached){this.assertCurrent(generation);await this.initialize();this.assertCurrent(generation);}
     // Take exclusive ownership before yielding again. A canceled caller frees
     // the claimed instance, never the active evaluator or a newer preflight.
@@ -168,34 +212,70 @@ export class EngineClient {
       candidate??=Performance.from_prepared_json(prepared,source.midiHash??'',profile?JSON.stringify(profile):'');
       // Read the canonical plan even if the caller edited its preflight copy.
       const plan=JSON.parse(candidate.plan_json()) as PerformancePlan;
-      const cache:PreparedCache=cached??{keys:[key,this.key(plan,profile)],prepared};
+      const cache:PreparedCache=cached??{keys:[key,this.key(plan,profile)],prepared,failures};
       this.cache=cache;
       return {candidate,plan,cache};
     }catch(error){candidate?.free();if(generation===this.generation)this.clearCache();throw error;}
   }
   /** Expensive planning completes in a worker before the scene is changed.
    * Commit is synchronous and rejects a canceled/superseded candidate. */
-  async prepareSetup(profile:RigProfile,layout:readonly KitPiece[]|null) {
+  async prepareSetup(profile:RigProfile,layout:readonly KitPiece[]|null, hardware?: 'change' | 'restore') {
     const generation=this.begin(),validated=layout?validateKitLayout(layout):null,nextProfile=structuredClone(profile);
-    const source=this.sourcePlan&&validated?applyKitLayout(this.sourcePlan,validated):this.sourcePlan;
+    const saved = this.hardwareUndo;
+    const returning = hardware === 'restore' && saved && saved.source === this.sourcePlan && validated
+      && sameKitLayout(saved.kit, validated) && JSON.stringify(saved.profile) === JSON.stringify(nextProfile) ? saved : undefined;
+    const source = returning ? null : this.sourcePlan && validated ? applyKitLayout(this.sourcePlan,validated) : this.sourcePlan;
     const prepared=source?await this.prepareEvaluator(source,nextProfile,generation):null;
     try{this.assertCurrent(generation);}catch(error){prepared?.candidate.free();throw error;}
     let pending=true;
-    const dispose=()=>{if(pending){pending=false;prepared?.candidate.free();}};
+    const dispose = () => {
+      if (!pending) return;
+      pending = false;
+      prepared?.candidate.free();
+      if (hardware && prepared && this.cache === prepared.cache && generation === this.generation) this.clearCache();
+    };
+    const assertReady = () => {
+      if(!pending)throw new Error('Prepared setup already consumed');
+      this.assertCurrent(generation);
+      if (returning && returning !== this.hardwareUndo) throw new DOMException('Expired setup', 'AbortError');
+    };
+    const plan: PerformancePlan | null = returning ? JSON.parse(returning.player.plan_json()) : prepared?.plan ?? null;
     return {
-      plan:prepared?.plan??null,
+      plan,
+      assertReady,
+      failures: returning?.failures ?? prepared?.cache.failures,
+      inspect: async (times: number[]): Promise<ExactFrame[]> => {
+        assertReady();
+        const player = prepared?.candidate;
+        if (!player) throw new Error('No staged performance');
+        const result = await inspectPlayer(player, times);
+        assertReady();
+        return result;
+      },
       // Test the proposed rig at the paused playhead before releasing the old one.
       evaluate:(time:number)=>{
-        if(!pending)throw new Error('Prepared setup already consumed');
-        this.assertCurrent(generation);
-        return prepared?.candidate.evaluate_rig_at(time);
+        assertReady();
+        return (returning?.player ?? prepared?.candidate)?.evaluate_rig_at(time);
       },
       commit:()=>{
-        if(!pending)throw new Error('Prepared setup already consumed');
-        try{this.assertCurrent(generation);}catch(error){dispose();throw error;}
-        pending=false;this.profile=nextProfile;this.layout=validated;
-        if(prepared)this.install(prepared.candidate,prepared.cache);
-        return prepared?.plan??null;
+        try{assertReady();}catch(error){dispose();throw error;}
+        pending = false;
+        if (returning) {
+          this.clearCache();
+          this.performance?.free();
+          this.performance = returning.player;
+          this.installedFailures = returning.failures;
+          this.hardwareUndo = undefined;
+        } else {
+          if (hardware) this.releaseHardwareUndo();
+          if (hardware === 'change' && prepared && this.performance && this.sourcePlan && this.profile && this.layout) {
+            this.hardwareUndo = { failures: this.installedFailures, player: this.performance, source: this.sourcePlan, profile: this.profile, kit: this.layout };
+            this.performance = null;
+          }
+          if(prepared)this.install(prepared.candidate,prepared.cache);
+        }
+        this.profile=nextProfile;this.layout=validated;
+        return plan;
       },dispose,
     };
   }
@@ -236,14 +316,14 @@ export class EngineClient {
       displayScore:scoreKey(opening.plan), openingHash:hash,
     }, generation, {
       opening,
-      accept: (worker, {planJson, prepared, sameAudio}) => {
+      accept: (worker, {planJson, prepared, sameAudio, failures}) => {
         const plan: PerformancePlan = JSON.parse(planJson);
         if (!prepared || plan.midiHash !== hash || plan.calibrationId !== profile.id ||
             !opening.track.complete(plan)) throw new Error('Invalid editor transfer');
         // No main-thread deserialization of the large prepared tracks. Build
         // restoration keys only if a later operation asks to reuse this plan.
         this.sourcePlan = structuredClone(plan);
-        this.cache = {keys:[], prepared, request:{bytes:snapshot,settings,midiHash:hash}};
+        this.cache = {keys:[], prepared, failures, request:{bytes:snapshot,settings,midiHash:hash}};
         this.install(new WorkerPerformance(worker, opening.track, planJson), this.cache);
         return {plan, sameAudio};
       },
@@ -296,7 +376,7 @@ export class EngineClient {
     }
     const snapshot=reuse?previous.bytes:Uint8Array.from(bytes);
     const directives=structuredClone(selection);
-    const cached=reuse?this.cache?.prepared:undefined;
+    const cached=reuse?this.cache:undefined;
     this.clearCache();
     let candidate:Performance|null=null;
     if(!cached && demo?.settings===settings && Array.isArray(demo.bytes)
@@ -309,8 +389,8 @@ export class EngineClient {
         }
       }catch{ /* Fall back to the worker, including across WASM revisions. */ }
     }
-    const response=candidate && demo ? {prepared:demo.prepared,plan:{midiHash:demo.midiHash}}
-      : cached && previous ? {prepared:cached,plan:{midiHash:previous.midiHash}}
+    const response=candidate && demo ? {prepared:demo.prepared,plan:{midiHash:demo.midiHash},failures:undefined}
+      : cached && previous ? {prepared:cached.prepared,plan:{midiHash:previous.midiHash},failures:cached.failures}
       : await this.request<PreparedResponse>({kind:'plan',bytes:snapshot,selection:directives,profile,layout},generation);
     try{
       this.assertCurrent(generation);await this.initialize();this.assertCurrent(generation);
@@ -341,7 +421,7 @@ export class EngineClient {
       // Keep the captured request layout: Rust's resulting kit may add fields.
       const keys=[this.key(plan,profile)];
       if(layout)keys.push(this.key(applyKitLayout(plan,layout),profile));
-      this.cache={keys,prepared:response.prepared,request:{bytes:snapshot,settings,midiHash:plan.midiHash??''}};
+      this.cache={keys,prepared:response.prepared,failures:response.failures,request:{bytes:snapshot,settings,midiHash:plan.midiHash??''}};
       if(commit){this.sourcePlan=structuredClone(plan);this.install(candidate,this.cache);}
       else this.cache.preflight={candidate,plan};
       return plan;
@@ -387,6 +467,14 @@ export class EngineClient {
       ? current?.evaluate_rig_at(time) : current?.evaluate_at(time);
   }
 
+  async inspectLayout(times: number[]) {
+    const active = this.performance;
+    if (!active) throw new Error('No active performance');
+    const samples = await inspectPlayer(active, times);
+    if (active !== this.performance) throw new DOMException('Evaluation canceled', 'AbortError');
+    return samples;
+  }
+
   /** Never use display samples for review or the export shutter. */
   async exact(times: number[], inspect = false): Promise<ExactFrame[]> {
     const current = this.performance;
@@ -415,6 +503,6 @@ export class EngineClient {
     this.performance=null;
     this.sourcePlan=null;
   }
-  clearPerformance(){this.cancel();this.performance?.free();this.performance=null;this.sourcePlan=null;}
+  clearPerformance(){this.installedFailures=undefined;this.releaseHardwareUndo();this.cancel();this.performance?.free();this.performance=null;this.sourcePlan=null;}
   dispose(){this.cancel();this.fitter.dispose();this.clearPerformance();}
 }

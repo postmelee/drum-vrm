@@ -1,5 +1,5 @@
 import { validateKitLayout } from './kit-calibration';
-import type { KitPiece } from './types';
+import type { KitPiece, PerformancePlan } from './types';
 
 /** Physical support choice, independent of shell appearance or accepted fit. */
 export type KitHardwarePresetId = 'floor-legs' | 'suspended-floor';
@@ -18,4 +18,20 @@ export function applyKitHardwarePreset(kit: readonly KitPiece[], preset: KitHard
   }
   else delete floor.mount;
   return validateKitLayout(next);
+}
+
+/** Only the active arrangement guides ties. Send no score or file to
+ * the fit worker. Rust validates each actual physical alternative. */
+export interface MountFit {
+  previousKitJson: string;
+  preferRide: boolean;
+}
+
+export function mountFit(kit: readonly KitPiece[], plan: PerformancePlan | null): MountFit {
+  let floor = 0, ride = 0;
+  for (const hit of plan?.hits ?? []) {
+    if (hit.pieceId === 'tomLow') floor++;
+    if (hit.pieceId === 'ride') ride++;
+  }
+  return { previousKitJson: JSON.stringify(kit), preferRide: ride < floor };
 }

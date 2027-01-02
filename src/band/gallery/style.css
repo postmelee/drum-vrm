@@ -1,0 +1,255 @@
+main {
+  display: grid;
+  grid-template: auto minmax(160px, 1fr) / 190px minmax(0, 1fr);
+  height: 100dvh;
+  background: var(--bg);
+}
+.studio-toolbar { grid-column: 1 / -1; }
+nav {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 6px;
+}
+nav h2 {
+  margin: 12px 9px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+nav button,
+.view-controls button,
+#tools button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+}
+nav button {
+  width: 100%;
+  min-height: 50px;
+  padding: 6px 9px;
+  gap: 10px;
+  text-align: left;
+  justify-content: flex-start;
+  line-height: 1.4;
+}
+nav small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+nav .sample {
+  width: 26px;
+  aspect-ratio: 1;
+  flex-shrink: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #ffffff40, 0 0 0 1px #0002;
+}
+#tl62b .sample {
+  background: linear-gradient(140deg, #ee8575, #bb1e30 55%, #730f1d);
+}
+#jazzmaster .sample {
+  background: radial-gradient(ellipse at 55% 75%, #f1b456, #a53c20 43%, #190e0b 76%);
+}
+[id='4001'] .sample {
+  background: linear-gradient(133deg, #525053, #080807 50%, #17171a);
+}
+#ludwig .sample {
+  background: repeating-radial-gradient(
+    ellipse 45px 6px at 50% 32%,
+    #302f30,
+    #e0dcd4 20%,
+    #685f5e 32%,
+    #141213 67%,
+    #717070 78%,
+    #1b1b1c
+  );
+}
+#gretsch .sample {
+  background: linear-gradient(125deg, #f6ac52, #c55512 65%, #752406);
+}
+#yamaha .sample {
+  background: linear-gradient(132deg, #070811 22%, #555862 38%, #0c0c0f 48%, #010103 77%, #555);
+}
+#dw .sample {
+  background:
+    radial-gradient(white 19%, transparent 29%) 0 0 / 4px 5px,
+    radial-gradient(#484956 16%, transparent 27%) 0 0 / 5px 4px,
+    linear-gradient(132deg, #878381, #ede7de, #999);
+}
+#pearl .sample {
+  background:
+    radial-gradient(circle at 33% 25%, #fff9b6 1%, transparent 20%),
+    linear-gradient(125deg, #983709, #ff8929, #e63d00 65%, #ffd987);
+}
+#tama .sample {
+  background: repeating-radial-gradient(ellipse 56px 9px at 0 0, #16304b, #408cac 46%, #164064 70%, #132644);
+}
+
+#stage {
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  isolation: isolate;
+}
+.stage-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px 0;
+}
+#heading { min-width: 0; }
+#model-name { margin: 0; font-size: 14px; font-weight: 600; }
+#spec {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+  text-wrap: balance;
+}
+.view-controls, #views, #tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.view-controls {
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+  color: var(--muted);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 3px;
+}
+.view-controls svg {
+  flex: none;
+  margin-inline: 7px;
+}
+#view-select { display: none; }
+#views {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+#views button {
+  flex: 1 0 auto;
+  min-height: 27px;
+  font-size: 12px;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+#stage .notification-region { top: 60px; max-height: calc(100% - 76px); }
+#viewport { position: relative; min-height: 0; }
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+canvas:active { cursor: grabbing; }
+[aria-busy='true'] canvas { cursor: progress; }
+canvas:focus-visible,
+nav button:focus-visible,
+#views button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding: 10px 8px max(10px, env(safe-area-inset-bottom));
+}
+#board:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+#board select { width: auto; }
+#tools button { width: 34px; height: 34px; padding: 0; }
+#spin { margin-right: 6px; }
+:is(nav, #views, #tools) button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--active);
+}
+nav button[aria-pressed='true'] small { color: inherit; }
+@media (hover: hover) {
+  :is(nav, #views, #tools) button:not([aria-pressed='true']):hover { background: var(--control); }
+}
+
+dialog {
+  width: min(460px, 92vw);
+  padding: 20px;
+  line-height: 1.6;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+dialog::backdrop { background: #0006; }
+dialog h2 { margin: 0; font-size: 15px; }
+dialog summary { cursor: pointer; color: var(--accent); }
+dialog pre {
+  overflow: auto;
+  max-height: 46dvh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+dialog form { margin-top: 12px; text-align: right; }
+
+@media (max-width: 880px) and (min-height: 521px), (max-width: 639px) {
+  main { grid-template: auto auto minmax(160px, 1fr) / minmax(0, 1fr); }
+  nav {
+    display: flex;
+    gap: 2px;
+    padding: 3px 6px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  nav h2 { display: none; }
+  nav button {
+    flex: none;
+    width: max-content;
+    min-height: 44px;
+    gap: 7px;
+    padding-block: 4px;
+    font-size: 12px;
+  }
+  nav .sample { width: 22px; }
+}
+@media (max-width: 880px) {
+  .stage-bar { padding: 8px 10px 0; flex-wrap: nowrap; }
+  #heading { flex: 1; }
+  .view-controls { flex: none; padding: 0; background: transparent; }
+  #views { display: none; }
+  #view-select { display: block; width: auto; min-height: 36px; font-size: 12px; }
+  .controls { gap: 6px; padding-inline: 4px; }
+  #board { font-size: 12px; }
+  #tools button { height: 36px; }
+}
+@media (max-width: 400px) {
+  .view-controls svg { display: none; }
+  #model-name { font-size: 13px; }
+  #spec { font-size: 11px; }
+  .studio-project h1 { overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-height: 520px) {
+  nav h2 { display: none; }
+  nav button { min-height: 40px; padding-block: 3px; }
+  .stage-bar { padding-top: 4px; gap: 4px; }
+  .controls { padding-block: 4px; }
+}

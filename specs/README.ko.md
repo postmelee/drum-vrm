@@ -10,6 +10,9 @@
 | --- | --- |
 | 목적과 불변 조건 | [제품 요구사항](requirements.ko.md) |
 | 구성 요소와 데이터 흐름 | [아키텍처 개요](architecture/overview.ko.md) |
+| Guitar Pro와 음원으로 로컬 합주 | [밴드 스튜디오](architecture/band-stage.ko.md) |
+| 기타와 베이스의 타브 운지, 피크와 파트 보정 | [String Studio](architecture/band-strings.ko.md) |
+| 보정한 드럼 연주 가져오기 | [드럼 파트](architecture/drum-part.ko.md) |
 | 간결한 메뉴와 통일된 피드백 | [알림 설계](architecture/notifications.ko.md) |
 | 원본 이벤트·매핑·연주 의도 | [MIDI 해석](architecture/midi-interpretation.ko.md) |
 | 로컬 저장·재열기와 원본 재연결 | [프로젝트 형식](architecture/project-format.ko.md) |
@@ -21,6 +24,7 @@
 | 표준 리그 지원과 측정 범위 | [리그 호환성](architecture/rig-compatibility.ko.md) |
 | 주법과 향후 동작 표현 | [연주 표현](architecture/performance-expression.ko.md) |
 | 복귀 높이, 손목 속도와 스틱 교차 | [하이햇과 라이드 연타](architecture/cymbal-strokes.ko.md) |
+| 빠른 이동, 양손 경로와 스틱 간격 | [손 이동 규칙](architecture/hand-transfers.ko.md) |
 | 연속 회전과 높은 타점 | [어깨와 몸통 움직임](architecture/shoulder-phrasing.ko.md) |
 | 팔과 몸통의 간격, 교차 연주 | [소매 간격과 스틱 교차](architecture/sleeve-clearance.ko.md) |
 | 깊은 접힘과 옷깃 | [팔꿈치 주름과 머리카락](architecture/elbow-and-hair.ko.md) |

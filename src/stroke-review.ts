@@ -211,6 +211,7 @@ export function mountStrokeReview(host:ReviewHost){
       host.warn(msg('Restore the added hit before changing sync.','추가 타격을 원본으로 되돌린 뒤 싱크를 변경하세요.'));
       return;
     }
+    const previous=evidence.clock;
     if(!timing.commit(evidence,items,on,plan,[...correction().moves,...endingMoves()],edits())){
       host.warn(timing.enabled(evidence)?msg('Keep the current timing to protect matched hits.','기존 타격을 보호하려고 현재 싱크를 유지했습니다.'):
         msg('Sync the same WAV before applying.','같은 WAV의 자동 싱크를 먼저 켜세요.'));
@@ -219,6 +220,7 @@ export function mountStrokeReview(host:ReviewHost){
     comparison=undefined;
     followLevels(evidence,levels);
     accents=automated.refresh(evidence,levels,accents);
+    receipt?.retime(previous,evidence.clock,timing.manual);
     receipt?.follow(accents);
     const back=returnAfterSync;
     apply();
@@ -400,7 +402,8 @@ export function mountStrokeReview(host:ReviewHost){
       if(reliable&&plan&&evidence&&!receipt){
         timing.follow(evidence);
         const same=timing.enabled(evidence);
-        if(same||!cached)suggestion=prepareRecommendation(evidence,plan,entries,edits(),levels,accents,manualLevels,same?host.wav()?.duration:undefined);
+        if(same||!cached)suggestion=prepareRecommendation(evidence,plan,entries,edits(),levels,accents,manualLevels,
+          same?host.wav()?.duration:undefined,timing.manual);
       }
     }
     const overview=!!reference&&(reliable||featured.length>0);
@@ -948,14 +951,17 @@ export function mountStrokeReview(host:ReviewHost){
     if(!plan||!evidence||locked||!reliable||controller||!bar.hidden)return;
     timing.follow(evidence);
     const same=timing.enabled(evidence);
+    let keptTiming=false;
     if(receipt){
       automated.forget(receipt.levelIds);
       accents=receipt.undo(accents);
-      const restore=receipt.before;
-      if(same&&restore&&receipt.after===evidence.clock&&restore!==evidence.clock&&
-        !entries.some(n=>n.selected&&n.proposal?.recovery&&!alignedRecovery(n.proposal,restore))&&host.setTempo(restore)){
-        evidence.clock=restore;
-        followLevels(evidence,levels);
+      const restore=same?receipt.restoreTiming(evidence,plan,entries,edits()):undefined;
+      if(restore){
+        keptTiming=restore.kept;
+        if(restore.clock!==evidence.clock&&host.setTempo(restore.clock)){
+          evidence.clock=restore.clock;
+          followLevels(evidence,levels);
+        }
       }
       receipt=undefined;
     }else{
@@ -965,14 +971,16 @@ export function mountStrokeReview(host:ReviewHost){
         if(!same||!host.setTempo(clock))return;
         evidence.clock=clock;followLevels(evidence,levels);
       }
-      const next=new Recommendation(before,clock);
+      const next=new Recommendation(suggestion);
       next.add(moves,selected,accents);
       automated.remember(selected,accents,recommendationMix,1);
       receipt=next;
     }
     range=levelClips(levels,group.value);
     apply();refresh();alignMarkers(duration);
-    host.done(receipt?msg('Recommendations applied','추천 보정을 적용했습니다'):msg('Recommendations undone','추천 보정을 해제했습니다'));
+    host.done(receipt?msg('Recommendations applied','추천 보정을 적용했습니다'):keptTiming?
+      msg('Kept sync for edited hits','직접 편집한 타격에 필요한 싱크를 유지했습니다'):
+      msg('Recommendations undone','추천 보정을 해제했습니다'));
   };
   get('prev').onclick=()=>select(index-1);get('next').onclick=()=>select(index+1);
   get('close').onclick=()=>{close();(toggle.hidden?get('more'):toggle).focus({preventScroll:true});};

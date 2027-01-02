@@ -19,7 +19,7 @@ export function adjustClock(base:SyncPoints,selected:Adjustment[],on=true){
 
 // Pairs, additions and instrument decisions depend on the exact waveform
 // they were auditioned against. Do not shift them to a different attack.
-function stableEdits(e:Evidence,clock:SyncPoints,moves:Move[],pairs:StrokeEdit[],notes:StrokeNote[]){
+export function stableEdits(e:Evidence,clock:SyncPoints,moves:Move[],pairs:StrokeEdit[],notes:StrokeNote[]){
   const near=(t:number)=>Math.abs(tempoTime(t,e.clock,'midi')-tempoTime(t,clock,'midi'))<.008;
   const split=new Map(pairs.map(p=>[p.id,p]));
   return moves.every(m=>!m.sequence||near(m.sequence.start)&&near(m.sequence.end))&&expandMoves(moves,notes).every(m=>{

@@ -1,0 +1,10 @@
+@import './band/studio-home.css';
+#studio-splash {
+  position: fixed; inset: 0; display: grid; place-content: center; justify-items: center;
+  gap: 14px; z-index: 100; background: var(--bg);
+  color: var(--muted); font: 14px system-ui, sans-serif;
+}
+#studio-splash strong { font-size: 20px; color: var(--text); letter-spacing: -.03em; }
+#studio-splash progress { width: 190px; height: 6px; accent-color: var(--accent); }
+#studio-splash a { color: var(--accent); padding: 10px; text-decoration: none; }
+#studio-splash button { border: 0; border-radius: 10px; padding: 12px 24px; color: white; background: var(--focus); cursor: pointer; }

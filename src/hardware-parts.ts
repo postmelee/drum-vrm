@@ -72,7 +72,29 @@ export function createHardwarePart(segment: Support, materials: HardwareMaterial
     add(new THREE.CylinderGeometry(r * .13, r * .13, r * 1.8, 10), materials.chrome, new THREE.Vector3(), new THREE.Euler(0, 0, Math.PI / 2));
     for (const sign of [-1, 1]) add(new THREE.BoxGeometry(r * .48, r * .16, r * .32), materials.chrome, new THREE.Vector3(sign * r * .60, 0, 0), new THREE.Euler(0, 0, sign * .18));
   };
-  if (role === 'tomArm') {
+  const kick = role === 'rod' && segment.pieceId === 'kick'
+    ? geometry?.mechanisms?.find(m => m.kind === 'kick' && m.pieceId === segment.pieceId) : undefined;
+  if (kick && length < 1e-8 && end.distanceTo(new THREE.Vector3(...kick.contact)) <= r + 1e-7) {
+    // Turn the felt face toward the batter. The convex crown keeps the
+    // original contact pole and stays inside the moving beater sphere.
+    root.quaternion.setFromUnitVectors(up, new THREE.Vector3(...kick.normal).negate().normalize());
+    const cap = [[0, -.84], [.49, -.84], [.72, -.57], [.79, -.32], [.79, .45],
+      [.62, .74], [.4, .9], [.23, .97], [0, 1]];
+    const felt = new THREE.MeshStandardMaterial({ color: 0xe7e0ce, roughness: .88 });
+    add(new THREE.LatheGeometry(cap.map(([x, y]) => new THREE.Vector2(r * x, r * y)), 24), felt);
+    tube(.83 * r, r * .5, -.21 * r, materials.dark);
+    tube(.85 * r, .065 * r, -.42 * r);
+    tube(.85 * r, .065 * r, -.01 * r);
+  } else if (kick && length > 4 * r && end.y < start.y && end.y < 2 * r) {
+    // Angled kick spur. Inset the extension and round the rubber tip
+    // right up to the routed end cap, without extending the support.
+    tube(.78 * r, length);
+    tube(.95 * r, .52 * length, -.24 * length);
+    tube(.995 * r, .4 * r, .045 * length, materials.dark);
+    tube(.98 * r, .2 * r, length / 2 - 2.1 * r);
+    add(new THREE.CapsuleGeometry(r, 1.8 * r, 6, 20), materials.rubber,
+      new THREE.Vector3(0, length / 2 - .9 * r, 0));
+  } else if (role === 'tomArm') {
     const curved = bentArm(segment, geometry?.supports ?? [], root, length);
     if (curved) curved.forEach(shape => add(shape));
     else tube(r * .94, length);
@@ -167,12 +189,25 @@ export function createHardwarePart(segment: Support, materials: HardwareMaterial
     add(new THREE.BoxGeometry(r * .84, Math.max(length, .001), r * 1.32));
     for (const sign of [-1, 1]) add(new THREE.CylinderGeometry(r * .30, r * .30, r * 1.8, 10), materials.chrome, new THREE.Vector3(0, sign * length / 2, 0), new THREE.Euler(0, 0, Math.PI / 2));
   } else if (role === 'cymbalFelt') {
-    tube(r * .85, bodyLength, 0, materials.rubber);
+    // A soft rolled edge, cup washer and two cast wings occupy the felt
+    // capsule. Even a zero-length mounting segment must contain the cap.
+    const profile = [[0, -.60], [.72, -.60], [.83, -.55], [.875, -.46],
+      [.88, -.30], [.875, .06], [.82, .135], [.72, .16], [0, .16]];
+    add(new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(r * x, r * y)), 28), materials.rubber);
+    tube(r * .76, r * .085, r * .195);
+    tube(r * .48, r * .065, r * .269, materials.dark);
+    add(new THREE.CylinderGeometry(.32 * r, .40 * r, .33 * r, 6), materials.chrome, new THREE.Vector3(0, .45 * r, 0));
+    for (const side of [-1, 1]) {
+      add(new THREE.SphereGeometry(1, 16, 8).scale(.35 * r, .143 * r, .093 * r),
+        materials.chrome, new THREE.Vector3(side * .435 * r, .51 * r, 0), new THREE.Euler(0, 0, side * .44));
+    }
   } else if (role === 'cymbalSleeve') {
     tube(r * .32, bodyLength, 0, materials.dark);
     tube(r * .92, Math.min(.006, bodyLength * .2), -bodyLength * .26, materials.rubber);
     tube(r * .88, Math.min(.006, bodyLength * .2), bodyLength * .24, materials.rubber);
     tube(r * .60, Math.min(.004, bodyLength * .15), bodyLength * .40);
+    // Bright crests above the black insulating sleeve.
+    for (let n = 0; n < 5; n++) tube(r * .365, Math.min(.0007, bodyLength * .01), bodyLength * (.424 + n * .017));
   } else {
     if (length < 1e-8) sphere(r);
     else tube(r * .96, length);

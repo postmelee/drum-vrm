@@ -76,12 +76,12 @@ clearance or the complete route of a fast fill; these remain separate checks.
 
 ## Bounded kit fitting
 
-[fit.rs](../../crates/drum-engine/src/fit.rs) gives the current reference layout priority over a new
-per-character arrangement. It first searches posture/tool solutions and the bounded seat offsets below
-**without moving or resizing any kit piece**. The original seat is tried first, then the remaining offsets
-by displacement. Each accepted result passes the same final certificate as a changed layout. A successful
-fixed-layout result has `scale: 1`, zero kit translation, no `pieceAdjustments` and only the selected
-`seatOffset`.
+[Mount changes](project-format.md#hardware-changes) can try a small horizontal adjustment at the current seat first.
+Ordinary [fitting](../../crates/drum-engine/src/fit.rs) prioritizes the reference layout.
+It tests posture, tools and bounded seat offsets **without moving or resizing any kit piece**.
+It tries the current seat first, then offsets by distance. Both fixed and adjusted layouts
+must pass the same final checks. A fixed result has `scale: 1`, zero kit translation,
+no `pieceAdjustments` and only the selected `seatOffset`.
 
 If this pass finds no complete result, the following bounded layout/shell fallback uses the snare posture as
 its first reference. This order avoids moving equipment merely because a greedy local repair was found
@@ -262,14 +262,13 @@ return the **original layout unchanged**, `scale: 1`, zero translation, `pieceAd
 `clearancePieceIds` identifies unresolved common equipment geometry. `layoutViolations` separates
 arrangement and structural lower-limb failures. Optional `advisoryLayoutViolations` lists measured leg/foot
 envelopes and broad `head-approach:<head>:<obstacle>` warnings, excluding reported hard failures. It never gates
-`complete`; absence in an older response means unreported, not clear. The browser shows these in Analysis,
-not as fit-failure toasts. The browser automatically applies a complete fit when
-importing a character in fitted mode, and offers persistent undo. Incomplete fitting retains
-a usable previous layout and explicit warnings. Repeated imports start from the last explicit layout
-baseline rather than repeatedly shrinking an automatic result. Saved project reopening bypasses fitting and
-restores the recorded setup exactly. Fitting a successful result again leaves the layout unchanged and
-returns no local adjustments. These numeric guards do not establish universal fit across VRM or FBX body
-shapes; rendered comparisons remain necessary.
+`complete`; absence in an older response means unreported, not clear. Review these in Analysis without raising a fit-failure notification.
+A complete fit on import supports persistent undo. An incomplete fit warns and keeps the kit. Repeated imports start from the last explicit layout to avoid compounding scale changes.
+When switching the same character from shared to fitted, reject a plan that loses all hand assignments or any applied accent edit.
+Each edited source event ID must retain a valid hand or pedal assignment. The playing hand may change.
+On rejection keep the shared plan, edits, kit and seat and offer layout editing. Report other partial assignments in diagnostics.
+Saved projects restore their setup without fitting. Repeating a successful fit leaves the layout unchanged with no local adjustments.
+Verify rendered motion across VRM and FBX shapes separately from the numeric guards.
 
 The result includes `capabilities`: a bounded ordered left/right target-pair audit, geometry source,
 checked-target/pair counts and the required-pair outcome. The canonical eight hand-played surfaces produce

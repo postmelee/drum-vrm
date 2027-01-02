@@ -45,5 +45,5 @@ to start a new performance if the engine differs.
 Long scores can take time to prepare. Reach depends on the kit layout
 and body proportions. Sleeves, hair and cymbals can hide the hands. Skirts can
 overlap the thighs. Check close shots before exporting. Private review
-models and recordings are excluded. [Asset terms](../README.md#research-and-licenses)
+models and recordings are excluded. [Asset terms](README.md#research-and-licenses)
 still apply.

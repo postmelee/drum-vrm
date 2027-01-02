@@ -318,6 +318,59 @@ fn reference_simultaneous_snare_and_floor_tom_keep_independent_hands() {
     }
 }
 
+#[test]
+fn raised_floor_tom_mount_keeps_an_unobstructed_fill_on_its_path() {
+    // Independent single-stroke fill. The ride supports the tom but is never
+    // struck. Neither the unchanged heads nor their clear transfers need
+    // another hand or a different arm path after this small stand adjustment.
+    let (mut source, profile) = reference_native_phrase(&[
+        (0, 38, 72),
+        (180, 50, 97),
+        (240, 43, 105),
+        (180, 50, 81),
+        (240, 43, 96),
+        (300, 38, 87),
+    ]);
+    let floor = source.kit.iter_mut().find(|p| p.id == "tomLow").unwrap();
+    floor.position[1] += 0.02;
+    crate::contact::apply(&mut source, &profile);
+    let legs = Motion::with_profile(source.clone(), profile.clone()).unwrap();
+    for piece in &mut source.kit {
+        match piece.id.as_str() {
+            "tomLow" => {
+                piece.stand_rotation = None;
+                piece.mount = Some(crate::model::PieceMount::StandClamp {
+                    support_piece_id: "ride".into(),
+                });
+            }
+            "ride" => {
+                piece.position[0] += 0.005;
+                piece.stand_rotation = Some(15_f64.to_radians());
+            }
+            _ => {}
+        }
+    }
+    let clamp = Motion::with_profile(source, profile).unwrap();
+    assert_eq!(legs.plan.hits.len(), 6);
+    assert_eq!(clamp.plan.hits.len(), 6);
+    for (a, b) in legs.plan.hits.iter().zip(&clamp.plan.hits) {
+        assert!(a.limb.is_some());
+        assert_eq!(a.limb, b.limb);
+        assert_eq!(a.time_us, b.time_us);
+        assert_eq!(a.target, b.target);
+    }
+    let mut worst = 0_f32;
+    for frame in 0..=180 {
+        let t = frame as f64 / 120.;
+        let a = legs.evaluate_rig(t);
+        let b = clamp.evaluate_rig(t);
+        for i in 0..24 {
+            worst = worst.max((a[i] - b[i]).abs());
+        }
+    }
+    assert!(worst < 1e-6, "arm coordinate drift {worst} m");
+}
+
 fn authored_cross_body_floor_phrase() -> (PerformancePlan, RigProfile) {
     let events: Vec<_> = (0..8)
         .map(|index| (if index == 0 { 0 } else { 80 }, 43, 80 + index * 5))

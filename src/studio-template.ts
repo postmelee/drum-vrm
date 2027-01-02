@@ -49,7 +49,9 @@ export function mountStudioChrome(root: HTMLElement, compact = matchMedia('(max-
 /** Action-first workspace. Detailed diagnostics live in Analysis. */
 export const studioTemplate = `  <header class="toolbar">
     <div class="project-title">
-      <img id="studio-logo" src="${import.meta.env.BASE_URL}icons/headphones.png" alt="">
+      <a id="drum-home" href="?lang=en" aria-label="${msg('Home', '홈')}" title="${msg('Home','홈')}">
+        <img id="studio-logo" src="${import.meta.env.BASE_URL}icons/headphones.png" alt="">
+      </a>
       <div id="modes" role="group" aria-label="${msg('Workspace','작업 모드')}">
         <button id="view-mode" aria-pressed="true">${msg('View','보기')}</button>
         <button id="edit-mode" aria-pressed="false" aria-controls="roll-detail">${msg('Edit','편집')}</button>
@@ -158,8 +160,9 @@ export const studioTemplate = `  <header class="toolbar">
         <label class="field">${msg('Motion', '동작 적용')}<select id="motion-mode"><option value="shared">${msg('Shared skeleton', '공통 스켈레톤')}</option><option value="fitted">${msg('Fit to character', '캐릭터별 맞춤')}</option></select></label>
         <label class="field">${msg("Display", "표시")}<select id="character-display"><option value="model">${msg("Model", "모델")}</option><option value="skeleton" selected>${msg("Skeleton", "뼈대")}</option><option value="both">${msg("Model + skeleton", "모델 + 뼈대")}</option><option value="hidden">${msg("Hidden", "숨김")}</option></select></label>
         <label class="check"><input id="performer-gesture" type="checkbox" checked/> ${msg('Head and eye movement', '고개와 시선 움직임')}</label>
+        <button id="adjust-sticks" hidden disabled></button>
         <div hidden><input id="character-visible" type="checkbox" checked/><input id="skeleton-visible" type="checkbox" checked/><input id="model-visible" type="checkbox"/></div>
-        <details class="help-section"><summary>${msg('Which motion mode?', '동작 적용 방식 안내')}</summary><p class="hint">${msg('Shared skeleton keeps the performance and kit when you change models. If hands, shoes or clothing overlap too much, Fit to character recalculates the layout and motion.', '공통 스켈레톤은 캐릭터를 바꿔도 연주와 배치를 유지합니다. 손·신발·의상이 많이 겹치면 캐릭터별 맞춤으로 배치와 동작을 다시 계산하세요.')}</p></details>
+        <details class="help-section"><summary>${msg('Which motion mode?', '동작 적용 방식 안내')}</summary><p class="hint">${msg('Shared skeleton keeps the performance and kit when you change models. If hands, shoes or clothing overlap too much, Fit to character recalculates the layout and motion.', '공통 스켈레톤은 캐릭터를 바꿔도 연주와 배치를 유지합니다. 손·신발·의상이 많이 겹치면 캐릭터별 맞춤으로 배치와 동작을 다시 계산하세요.')}</p><p class="hint">${msg('Check paths again after changing the motion, hit response or model.', '연주 동작, 타격 반응 또는 모델을 변경하면 스틱 경로를 다시 보정하세요.')}</p></details>
         <h3>${msg("Layout", "배치")}</h3>
         <div class="button-row"><button id="kit-fit">${msg("Automatic fit", "자동 맞춤")}</button><button id="kit-fit-restore" disabled>${msg("Undo fit", "맞춤 되돌리기")}</button></div>
         <p id="fit-state" class="field-status">${msg("Default layout", "기본 배치")}</p>
@@ -179,6 +182,7 @@ export const studioTemplate = `  <header class="toolbar">
       <section id="panel-drums" class="panel" hidden>
         <label class="field">${msg("Drum kit", "드럼 세트")}<select id="kit-preset"><option value="studio">${msg("Built-in · Studio", "기본 · Studio")}</option><option value="vintage">${msg("Built-in · Vintage", "기본 · Vintage")}</option><option value="electronic">${msg("Built-in · Electronic", "기본 · Electronic")}</option><option value="library">${msg("Acoustic · Innerscene", "어쿠스틱 · Innerscene")}</option><option value="batoski">${msg("Acoustic · Batoski", "어쿠스틱 · Batoski")}</option><option value="smoj">${msg("Low poly · smoj", "로우 폴리 · smoj")}</option></select></label>
         <label class="field">${msg("Hardware layout", "하드웨어 배치")}<select id="kit-hardware"><option value="floor-legs">${msg("Floor tom · three legs", "플로어 탐 · 세 다리")}</option><option value="suspended-floor">${msg("Suspended floor tom · ride stand", "서스펜션 플로어 탐 · 라이드 스탠드")}</option><option value="custom" disabled>${msg("Custom support", "사용자 지정 받침대")}</option></select></label>
+        <button id="kit-hardware-restore" hidden disabled>${msg("Undo hardware change", "장착 변경 되돌리기")}</button>
         <h3>${msg("Kit pieces", "세트 구성")}</h3>
         <label class="field">${msg("Piece", "부품")}<select id="piece"><option value="kick">Kick</option><option value="snare">Snare</option><option value="hihat">Hi-hat</option><option value="tomHigh">High tom</option><option value="tomMid">Mid tom</option><option value="tomLow">Low tom</option><option value="crash">Crash L</option><option value="crashRight">Crash R</option><option value="ride">Ride</option></select></label>
         <details><summary>${msg("Manual layout / contacts", "배치 · 타점 수동 조정")}</summary>
@@ -201,7 +205,7 @@ export const studioTemplate = `  <header class="toolbar">
         <details class="help-section"><summary>${msg("Model sources and file guidance", "모델 출처 · 파일 안내")}</summary><p>${msg("Static GLB · Up to 25 MiB", "정적 GLB · 최대 25 MiB")}</p><p>${msg("Use a piece GLB without stands or pedals. Check the surface and contact target after replacing a model.", "받침대·페달이 없는 부품 GLB를 사용하세요. 모델 교체 후 표면과 타점을 확인하세요.")}</p><p>${msg("The three built-in kits use procedural geometry. Innerscene is CC0; Batoski and smoj use CC BY 3.0. Each piece is fitted to its size and contact target.", "기본 3종은 자체 생성 도형입니다. Innerscene은 CC0, Batoski와 smoj는 CC BY 3.0 모델입니다. 부품별로 크기와 타점을 맞춥니다.")}</p><p>${msg("Skinned or rigged GLB, GLTF, FBX, OBJ and BLEND are not directly supported. Convert to a self-contained GLB.", "스킨·뼈대가 있는 GLB와 GLTF·FBX·OBJ·BLEND는 직접 지원하지 않습니다. 외부 파일 참조 없는 GLB로 변환하세요.")}</p><a href="https://github.com/postmelee/drum-vrm/blob/main/docs/research/drum-assets.md" target="_blank" rel="noreferrer">${msg("Model research and licenses", "모델 조사 · 라이선스")}</a></details>
       </section>
       <section id="panel-source" class="panel" hidden>
-        <h3 class="section-first">${msg("Project", "프로젝트")}</h3><div class="button-row"><button id="project-save" disabled>${msg("Save project", "프로젝트 저장")}</button><button id="project-open">${msg("Open project…", "프로젝트 열기…")}</button><button id="project-relink" hidden>${msg("Relink source files…", "원본 파일 연결…")}</button></div><input id="project-file" type="file" accept=".json" hidden/><input id="project-assets" type="file" accept=".mid,.midi,.wav,.vrm,.zip,.fbx,.png,.jpg,.jpeg,.glb" multiple hidden/><p id="project-message" class="field-status"></p>${helpMarkup(msg('Project help', '프로젝트 도움말'), [msg('Projects include MIDI notes and performance settings. Keep the matching app version and original WAV, VRM, FBX, texture and GLB files for reopening.', '프로젝트에는 MIDI 노트와 연주 설정이 포함됩니다. 다시 열 때 사용할 같은 버전의 앱과 원본 WAV·VRM·FBX·텍스처·GLB를 함께 보관하세요.'), msg('Files are processed in your browser. Source files are matched by content, not just by name.', '파일은 브라우저 안에서 처리합니다. 원본 파일은 이름뿐 아니라 내용도 일치해야 합니다.')])}
+        <h3 class="section-first">${msg("Project", "프로젝트")}</h3><div class="button-row"><button id="project-save" disabled>${msg("Save project", "프로젝트 저장")}</button><button id="project-open">${msg("Open project…", "프로젝트 열기…")}</button><button id="part-save" disabled>${msg("Export drum part", "드럼 파트 내보내기")}</button><button id="project-relink" hidden>${msg("Relink source files…", "원본 파일 연결…")}</button></div><input id="project-file" type="file" accept=".json" hidden/><input id="project-assets" type="file" accept=".mid,.midi,.wav,.vrm,.zip,.fbx,.png,.jpg,.jpeg,.glb" multiple hidden/><p id="project-message" class="field-status"></p>${helpMarkup(msg('Project help', '프로젝트 도움말'), [msg('Projects include MIDI notes and performance settings. Keep the matching app version and original WAV, VRM, FBX, texture and GLB files for reopening.', '프로젝트에는 MIDI 노트와 연주 설정이 포함됩니다. 다시 열 때 사용할 같은 버전의 앱과 원본 WAV·VRM·FBX·텍스처·GLB를 함께 보관하세요.'), msg('Export the prepared performance as .drumpart.json for Band Studio. Use the same MIDI and engine build in both studios.', 'Band Studio에서 연주할 때는 .drumpart.json으로 내보내세요. 두 스튜디오에서 같은 MIDI와 엔진 빌드를 사용하세요.'), msg('Files are processed in your browser. Source files are matched by content, not just by name.', '파일은 브라우저 안에서 처리합니다. 원본 파일은 이름뿐 아니라 내용도 일치해야 합니다.')])}
         <div id="dropzone"><strong id="file-name">${msg("Choose a MIDI file", "MIDI 파일 선택")}</strong><p id="file-detail" class="hint">${msg("Drop to play · Up to 10 MiB / 7 minutes", "놓으면 자동 연주 · 최대 10 MiB / 7분")}</p><div class="button-row"><button id="upload">${msg("Import MIDI…", "MIDI 불러오기…")}</button></div><input id="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden/></div>
         <p id="source-summary" class="field-status"></p><button id="source-analysis" data-open-analysis hidden>${msg("View analysis", "분석 보기")}</button>
         <h3>${msg('YouTube preview', 'YouTube 원곡 미리듣기')}</h3>
@@ -291,6 +295,15 @@ export const studioTemplate = `  <header class="toolbar">
       </section>
       <section id="panel-analysis" class="panel" hidden>
         <p id="analysis-summary">${msg("Load a MIDI file to view the analysis.", "MIDI를 불러오면 분석 결과를 확인할 수 있습니다.")}</p>
+        <details id="hardware-review" hidden>
+          <summary>${msg("Hardware comparison", "장착 전후 비교")}</summary>
+          <div id="hardware-summary"></div>
+          <div id="hardware-actions" class="button-row" hidden>
+            <button id="hardware-discard">${msg("Keep current layout", "기존 배치 유지")}</button>
+            <button id="hardware-accept">${msg("Apply reviewed layout", "검토한 배치 적용")}</button>
+          </div>
+          <div id="hardware-results"></div>
+        </details>
         <details id="operation-details"><summary>${msg("Task details", "작업 상세")}</summary><p id="operation-detail" tabindex="-1"></p></details>
         <details><summary>${msg("Mapping comparison", "매핑 비교")}</summary><p id="automatic-mapping" hidden></p><table id="mapping-table" hidden><thead><tr><th scope="col">${msg("Mapping", "매핑")}</th><th scope="col">${msg("Supported notes", "지원 음표")}</th></tr></thead><tbody id="mapping-comparison"></tbody></table><p id="mapping-evidence"></p></details><details><summary>${msg("Audio alignment", "오디오 정렬")}</summary><p id="audio-details"></p></details>
         <p id="fit-details" class="hint"></p>

@@ -3,6 +3,22 @@
 use super::{add, distance, lerp, mul, smooth, sub, two_bone_lengths, Motion};
 use crate::rig::{GripApproach, HandSolution, RigProfile};
 
+// The excursion that justifies lowering the elbow also bounds what that
+// cosmetic adjustment alone may change along a clear transfer.
+const ELBOW_RISE: f64 = 0.035;
+
+fn follows_guide(original: &HandSolution, candidate: &HandSolution) -> bool {
+    distance(original.tip, candidate.tip) <= ELBOW_RISE
+        && distance(original.end, candidate.end) <= ELBOW_RISE
+}
+
+#[derive(Clone, Copy, Debug)]
+enum TipPath {
+    Chord,
+    Follow,
+    AroundTorso,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Transfer {
     choice: u16,
@@ -13,7 +29,7 @@ pub(super) struct Transfer {
     lift: f64,
     forward: f64,
     settle: f64,
-    follow_stroke: bool,
+    path: TipPath,
     blend: f64,
     orient: f64,
     focus: f64,
@@ -98,16 +114,24 @@ impl Transfer {
             return Some(base);
         }
         let ease = envelope * self.blend * smooth((u.min(1. - u) * 8.).min(1.));
-        let forward = crate::clearance::body_axes(p)[1];
+        let [right, ahead] = crate::clearance::body_axes(p);
+        let follows_stroke = !matches!(self.path, TipPath::Chord);
+        let direction = match self.path {
+            TipPath::AroundTorso => mul(add(right, ahead), std::f64::consts::FRAC_1_SQRT_2),
+            _ => ahead,
+        };
         let tip = lerp(
             base.tip,
             add(
-                if self.follow_stroke {
+                if follows_stroke {
                     base.tip
                 } else {
                     lerp(a.tip, b.tip, f)
                 },
-                add([0., self.lift * arc, 0.], mul(forward, self.forward * arc)),
+                add(
+                    [0., self.lift * arc, 0.],
+                    mul(direction, self.forward * arc),
+                ),
             ),
             ease,
         );
@@ -118,13 +142,10 @@ impl Transfer {
         );
         let end = sub(tip, p.offset(1, rotation));
         let pole = sub(
-            if self.follow_stroke {
+            if follows_stroke {
                 add(
                     base.middle,
-                    mul(
-                        add(crate::clearance::body_axes(p)[0], [0., -1., 0.]),
-                        ease * self.forward,
-                    ),
+                    mul(add(right, [0., -1., 0.]), ease * self.forward),
                 )
             } else {
                 lerp(base.middle, lerp(a.middle, b.middle, f), ease)
@@ -183,6 +204,17 @@ fn probe_order(first: usize, count: usize) -> impl Iterator<Item = usize> {
     std::iter::once(first)
         .chain(0..first)
         .chain(first + 1..count)
+}
+
+// A transfer can move a palm violation to a different sample without
+// worsening the interval's worst deficit or its failure count. At a stored
+// hand control the same strict policy as restoration must still hold.
+fn control_time(controls: &[crate::hand_coordination::OrientationSample], t: f64) -> Option<f64> {
+    let i = controls.partition_point(|c| c.time < t - 1e-9);
+    controls
+        .get(i)
+        .filter(|c| (c.time - t).abs() < 1e-9 && c.orientations[1].is_some())
+        .map(|c| c.time)
 }
 
 impl Motion {
@@ -290,6 +322,19 @@ impl Motion {
             ts.extend((1..steps).map(|i| start + (end - start) * i as f64 / steps as f64));
             ts.sort_by(f64::total_cmp);
             ts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+            // The merged grid may have kept a nearly coincident lattice
+            // sample. Evaluate the original control time exactly.
+            let mandatory: Vec<_> = ts
+                .iter_mut()
+                .map(|t| {
+                    if let Some(time) = control_time(&self.hand_orientations, *t) {
+                        *t = time;
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .collect();
             let samples: Vec<_> = ts
                 .iter()
                 .filter_map(|&t| {
@@ -345,6 +390,8 @@ impl Motion {
                 }
                 let mut worst = [0_f64; 11];
                 let mut counts = [0_usize; 11];
+                let keep_guide = !repeated
+                    && bounds.is_some_and(|(limits, counts)| limits[4] >= 0. && counts[5] == 0);
                 let mut lift = 0_f64;
                 for index in probe_order(first, samples.len()) {
                     let (t, p, pair) = &samples[index];
@@ -365,6 +412,20 @@ impl Motion {
                     } else {
                         pair[1]
                     };
+                    if candidate.is_some()
+                        && mandatory[index]
+                        && !p.hand_orientation_policy_valid(1, h.rotation)
+                    {
+                        first = index;
+                        return None;
+                    }
+                    // Lowering a high elbow should not replace a clear wrist
+                    // path with a different swing. Core or arm recovery retains its
+                    // full search, with the usual pair and equipment checks.
+                    if keep_guide && !follows_guide(&pair[1], &h) {
+                        first = index;
+                        return None;
+                    }
                     lift = lift.max(h.middle[1] - ends[0].middle[1]);
                     // A transfer wins only on a strictly better minimum
                     // torso gap, then smaller peak lift. Neither component
@@ -444,7 +505,7 @@ impl Motion {
                                 hands: ends,
                                 blend,
                                 orient,
-                                follow_stroke: false,
+                                path: TipPath::Chord,
                                 focus: 0.,
                                 radius: 1.,
                                 settle: 0.,
@@ -465,7 +526,7 @@ impl Motion {
                 selected.extend(selected_groove);
                 continue;
             }
-            if rise < 0.035 && limits[4] >= 0. {
+            if rise < ELBOW_RISE && limits[4] >= 0. {
                 continue;
             }
             let mut best = (limits[4], -rise);
@@ -485,46 +546,52 @@ impl Motion {
                 .0;
             let focus = (focus_t - start) / (end - start);
             for radius in [0.21, 0.38, 0.70, 2.] {
+                let mut consider = |lift, forward, blend, orient, path| {
+                    ordinal += 1;
+                    if target.is_some_and(|id| id != ordinal) {
+                        return;
+                    }
+                    let route = Transfer {
+                        choice: ordinal,
+                        settle: 0.,
+                        rebound: None,
+                        path,
+                        focus,
+                        radius,
+                        blend,
+                        orient,
+                        start,
+                        end,
+                        hands: ends,
+                        lift,
+                        forward,
+                    };
+                    if let Some((after, _, up, _)) =
+                        assess(Some(&route), Some((&limits, &counts)), Some(best), 0.)
+                    {
+                        let score = (after[4], -up);
+                        if score > best {
+                            best = score;
+                            accepted = Some(route);
+                        }
+                    }
+                };
                 for lift in [0.025, 0.065, 0.11, 0.16] {
                     for forward in [0., 0.05, 0.10] {
-                        for (blend, orient, follow_stroke) in [
-                            (1., 1., false),
-                            (1., 0., false),
-                            (0.5, 0.5, false),
-                            (0.35, 0., false),
-                            (1., 0., true),
-                            (0.6, 0., true),
-                        ] {
-                            ordinal += 1;
-                            if target.is_some_and(|id| id != ordinal) {
-                                continue;
-                            }
-                            let route = Transfer {
-                                choice: ordinal,
-                                settle: 0.,
-                                rebound: None,
-                                follow_stroke,
-                                focus,
-                                radius,
-                                blend,
-                                orient,
-                                start,
-                                end,
-                                hands: ends,
-                                lift,
-                                forward,
-                            };
-                            let Some((after, _, up, _)) =
-                                assess(Some(&route), Some((&limits, &counts)), Some(best), 0.)
-                            else {
-                                continue;
-                            };
-                            let score = (after[4], -up);
-                            if score > best {
-                                best = score;
-                                accepted = Some(route);
-                            }
+                        for (blend, orient) in [(1., 1.), (1., 0.), (0.5, 0.5), (0.35, 0.)] {
+                            consider(lift, forward, blend, orient, TipPath::Chord);
                         }
+                        for blend in [1., 0.6] {
+                            consider(lift, forward, blend, 0., TipPath::Follow);
+                        }
+                    }
+                }
+                // On an inward crossing, also try rounding the torso at the
+                // routed height. Lifting farther can push the returning wrist
+                // under the raised arm or into nearby hardware.
+                if limits[4] < 0. {
+                    for travel in [0.025, 0.05, 0.075, 0.10] {
+                        consider(0., travel, 1., 0., TipPath::AroundTorso);
                     }
                 }
             }
@@ -560,6 +627,82 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merged_transfer_grid_uses_the_bounded_hands_exact_control() {
+        let q = Some([0., 0., 0., 1.]);
+        let controls = [
+            crate::hand_coordination::OrientationSample {
+                time: 0.1,
+                orientations: [q, q],
+            },
+            crate::hand_coordination::OrientationSample {
+                time: 0.2,
+                orientations: [q, None],
+            },
+        ];
+        assert_eq!(control_time(&controls, 0.1 - 1e-12), Some(0.1));
+        assert_eq!(control_time(&controls, 0.1 + 1e-12), Some(0.1));
+        assert_eq!(control_time(&controls, 0.15), None);
+        assert_eq!(control_time(&controls, 0.2), None);
+    }
+
+    #[test]
+    fn conservative_transfer_replays_an_edited_tom_return_with_and_without_worker_memo() {
+        let (mut plan, mut profile) = crate::phrase_tests::reference_native_phrase(&[
+            (181, 43, 88),
+            (107, 38, 89),
+            (132, 38, 96),
+        ]);
+        for frame in profile.hand_frames.as_mut().unwrap() {
+            frame.palm_roll_range =
+                Some([-std::f64::consts::FRAC_PI_2, std::f64::consts::FRAC_PI_2]);
+        }
+        for (hit, limb) in plan.hits.iter_mut().zip([1, 0, 1]) {
+            hit.limb = Some(limb);
+            plan.hand_overrides
+                .insert(hit.source_event_id.clone(), limb);
+        }
+        let request = serde_json::to_string(&profile).unwrap();
+        let motion = Motion::initialize_grip(plan, profile, true)
+            .unwrap()
+            .finish_planning(None)
+            .unwrap();
+        let hash = &motion.plan.midi_hash;
+        let bytes = motion.prepared_json();
+        let memo = motion.worker_memo().unwrap();
+        for result in [
+            Motion::from_prepared_json(&bytes, hash, &request),
+            Motion::from_worker_json(&bytes, hash, &request, &memo),
+        ] {
+            let restored = result.unwrap();
+            assert_eq!(restored.plan.hand_overrides, motion.plan.hand_overrides);
+            for t in [0.3, 0.1, 0.4, 0.2, 0.3] {
+                assert_eq!(restored.evaluate_rig(t), motion.evaluate_rig(t));
+            }
+        }
+    }
+
+    #[test]
+    fn lowering_alone_cannot_detour_either_end_of_the_guided_stick() {
+        let base = HandSolution {
+            middle: [0.22, 1.00, 0.11],
+            end: [0.35, 1.03, 0.35],
+            tip: [0.35, 1.03, 0.70],
+            rotation: [0., 0., 0., 1.],
+            reachable: true,
+        };
+        let mut trial = base;
+        trial.middle[1] -= 0.06;
+        trial.tip[1] += 0.03;
+        trial.end[1] += 0.03;
+        assert!(follows_guide(&base, &trial));
+        trial.tip[0] += 0.02;
+        assert!(!follows_guide(&base, &trial));
+        trial.tip = base.tip;
+        trial.end[2] -= 0.02;
+        assert!(!follows_guide(&base, &trial));
+    }
 
     #[test]
     fn settling_follows_the_height_continuously_on_either_side_of_the_circle() {
@@ -644,7 +787,7 @@ mod tests {
             lift: 0.06,
             forward: 0.05,
             settle: 0.15,
-            follow_stroke: false,
+            path: TipPath::Chord,
             blend: 0.5,
             orient: 0.5,
             focus: 0.5,
@@ -663,5 +806,30 @@ mod tests {
         assert!(distance(add(out.end, p.offset(1, out.rotation)), out.tip) < 1e-8);
         assert!((distance(p.roots[1], out.middle) - p.lengths[1][0]).abs() < 1e-8);
         assert!((distance(out.middle, out.end) - p.lengths[1][1]).abs() < 1e-8);
+
+        let around = Transfer {
+            path: TipPath::AroundTorso,
+            blend: 1.,
+            lift: 0.,
+            orient: 0.,
+            settle: 0.,
+            ..route
+        };
+        for yaw in [-0.25, 0., 0.25] {
+            let turned = p.turned(yaw);
+            let [right, ahead] = crate::clearance::body_axes(&turned);
+            let out = around.sample(&turned, 1.2, mid).unwrap();
+            let shift = sub(out.tip, mid.tip);
+            assert_eq!(out.tip[1], mid.tip[1]);
+            for axis in [right, ahead] {
+                assert!((super::super::dot(shift, axis) - 0.05 / 2_f64.sqrt()).abs() < 1e-9);
+            }
+            assert!((distance(turned.roots[1], out.middle) - p.lengths[1][0]).abs() < 1e-8);
+            assert!((distance(out.middle, out.end) - p.lengths[1][1]).abs() < 1e-8);
+            assert!(distance(add(out.end, turned.offset(1, out.rotation)), out.tip) < 1e-8);
+            for (t, h) in [(1., from), (1.4, to)] {
+                assert_eq!(around.sample(&turned, t, h).unwrap().end, h.end);
+            }
+        }
     }
 }

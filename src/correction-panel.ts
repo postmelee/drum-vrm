@@ -97,6 +97,17 @@ export function sequenceChoice(e:Entry):StrokeEdit['choice']{
   if(!p||!s||!e.selected)return 'original';
   return (s.kind==='single'?p.hand===0:isKickPair(s)?!e.layered:e.soft)?'flam':'double';
 }
+function assignedNotes(plan:PerformancePlan){
+  return new Map(plan.hits.filter(h=>assigned(h.instrument,h.limb)).map(h=>[h.sourceEventId,h]));
+}
+
+// Use the same event identities and limb checks as review restoration.
+export function losesAccents(plan:PerformancePlan,accents:Correction['accents']){
+  if(!accents.length)return false;
+  const notes=assignedNotes(plan);
+  return accents.some(a=>!notes.has(a.id));
+}
+
 export function restoreReview(plan:PerformancePlan,edits:StrokeEdit[],correction:Correction){
   const sites=new Map(strokeSites(plan.hits).map(s=>[s.id,s]));
   const pairs=edits.flatMap(e=>{
@@ -110,7 +121,7 @@ export function restoreReview(plan:PerformancePlan,edits:StrokeEdit[],correction
   const moves=correction.moves.filter(m=>safeMove(m,plan.hits,plan.duration,pairs));
   const entries:Entry[]=[...pairs,...moves.map(m=>moveEntry({...m,anchor:NaN,
     ...(m.method==='shift'?{sourceAt:plan.hits.find(h=>h.sourceEventId===m.id)?.time}:{})},m))];
-  const notes=new Map(plan.hits.filter(h=>assigned(h.instrument,h.limb)).map(h=>[h.sourceEventId,h]));
+  const notes=assignedNotes(plan);
   const accents=correction.accents.filter(a=>notes.has(a.id));
   const levels=accents.map(({id,value})=>{
     const h=notes.get(id)!;

@@ -1,6 +1,6 @@
 # Development scope
 
-The goal is a browser studio where a musician can take a drum part from MIDI to a believable performance, reopen it and finish a video. The longer-term direction is a shared stage for independently prepared parts.
+The goal is a browser studio where a musician can take a drum part from MIDI to a believable performance, reopen it and finish a video. The local band tools already bring independently prepared parts onto one stage. The next goal is to reopen and render that concert with the same edits, performers and camera choices.
 
 [Issues](https://github.com/postmelee/drum-vrm/issues) own active scope and acceptance. [Milestones](https://github.com/postmelee/drum-vrm/milestones) group outcomes. Use the [requirements](../specs/requirements.md) for invariants and [work entrypoint](handoff.md) for checks.
 
@@ -27,6 +27,10 @@ When the remaining difference only appears in one frozen view, record it in the 
 
 ## Proposed ensemble work
 
-The [studio design](../specs/requirements.md#studio-direction-and-development-principles) keeps project time, stage, camera and output in the studio. Each instrument interprets and evaluates its own part. Before expanding the instrument set, test a second independent bass part. Replacing, seeking or editing that part must leave the drum performance intact at the same song time. Guitar, ensemble direction and DAW transport depend on that separation.
+The [local studios](../specs/architecture/overview.md#one-stage-for-independent-parts) already exchange drum and string performances. The next proposed outcome is one editable concert that can be reopened and rendered from the same choices.
+
+1. Start from the prepared take and existing versioned parts. Record the engine and part revisions, time map, cast, instruments, stage order, lighting, audience, cuts, playhead and output settings. Relink local assets by content. An incompatible part or engine must leave the current session usable.
+2. Replace the bass fingering, then reopen. Compare the unchanged drum events, recording map, other edits and shot boundaries in preview and command-line output. Repeat on a second arrangement with a different lineup. Track first playback and repeat loads separately.
+3. Compare the opening, a busy transition and the decoded ending at normal speed. Use [stopping criteria](../AGENTS.md#shared-direction-and-stopping-criteria) for follow-up decisions. Keep new instruments and host integration separate from this milestone.
 
 The [original plan](https://github.com/postmelee/drum-vrm/blob/66951cd69015e43cfe132a6ba61545b175a25412/docs/plan.md) preserves the MVP sequence. [Earlier planning weights and priorities](https://github.com/postmelee/drum-vrm/blob/497deb73713a1018fa0b4a5f6aee677288149ef2/docs/plan.md) describe a particular stage of work. Publication follows the [release policy](release-policy.md).

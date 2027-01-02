@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Impact Study</title>
+    <!-- styles -->
+  </head>
+  <body>
+    <header>
+      <h1>
+        <svg viewBox="0 0 38 28" aria-hidden="true">
+          <path d="M23 8 13 20C1 33-2 5 11 5h5" stroke="#79e0cf" />
+          <path d="M15 20 25 8C37-5 40 23 27 23h-5" stroke="#ffb074" /></svg
+        ><span>Impact Study</span>
+      </h1>
+      <nav>
+        <select id="filter">
+          <option id="featured" value="featured"></option>
+          <option id="visits" value="visits"></option>
+          <option id="pit" value="pit"></option>
+          <option id="follow" value="follow"></option>
+          <option id="all" value="all"></option>
+        </select>
+        <button id="prev">❮</button
+        ><select id="clip"></select
+        ><button id="next">❯</button>
+      </nav>
+      <div>
+        <details id="more">
+          <summary id="help"></summary>
+          <article>
+            <p id="note"></p>
+            <p id="tip"></p>
+          </article>
+        </details>
+        <button id="lang">EN</button>
+      </div>
+    </header>
+    <main>
+      <canvas id="view" role="img"></canvas>
+      <p id="message" role="status">장면 준비 중… / Loading…</p>
+      <div class="data">
+        <div><span id="timeLabel"></span><output id="clock"></output></div>
+        <section>
+          <div>
+            <span id="speedLabel"></span><b><span id="speedValue"></span> <small>m/s</small></b>
+          </div>
+          <div>
+            <span id="impulseLabel"></span><b><span id="impulseValue"></span> <small>N·s</small></b>
+          </div>
+        </section>
+      </div>
+      <div id="status">
+        <div><b id="cA"></b><output id="a"></output></div>
+        <span id="phase"></span>
+        <div><b id="cB"></b><output id="b"></output></div>
+      </div>
+      <div class="tools">
+        <nav><button id="side"></button><button id="top"></button></nav>
+        <nav>
+          <button id="guides" aria-pressed="true"></button><button id="bones" aria-pressed="false"></button
+          ><button id="neighbours" aria-pressed="false">
+            <span id="neighboursLabel"></span><span id="extra"></span>
+          </button>
+        </nav>
+      </div>
+    </main>
+    <footer>
+      <nav><button id="back">−1f</button><button id="play"></button><button id="step">+1f</button></nav>
+      <div id="track">
+        <div id="spans" aria-hidden="true"></div>
+        <input id="time" type="range" step="any" min="-1.2" max="1.6" value="0" />
+      </div>
+      <output id="offset"></output>
+      <div>
+        <button id="jump"></button
+        ><select id="speed">
+          <option value=".125">0.125×</option>
+          <option value=".25">0.25×</option>
+          <option value=".5" selected>0.5×</option>
+          <option value="1">1×</option>
+        </select>
+      </div>
+    </footer>
+    <!-- floor -->
+    <!-- license -->
+    <!-- player -->
+  </body>
+</html>

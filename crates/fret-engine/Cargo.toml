@@ -1,0 +1,10 @@
+[package]
+name = "fret-engine"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Deterministic guitar and electric bass fingering for authored tablature"
+
+[dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
