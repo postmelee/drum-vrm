@@ -13,7 +13,7 @@
 
 ## Try it in your browser
 
-Choose **Band Studio** on the home page to open **Side Street**, a 26-second example for guitar, bass and drums. Press play. Try **Stage & gear** to move the players or **Edit cuts** to change a shot.
+Choose **Band Studio** on the home page to open **Side Street**, a 26-second example for guitar, bass and drums. Press play at the top. Choose **Stage & gear** or **Edit cuts** to open its panel. Use **TAB** below the stage to follow the notes.
 
 - In **String parts**, open **String Studio** next to a part to change fingering and pick direction at the same song position. Choose **Save part** and load that file in the band.
 - In **Drum part**, open **Drum Studio** to edit the same MIDI. Export the part in **Files / Audio** and load it in the band.
@@ -77,7 +77,7 @@ To include the corrections in the saved HTML before checking or rendering, run `
 Run `npm run string:studio -- take --player 1` for the first string part. Open `.local/band.noindex/take/String Studio.html` in Chrome. [String Studio](../specs/architecture/band-strings.md) plays the full recording.
 
 - Select **Pick grip** to inspect the thumb and index finger. Press **G** to find palm mutes or power chords.
-- Edit the fretting fingers or picking directions on the TAB. Choose **Save part** for each track.
+- Select a TAB note to edit it in **Fingering**. Use **Save part** for each track and **Part → Open part** to reopen it.
 - In Band Studio, use **String parts → Open parts…** to load several `.stringpart.json` files for the same take.
 
 To build both pages together, use `--with-strings`. Include every edited part you want in the movie. Under **String parts**, choose **String Studio ↗** beside a track to inspect the grip at the same time and stage position.

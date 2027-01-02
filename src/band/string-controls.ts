@@ -1,3 +1,4 @@
+import { toggleInspector } from './inspector';
 import { msg } from '../i18n';
 import type { NotificationFeedback } from '../notification-feedback';
 import type { StringSession } from '../strings/session';
@@ -46,7 +47,7 @@ export function stringControls(
       if (parts.changed(i) && parts.embedded[i].edits.length) action(tr('Use included', '포함된 파트'), true);
       rows.append(row);
     });
-    dialog.showModal();
+    toggleInspector(dialog);
   };
   async function apply(work: () => unknown, reset = false) {
     if (shell.inert) return;

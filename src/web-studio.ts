@@ -1,4 +1,5 @@
 import './web-studio.css';
+import { preferredTheme } from './studio-theme';
 import engine from './wasm/drum_engine_bg.wasm?url';
 import { supply } from './band/embedded';
 import { selectGear } from './band/gear/catalog';
@@ -7,9 +8,11 @@ import type { Show } from './band/model';
 import { sha256 } from './performance-source';
 import { getLocale } from './i18n';
 
+document.documentElement.dataset.theme = preferredTheme();
 const base = import.meta.env.BASE_URL;
 const studio = document.documentElement.dataset.studioWeb;
 const gallery = studio === 'instruments';
+document.documentElement.dataset.studio = gallery ? 'gallery' : studio;
 const band = studio === 'band';
 const params = new URLSearchParams(location.search);
 const lang = (params.get('lang') ?? getLocale()) === 'ko' ? 'ko' : 'en';
@@ -26,7 +29,7 @@ splash.innerHTML = `<img src="${base}icons/headphones.png" width="44" height="44
   <strong></strong><progress></progress><span role="status"></span>
   <a href="${base}?lang=${lang}">${ko ? '홈' : 'Home'}</a>`;
 document.body.append(splash);
-splash.querySelector('strong')!.textContent = document.title.split(' · ')[0];
+splash.querySelector('strong')!.textContent = gallery ? (ko ? '악기 갤러리' : 'Instrument Gallery') : document.title.split(' · ')[0];
 const progress = splash.querySelector('progress')!;
 const status = splash.querySelector('span')!;
 status.textContent = ko ? '불러오는 중…' : 'Loading…';

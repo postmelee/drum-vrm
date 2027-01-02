@@ -1,6 +1,10 @@
+import { mountStudioHeader, mountStudioSound, isStudioWeb } from './studio-home';
 import './band.css';
-import { addStudioHome, isStudioWeb } from './studio-home';
-import { createElement, Maximize, Pause, Play, SkipBack, SkipForward, StepBack, StepForward } from 'lucide';
+import { setupInspectors, toggleInspector } from './inspector';
+import {
+  Camera, ChartNoAxesColumn, ChevronUp, Clapperboard, createElement, Download, Drum, Guitar,
+  Maximize, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, StepBack, StepForward,
+} from 'lucide';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { msg, setLocale, translate } from '../i18n';
 import { NotificationStore } from '../notification-store';
@@ -35,103 +39,121 @@ const media = new Audio(URL.createObjectURL(mix));
 media.preload = 'auto';
 document.title = show.title + ' · Band Studio';
 const shell = el('app');
+const language = tr('Switch to Korean', '영어로 전환');
 shell.innerHTML = `
-<header class="top">
-  <div class="brand" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-  <div class="headline"><h1></h1><small class="optional">BAND STUDIO</small></div>
-  <label class="push" for="lens">${tr('Camera', '카메라')}</label>
-  <select id="lens"></select>
-  <button id="tab" aria-pressed="false" aria-controls="tabPanel">${tr('TAB', '타브')}</button>
-  <button id="edit" aria-expanded="false" aria-controls="editPanel">${tr('Edit cuts', '컷 편집')}</button>
-  <button id="bell" class="link notification-bell"></button>
-</header>
-<section id="stage" class="stage">
-  <canvas id="screen" tabindex="0" aria-label="${tr('Band stage', '밴드 무대')}"></canvas>
-  <div id="open"><i></i>${tr('Preparing the stage', '무대 준비 중')}</div>
-</section>
-<section class="bottom">
-  <div class="lane" id="timeline">
-    <div id="marker"></div>
-    <input id="seek" aria-label="${tr('Recording time in seconds', '음원 위치 (초)')}" type="range" value="0" min="0" step="any">
+<header class="studio-toolbar">
+  <div class="studio-project"></div>
+  <div class="studio-transport" role="group" aria-label="${tr('Playback controls', '재생 제어')}">
+    <button id="previous"></button>
+    <button id="play"></button>
+    <button id="next"></button>
+    <div class="time"><time id="clock"></time><span id="end"></span></div>
+    <div class="sound"><button id="mute"></button><input id="volume" type="range" min="0" max="1" value=".7" step=".01"></div>
   </div>
-  <div class="row transport">
-    <button id="play"></button><time id="clock"></time>
-    <button id="previous" class="link"></button><button id="next" class="link"></button>
-    <span id="current"></span><span id="bar" class="dim mono"></span>
-    <button id="back" class="link optional push"></button><button id="step" class="link optional"></button>
-    <label class="optional" for="rate">${tr('Speed', '속도')}</label>
+  <div class="studio-utilities">
+    <button id="bell"></button>
+    <button id="lang" title="${language}" aria-label="${language}">${ko ? 'KO' : 'EN'}</button>
+    <button id="movie" class="studio-export" aria-haspopup="dialog">${tr('Export video', '영상 저장')}</button>
+    <button id="cancelMovie" class="studio-export" hidden>${tr('Cancel export', '저장 취소')}</button>
+  </div>
+</header>
+<div class="workspace">
+  <nav class="studio-rail" aria-label="${tr('Tools', '도구')}">
+    <button id="gear" aria-controls="gearDialog">${tr('Stage & gear', '악기·배치')}</button>
+    <button id="stringPart" aria-controls="stringsDialog">${tr('String parts', '기타·베이스')}</button>
+    <button id="drumPart" aria-controls="partDialog">${tr('Drum part', '드럼 파트')}</button>
+    <button id="edit" aria-controls="editPanel">${tr('Edit cuts', '컷 편집')}</button>
+    <button id="info" aria-controls="analysis">${tr('Analysis', '분석')}</button>
+  </nav>
+  <section class="preview">
+    <div class="view-bar">
+      <span id="current"></span><span id="bar"></span>
+      <div class="views"><label for="lens" title="${tr('Camera','카메라')}"></label>
+        <select id="lens" aria-label="${tr('Camera','카메라')}"></select>
+        <button id="fullscreen"></button>
+      </div>
+    </div>
+    <div id="stage">
+      <canvas id="screen" tabindex="0" aria-label="${tr('Band stage', '밴드 무대')}"></canvas>
+      <div id="open"><progress></progress>${tr('Preparing the stage', '무대 준비 중')}</div>
+    </div>
+  </section>
+  <dialog id="editPanel">
+    <h2>${tr('Edit cuts', '컷 편집')}</h2>
+    <div class="stepper">
+      <button id="back"></button><label id="shotTime" for="editor"></label><button id="step"></button>
+    </div>
+    <select id="editor" aria-label="${tr('Shot', '촬영 시점')}"></select>
+    <div class="actions">
+      <button id="flip">${tr('Reverse move', '이동 반전')}</button>
+      <button id="undo">${tr('Reset cut', '이 컷 복원')}</button>
+    </div>
+    <button id="loop" aria-pressed="false">${tr('Loop cut', '이 컷 반복')}</button>
+    <div class="actions files">
+      <button id="load">${tr('Load cuts', '컷 열기')}</button>
+      <button id="save">${tr('Save cuts', '컷 저장')}</button>
+      <input type="file" id="cuts" accept=".json" hidden>
+    </div>
+  </dialog>
+  <dialog id="gearDialog">
+    <h2>${tr('Stage & instruments', '악기와 무대 배치')}</h2>
+    <form method="dialog"><div id="gearFields"></div>
+     <div class="actions"><button value="cancel">${tr('Cancel', '취소')}</button>
+     <button value="apply">${tr('Apply', '적용')}</button></div>
+    </form>
+  </dialog>
+  <dialog id="stringsDialog" aria-labelledby="stringsTitle">
+    <h2 id="stringsTitle">${tr('String parts', '기타·베이스')}</h2>
+    <div id="stringRows"></div>
+    <input id="stringFile" type="file" accept=".stringpart.json,.json" multiple hidden>
+    <button id="chooseStrings" type="button">${tr('Open parts…', '파트 열기…')}</button>
+    <details><summary>${tr('From String Studio', 'String Studio에서 가져오기')}</summary>
+    <p>${tr('Choose one .stringpart.json file per edited track from this take. Each part follows its TAB track when players move.',
+      '이 곡의 트랙마다 String Studio에서 저장한 .stringpart.json 파일을 하나씩 선택하세요. 무대 배치를 바꿔도 파트는 원래 타브 트랙을 따라갑니다.')}</p></details>
+  </dialog>
+  <dialog id="partDialog" aria-labelledby="partTitle">
+    <h2 id="partTitle">${tr('Drum part', '드럼 파트')}</h2>
+    <p id="partName"></p>
+    <p id="partSummary"></p>
+    ${isStudioWeb ? `<a class="drum-studio-link" href="../?studio=1&amp;sample=side-street&amp;lang=${ko ? 'ko' : 'en'}" target="_blank" rel="noopener">Drum Studio ↗</a>` : ''}
+    <input id="drumFile" type="file" accept=".drumpart.json,.drumvrm.json,.json" hidden>
+    <div class="drum-actions">
+      <button id="choosePart" type="button">${tr('Open part or project…', '파트 또는 프로젝트 열기…')}</button>
+      <button id="includedPart" type="button">${tr('Use embedded part', '포함된 파트 사용')}</button>
+      <button id="resetPart" type="button">${tr('Restore original', '기본 연주 복원')}</button>
+    </div>
+    <details><summary>${tr('From Drum Studio', 'Drum Studio에서 가져오기')}</summary>
+    <p>${tr('Use the same MIDI and engine. Open a saved .drumvrm.json project or export a .drumpart.json part in Files / Audio. The band keeps its recording, timing and cuts.', '같은 MIDI와 엔진을 사용하세요. 저장한 .drumvrm.json 프로젝트나 파일 · 오디오에서 내보낸 .drumpart.json 파트를 열 수 있습니다. 합주 음원과 싱크, 컷은 유지됩니다.')}</p>
+    </details>
+  </dialog>
+  <dialog id="analysis">
+    <h2>${tr('Performance analysis', '연주 분석')}</h2><p id="facts"></p>
+    <details><summary>${tr('TAB & shortcuts', '타브와 단축키')}</summary><p id="key"></p></details>
+    <details><summary>${tr('Model & software credits', '모델과 소프트웨어 출처')}</summary><pre id="credits"></pre></details>
+  </dialog>
+</div>
+<section class="bottom">
+  <div class="overview">
+    <button id="tab" aria-expanded="false" aria-controls="tabPanel">${tr('TAB', '타브')}</button>
+    <div class="lane" id="timeline">
+      <div id="marker"></div>
+      <input id="seek" aria-label="${tr('Recording time in seconds', '음원 위치 (초)')}" type="range" value="0" min="0" step="any">
+    </div>
     <select id="rate" aria-label="${tr('Playback speed', '재생 속도')}">
       <option value=".25">0.25×</option><option value=".5">0.5×</option>
       <option value=".75">0.75×</option><option value="1" selected>1×</option>
     </select>
-    <label class="optional" for="volume">${tr('Volume', '음량')}</label>
-    <input id="volume" aria-label="${tr('Volume', '음량')}" type="range" min="0" max="1" value=".7" step=".01">
-    <button id="fullscreen" class="link"></button>
+  </div>
+  <div id="tabPanel" hidden>
+    <div class="tabs" id="parts">
+      <small id="partInfo"></small>
+      <span id="fingers"></span>
+      <span id="technique"></span>
+      <button id="follow" aria-pressed="false">${tr('Follow fretboard', '지판 따라가기')}</button>
+    </div>
+    <canvas id="notation" role="img"></canvas>
   </div>
 </section>
-<section id="editPanel" class="row" hidden>
-  <label id="shotTime" class="mono" for="editor"></label><select id="editor"></select>
-  <button id="flip">${tr('Reverse move', '이동 반전')}</button>
-  <button id="undo">${tr('Reset cut', '이 컷 복원')}</button>
-  <button id="loop" aria-pressed="false">${tr('Loop cut', '이 컷 반복')}</button>
-  <button id="save" class="push">${tr('Save cuts', '컷 저장')}</button>
-  <button id="load">${tr('Load cuts', '컷 열기')}</button><input type="file" id="cuts" accept=".json" hidden>
-</section>
-<section id="tabPanel" hidden>
-  <div class="tabs" id="parts">
-    <small id="partInfo"></small>
-    <span id="fingers" class="mono"></span>
-    <span id="technique" class="mono"></span>
-    <button id="follow" class="push" aria-pressed="false">${tr('Follow fretboard', '지판 따라가기')}</button>
-  </div>
-  <canvas id="notation" role="img"></canvas>
-</section>
-<footer>
-  <span class="xs"><kbd>Space</kbd> ${tr('Play', '재생')} &nbsp; <kbd>←</kbd> <kbd>→</kbd> ${tr('Frame', '프레임')}</span>
-  <span class="optional">${tr('Click a tab number to scrub', '타브 숫자를 누르면 해당 음으로 이동합니다')}</span>
-  <button class="push" id="gear" aria-haspopup="dialog">${tr('Stage & gear', '악기·배치')}</button>
-  <button id="stringPart" aria-haspopup="dialog">${tr('String parts', '기타·베이스')}</button>
-  <button id="drumPart" aria-haspopup="dialog">${tr('Drum part', '드럼 파트')}</button>
-  <button id="movie" aria-haspopup="dialog">${tr('Export video', '영상 저장')}</button>
-  <button class="link" id="cancelMovie" hidden>${tr('Cancel export', '저장 취소')}</button>
-  <button class="link" id="info">${tr('Analysis & credits', '분석 및 출처')}</button>
-  <button class="link" id="lang">${ko ? 'English' : '한국어'}</button>
-</footer>
-<dialog id="gearDialog">
-  <h2>${tr('Stage & instruments', '악기와 무대 배치')}</h2>
-  <form method="dialog"><div id="gearFields"></div>
-   <div class="actions"><button value="cancel">${tr('Cancel', '취소')}</button>
-   <button value="apply">${tr('Apply', '적용')}</button></div>
-  </form>
-</dialog>
-<dialog id="stringsDialog" aria-labelledby="stringsTitle">
-  <h2 id="stringsTitle">${tr('String parts', '기타·베이스')}</h2>
-  <div id="stringRows"></div>
-  <input id="stringFile" type="file" accept=".stringpart.json,.json" multiple hidden>
-  <form method="dialog">
-    <button id="chooseStrings" type="button">${tr('Open parts…', '파트 열기…')}</button>
-    <button>${tr('Close', '닫기')}</button>
-  </form>
-  <details><summary>${tr('From String Studio', 'String Studio에서 가져오기')}</summary>
-  <p>${tr('Choose one .stringpart.json file per edited track from this take. Each part follows its TAB track when players move.',
-    '이 곡의 트랙마다 String Studio에서 저장한 .stringpart.json 파일을 하나씩 선택하세요. 무대 배치를 바꿔도 파트는 원래 타브 트랙을 따라갑니다.')}</p></details>
-</dialog>
-<dialog id="partDialog" aria-labelledby="partTitle">
-  <h2 id="partTitle">${tr('Drum part', '드럼 파트')}</h2>
-  <p id="partName"></p>
-  <p id="partSummary"></p>
-  ${isStudioWeb ? `<a class="drum-studio-link" href="../?studio=1&amp;sample=side-street&amp;lang=${ko ? 'ko' : 'en'}" target="_blank" rel="noopener">Drum Studio ↗</a>` : ''}
-  <input id="drumFile" type="file" accept=".drumpart.json,.drumvrm.json,.json" hidden>
-  <form method="dialog">
-    <button id="choosePart" type="button">${tr('Open part or project…', '파트 또는 프로젝트 열기…')}</button>
-    <button id="includedPart" type="button">${tr('Use embedded part', '포함된 파트 사용')}</button>
-    <button id="resetPart" type="button">${tr('Restore original', '기본 연주 복원')}</button>
-    <button>${tr('Close', '닫기')}</button>
-  </form>
-  <details><summary>${tr('From Drum Studio', 'Drum Studio에서 가져오기')}</summary>
-  <p>${tr('Use the same MIDI and engine. Open a saved .drumvrm.json project or export a .drumpart.json part in Files / Audio. The band keeps its recording, timing and cuts.', '같은 MIDI와 엔진을 사용하세요. 저장한 .drumvrm.json 프로젝트나 파일 · 오디오에서 내보낸 .drumpart.json 파트를 열 수 있습니다. 합주 음원과 싱크, 컷은 유지됩니다.')}</p>
-  </details>
-</dialog>
 <dialog id="partWait" aria-label="${tr('Drum part', '드럼 파트')}">
   <h2 id="partFileName"></h2>
   <ol id="partSteps">
@@ -150,15 +172,15 @@ shell.innerHTML = `
     <button value="all" id="movieAll">${tr('Full song', '전곡')}</button>
   </form>
 </dialog>
-<dialog id="analysis">
-  <h2>${tr('Performance analysis', '연주 분석')}</h2><p id="facts"></p>
-  <details><summary>${tr('TAB key', '타브 읽기')}</summary><p id="key"></p></details>
-  <details><summary>${tr('Model & software credits', '모델과 소프트웨어 출처')}</summary><pre id="credits"></pre></details>
-  <form method="dialog"><button>${tr('Close', '닫기')}</button></form>
-</dialog>
 <dialog id="errorDialog"><p id="errorText"></p><form method="dialog"><button>${tr('Close', '닫기')}</button></form></dialog>`;
-const home = addStudioHome(shell.querySelector('header')!);
-shell.querySelector('h1')!.textContent = show.title;
+const home = mountStudioHeader(shell.querySelector('header')!, 'band', show.title);
+setupInspectors(shell.querySelector('.studio-rail')!);
+const tools = { gear: SlidersHorizontal, stringPart: Guitar, drumPart: Drum, edit: Clapperboard, info: ChartNoAxesColumn };
+for (const [id, glyph] of Object.entries({ ...tools, movie: Download, tab: ChevronUp })) {
+  button(id).prepend(createElement(glyph, { width: 17, height: 17, 'aria-hidden': 'true' }));
+}
+mountStudioSound(media);
+shell.querySelector('.views label')!.append(createElement(Camera, { width: 17, height: 17, 'aria-hidden': 'true' }));
 el('credits').textContent = notices;
 const frame = el('stage'),
   screen = el<HTMLCanvasElement>('screen');
@@ -211,7 +233,7 @@ function icon(id: string, art: Parameters<typeof createElement>[0], label: strin
   const b = button(id);
   b.title = label;
   b.setAttribute('aria-label', label);
-  b.replaceChildren(createElement(art, { 'aria-hidden': 'true' }));
+  b.replaceChildren(createElement(art, { width: 17, height: 17, 'stroke-width': 1.8, 'aria-hidden': 'true' }));
 }
 icon('previous', SkipBack, tr('Previous cut', '이전 컷'));
 icon('next', SkipForward, tr('Next cut', '다음 컷'));
@@ -238,13 +260,12 @@ const color = (s: View) =>
         : ['#bc794f', '#4c998a', '#9c7fbb'][s.player];
 const setPressed = (id: string, on: boolean) => button(id).setAttribute('aria-pressed', String(on));
 const analysis = el<HTMLDialogElement>('analysis');
-button('info').onclick = () => analysis.showModal();
+button('info').onclick = () => toggleInspector(analysis);
 
-media.volume = Number(input('volume').value);
 for (const c of shell.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(
   'button,select,input',
 )) {
-  if (!['lang', 'info', 'bell'].includes(c.id) && !c.closest('dialog')) c.disabled = true;
+  if (!['theme', 'info', 'bell'].includes(c.id) && !c.closest('dialog')) c.disabled = true;
 }
 
 async function start(stage: BandStage) {
@@ -266,6 +287,7 @@ async function start(stage: BandStage) {
     now = Math.min(show.duration, Math.max(0, Number(params.get('time')) || 0)),
     animation = 0;
   const end = clock(show.duration);
+  el('end').textContent = ' / ' + end;
   const markers = shots.map(() => {
     const mark = document.createElement('span');
     el('timeline').insertBefore(mark, el('marker'));
@@ -321,17 +343,16 @@ async function start(stage: BandStage) {
         '#' + (index + 1) + '  ' + clock(videoTime(current.time)) + ' – ' + clock(videoTime(current.end));
       editor.value = key(current);
     }
-    const visibleView = lens.value === 'auto' ? shotName(current) : lens.selectedOptions[0].text;
-    el('current').textContent = '#' + (index + 1) + '  ' + visibleView;
+    el('current').textContent = '#' + (index + 1) + (lens.value === 'auto' ? '  ' + shotName(current) : '');
     const bar = Math.max(
       0,
       before(show.bars, t, x => x),
     );
     el('bar').textContent = tr('Bar ', '마디 ') + (bar + 1) + '/' + show.bars.length;
-    const caption = clock(now, true) + ' / ' + end;
-    el('clock').textContent = caption;
+    const position = clock(now, true);
+    el('clock').textContent = position;
     seek.value = String(now);
-    seek.setAttribute('aria-valuetext', caption);
+    seek.setAttribute('aria-valuetext', position + ' / ' + end);
     el('marker').style.left = (100 * now) / show.duration + '%';
     paintTab(t);
     return aim;
@@ -492,9 +513,6 @@ async function start(stage: BandStage) {
   screen.ondblclick = stage.monitor.ondblclick = () => button('fullscreen').click();
   button('loop').onclick = () => loopCut(loop === -1 ? index : -1);
   seek.oninput = () => jump(seek.valueAsNumber);
-  input('volume').oninput = () => {
-    media.volume = input('volume').valueAsNumber;
-  };
   select('rate').onchange = () => {
     media.playbackRate = Number(select('rate').value);
   };
@@ -510,8 +528,7 @@ async function start(stage: BandStage) {
   };
   function showTab(visible: boolean) {
     el('tabPanel').hidden = !visible;
-    document.body.dataset.tab = visible ? 'yes' : 'no';
-    setPressed('tab', visible);
+    button('tab').setAttribute('aria-expanded', String(visible));
     if (visible) render();
   }
   button('tab').onclick = () => showTab(!!el('tabPanel').hidden);
@@ -526,12 +543,8 @@ async function start(stage: BandStage) {
       jump(videoTime(at) + 0.000001);
     }
   };
-  button('edit').onclick = () => {
-    const visible = !!el('editPanel').hidden;
-    el('editPanel').hidden = !visible;
-    button('edit').setAttribute('aria-expanded', String(visible));
-    document.body.dataset.edit = visible ? 'yes' : 'no';
-  };
+  const editPanel = el<HTMLDialogElement>('editPanel');
+  button('edit').onclick = () => toggleInspector(editPanel);
   editor.onchange = () => change(activeView(editor.value)!);
   button('flip').onclick = () => change({ side: -shots[index].side });
   button('undo').onclick = () => change(original[index]);
@@ -552,7 +565,7 @@ async function start(stage: BandStage) {
       'project',
       msg('Reading cuts', '컷 읽는 중'),
       msg('Loaded cuts', '컷을 불러왔습니다'),
-      { label: msg('Review', '확인'), run: () => editor.focus() },
+      { label: msg('Review', '확인'), run: () => { if (!editPanel.open) toggleInspector(editPanel); editor.focus(); } },
       async () => {
         if (file.size > 512 * 1024)
           throw Error(tr('Choose a cuts file smaller than 512 KiB.', '512 KiB 이하의 컷 파일을 선택하세요.'));
@@ -566,9 +579,13 @@ async function start(stage: BandStage) {
       if (e.key === 'Escape') encoding.abort();
       return;
     }
+    if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog:modal')) {
+      shell.querySelector<HTMLButtonElement>('.workspace dialog[open] .panel-heading button')?.click();
+      return;
+    }
     const node = e.target as Element;
-    if (e.altKey || e.ctrlKey || e.metaKey || node.closest('dialog,select,input,textarea')) return;
-    if (e.code === 'Space' && !node.closest('button')) {
+    if (e.altKey || e.ctrlKey || e.metaKey || node.closest('dialog:modal,select,input,textarea')) return;
+    if (e.code === 'Space' && !node.closest('button,summary')) {
       e.preventDefault();
       void toggle();
     }
@@ -619,6 +636,8 @@ async function start(stage: BandStage) {
     cancelMovie.hidden = false;
     cancelMovie.focus();
     if (home) home.inert = true;
+    const panel = shell.querySelector<HTMLDialogElement>('.workspace dialog[open]');
+    if (panel) panel.inert = true;
     const controls = shell.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(
       'button:not(#cancelMovie):not(#bell):not(dialog *):not(.notification *),select,input',
     );
@@ -657,6 +676,7 @@ async function start(stage: BandStage) {
       orbit.enabled = wasOrbit;
       for (const node of controls) node.disabled = false;
       if (home) home.inert = false;
+      if (panel) panel.inert = false;
       movie.hidden = false;
       cancelMovie.hidden = true;
       resize();
@@ -693,8 +713,8 @@ async function start(stage: BandStage) {
   }
   updateAnalysis();
   el('key').textContent = tr(
-    'Rows run high to low. Open strings show 0. × means muted. The values in parentheses are the proposed fingers, from index (1) to little finger (4). The arrows indicate picking direction. Shift + ← / → jumps between cuts.',
-    '위에서 아래로 가는 줄부터 굵은 줄 순입니다. 0은 개방현, ×는 뮤트입니다. 괄호는 검지(1)부터 새끼손가락(4)까지 추정한 운지입니다. 화살표는 피킹 방향입니다. Shift + ← / → 로 컷을 이동합니다.',
+    'Select a number to seek. Rows run high to low. Open strings show 0. × means muted. The values in parentheses are the proposed fingers, from index (1) to little finger (4). The arrows indicate picking direction. Space plays or pauses. ← / → steps one frame. Shift + ← / → jumps between cuts.',
+    '숫자를 누르면 해당 음으로 이동합니다. 위에서 아래로 가는 줄부터 굵은 줄 순입니다. 0은 개방현, ×는 뮤트입니다. 괄호는 검지(1)부터 새끼손가락(4)까지 추정한 운지입니다. 화살표는 피킹 방향입니다. Space로 재생하거나 멈춥니다. ← / →는 한 프레임, Shift + ← / →는 한 컷씩 이동합니다.',
   );
   el('open').hidden = true;
   if (params.has('render')) {
@@ -719,6 +739,8 @@ async function start(stage: BandStage) {
     await drums.resume();
     markStrings();
     new ResizeObserver(resize).observe(frame);
+    new MutationObserver(() => paintTab(tempoTime(now, show.sync, 'video')))
+      .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   }
   Object.assign(window, { band: { show, stage, restore, jump } });
 }

@@ -5,6 +5,28 @@ const pitchNames = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A'
 const fingers = ['T', '1', '2', '3', '4'];
 export const ink = ['#e5ebf3', '#ffa06a', '#82ded1', '#c4b1ff', '#ffcf78'];
 
+// Monitor and video rendering keep their original colors. Read CSS only
+// when an interactive strip switches theme, never during each note draw.
+const monitor = {
+  ink, paper: '#14191f', selected: '#16191d', past: '#767e8b', line: '#323942',
+  pitch: '#89939e', bar: '#414958', measure: '#9da4ae', cursor: '#f7854f',
+  arrow: '#ffc091', highlight: '#ffac76', pastArrow: '#808c9e', stroke: '#171d24',
+};
+const lightInk = ['#292929', '#a34b12', '#09675f', '#6035ac', '#795300'];
+
+function pagePalette(canvas: HTMLCanvasElement, dark: boolean) {
+  const css = getComputedStyle(canvas);
+  const accent = css.getPropertyValue('--accent').trim();
+  const muted = css.getPropertyValue('--muted').trim();
+  const paper = css.getPropertyValue('--bg').trim();
+  return {
+    ink: dark ? ink : lightInk, paper, selected: paper, past: muted,
+    line: css.getPropertyValue('--soft-border').trim(), pitch: muted,
+    bar: css.getPropertyValue('--border').trim(), measure: muted, cursor: accent,
+    arrow: accent, highlight: accent, pastArrow: muted, stroke: paper,
+  };
+}
+
 // Use the same per-attack direction as the blade. There is no arrow
 // over a tied or slurred continuation, even between two equal strokes.
 function strokeMark(
@@ -16,13 +38,14 @@ function strokeMark(
   active: boolean,
   past: boolean,
   room: number,
+  palette: typeof monitor,
 ) {
   if (!dir) return;
   const label = palm && room >= 24;
   const compact = room < 36;
-  const shade = active ? '#171d24' : past ? '#808c9e' : '#ffc091';
+  const shade = active ? palette.stroke : past ? palette.pastArrow : palette.arrow;
   if (active) {
-    g.fillStyle = '#ffac76';
+    g.fillStyle = palette.highlight;
     g.beginPath();
     const margin = compact ? 6 : 8;
     g.roundRect(x - margin, y - 8, label ? (compact ? 23 : 34) : margin * 2, 16, 4);
@@ -53,7 +76,13 @@ export function tabStrip(
 ) {
   const g = canvas.getContext('2d')!;
   let keys: { x: number; time: number }[] = [];
+  let dark: boolean | undefined;
+  let palette = monitor;
   const draw = (p: TabPart, t: number) => {
+    if (!target && dark !== (document.documentElement.dataset.theme === 'dark')) {
+      dark = document.documentElement.dataset.theme === 'dark';
+      palette = pagePalette(canvas, dark);
+    }
     const w = target?.width ?? canvas.clientWidth,
       h = target?.height ?? canvas.clientHeight;
     const d = target?.scale ?? Math.min(2, devicePixelRatio || 1);
@@ -75,13 +104,13 @@ export function tabStrip(
     const yAt = (s: number) => 25 + (p.strings - s) * pitch;
     const box = Math.max(10, Math.min(15, pitch - 0.7));
     const digitFont = `bold ${Math.min(12, Math.floor(box))}px ui-monospace, monospace`;
-    g.fillStyle = '#89939e';
+    g.fillStyle = palette.pitch;
     for (let j = 1; j <= p.strings; j++) {
       const y = yAt(j);
       g.fillText(pitchNames[(p.tuning[j - 1] + p.capo) % 12], 14, y);
-      g.fillStyle = '#323942';
+      g.fillStyle = palette.line;
       g.fillRect(31, y, w - 30, 1);
-      g.fillStyle = '#89939e';
+      g.fillStyle = palette.pitch;
     }
     g.save();
     g.beginPath();
@@ -90,12 +119,12 @@ export function tabStrip(
     for (let i = 0; i < show.bars.length; i++) {
       const x = xAt(beatAt(show, show.bars[i]));
       if (x < 31 || x > w) continue;
-      g.fillStyle = '#414958';
+      g.fillStyle = palette.bar;
       g.fillRect(x, 18, 1, h - 37);
-      g.fillStyle = '#9da4ae';
+      g.fillStyle = palette.measure;
       g.fillText('' + (i + 1), x, 10);
     }
-    g.fillStyle = '#f7854f';
+    g.fillStyle = palette.cursor;
     g.fillRect(play - 1, 17, 1.5, h - 36);
     const current = before(p.frames, t, at);
     keys = [];
@@ -116,15 +145,16 @@ export function tabStrip(
         on,
         x < play,
         distance,
+        palette,
       );
       for (const n of f.notes) {
         const y = yAt(n.string);
-        const shade = ink[n.finger] ?? ink[0];
-        g.fillStyle = on ? shade : '#14191f';
+        const shade = palette.ink[n.finger] ?? palette.ink[0];
+        g.fillStyle = on ? shade : palette.paper;
         g.beginPath();
         g.roundRect(x - 10, y - box / 2, 20, box, 4);
         g.fill();
-        g.fillStyle = on ? '#16191d' : x < play ? '#767e8b' : shade;
+        g.fillStyle = on ? palette.selected : x < play ? palette.past : shade;
         g.font = digitFont;
         g.fillText(n.tie ? '⌒' : n.dead ? '×' : String(n.fret), x, y + 0.5);
         const mark = n.bend.length

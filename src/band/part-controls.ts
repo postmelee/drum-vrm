@@ -1,3 +1,4 @@
+import { toggleInspector } from './inspector';
 import { getLocale, msg, translate } from '../i18n';
 import type { NotificationFeedback } from '../notification-feedback';
 import type { BandStage } from './stage';
@@ -35,7 +36,7 @@ export function partControls(
     ].filter(Boolean).join(' · ');
     included.hidden = !stage.embeddedPart || stage.embeddedPart === part?.sha256;
     reset.hidden = !part;
-    dialog.showModal();
+    toggleInspector(dialog);
   };
   const indicate = () => open.classList.toggle('selected', !!stage.drumPart);
 

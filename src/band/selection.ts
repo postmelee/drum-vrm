@@ -1,3 +1,4 @@
+import { toggleInspector } from './inspector';
 import { stageOrderCode, stageOrders } from './stage-order';
 import { compatible, kitModels, type GearSelection } from './gear/catalog';
 import type { Show } from './model';
@@ -111,6 +112,6 @@ export function gearPicker(
     kit.value = choice.kit;
     for (const menu of [...parts, kit]) menu.dispatchEvent(new Event('change'));
     dialog.returnValue = 'cancel';
-    dialog.showModal();
+    toggleInspector(dialog);
   };
 }

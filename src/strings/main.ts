@@ -1,5 +1,5 @@
-import './style.css';
-import { Play, Pause, Volume2, VolumeX } from 'lucide';
+import { Play, Pause } from 'lucide';
+import { mountStudioSound } from '../band/studio-home';
 import { bindText, getLocale, msg, setLocale } from '../i18n';
 import { tempoTime } from '../tempo-sync';
 import { bytes, stored } from '../band/embedded';
@@ -8,7 +8,8 @@ import { at, before, type Show } from '../band/model';
 import { tabStrip } from '../band/tab';
 import { gripEditor } from './editor';
 import { stringStage, type Angle } from './stage';
-import { button, el, icon, input, layout, press, select } from './ui';
+import { button, el, icon, input, layout, press, select, showPanel, title } from './ui';
+import './style.css';
 
 const params = new URL(location.href).searchParams;
 setLocale(params.get('lang') === 'en' ? 'en' : 'ko', { persist: false, updateUrl: false });
@@ -53,6 +54,31 @@ async function start() {
     pause();
     jump(recording(f.time));
   };
+  // The overview is static between track switches. Seeking only moves the native range thumb.
+  const overview = el<HTMLCanvasElement>('overview');
+  function drawOverview() {
+    const width = overview.clientWidth, height = overview.clientHeight;
+    if (!width || !height) return;
+    const scale = Math.min(2, devicePixelRatio);
+    overview.width = Math.round(width * scale);
+    overview.height = Math.round(height * scale);
+    const ctx = overview.getContext('2d')!;
+    ctx.scale(scale, scale);
+    const style = getComputedStyle(overview);
+    const x = (t: number) => Math.round(recording(t) * width / show.duration);
+    ctx.fillStyle = style.getPropertyValue('--soft-border');
+    for (const t of show.bars) ctx.fillRect(x(t), 0, 1, height);
+    ctx.fillStyle = style.getPropertyValue('--accent');
+    ctx.globalAlpha = .72;
+    const part = show.parts[index];
+    for (const frame of part.frames) {
+      const left = x(frame.time);
+      for (const note of frame.notes) {
+        const y = (part.strings - note.string + .5) * height / part.strings;
+        ctx.fillRect(left, Math.round(y - 1), Math.max(1, x(frame.end) - left - 1), 2);
+      }
+    }
+  }
   let markerKey = '';
   function marks(list: number[]) {
     const key = index + '/' + list.join(',');
@@ -74,6 +100,7 @@ async function start() {
     el('instrument').textContent = gear?.name ?? show.parts[i].name;
     el('model').textContent = name;
     stage.resize();
+    drawOverview();
     render();
   }
   player.onchange = async () => {
@@ -102,7 +129,6 @@ async function start() {
     notation.draw(show.parts[index], sample);
     editor.update(index, grip);
     time.value = String(now);
-    time.style.setProperty('--progress', 100 * now / show.duration + '%');
     el('clock').textContent = clock(now);
     bindText(el('bar'), msg('Bar {0}', '{0}마디', bar + 1));
     button('barBack').disabled = bar === 0;
@@ -155,14 +181,12 @@ async function start() {
       void play();
     } else jump(show.duration);
   };
-  const sound = () => icon('mute', media.muted ? VolumeX : Volume2,
-    media.muted ? msg('Unmute recording', '원곡 소리 켜기') : msg('Mute recording', '원곡 소리 끄기'));
-  button('mute').onclick = () => { media.muted = !media.muted; sound(); };
-  sound();
+  mountStudioSound(media);
   pause();
   time.max = String(show.duration);
   el('end').textContent = ' / ' + clock(show.duration).slice(0, -4);
   time.oninput = () => { pause(); jump(time.valueAsNumber); };
+  button('start').onclick = () => { pause(); jump(0); };
   button('play').onclick = play;
   select('speed').onchange = () => { media.playbackRate = Number(select('speed').value); };
   button('loop').onclick = () => {
@@ -175,7 +199,7 @@ async function start() {
   button('previous').onclick = () => go(grip - 1);
   tab.onclick = e => {
     const t = notation.closest(e.clientX - tab.getBoundingClientRect().left);
-    if (t !== undefined) { pause(); jump(recording(t)); }
+    if (t !== undefined) { pause(); jump(recording(t)); showPanel('grip'); }
   };
   function redraw() { if (media.paused) render(); }
   const angles = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-angle]'));
@@ -185,7 +209,7 @@ async function start() {
   }
   for (const item of angles) item.onclick = () => { angle(item); redraw(); };
   const preset = angles.find(item => item.dataset.angle === params.get('view'));
-  if (preset) angle(preset);
+  angle(preset ?? angles[0]);
   const orbit = (dx: number, dy: number, zoom?: number) => { stage.orbit(dx, dy, zoom); redraw(); };
   const reset = () => { stage.view(); redraw(); };
   canvas.ondblclick = reset;
@@ -212,7 +236,10 @@ async function start() {
   const resize = new ResizeObserver(() => { stage.resize(); redraw(); });
   button('guide').onclick = () => { pause(); el<HTMLDialogElement>('help').showModal(); };
   const lang = button('lang');
-  const language = () => { lang.textContent = getLocale() === 'en' ? '한국어' : 'English'; };
+  const language = () => {
+    el('locale').textContent = getLocale().toUpperCase();
+    title(lang, msg('Switch to Korean', '영어로 전환'));
+  };
   lang.onclick = () => {
     setLocale(getLocale() === 'en' ? 'ko' : 'en', { persist: false });
     language();
@@ -240,7 +267,7 @@ async function start() {
     shell.inert = true;
     try {
       await feedback.run('project', msg('Fitting hands', '손 보정 중'), msg('String part opened', '파트를 열었습니다'),
-        { label: msg('Review grip', '운지 확인'), run: () => go(grip) }, async () => {
+        { label: msg('Review grip', '운지 확인'), run: () => { showPanel('grip'); go(grip); } }, async () => {
           await paint();
           const [track] = await session.open([file]);
           editor.loaded(track);
@@ -262,11 +289,13 @@ async function start() {
       if (e.key === 'Escape') button('cancel').click();
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+    if (e.key === 'Escape' && !e.defaultPrevented && !el('inspector').hidden) {
+      showPanel();
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       button(e.shiftKey ? 'redo' : 'undo').click();
     } else if (e.ctrlKey || e.metaKey || (e.target as HTMLElement).matches('input, select')) return;
-    else if (e.key.toLowerCase() === 'g') button('locate').click();
+    else if (e.key.toLowerCase() === 'g') { showPanel('grip'); button('locate').click(); }
     else if (e.code === 'Space' && !(e.target as HTMLElement).closest('button, summary')) {
       e.preventDefault();
       if (!e.repeat) void play();
@@ -279,6 +308,9 @@ async function start() {
     }
   });
   await choose(index);
+  new MutationObserver(() => { drawOverview(); redraw(); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new ResizeObserver(drawOverview).observe(overview);
   resize.observe(canvas);
   resize.observe(tab);
   wait(false);

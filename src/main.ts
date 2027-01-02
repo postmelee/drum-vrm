@@ -1,3 +1,4 @@
+import { applyTheme, preferredTheme } from './studio-theme';
 import { singleMidi } from './midi-file';
 import { mountLanguageControl } from './language-control';
 import { analyseRecording } from './recording-analysis';
@@ -218,8 +219,7 @@ let fitRunning = false;
 let setupRunning = false;
 let idlePoseGeneration = 0;
 let committedPreset = 'studio';
-let theme: 'light' | 'dark' = 'light';
-try { theme = localStorage.getItem('drum-theme') === 'dark' ? 'dark' : 'light'; } catch { /* Storage is optional. */ }
+let theme = preferredTheme();
 const timeline = new DrumTimeline(get('timeline'), { onViewport:camera.viewport, overview:get<HTMLCanvasElement>('timeline-overview'), onSeek: time => {
   if (!plan || busy || exporting || modelBusy) return;
   seekScore(time);
@@ -280,12 +280,11 @@ function openPanel(next: Panel | null) {
   controls();
 }
 function setTheme(next: 'light' | 'dark') {
-  theme = next; document.documentElement.dataset.theme = next;
+  theme = next; applyTheme(next);
   scene.setTheme(next); timeline.setTheme(next);
   get<HTMLInputElement>('background').value = next==='light'?'#ffffff':'#000000';
   setButtonIcon(get('theme'),next==='light'?'dark':'light');
   bindAttribute(get('theme'), 'aria-label', next==='light'?msg("Switch to dark mode", "다크 모드로 전환"):msg("Switch to light mode", "라이트 모드로 전환"));
-  try { localStorage.setItem('drum-theme',next); } catch { /* Storage is optional. */ }
 }
 function selectedPiece() { return get<HTMLSelectElement>('piece').value as PieceId; }
 function refreshPiece() {

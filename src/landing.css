@@ -347,7 +347,7 @@ html:has(#landing) { background: #0a0a0f; color-scheme: dark; }
 #landing .studio-list a:last-child svg:first-child { color: #ffb387; background: #3c271f; }
 #landing .studio-list svg:last-child { color: var(--muted); }
 #landing .studio-list > :hover svg:last-child { color: var(--ink); }
-#landing .gallery-link { margin-top: 16px; min-height: 36px; font-size: 14px; }
+#landing .gallery-link { color: #82dbcf; margin-top: 16px; min-height: 36px; font-size: 14px; }
 @media (max-width:760px) {
   #landing .studio-list { max-width: none; gap: 6px; }
   #landing .studio-list > :is(a,button) { min-height: 56px; font-size: 16px; padding: 7px 14px; gap: 12px; }

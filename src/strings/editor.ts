@@ -1,7 +1,6 @@
 import { bindText, msg } from '../i18n';
 import type { NotificationFeedback } from '../notification-feedback';
 import type { Show } from '../band/model';
-import { ink } from '../band/tab';
 import { finder } from './finder';
 import { changeGrip, history, restoreGrip, type Change } from './edit';
 import { canPick, canStop, powerDyad, type GripEdit } from './part';
@@ -20,7 +19,7 @@ export function gripEditor(
     const on = draft.size > 0;
     el('pending').hidden = !on;
     for (const node of document.querySelectorAll<HTMLElement>(
-      '.transport, #history .row, #player, #load, #save, #previous, #next, #locate, #restore, .direction, #power',
+      '.transport, .studio-transport, .studio-rail, #close-panel, #history .row, #player, #load, #save, #previous, #next, #locate, #restore, .direction, #power',
     )) node.inert = on;
   }
   function badges() {
@@ -83,7 +82,6 @@ export function gripEditor(
           const b = document.createElement('button');
           b.id = 's' + course + 'f' + k;
           b.textContent = String(k);
-          b.style.setProperty('--finger', ink[k]);
           title(b, msg('String {0} · {1}', '{0}번 줄 · {1}', course, digits[k - 1]));
           b.setAttribute('aria-pressed', String(k === n.finger));
           b.onclick = () => {

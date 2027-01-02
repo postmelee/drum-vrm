@@ -1,8 +1,8 @@
+import { mountStudioHeader } from '../studio-home';
 import './style.css';
-import { addStudioHome } from '../studio-home';
 import { drumFloor, drumView } from './drum-view';
 import * as T from 'three';
-import { createElement, Download, Rotate3d, Plus, Minus, Focus, CircleHelp } from 'lucide';
+import { createElement, Camera, Download, Rotate3d, Plus, Minus, Focus, CircleHelp } from 'lucide';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { msg, setLocale } from '../../i18n';
@@ -28,36 +28,58 @@ const tabNames = [
   ...kitModels.map(k => (k.id === 'tama' ? 'Starclassic' : k.name.slice(k.name.indexOf(' ') + 1))),
 ];
 const labels = ['Fender Japan', 'Fender', 'Rickenbacker', ...kitModels.map(k => k.name.split(' ')[0])];
-const choices = [tr('Electric guitars', '일렉트릭 기타'), '', tr('Bass', '베이스'), tr('Drums', '드럼 세트')];
+const choices = [tr('Guitars', '기타'), '', tr('Bass', '베이스'), tr('Drums', '드럼')];
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id)! as T;
 const btn = (id: string) => el<HTMLButtonElement>(id);
 const main = document.querySelector('main')!;
+const language = tr('Switch to Korean', '영어로 전환');
 main.innerHTML = `
-<div class="bar">
-  <div class="brand"><i></i><i></i><i></i></div><strong>Band Studio</strong>
-  <span class="label">${tr('Instruments', '악기 라이브러리')}</span>
-  <button id="lang" class="push">${ko ? 'English' : '한국어'}</button>
-  <button id="help"></button><button id="bell" class="notification-bell"></button>
-</div>
+<header class="studio-toolbar">
+  <div class="studio-project"></div>
+  <div class="studio-utilities">
+    <button id="help"></button>
+    <button id="bell" class="notification-bell"></button>
+    <button id="lang" title="${language}" aria-label="${language}">${ko ? 'KO' : 'EN'}</button>
+    <button id="download" class="studio-export" disabled>GLB</button>
+  </div>
+</header>
 <nav aria-label="${tr('Instruments', '악기')}"></nav>
-<section id="stage">
-  <div id="heading"><div class="copy">
-    <span id="make"></span>
-    <h1></h1><div id="spec"></div><label id="board" hidden>${tr('Fingerboard', '지판')} <select><option value="rosewood">${tr('Rosewood', '로즈우드')}</option><option value="maple">${tr('Gloss maple · custom', '유광 메이플 · 커스텀')}</option></select></label></div>
-    <button id="download" disabled>GLB</button>
+<section id="stage" aria-labelledby="model-name">
+  <div class="stage-bar">
+    <div id="heading" aria-live="polite">
+      <h1 id="model-name"></h1>
+      <div id="spec"></div>
+    </div>
+    <div class="view-controls" role="group" aria-label="${tr('Camera view', '카메라 시점')}">
+      <div id="views"></div>
+      <select id="view-select" aria-label="${tr('Camera view', '카메라 시점')}"></select>
+    </div>
   </div>
   <div id="viewport"><canvas tabindex="0" aria-label="${tr('Drag to rotate the instrument', '드래그해서 악기 회전')}"></canvas></div>
-  <div class="controls"><div id="views"></div>
-   <div id="tools"><button id="spin" aria-pressed="false"></button><button id="out"></button><button id="in"></button><button id="home"></button></div>
+  <div class="controls">
+    <label id="board" hidden>${tr('Fingerboard', '지판')}
+      <select>
+        <option value="rosewood">${tr('Rosewood', '로즈우드')}</option>
+        <option value="maple">${tr('Gloss maple', '유광 메이플')}</option>
+      </select>
+    </label>
+    <div id="tools" role="group" aria-label="${tr('Adjust view', '시점 조절')}">
+      <button id="spin" aria-pressed="false"></button>
+      <button id="out"></button><button id="home"></button><button id="in"></button>
+    </div>
   </div>
 </section>
-<dialog><h2>${tr('Viewing the instruments', '악기 살펴보기')}</h2>
-  <p>${tr('Drag to rotate, right-drag to pan and scroll to zoom. On touchscreens, pinch to zoom and use two fingers to pan.', '드래그로 회전하고 마우스 오른쪽 버튼으로 이동합니다. 휠이나 두 손가락으로 확대하고 두 손가락으로 이동하세요.')}</p>
-  <p>${tr('Save the selected model as a static GLB in metres. The instruments are independently modeled interpretations. The drum kits use a common five-piece layout and calibrated hardware.', '선택한 모델을 미터 단위의 정적 GLB로 저장할 수 있습니다. 실물 자료를 참고해 직접 제작한 모델입니다. 드럼 세트는 같은 5기통 배치와 보정된 스탠드를 사용합니다.')}</p>
-  <details><summary>${tr('Credits and licenses', '출처 및 라이선스')}</summary><pre></pre></details>
+<dialog><h2>${tr('Viewing instruments', '악기 살펴보기')}</h2>
+  <p>${tr('Drag to rotate and right-drag to pan. Use the wheel to zoom or pinch and pan with two fingers.', '드래그로 회전하고 오른쪽 드래그로 이동하세요. 휠로 확대하거나 두 손가락으로 확대하고 이동할 수 있습니다.')}</p>
+  <p>${tr('Switch instruments with ← and →. GLB exports the model in metres with the selected fingerboard.', '← → 키로 악기를 바꾸세요. GLB로 저장하면 선택한 지판이 반영됩니다. 길이 단위는 미터입니다.')}</p>
+  <details><summary>${tr('Credits and licenses', '출처 및 라이선스')}</summary>
+    <p>${tr('These are independently modeled interpretations. The drums share a five-piece layout and calibrated hardware.', '실물 자료를 참고해 직접 제작한 모델입니다. 드럼 세트는 같은 5기통 배치와 보정된 스탠드를 사용합니다.')}</p>
+    <pre></pre>
+  </details>
   <form method="dialog"><button>${tr('Close', '닫기')}</button></form>
 </dialog><dialog id="failure"><p></p><form method="dialog"><button>${tr('Close', '닫기')}</button></form></dialog>`;
-addStudioHome(main.querySelector('.bar')!);
+mountStudioHeader(main.querySelector('header')!, 'gallery', '');
+el('views').before(createElement(Camera, { width: 17, height: 17, 'stroke-width': 1.8, 'aria-hidden': 'true' }));
 const help = document.querySelector('dialog')!;
 btn('help').onclick = () => {
   help.querySelector('pre')!.textContent = new TextDecoder().decode(read('credits'));
@@ -95,6 +117,7 @@ const buttons = all.map((item, i) => {
   }
   const b = document.createElement('button');
   b.id = item.id;
+  b.setAttribute('aria-label', item.name);
   b.innerHTML = `<i class="sample"></i><span><small>${labels[i]}</small>${tabNames[i]}</span>`;
   b.onclick = () => void select(i);
   nav.append(b);
@@ -115,6 +138,8 @@ let current = -1,
   view = 0,
   generation = 0;
 const materialChoice = el('board').querySelector('select')!;
+const viewSelect = el<HTMLSelectElement>('view-select');
+viewSelect.onchange = () => frame(viewSelect.selectedIndex);
 const rig = new T.Group();
 scene.add(rig);
 let active: T.Group | undefined;
@@ -211,6 +236,8 @@ function frame(i: number) {
   camera.position.copy(target).addScaledVector(dir.normalize(), dist);
   control.update();
   Array.from(el('views').children).forEach((n, j) => n.setAttribute('aria-pressed', String(i === j)));
+  viewSelect.selectedIndex = i;
+  el('views').children[i]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   draw();
 }
 function resize() {
@@ -262,25 +289,16 @@ async function select(
     const drum = !('scale' in item);
     relight(drum);
     floor(drum ? root : null);
-    document.querySelector('h1')!.textContent = item.name;
-    el('make').textContent =
-      String(i + 1).padStart(2, '0') +
-      '    /    ' +
-      String(all.length).padStart(2, '0') +
-      '     ·     ' +
-      (drum ? choices[3] : i === 2 ? choices[2] : choices[0]);
-    el('spec').textContent =
-      item.finish +
-      ('scale' in item
-        ? '   ·   ' +
-          (item.scale * 1000).toFixed(0) +
-          ' mm   ·   ' +
-          item.frets +
-          tr(' frets', '프렛') +
-          (item.id === '4001' ? tr('   ·   Finished rosewood', '   ·   코팅 로즈우드') : '')
-        : tr('   ·   5 pieces', '   ·   5기통') + '   ·   ' + bronzeFamilies[item.id]);
+    el('model-name').textContent = item.name;
+    const specs = 'scale' in item
+      ? [item.finish, (item.scale * 1000).toFixed(0) + ' mm', item.frets + tr(' frets', '프렛')]
+      : [item.finish, tr('5 pieces', '5기통'), bronzeFamilies[item.id]];
+    if (item.id === '4001') specs.push(tr('Finished rosewood', '코팅 로즈우드'));
+    el('spec').textContent = specs.join(' · ');
+    const angles = drum ? kitViews : facing;
+    viewSelect.replaceChildren(...angles.map(name => new Option(name)));
     el('views').replaceChildren(
-      ...(drum ? kitViews : facing).map((name, i) => {
+      ...angles.map((name, i) => {
         const b = document.createElement('button');
         b.textContent = name;
         b.onclick = () => frame(i);
@@ -290,7 +308,6 @@ async function select(
     buttons.forEach((b, j) => b.setAttribute('aria-pressed', String(j === current)));
     buttons[i].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     frame(angle);
-    el('views').children[angle]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (keepView) {
       camera.position.copy(keepView.pos);
       control.target.copy(keepView.target);
